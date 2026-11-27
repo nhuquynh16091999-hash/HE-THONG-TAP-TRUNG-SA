@@ -30,14 +30,16 @@ class TestMarkets:
     def test_all_markets_declared(self):
         # 08/10/2026: thêm Nhật (JP) — chưa có shop POS, chỉ có số ads.
         # 11/11/2026: thêm Việt Nam (VN) — shop hạt giống, VND.
-        assert set(MARKET_NAMES) == {"TW", "SG", "AE", "JP", "VN"}
+        # 27/11/2026: thêm UAE LDP (AEL) — shop UAE bán qua landing page, tách khỏi UAE chat-sale.
+        assert set(MARKET_NAMES) == {"TW", "SG", "AE", "JP", "VN", "AEL"}
 
     def test_only_measured_markets_have_rate_and_divisor(self):
         # Nước chưa có tỷ giá thì không được có dòng — nhân với số đoán là sai tiền.
         # Nhật: 1 JPY = 160đ (Sỹ Anh chốt 08/10/2026), số chia TẠM 1 — chưa có đơn để đo.
         # Việt Nam: đã là đồng → tỷ giá 1, POS lưu nguyên đồng (đo 11/11/2026: cod 99000 = 99.000đ).
-        assert FX_RATES_TO_VND == {"TW": 800, "SG": 20000, "AE": 7000, "JP": 160, "VN": 1, "USD": 25700}
-        assert POS_MONEY_DIVISOR == {"TW": 1, "SG": 100, "AE": 100, "JP": 1, "VN": 1}
+        # UAE LDP: AED như UAE — 7.000đ, POS chia 100 (đo 27/11/2026: cod 9900 = 99 AED, đúng giá landing).
+        assert FX_RATES_TO_VND == {"TW": 800, "SG": 20000, "AE": 7000, "JP": 160, "VN": 1, "AEL": 7000, "USD": 25700}
+        assert POS_MONEY_DIVISOR == {"TW": 1, "SG": 100, "AE": 100, "JP": 1, "VN": 1, "AEL": 100}
 
     def test_singapore_49_sgd_stored_as_4900(self):
         # Poscake lưu SGD theo đơn vị nhỏ: cod 4900 = 49 SGD = 980.000đ.
@@ -46,6 +48,10 @@ class TestMarkets:
     def test_uae_49_aed_stored_as_4900(self):
         # Tỷ giá 7.000đ/AED (chốt 15/09/2026), số chia 100 chưa đo: cod 4900 = 49 AED = 343.000đ.
         assert revenue_vnd(4900, "AE") == 343_000.0
+
+    def test_uae_ldp_99_aed_stored_as_9900(self):
+        # Shop landing page UAE (27/11/2026): dây chuyền 99 AED trên landing ↔ cod 9900 = 693.000đ.
+        assert revenue_vnd(9900, "AEL") == 693_000.0
 
     def test_convert_market_without_rate_raises(self):
         with pytest.raises(ValueError):

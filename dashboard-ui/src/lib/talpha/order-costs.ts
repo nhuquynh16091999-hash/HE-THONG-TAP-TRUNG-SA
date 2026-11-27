@@ -21,6 +21,8 @@
 //     thu hộ COD (% tiền của chính đơn đó, có mức sàn).
 //   • UAE (AE): bảng giá D&T Fulfillment shipping_fees.AE — phí fulfillment theo bậc số đơn
 //     trung bình/ngày + vận chuyển đơn thành công (đồng giá dưới 1 kg) + thu hộ COD % tiền đơn.
+//     UAE LDP (AEL, 27/11/2026) cùng kho D&T: shipping_fees.AEL mượn bảng AE (same_as) — mọi shop
+//     có bảng kiểu D&T (fulfillment_fee_tiers) đi chung một cách tính, bậc theo đơn/ngày của TỪNG shop.
 //   • Nhật (JP, 13/10/2026): bảng giá NAZA shipping_fees.JP (lib/talpha/jp-shipping-fee.ts) — cước
 //     theo bậc 0,5 kg (cân lấy từ kiện NAZA Đài như Singapore) + thu hộ theo bậc tiền COD (yên).
 //   • Việt Nam (VN, 12/11/2026): phí J&T cố định một đơn (shipping_fees.VN: packing + delivery),
@@ -50,6 +52,7 @@ type SgFees = {
     single_parcel_fee?: number;
 };
 type AeFees = {
+    partner?: string;
     fulfillment_fee_tiers?: { max_orders_per_day: number; fee: number }[];
     delivered_ship_fee?: number;
     cod_fee_pct?: number;
@@ -57,11 +60,15 @@ type AeFees = {
 
 const FEES = (RULES as unknown as { shipping_fees?: Record<string, unknown> }).shipping_fees || {};
 const SG_FEES = (FEES.SG as SgFees | undefined) || null;
-const AE_FEES = (FEES.AE as AeFees | undefined) || null;
+/** Shop có bảng giá kiểu D&T Fulfillment (UAE "AE", UAE LDP "AEL" mượn bảng AE): mã shop → bảng phí.
+ *  Nhận theo HÌNH bảng (có fulfillment_fee_tiers), không gõ cứng mã shop. */
+const DNT_FEES: Record<string, AeFees> = Object.fromEntries(Object.entries(FEES)
+    .filter(([k, v]) => !k.startsWith("_") && !!v && typeof v === "object" && Array.isArray((v as AeFees).fulfillment_fee_tiers))
+    .map(([k, v]) => [k.toUpperCase(), v as AeFees]));
 
 /** Phí fulfillment D&T theo bậc: bậc đầu tiên có trần ≥ số đơn trung bình/ngày; vượt hết thì bậc cuối. */
-function aeFulfillmentFee(ordersPerDay: number): number | null {
-    const bac = [...(AE_FEES?.fulfillment_fee_tiers || [])].sort((a, b) => a.max_orders_per_day - b.max_orders_per_day);
+function dntFulfillmentFee(fees: AeFees, ordersPerDay: number): number | null {
+    const bac = [...(fees.fulfillment_fee_tiers || [])].sort((a, b) => a.max_orders_per_day - b.max_orders_per_day);
     if (!bac.length) return null;
     return (bac.find((b) => ordersPerDay < b.max_orders_per_day) || bac[bac.length - 1]).fee;
 }
@@ -276,20 +283,23 @@ export async function computeOrderCosts(from: string, to: string, shopFilter?: (
     }
 
     const naza = await loadNazaFeeStats();
-    // UAE: bậc phí fulfillment theo số đơn TRUNG BÌNH/NGÀY của khoảng đang xem.
+    // UAE, UAE LDP: bậc phí fulfillment theo số đơn TRUNG BÌNH/NGÀY của khoảng đang xem, tính riêng từng shop.
     const dayCount = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1);
-    const aeOrders = [...orderMap.values()].filter((o) => o.shop === "AE").length;
-    const fulfillAe = aeFulfillmentFee(aeOrders / dayCount);
-    const aeRate = EXCHANGE_RATES[SHOP2MKT.AE] || 0;
+    const dnt: Record<string, { orders: number; fulfill: number | null; rate: number }> = {};
+    for (const shop of Object.keys(DNT_FEES)) {
+        const orders = [...orderMap.values()].filter((o) => o.shop === shop).length;
+        dnt[shop] = { orders, fulfill: dntFulfillmentFee(DNT_FEES[shop], orders / dayCount), rate: EXCHANGE_RATES[SHOP2MKT[shop]] || 0 };
+    }
     const jpRate = EXCHANGE_RATES[SHOP2MKT.JP] || 0;
     for (const o of orderMap.values()) {
         if (o.shop === "TW") o.ship = naza.tw ? naza.tw.per_order_vnd : null;
         else if (o.shop === "SG") {
             const rmb = shipSgRmb(o.vnd / COST_RATE_RMB_VND, naza.can);
             o.ship = rmb === null ? null : rmb * COST_RATE_RMB_VND;
-        } else if (o.shop === "AE") {
-            o.ship = fulfillAe === null || !AE_FEES?.delivered_ship_fee || !aeRate ? null
-                : (fulfillAe + AE_FEES.delivered_ship_fee + (AE_FEES.cod_fee_pct || 0) * (o.vnd / aeRate)) * aeRate;
+        } else if (DNT_FEES[o.shop]) {
+            const f = DNT_FEES[o.shop], x = dnt[o.shop];
+            o.ship = x.fulfill === null || !f.delivered_ship_fee || !x.rate ? null
+                : (x.fulfill + f.delivered_ship_fee + (f.cod_fee_pct || 0) * (o.vnd / x.rate)) * x.rate;
         } else if (o.shop === "JP") {
             o.ship = jpRate ? jpShippingFeeVnd(o.vnd / jpRate, naza.can ? naza.can.bac_500g_tb : null, jpRate, COST_RATE_RMB_VND) : null;
         } else {
@@ -317,12 +327,14 @@ export async function computeOrderCosts(from: string, to: string, shopFilter?: (
             + `+ gửi lẻ ${SG_FEES.single_parcel_fee || 0} tệ + thu hộ COD ${((SG_FEES.cod_fee?.pct || 0) * 100).toFixed(0)}% tiền đơn `
             + `(tối thiểu ${SG_FEES.cod_fee?.min || 0} tệ), quy ${fmt(COST_RATE_RMB_VND)}đ/tệ. Chưa gồm phí hàng hoàn.`;
     }
-    const ae = tbShip("AE");
-    if (AE_FEES && ae !== null) {
-        ship_basis.AE = `trung bình ${fmt(ae)}đ/đơn theo bảng giá D&T Fulfillment: `
-            + `fulfillment ${fulfillAe} AED (${(aeOrders / dayCount).toFixed(1)} đơn/ngày) + vận chuyển đơn thành công `
-            + `${AE_FEES.delivered_ship_fee} AED + thu hộ COD ${((AE_FEES.cod_fee_pct || 0) * 100).toFixed(0)}% tiền đơn, `
-            + `quy ${fmt(aeRate)}đ/AED. Đơn hoàn chỉ mất phí fulfillment — P&L đang tính như đơn giao thành công.`;
+    for (const [shop, f] of Object.entries(DNT_FEES)) {
+        const avg = tbShip(shop), x = dnt[shop];
+        if (avg === null) continue;
+        const cur = (RULES.markets[SHOP2MKT[shop]] as { currency?: string } | undefined)?.currency || "AED";
+        ship_basis[shop] = `trung bình ${fmt(avg)}đ/đơn theo bảng giá ${f.partner || "D&T Fulfillment"}: `
+            + `fulfillment ${x.fulfill} ${cur} (${(x.orders / dayCount).toFixed(1)} đơn/ngày) + vận chuyển đơn thành công `
+            + `${f.delivered_ship_fee} ${cur} + thu hộ COD ${((f.cod_fee_pct || 0) * 100).toFixed(0)}% tiền đơn, `
+            + `quy ${fmt(x.rate)}đ/${cur}. Đơn hoàn chỉ mất phí fulfillment — P&L đang tính như đơn giao thành công.`;
     }
     const jp = tbShip("JP");
     if (JP_FEE_SCHEDULE && naza.can && jp !== null) {
@@ -335,7 +347,7 @@ export async function computeOrderCosts(from: string, to: string, shopFilter?: (
     }
     for (const shop of Object.keys(COST_PER_ORDER).concat(Object.keys(FEES))) {
         const f = FEES[shop] as FlatFee | undefined;
-        if (ship_basis[shop] || !f || typeof f.packing !== "number" || ["TW", "SG", "AE", "JP"].includes(shop)) continue;
+        if (ship_basis[shop] || !f || typeof f.packing !== "number" || ["TW", "SG", "JP"].includes(shop) || DNT_FEES[shop]) continue;
         const avg = tbShip(shop);
         if (avg !== null) ship_basis[shop] = `${fmt(avg)}đ/đơn = phí ${f.partner || "vận chuyển"} cố định một đơn (talpha_rules.json → shipping_fees.${shop}).`;
     }

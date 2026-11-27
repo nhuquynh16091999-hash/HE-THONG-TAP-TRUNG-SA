@@ -2,6 +2,7 @@
 // sắp nhận hàng, khối khách Đài ở cửa hàng, dòng mã gọn, @người phụ trách. Hàm thuần.
 const { B, M } = require("./zalo_text");
 const { fmt, truncate, failReason, orderLabel } = require("./shipment_common");
+const { WESHIP_MARKETS } = require("./rules");
 const {
     pickupCode, daysWaiting, twMessageLines, HOME_CARRIERS, homeDeliveryMessage, bilingualLines, upcomingDeliveryMessage,
 } = require("./shipment_customer_messages");
@@ -24,8 +25,8 @@ function callBlock(a, i, currency, homeDelivery, marketId = "") {
     const customer = [s.customer, s.phone, homeDelivery ? s.city : ""].filter(Boolean).join(" · ");
     if (customer) lines.push(`👤 ${customer}`);
     if (!homeDelivery && s.store_name) lines.push(`🏪 ${s.store_name}${pickupCode(s) ? ` · mã lấy hàng ${pickupCode(s)}` : ""}`);
-    // UAE, Việt Nam không có bảng đối tác — ghi chú là của đơn POS (thường là địa chỉ, hẹn ngày giao).
-    if (s.note) lines.push(`📝 ${marketId === "AE" || marketId === "VN" ? "Ghi chú đơn" : "Đối tác ghi"}: "${truncate(s.note, 80)}"`);
+    // UAE, UAE LDP, Việt Nam không có bảng đối tác — ghi chú là của đơn POS (thường là địa chỉ, hẹn ngày giao).
+    if (s.note) lines.push(`📝 ${WESHIP_MARKETS.has(marketId) || marketId === "VN" ? "Ghi chú đơn" : "Đối tác ghi"}: "${truncate(s.note, 80)}"`);
     if (homeDelivery) {
         lines.push(...bilingualLines((lang) => homeDeliveryMessage(s, marketId, { nhacLai: !!a.nhac, lan: Number(s.fail_count) || null }, lang)));
     } else {

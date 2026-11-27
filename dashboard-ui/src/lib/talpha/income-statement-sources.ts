@@ -10,7 +10,7 @@
 //   • Singapore, Nhật (SG, JP): bảng đối tác (bảng partner_orders) + 17TRACK; phí từng kiện
 //     ở sao kê NAZA nước đó (phi_dong, thu_ho); thiếu thì ước theo trung bình kiện đã có sao
 //     kê, chưa có kiện nào thì theo bảng giá shipping_fees.
-//   • UAE (AE): đơn POS (không có bảng đối tác) + trạng thái WeShip; POS đã ghi giao/hoàn thì
+//   • UAE (AE) và UAE LDP (AEL — shop landing page, cùng kho D&T, 27/11/2026): đơn POS (không có bảng đối tác) + trạng thái WeShip; POS đã ghi giao/hoàn thì
 //     tin POS khi WeShip chưa kết thúc. Phí theo bảng giá D&T (chưa có sao kê nào).
 //   • Việt Nam (VN, 11/11/2026): đơn POS shop "VIỆT NAM" — POS nối thẳng J&T nên trạng thái POS là
 //     trạng thái thật của hãng. Phí J&T cố định một đơn (shipping_fees.VN), giá vốn cố định một đơn
@@ -245,14 +245,18 @@ async function partnerParcels(code: "SG" | "JP", asOf: string): Promise<MarketSo
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// UAE — đơn POS + WeShip, bảng giá D&T Fulfillment
+// UAE, UAE LDP — đơn POS + WeShip, bảng giá D&T Fulfillment
+// (mọi nước khai tracking.markets.<mã>.provider "weship": AE, và AEL mượn AE từ 27/11/2026)
 // ─────────────────────────────────────────────────────────────────────────
 const POS_TO_STANDARD_STATUS: Record<string, string> = {
     GIAO_THANH_CONG: "Delivered", DON_HOAN: "Returned", HUY: "Cancelled", DANG_GIAO: "InTransit",
 };
 
-async function aeParcels(from: string, to: string, asOf: string): Promise<MarketSource> {
-    const mk = trackMarket("AE");
+async function weshipParcels(code: string, from: string, to: string, asOf: string): Promise<MarketSource> {
+    const mk = trackMarket(code);
+    const marketKey = SHOP2MKT[code] || code;
+    const market = (RULES.markets as Record<string, { display?: string; currency?: string; product_costs_same_as?: string }>)[marketKey] || {};
+    const cur = market.currency || "AED";
     const windowStart = new Date(Date.parse(`${asOf}T00:00:00Z`) - (DELIVERY_RATE_CFG.window_days + 30) * 86_400_000).toISOString().slice(0, 10);
     const startDate = from < windowStart ? from : windowStart;
     const [rows, store, orderCosts] = await Promise.all([
@@ -263,15 +267,15 @@ async function aeParcels(from: string, to: string, asOf: string): Promise<Market
              LEFT JOIN sale_order o ON v.shop_id = o.shop_id AND v.order_id = o.id
              WHERE v.market = @m AND v.status_category NOT IN ('DON_THO')
                AND v.order_date BETWEEN @tu::date AND @den::date`,
-            { m: mk.pos_market || "AE", tu: startDate, den: to },
+            { m: mk.pos_market || code, tu: startDate, den: to },
         ),
         readStoreFresh<{ statuses: Record<string, { status?: string | null; sub_status?: string | null; raw_status?: string | null; source?: string }> }>(
             mk.store, { statuses: {} }),
-        computeOrderCosts(from, to, (shop) => shop === "AE"),
+        computeOrderCosts(from, to, (shop) => shop === code),
     ]);
-    const gv = new Map(orderCosts.don.map((d) => [d.key.replace(/^AE-/, ""), d]));
-    const f = FEES.AE || {};
-    const rAe = rate("AE");
+    const gv = new Map(orderCosts.don.map((d) => [d.key.slice(code.length + 1), d]));   // khoá đơn = "<mã shop>-<id>"
+    const f = FEES[code] || {};
+    const rAe = rate(code);
     // Phí fulfillment theo bậc số đơn TRUNG BÌNH/NGÀY của kỳ đang xem (đơn hoàn cũng mất).
     const periodDays = Math.max(1, daysBetween(from, to) + 1);
     const periodOrders = (rows as any[]).filter((r) => r.order_date >= from && r.order_date <= to && r.status_category !== "HUY").length;
@@ -290,7 +294,7 @@ async function aeParcels(from: string, to: string, asOf: string): Promise<Market
         const cod = Number(r.cod) || 0;
         const d = gv.get(String(r.order_id));
         return {
-            nuoc: "AE", ma: String(r.order_id), ngay: String(r.order_date || ""), ngay_gui: null, nhom: group,
+            nuoc: code, ma: String(r.order_id), ngay: String(r.order_date || ""), ngay_gui: null, nhom: group,
             trang_thai: (ws && w?.raw_status) || r.status_name || r.status_category || "",
             cod_vnd: cod * rAe, cod_that_vnd: null,
             gia_von_vnd: d ? (d.du ? d.cogs : null) : null,
@@ -298,18 +302,18 @@ async function aeParcels(from: string, to: string, asOf: string): Promise<Market
             phi_giao_vnd: (Number(f.delivered_ship_fee || 0) + Number(f.cod_fee_pct || 0) * cod) * rAe,
             phi_hoan_vnd: Number(f.return_ship_fee || 0) * rAe,
             phi_that: false,
-            hang_ve_kho: RESTOCKABLE_MARKETS.has("AE"),
+            hang_ve_kho: RESTOCKABLE_MARKETS.has(code),
         };
     });
     return {
         kien: parcels,
-        nguon: "Đơn POS UAE + trạng thái WeShip",
+        nguon: `Đơn POS ${market.display || marketKey} + trạng thái WeShip`,
         co_so: [
-            `Phí 3PL: bảng giá D&T Fulfillment (chưa có sao kê) — fulfillment ${fulfill} AED/đơn (${(periodOrders / periodDays).toFixed(1)} đơn/ngày, đơn hoàn cũng mất) `
-            + `+ vận chuyển đơn thành công ${f.delivered_ship_fee} AED + thu hộ ${(Number(f.cod_fee_pct || 0) * 100).toFixed(0)}% tiền đơn; đơn hoàn miễn phí vận chuyển.`,
-            "Hàng hoàn về kho D&T bán tiếp được → đơn hoàn không mất giá vốn. Chưa trừ phí lưu kho "
-            + `${f.storage_fee_aed_per_cbm_month ?? 75} AED/CBM/tháng (D&T thu khi hàng xuất mỗi ngày dưới 10% tồn kho) — chưa có số CBM hàng tồn.`,
-            "Giá vốn: mã vạch hàng trên POS (đổi tên vẫn ra đúng món), không có thì tên hàng × markets.UAE.product_costs_vnd (tiền hàng + hộp).",
+            `Phí 3PL: bảng giá ${f.partner || "D&T Fulfillment"} (chưa có sao kê) — fulfillment ${fulfill} ${cur}/đơn (${(periodOrders / periodDays).toFixed(1)} đơn/ngày, đơn hoàn cũng mất) `
+            + `+ vận chuyển đơn thành công ${f.delivered_ship_fee} ${cur} + thu hộ ${(Number(f.cod_fee_pct || 0) * 100).toFixed(0)}% tiền đơn; đơn hoàn miễn phí vận chuyển.`,
+            (RESTOCKABLE_MARKETS.has(code) ? "Hàng hoàn về kho D&T bán tiếp được → đơn hoàn không mất giá vốn. " : "")
+            + `Chưa trừ phí lưu kho ${f.storage_fee_aed_per_cbm_month ?? 75} AED/CBM/tháng (D&T thu khi hàng xuất mỗi ngày dưới 10% tồn kho) — chưa có số CBM hàng tồn.`,
+            `Giá vốn: mã vạch hàng trên POS (đổi tên vẫn ra đúng món), không có thì tên hàng × markets.${market.product_costs_same_as || marketKey}.product_costs_vnd (tiền hàng + hộp).`,
         ],
     };
 }
@@ -369,11 +373,18 @@ async function vnParcels(from: string, to: string, asOf: string): Promise<Market
     };
 }
 
+/** Nước đọc đơn thẳng từ POS + tra trạng thái ở WeShip (UAE "AE", UAE LDP "AEL") — theo tracking.markets,
+ *  không gõ cứng mã. Kiện của các nước này CHÍNH LÀ đơn POS: không có độ trễ lên bảng 3PL. */
+export function isPosWeshipMarket(code: string): boolean {
+    const tm = trackMarket(code);
+    return tm.code === String(code || "").toUpperCase() && tm.provider === "weship";
+}
+
 /** Mọi kiện của một nước (cả kiện cũ ngoài kỳ — để đo tỉ lệ giao). */
 export function loadMarketParcels(code: string, from: string, to: string, asOf: string): Promise<MarketSource> {
     if (code === "TW") return twParcels(asOf);
     if (code === "SG" || code === "JP") return partnerParcels(code, asOf);
-    if (code === "AE") return aeParcels(from, to, asOf);
+    if (isPosWeshipMarket(code)) return weshipParcels(code, from, to, asOf);
     if (code === "VN") return vnParcels(from, to, asOf);
     return Promise.reject(new Error(`chưa có nguồn kiện cho ${code}`));
 }

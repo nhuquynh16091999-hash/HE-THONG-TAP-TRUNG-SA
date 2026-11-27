@@ -41,6 +41,19 @@ const MARKETS = Object.fromEntries(Object.entries(withoutNotes(RULES.markets))
         return [code, { ma: code, key, ten: v.display || key, flag: v.flag || "", sapChay: v.status === "upcoming", daTat: v.status === "disabled" }];
     }));
 
+// Nước giao qua WeShip — đơn đọc thẳng từ POS, không có bảng đối tác: UAE ("AE") và UAE LDP ("AEL",
+// 27/11/2026 — shop landing page cùng kho D&T, tracking.markets.AEL mượn AE bằng same_as). Lấy theo
+// tracking.markets.<mã>.provider, ≡ resolveSameAs bên dashboard (lib/talpha/market-config.ts) — chỗ nào
+// trong bot cần biết "nước kiểu UAE" thì hỏi tập này, không gõ cứng "AE".
+const TRACKING_MARKETS = withoutNotes((RULES.tracking || {}).markets);
+const trackingConfig = (code) => {
+    const m = TRACKING_MARKETS[code];
+    if (!m || typeof m !== "object") return null;
+    const base = typeof m.same_as === "string" && m.same_as !== code ? TRACKING_MARKETS[m.same_as] : null;
+    return base && typeof base === "object" ? { ...base, ...m } : m;
+};
+const WESHIP_MARKETS = new Set(Object.keys(MARKETS).filter((code) => (trackingConfig(code) || {}).provider === "weship"));
+
 const CAMP_TOKENS = withoutNotes(RULES.camp_marketer_tokens);
 const CAMP_MARKETS = Object.fromEntries((RULES.camp_market_tokens || []).map((t) => [t, RULES.market_aliases[t]]));
 // Mã nước CHỈ nhận ở ô ĐẦU (11/11/2026, Việt Nam): "VN" còn là tệp khách người Việt ở Đài. ≡ isMarketToken bên rules.ts
@@ -201,7 +214,7 @@ function creditedCampaignOwner(cn) {
 }
 
 module.exports = {
-    MARKETS, marketFromGroupName, pickGroupsByName, normalizePageName, pageOfCampaign, creditedMarketer, creditedCampaignOwner,
+    MARKETS, WESHIP_MARKETS, marketFromGroupName, pickGroupsByName, normalizePageName, pageOfCampaign, creditedMarketer, creditedCampaignOwner,
     RULES, MARKETERS, DISPLAY, MARKETER_ORDER, UNASSIGN, PRIMARY_MARKET, MARKET_TABS, MARKET_FLAGS,
     campaignOwner, normCampMarketer, campaignMarket, isTestCampaign, shortCampaignName,
 };

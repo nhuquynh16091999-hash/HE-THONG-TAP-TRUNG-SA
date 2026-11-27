@@ -169,12 +169,16 @@ def campaign_from_utm(utm_campaign, utm_content, utm_term, campaign_ids: dict, a
     """Đơn từ LANDING (Webcake — Việt Nam, 12/11/2026): POS không có page/ad_id, chỉ có UTM. Sỹ Anh chốt
     "đơn Việt Nam gán theo tên camp": utm_campaign là TÊN camp ("VN/THÁI/…") hoặc ID camp; utm_content /
     utm_term là ID quảng cáo / nhóm QC. ID tra qua fb_ads_data (TK token không thấy thì không ra tên →
-    trả None, đơn vẫn "(không gán)", không đoán)."""
+    trả None, đơn vẫn "(không gán)", không đoán).
+    ID TRƯỚC, TÊN SAU (27/11/2026, mở UAE LDP): tên camp ghi ở UTM là tên LÚC KHÁCH BẤM. Camp đổi tên sau đó
+    (7 camp landing UAE chạy 24–27/11 tên "UAE/THÁI/…", đổi ô đầu sang "UAELDP") thì tên cũ trỏ sang nước
+    khác với shop → đơn rơi "(không gán)". ID không đổi theo tên: tra ID ra tên HIỆN TẠI trong fb_ads_data;
+    không ID nào tra được mới tin tên ghi ở UTM."""
     c=(utm_campaign or "").strip()
-    if "/" in c and campaign_market(c)[1]=="o_dau": return c
     for x in (c, utm_content, utm_term):
         x=(x or "").strip()
         if x and (campaign_ids.get(x) or ad2camp.get(x)): return campaign_ids.get(x) or ad2camp.get(x)
+    if "/" in c and campaign_market(c)[1]=="o_dau": return c
     return None
 
 

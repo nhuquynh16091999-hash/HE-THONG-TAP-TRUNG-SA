@@ -2,6 +2,7 @@
 // cửa hàng tiện lợi; Singapore (J&T), Nhật (Japan Post), UAE (WeShip) giao tận nhà; câu báo trước
 // khi giao. Tiếng Anh gửi khách + bản dịch tiếng Việt cho anh em. Hàm thuần.
 const { addDays, toVnDate, failReason } = require("./shipment_common");
+const { WESHIP_MARKETS } = require("./rules");
 
 // ─── Tin nhắn soạn sẵn gửi khách ─────────────────────────────────────────────
 // Cùng câu chữ với nút "Chép tin" trên dashboard (tracking-tab.tsx → soanTin): khách Đài
@@ -267,7 +268,8 @@ function vnUpcomingMessage(s, stage) {
     const when = stage === "HomNay" ? `hôm nay shipper J&T sẽ giao đơn hàng (mã ${trackingCode}) tới anh/chị` : `đơn hàng (mã ${trackingCode}) đang được shipper J&T đi giao`;
     return `Dạ em chào ${name}, ${when}. Anh/chị để ý điện thoại để nhận hàng giúp em nhé. Em cảm ơn ạ!`;
 }
-const homeDeliveryMessage = (s, marketId, waitInfo, lang) => (marketId === "AE" ? aeCustomerMessage(s, waitInfo, lang)
+// Nước giao qua WeShip (UAE "AE", UAE LDP "AEL") dùng chung bộ câu theo lý do của UAE.
+const homeDeliveryMessage = (s, marketId, waitInfo, lang) => (WESHIP_MARKETS.has(marketId) ? aeCustomerMessage(s, waitInfo, lang)
     : marketId === "JP" ? jpCustomerMessage(s, waitInfo, lang) : marketId === "VN" ? vnCustomerMessage(s, waitInfo, lang)
         : sgCustomerMessage(s, waitInfo, lang));
 /** Hai dòng: câu tiếng Anh gửi khách + bản dịch tiếng Việt cho anh em. Việt Nam: câu gửi khách

@@ -18,16 +18,17 @@ const thai = A.accessForUser({ id: "2", name: "Thái", role: "leader", teams: ["
 const thuong = A.accessForUser({ id: "3", name: "Thương", role: "sale", teams: ["*"] });
 const sanh = A.accessForUser({ id: "4", name: "Sỹ Anh", role: "director", teams: [] });
 const q = (s) => new URLSearchParams(s);
-const track = (m) => (["SG", "AE"].includes(String(m || "").toUpperCase()) ? String(m).toUpperCase() : "TW");
+const track = (m) => (["SG", "AE", "AEL"].includes(String(m || "").toUpperCase()) ? String(m).toUpperCase() : "TW");
 
 console.log("── Luật khai ở talpha_rules.json ──");
 t("ba team: Đông Á = Đài + Nhật (gộp 10/10/2026); khoá nhat_ban giữ cho tài khoản cũ", () => {
     assert.deepStrictEqual(A.TEAMS.trung_dong.markets, ["UAE"]);
-    assert.deepStrictEqual(A.TEAMS.dong_nam_a.markets, ["Singapore"]);
+    // 27/11/2026: UAE LDP (landing page, Thái chạy) nằm ở team của Thái — UAE chat-sale vẫn ở Trung Đông.
+    assert.deepStrictEqual(A.TEAMS.dong_nam_a.markets, ["Singapore", "UAELDP"]);
     assert.deepStrictEqual(A.TEAMS.dong_a.markets, ["Taiwan", "Japan"]);
     assert.deepStrictEqual(A.TEAMS.nhat_ban.markets, ["Japan"]);
     assert.deepStrictEqual(A.TEAMS.viet_nam.markets, ["Vietnam"]);
-    assert.deepStrictEqual([...A.ALL_MARKET_KEYS].sort(), ["Japan", "Singapore", "Taiwan", "UAE", "Vietnam"]);
+    assert.deepStrictEqual([...A.ALL_MARKET_KEYS].sort(), ["Japan", "Singapore", "Taiwan", "UAE", "UAELDP", "Vietnam"]);
 });
 t("SQL gán nước theo tên camp: VN chỉ nhận ở ô đầu (≡ campaignMarket)", () => {
     const sql = A.sqlCampaignMarketKey("c");
@@ -43,6 +44,9 @@ console.log("── Ai thấy nước nào ──");
 t("Lộc chỉ thấy UAE", () => {
     assert.deepStrictEqual(loc.codes, ["AE"]);
     assert.ok(A.canMarket(loc, "AE") && A.canMarket(loc, "UAE"));
+    // UAE LDP là thị trường khác, team khác — Lộc không thấy đơn / khách của shop landing.
+    assert.ok(!A.canMarket(loc, "AEL") && !A.canMarket(loc, "UAELDP"));
+    assert.ok(!A.checkApi(loc, "/api/talpha/order-ledger/market", q("market=AEL")).ok);
     assert.ok(!A.canMarket(loc, "TW") && !A.canMarket(loc, "SG") && !A.canMarket(loc, "Singapore"));
     assert.strictEqual(loc.full, false);
 });
@@ -54,12 +58,15 @@ t("tab Tin nhắn (hộp thư Pancake): chỉ leader + giám đốc — marketer
     assert.ok(!A.checkApi(thuong, "/api/talpha/messages", new URLSearchParams("")).ok);
     assert.ok(!A.checkApi(marketer, "/api/talpha/messages", new URLSearchParams("")).ok);
 });
-t("Thái chỉ thấy Singapore", () => {
-    assert.deepStrictEqual(thai.codes, ["SG"]);
+t("Thái thấy Singapore + UAE LDP (27/11/2026), không thấy UAE chat-sale", () => {
+    assert.deepStrictEqual(thai.codes, ["SG", "AEL"]);
+    assert.ok(A.canMarket(thai, "AEL") && A.canMarket(thai, "UAELDP"));
+    assert.ok(A.checkApi(thai, "/api/talpha/order-ledger/market", q("market=AEL")).ok);
+    assert.ok(A.checkApi(thai, "/api/talpha/tracking", q("market=AEL"), track).ok);
     assert.ok(!A.canMarket(thai, "AE") && !A.canMarket(thai, "TW"));
 });
 t("Thương (sale, mọi team) thấy mọi nước (cả Nhật từ 08/10/2026) nhưng không phải giám đốc", () => {
-    assert.deepStrictEqual([...thuong.codes].sort(), ["AE", "JP", "SG", "TW", "VN"]);
+    assert.deepStrictEqual([...thuong.codes].sort(), ["AE", "AEL", "JP", "SG", "TW", "VN"]);
     assert.strictEqual(thuong.full, false);
     assert.ok(A.seesAllMarkets(thuong));
 });
@@ -203,7 +210,9 @@ t("sale_order, order_items lọc theo shop; chi tiêu Meta lọc theo nước �
     const r = sc("SELECT o.id FROM sale_order o JOIN order_items i ON i.order_id = o.id");
     assert.ok(r.ok && r.sql.includes("UPPER(shop_label) IN ('AE')") && r.sql.includes("shop_id IN (SELECT DISTINCT shop_id FROM sale_order"), r.sql);
     const m = sc("SELECT SUM(spend) FROM vw_ad_windows WHERE NOT is_test_campaign", thai);
-    assert.ok(m.ok && m.sql.includes("IN ('Singapore')") && m.sql.includes("string_to_array(COALESCE(campaign_name, ''), '/')"), m.sql);
+    // Thái: Singapore + UAE LDP (27/11/2026) — camp 'UAELDP/…' vào, camp 'UAE/…' (UAE chat-sale của Lộc) không.
+    assert.ok(m.ok && m.sql.includes("IN ('Singapore', 'UAELDP')") && m.sql.includes("string_to_array(COALESCE(campaign_name, ''), '/')"), m.sql);
+    assert.ok(m.sql.includes("WHEN 'UAELDP' THEN 'UAELDP'") && m.sql.includes("WHEN 'UAE' THEN 'UAE'"), m.sql);
 });
 t("bảng gộp mọi nước (vw_attribution_quality), bảng thô và bảng khác → từ chối", () => {
     assert.ok(!sc("SELECT * FROM vw_attribution_quality").ok);

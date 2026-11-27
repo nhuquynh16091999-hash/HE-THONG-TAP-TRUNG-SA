@@ -176,6 +176,28 @@
       "_divisor_note": "ĐO 11/11/2026 trên đơn thật: cod 99000 = 99.000đ (combo 8 gói vạn thọ 99k) → POS lưu nguyên đồng, chia 1. Tỷ giá 1 vì đã là VND.",
       "_orders_from_note": "Sỹ Anh chốt 11/11/2026 tính từ 01/11/2026. Đơn POS cũ nhất còn trên shop tạo 02/11.",
       "_cost_note": "Giá vốn 1.000đ/đơn (cogs_per_order_vnd) + phí J&T 16.000đ/đơn (shipping_fees.VN — 13/11/2026 đổi từ 13.000đ theo cước thật J&T) — Sỹ Anh chốt 12/11/2026. POS ghi phí J&T = 0 nên không đọc từ POS."
+    },
+    "UAELDP": {
+      "shop_label": "AEL",
+      "owner": "Thai",
+      "shop_id": "101122738",
+      "currency": "AED",
+      "currency_symbol": "AED",
+      "rate_vnd": 7000,
+      "pos_money_divisor": 100,
+      "pos_money_divisor_confirmed": true,
+      "product_code_in_name": false,
+      "product_costs_same_as": "UAE",
+      "_product_costs_note": "Shop LDP bán CÙNG hàng trong CÙNG kho D&T với shop UAE — đo 27/11/2026 trên 46 đơn: 'Jewelry - 02' mã vạch 1-1, 'Jewelry - 03' mã vạch 4-1, 'Health Product - 03' mã vạch 9-1, trùng tên + mã vạch của markets.UAE.product_costs_vnd. Nên KHÔNG chép bảng giá vốn sang đây: product_costs_same_as trỏ sang UAE (dashboard nối lúc nạp luật — lib/talpha/market-config.ts → resolveSameAs). Sửa giá ở UAE là LDP đổi theo. Món nào chỉ shop LDP có thì khai product_costs_vnd riêng ở đây (thắng bảng mượn).",
+      "display": "UAE LDP",
+      "flag": "🇦🇪",
+      "phone": { "cc": "971", "national_len": 9, "trunk": "0", "whatsapp": true },
+      "status": "active",
+      "orders_from": "2026-11-24",
+      "_note": "Mở 27/11/2026 (Sỹ Anh gửi key, yêu cầu tách thành thị trường riêng). Shop POS 'D&T314 x ANTALO-LDP - UAE FULFILLMENT' (101122738, AED) — UAE bán qua LANDING PAGE (Webcake, antalo.io.vn: cross-necklace · prayer-ring · gold-zircon-cross-necklace · heart-gold-set), KHÁC shop UAE chat-sale 101090498 của Lộc. Cùng kho + cùng 3PL D&T Fulfillment (kho 'ANTALO - LDP', hãng giao POS ghi 'UAE EXP' = WeShip, mã AWB dạng VS1081071) nên phí ship, tra vận đơn, giá vốn MƯỢN của UAE (shipping_fees.AEL · tracking.markets.AEL · product_costs_same_as). Đơn không có page / ad_id — nguồn 'Webcake', gán marketer theo tag POS rồi UTM (utm_term = ID nhóm quảng cáo, utm_campaign = tên camp). Người chạy: Thái (camp '…/THÁI/…', tag POS 'Thái Ngô Xuân') → owner Thai, nước nằm ở team Đông Nam Á của Thái. Tỷ giá 7.000đ/AED như UAE. Key ở TALPHA_POSCAKE_AEL_KEY (nhập ở /admin → Thị trường hoặc Khoá kết nối).",
+      "_divisor_note": "ĐO 27/11/2026 trên 46 đơn thật: cod = 9900 (20 đơn) · 10900 (18) · 14900 · 19900 · 24900 → 99–249 AED/đơn (≈0,7–1,7 triệu đồng), đúng giá bán trên landing và cùng kiểu shop UAE 101090498 (chia 100, đo 25/09). Chia 1 thì một dây chuyền thành 9.900 AED ≈ 69 triệu đồng — vô lý. POS để total_price = 0, chỉ cod mang tiền.",
+      "_orders_from_note": "Đơn đầu tiên của shop tạo 11:22 ngày 24/11/2026 (giờ VN) — mốc là ngày đó, không có đơn nào trước bị bỏ.",
+      "_camp_note": "Camp LDP phải ghi Ô ĐẦU là UAELDP (nhận thêm LDPUAE, AELDP) — vd 'UAELDP/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11'. Camp còn ghi 'UAE/…' thì tiền ads tính về thị trường UAE (chat-sale, Lộc cầm) chứ KHÔNG về đây: 7 camp chạy 24–27/11/2026 đang tên 'UAE/THÁI/…', đổi tên trong Trình quản lý quảng cáo là vòng kéo lại tháng tự chuyển chi tiêu cả tháng sang UAE LDP."
     }
   },
   "market_aliases": {
@@ -201,7 +223,11 @@
     "VIETNAM": "Vietnam",
     "VIỆT NAM": "Vietnam",
     "VIET NAM": "Vietnam",
-    "VIỆTNAM": "Vietnam"
+    "VIỆTNAM": "Vietnam",
+    "_UAELDP_note": "UAE bán qua landing page (27/11/2026) là thị trường RIÊNG, mã ô đầu UAELDP. Chỉ chữ + số, không khoảng trắng / gạch nối: trang /admin → Thị trường tách mã bằng dấu cách nên mã có khoảng trắng là sửa nước trên trang bị lỗi. 'UAE' trần vẫn là thị trường UAE chat-sale.",
+    "UAELDP": "UAELDP",
+    "LDPUAE": "UAELDP",
+    "AELDP": "UAELDP"
   },
   "camp_market_tokens": [
     "TW",
@@ -224,7 +250,10 @@
     "VN",
     "VIETNAM",
     "VIỆT NAM",
-    "VIET NAM"
+    "VIET NAM",
+    "UAELDP",
+    "LDPUAE",
+    "AELDP"
   ],
   "_camp_market_tokens_first_segment_note": "Mã nước trong camp_market_tokens_first_segment CHỈ nhận ở Ô ĐẦU tên campaign (11/11/2026, mở Việt Nam): 'VN' / 'VIETNAM' cũng là TỆP KHÁCH (người Việt ở Đài — audiences.VN), nên camp kiểu cũ 'THUONG/VN/…' KHÔNG được tính về Việt Nam. Chỉ 'VN/THAI/…' (ô đầu) mới là thị trường Việt Nam.",
   "camp_market_tokens_first_segment": [
@@ -336,7 +365,8 @@
     "teams": {
       "_members_note": "members = marketer của team (khoá trong `marketers`). Sỹ Anh chốt 10/10/2026: số một người chạy LẤN sang nước của team khác (camp cũ chưa đổi tên) tính cho NGƯỜI CẦM nước đó (markets.<nước>.owner) — Đài → Sỹ Anh (từ 03/11/2026; trước là Thương), Singapore → Thái, UAE → Lộc, Nhật → Sỹ Anh. Người không có trong members nào thì giữ nguyên số.",
       "trung_dong": { "name": "Trung Đông", "markets": ["UAE"], "leader": "Lộc", "members": ["Loc"] },
-      "dong_nam_a": { "name": "Đông Nam Á", "markets": ["Singapore"], "leader": "Thái", "members": ["Thai"] },
+      "dong_nam_a": { "name": "Đông Nam Á", "markets": ["Singapore", "UAELDP"], "leader": "Thái", "members": ["Thai"],
+        "_note": "27/11/2026: thêm UAELDP (UAE bán qua landing page) — Thái là người chạy (camp '…/THÁI/…', tag POS 'Thái Ngô Xuân') nên đặt ở team của Thái để Thái thấy ngay, không sửa tài khoản. UAE chat-sale vẫn ở Trung Đông của Lộc. Muốn chuyển team: /admin → Thị trường → UAE LDP → Team." },
       "dong_a": { "name": "Đông Á", "markets": ["Taiwan", "Japan"], "leader": "Sỹ Anh (tạm thời)", "members": ["SAnh", "Quynh", "Thuong", "Thang"] },
       "viet_nam": { "name": "Việt Nam", "markets": ["Vietnam"], "leader": "(chưa chỉ định)", "members": [],
         "_note": "Sỹ Anh chốt 11/11/2026: team riêng cho thị trường Việt Nam (hạt giống), leader chỉ định sau. members trống: người team khác chạy camp VN/… giữ nguyên số của họ (chưa có người cầm nước)." },
@@ -561,7 +591,7 @@
     "delivery_rate": { "window_days": 90, "exclude_recent_days": 21, "min_sample": 20 },
     "await_3pl_days": 3,
     "returns": {
-      "restock_markets": ["AE"],
+      "restock_markets": ["AE", "AEL"],
       "storage_days": 30,
       "back_to_stock_days": 14
     },
@@ -711,7 +741,11 @@
       "cod_flat": 0,
       "_note": "Phí J&T 16.000đ/đơn đã gửi đi — giao hay hoàn đều tính một lần (chưa có phí hoàn riêng). Sỹ Anh chốt 13/11/2026 theo cước THẬT trên các kỳ đối soát J&T VIP (182 đơn có cước, đơn nào cũng 16.000đ); trước đó 12/11 tạm tính 13.000đ. POS ghi phí J&T = 0 nên không đọc từ POS."
     },
-    "_todo_other_markets": "Đài Loan (TW), Singapore (SG), UAE (AE), Nhật Bản (JP), Việt Nam (VN) đã khai."
+    "AEL": {
+      "same_as": "AE",
+      "_note": "UAE LDP (27/11/2026) dùng CHUNG kho + bảng giá D&T Fulfillment với UAE → same_as: dashboard chép nguyên khối AE vào đây lúc nạp luật (lib/talpha/market-config.ts → resolveSameAs), sửa giá ở AE là AEL đổi theo. Ô nào khai thêm ở đây thì thắng ô cùng tên của AE. Bậc phí fulfillment tính theo số đơn/ngày của RIÊNG shop LDP — D&T tính gộp hai shop thì cả hai vẫn ở bậc đầu (dưới 150 đơn/ngày) nên chưa lệch."
+    },
+    "_todo_other_markets": "Đài Loan (TW), Singapore (SG), UAE (AE), UAE LDP (AEL — mượn AE), Nhật Bản (JP), Việt Nam (VN) đã khai."
   },
   "cod_settlement": {
     "jt_vn": {
@@ -1185,6 +1219,13 @@
         },
         "_status_note": "Cột 'Trạng Thái' của bảng 'BS UP DATA JAPAN' — cùng bộ chữ với bảng Singapore (cùng đối tác lên đơn). Đã gặp 13/10/2026: Đã lên đơn, Chưa lên đơn. Chữ lạ hiện nguyên văn ở màn Theo dõi vận đơn để khai thêm."
       },
+      "AEL": {
+        "same_as": "AE",
+        "label": "UAE LDP",
+        "store": "tracking_ael",
+        "pos_market": "AEL",
+        "_note": "UAE LDP (27/11/2026): shop POS 101122738 cùng kho D&T, cùng hãng giao WeShip (POS ghi 'UAE EXP', mã AWB VS…) với UAE → same_as mượn nguyên cấu hình AE (đơn đọc từ POS, tra trang WeShip, luật chữ trạng thái, 4 ngày là kẹt); chỉ khác sổ riêng tracking_ael và shop AEL. Thêm luật trạng thái WeShip thì thêm ở AE — AEL tự có."
+      },
       "VN": {
         "label": "Việt Nam",
         "store": "tracking_vn",
@@ -1406,9 +1447,10 @@
       "Singapore",
       "UAE",
       "Japan",
-      "Vietnam"
+      "Vietnam",
+      "UAELDP"
     ],
-    "_note": "campaign chứa từ 'test' đứng riêng = test sản phẩm → tách khỏi báo cáo doanh số. Cả ba nước đều MIỄN: Đài vì cả nước đang thử, Singapore và UAE vì mới mở (Sỹ Anh chốt 15/09/2026). Nhật mở 08/10/2026, Việt Nam mở 11/11/2026 — miễn theo cùng lý do."
+    "_note": "campaign chứa từ 'test' đứng riêng = test sản phẩm → tách khỏi báo cáo doanh số. Cả ba nước đều MIỄN: Đài vì cả nước đang thử, Singapore và UAE vì mới mở (Sỹ Anh chốt 15/09/2026). Nhật mở 08/10/2026, Việt Nam mở 11/11/2026, UAE LDP mở 27/11/2026 — miễn theo cùng lý do."
   },
   "targets": {
     "_note": "KPI đo trên DOANH SỐ BÁN ĐƯỢC = doanh số đơn đã chốt (trừ huỷ, nháp, đơn trống), quy VND — đúng cột doanh số của file TỔNG TEAM mà thanh KPI so vào. Sỹ Anh chốt 30/10/2026. Tháng không khai = không hiện thanh KPI, không suy từ tháng khác.",

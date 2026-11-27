@@ -42,7 +42,7 @@ Dùng vòng rà thay cho hẹn giờ vì pm2 restart lúc 08:29 là mất sạch
 
 ## 2. Nhóm Zalo
 
-Mỗi nước một nhóm `ADS + VẬN ĐƠN <nước>` (TAIWAN · SGP · UAE · JAPAN, chốt 08/10/2026). Tin ads và tin
+Mỗi nước một nhóm `ADS + VẬN ĐƠN <nước>` (TAIWAN · SGP · UAE · JAPAN, chốt 08/10/2026; VIETNAM 11/11/2026; UAE LDP 27/11/2026 — nhóm `ADS + VẬN ĐƠN UAE LDP`, khác nhóm UAE). Tin ads và tin
 vận đơn của nước đó chung một nhóm; nhóm nào chỉ thấy số nước mình.
 
 * **Tự nhận nhóm theo tên** lúc khởi động, và mỗi vòng 5' nếu còn nước thiếu nhóm. Tên nhóm được bỏ

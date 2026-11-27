@@ -80,6 +80,11 @@ def norm(s):
 # từ trong tên file → key thị trường ("SINGAPORE" → Singapore, "TW" → Taiwan…)
 MKT = {norm(tok): m for tok, m in RULES['market_aliases'].items() if not tok.startswith('_')}
 MKT.update({norm(m): m for m in ALLM})
+# Tên HIỂN THỊ nhiều chữ cũng là nước ("UAE LDP" → UAELDP, 27/11/2026): thiếu dòng này thì file
+# "UAE LDP T11" bị chữ "UAE" kéo về thị trường UAE — số UAE chat-sale ghi nhầm vào file landing page.
+MKT.update({norm(v['display']): m for m, v in RULES['markets'].items()
+            if isinstance(v, dict) and v.get('display') and norm(v['display']) not in MKT})
+MKT_MAX_WORDS = max((len(c.split()) for c in MKT), default=1)
 
 # cụm từ → key marketer. Thư mục đang đặt theo tên không dấu (ANH, LOC, QUYNH…), nên nhận
 # cả key, tên hiển thị, tên đầy đủ và TỪ CUỐI của tên hiển thị ("Sỹ Anh" → "ANH").
@@ -109,10 +114,15 @@ def find_nv(*texts):
 
 
 def find_mkt(*texts):
+    """Nước ghi trong tên file / thư mục. Cụm DÀI thắng cụm ngắn ("UAE LDP" trước "UAE"), cùng độ dài
+    thì cụm đứng TRÁI thắng — tên chỉ có mã một chữ (TAIWAN, SGP…) vẫn ra đúng như trước."""
     for t in texts:
-        for tok in norm(t).split():
-            if tok in MKT:
-                return MKT[tok]
+        words = norm(t).split()
+        for n in range(min(MKT_MAX_WORDS, len(words)), 0, -1):
+            for i in range(len(words) - n + 1):
+                phrase = ' '.join(words[i:i + n])
+                if phrase in MKT:
+                    return MKT[phrase]
     return None
 
 

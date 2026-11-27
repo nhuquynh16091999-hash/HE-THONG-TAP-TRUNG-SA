@@ -494,7 +494,24 @@ t("SG khai trong rules: sổ riêng, J&T Express (SG) 100229, SGD, đứng im 7 
     assert.strictEqual(SG.provider, "17track");
     assert.strictEqual(SG.source, "partner");
     // UAE (28/09/2026) theo dõi qua trang WeShip — test riêng ở weship.test.cjs.
-    assert.deepStrictEqual(T.TRACK_MARKETS.map((m) => m.code), ["TW", "SG", "AE", "JP", "VN"]);
+    assert.deepStrictEqual(T.TRACK_MARKETS.map((m) => m.code), ["TW", "SG", "AE", "JP", "AEL", "VN"]);
+});
+t("UAE LDP (AEL, 27/11/2026): mượn nguyên cấu hình WeShip của UAE, chỉ khác sổ + shop", () => {
+    const AE = T.trackMarket("AE"), AEL = T.trackMarket("ael");
+    assert.strictEqual(AEL.code, "AEL");
+    assert.strictEqual(AEL.label, "UAE LDP");
+    assert.strictEqual(AEL.store, "tracking_ael");
+    assert.notStrictEqual(AEL.store, AE.store);          // hai shop KHÔNG chung sổ vận đơn
+    assert.strictEqual(AEL.pos_market, "AEL");
+    assert.strictEqual(AE.pos_market, "AE");
+    assert.strictEqual(AEL.source, "pos");
+    assert.strictEqual(AEL.provider, "weship");
+    assert.deepStrictEqual(AEL.weship, AE.weship);
+    assert.strictEqual(AEL.stale_days, AE.stale_days);
+    assert.strictEqual(AEL.currency, "AED");
+    assert.ok(AEL.status_rules.length > 5);
+    assert.deepStrictEqual(AEL.status_rules.map((r) => [String(r.match), r.status, r.sub_status]),
+        AE.status_rules.map((r) => [String(r.match), r.status, r.sub_status]));
 });
 t("JP: bảng đối tác 'Japan' + 17TRACK hãng Japan Post 10021 (21/10/2026; Sagawa bị từ chối), sổ riêng, JPY", () => {
     const JP = T.trackMarket("jp");

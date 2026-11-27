@@ -21,8 +21,13 @@ const AE = R.PHONE_RULES.AE;
 const TW = { cc: "886", national_len: 9, trunk: "0" }, SG = { cc: "65", national_len: 8 };
 
 console.log("── Luật WhatsApp khai ở talpha_rules.json ──");
-t("CHỈ UAE bật WhatsApp; Đài, Singapore không có luật → không có nút", () => {
-    assert.deepStrictEqual(Object.keys(R.PHONE_RULES), ["AE"]);
+t("CHỈ UAE (và UAE LDP — cùng nước, 27/11/2026) bật WhatsApp; Đài, Singapore không có luật → không có nút", () => {
+    assert.deepStrictEqual(Object.keys(R.PHONE_RULES), ["AE", "AEL"]);
+    assert.deepStrictEqual(R.PHONE_RULES.AEL, R.PHONE_RULES.AE);
+    // Số thật trên đơn shop LDP (đo 27/11/2026): +9715…, 05…, 5… 9 số, 9715… → cùng một link.
+    for (const so of ["+971561234567", "0561234567", "561234567", "971561234567"]) {
+        assert.strictEqual(W.waLink(so, R.PHONE_RULES.AEL), "https://wa.me/971561234567", so);
+    }
     assert.deepStrictEqual(AE, { cc: "971", national_len: 9, trunk: "0" });
     assert.strictEqual(W.waLink("970150630", R.PHONE_RULES.TW), null);
     assert.strictEqual(W.waLink("83123456", R.PHONE_RULES.SG), null);

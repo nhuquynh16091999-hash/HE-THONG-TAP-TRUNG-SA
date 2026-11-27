@@ -43,7 +43,8 @@ class TestMarketFromCampaignName:
     def test_cross_market_credited_to_market_owner(self):
         # Sỹ Anh chốt 10/10/2026: camp cũ chưa đổi tên chạy lấn nước của team khác → người cầm nước đó.
         # 03/11/2026: Sỹ Anh cầm Đài từ tháng 10 (trước là Thương).
-        assert MARKET_OWNER == {"Taiwan": "SAnh", "Singapore": "Thai", "UAE": "Loc", "Japan": "SAnh"}
+        # 27/11/2026: UAE LDP (landing page) do Thái cầm.
+        assert MARKET_OWNER == {"Taiwan": "SAnh", "Singapore": "Thai", "UAE": "Loc", "Japan": "SAnh", "UAELDP": "Thai"}
         assert credited_marketer("Loc", "Taiwan") == "SAnh" and credited_marketer("Loc", "Singapore") == "Thai"
         assert credited_marketer("Thai", "Taiwan") == "SAnh" and credited_marketer("Thuong", "Singapore") == "Thai"
         # Đúng nước của team mình thì giữ nguyên — Đông Á gồm Đài + Nhật.
@@ -92,13 +93,14 @@ class TestMarketStatus:
     def test_all_markets_active(self):
         # Nhật nối shop 09/10/2026.
         # Việt Nam nối shop 11/11/2026 (hạt giống, VND).
-        assert ACTIVE_MARKETS == ["Taiwan", "Singapore", "UAE", "Japan", "Vietnam"]
+        # UAE LDP nối shop 27/11/2026 (landing page, AED).
+        assert ACTIVE_MARKETS == ["Taiwan", "Singapore", "UAE", "Japan", "Vietnam", "UAELDP"]
 
     def test_currency_symbols(self):
-        assert CURRENCY_SYMBOL == {"Taiwan": "NT$", "Singapore": "S$", "UAE": "AED", "Japan": "¥", "Vietnam": "đ"}
+        assert CURRENCY_SYMBOL == {"Taiwan": "NT$", "Singapore": "S$", "UAE": "AED", "Japan": "¥", "Vietnam": "đ", "UAELDP": "AED"}
 
     def test_all_markets_exempt_from_test_rule(self):
-        assert NO_TEST_MARKETS == {"Taiwan", "Singapore", "UAE", "Japan", "Vietnam"}
+        assert NO_TEST_MARKETS == {"Taiwan", "Singapore", "UAE", "Japan", "Vietnam", "UAELDP"}
         assert is_test("SG/LOC/PHI/TEST/Page/1509", "Singapore") is False
 
 
@@ -124,3 +126,51 @@ class TestVietnam:
         assert campaign_market("TW/THUONG/VN/TEST/Trang Sức Vàng Thái/14-09")[0] == "Taiwan"
         # Tên kiểu cũ không ghi nước: VN ở ô 2 KHÔNG được biến thành Việt Nam.
         assert campaign_market("THUONG/VN/042/Trang/1-9") == ("Taiwan", "mac_dinh")
+
+
+class TestUaeLdp:
+    """Mở UAE LDP 27/11/2026: UAE bán qua LANDING PAGE là thị trường RIÊNG (shop POS 101122738, mã AEL),
+    tách khỏi UAE chat-sale của Lộc. Mã ô đầu tên camp: UAELDP."""
+
+    def test_uaeldp_first_segment_is_its_own_market(self):
+        assert campaign_market("UAELDP/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11") == ("UAELDP", "o_dau")
+        assert campaign_market("ldpuae/THAI/x")[0] == "UAELDP" and campaign_market("AELDP/THAI/x")[0] == "UAELDP"
+
+    def test_plain_uae_stays_chat_market(self):
+        # Camp còn ghi "UAE/…" KHÔNG tự nhảy sang LDP — tên camp không nói được là landing hay chat.
+        assert campaign_market("UAE/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11") == ("UAE", "o_dau")
+        assert campaign_market("AE/LOC/x")[0] == "UAE" and campaign_market("Dubai/LOC/x")[0] == "UAE"
+
+    def test_money_and_owner(self):
+        assert RATE["UAELDP"] == 7000 and MONEY_DIV["UAELDP"] == 100
+        assert RULES["markets"]["UAELDP"]["shop_label"] == "AEL" and RULES["markets"]["UAELDP"]["shop_id"] == "101122738"
+        # Thái chạy (team Đông Nam Á có UAELDP) → giữ số; người team khác chạy camp UAELDP → về Thái.
+        assert credited_marketer("Thai", "UAELDP") == "Thai"
+        assert credited_marketer("Loc", "UAELDP") == "Thai" and credited_marketer("SAnh", "UAELDP") == "Thai"
+        # Thái chạy camp còn tên UAE/… (chưa đổi sang UAELDP) vẫn là lấn nước UAE → Lộc.
+        assert credited_marketer("Thai", "UAE") == "Loc"
+
+
+class TestOrderCampaignFromUtm:
+    """Đơn landing (Webcake) không có page / ad_id — nối camp bằng UTM. ID trước, tên sau (27/11/2026)."""
+
+    def _fn(self):
+        import pytest
+        pytest.importorskip("psycopg")
+        from report_data import campaign_from_utm
+        return campaign_from_utm
+
+    def test_id_wins_over_name_at_click_time(self):
+        # Khách bấm lúc camp còn tên "UAE/…"; camp đổi ô đầu sang UAELDP → tra ID ra tên HIỆN TẠI.
+        f = self._fn()
+        old, new = "UAE/THÁI/PHI/NHẪN UAE/Elzaria Jewelry/24-11 01", "UAELDP/THÁI/PHI/NHẪN UAE/Elzaria Jewelry/24-11 01"
+        assert f(old, "52513015195001", "52513015195201", {}, {"52513015195201": new}) == new
+        assert f(old, None, None, {"52513015194801": new}, {}) == old   # không ID nào tra được → tin tên ở UTM
+        assert f("52513015194801", None, None, {"52513015194801": new}, {}) == new   # utm_campaign là ID camp
+
+    def test_name_only_when_first_segment_is_market(self):
+        f = self._fn()
+        assert f("VN/THÁI/VN/VẠN THỌ/Hạt Giống F1/10-11", "", "", {}, {}) == "VN/THÁI/VN/VẠN THỌ/Hạt Giống F1/10-11"
+        assert f("khuyen-mai-thang-11", "", "", {}, {}) is None and f("THUONG/VN/042", "", "", {}, {}) is None
+        assert f(None, None, None, {}, {}) is None
+

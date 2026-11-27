@@ -316,6 +316,10 @@ poscake:
       api_url: "https://pos.pages.fm/api/v1"
       api_key: "${TALPHA_POSCAKE_VN_KEY}"               # ⚠️ Giá trị thật nằm trong .env.local
       shop_id: "1329125435"  # "VIỆT NAM" (VND, hạt giống) — nối 11/11/2026; POS lưu nguyên đồng (chia 1)
+    - name: "UAELDP"
+      api_url: "https://pos.pages.fm/api/v1"
+      api_key: "${TALPHA_POSCAKE_AEL_KEY}"              # ⚠️ Giá trị thật nhập ở /admin → Thị trường (hoặc .env.local)
+      shop_id: "101122738"   # "D&T314 x ANTALO-LDP - UAE FULFILLMENT" (AED) — UAE bán qua landing page, nối 27/11/2026; chia 100
 
 # ─── 5. PANCAKE CRM ───
 pancake:

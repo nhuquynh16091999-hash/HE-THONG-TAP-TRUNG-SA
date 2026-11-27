@@ -81,6 +81,54 @@ export function applyMarketOverrides<T extends RulesWithMarkets>(rules: T, overr
     return out;
 }
 
+// ─── Nước MƯỢN cấu hình của nước khác (same_as) ─────────────────────
+
+type RulesWithShared = {
+    markets?: Record<string, unknown>;
+    shipping_fees?: Record<string, unknown>;
+    tracking?: { markets?: Record<string, unknown> };
+};
+
+/**
+ * Nối các khối "mượn" của một nước sang nước nó trỏ tới (27/11/2026, mở UAE LDP: shop landing page
+ * dùng CHUNG kho + 3PL D&T + hãng giao WeShip + hàng với shop UAE, chép ba bảng sang là hai bản lệch
+ * nhau ngay lần sửa giá đầu tiên):
+ *   • shipping_fees.<mã>.same_as = "<mã gốc>"            → nguyên bảng phí của mã gốc;
+ *   • tracking.markets.<mã>.same_as = "<mã gốc>"         → nguyên cấu hình vận đơn (nguồn đơn, hãng, luật chữ);
+ *   • markets.<nước>.product_costs_same_as = "<nước gốc>" → bảng giá vốn theo tên / mã vạch.
+ * Ô khai ở khối mượn THẮNG ô cùng tên của khối gốc (sổ vận đơn riêng, shop riêng…). Chỉ MỘT tầng —
+ * khối gốc cũng trỏ đi nơi khác thì không lần theo. Trỏ tới khối không có = giữ nguyên, nơi đọc tự
+ * báo thiếu (không bịa phí). Không sửa `rules` truyền vào. Chỉ dashboard cần: Python và bot Zalo
+ * không đọc ba khối này.
+ */
+export function resolveSameAs<T extends RulesWithShared>(rules: T): T {
+    const out: RulesWithShared = { ...rules };
+    const merge = (table: Record<string, unknown> | undefined): Record<string, unknown> | undefined => {
+        if (!isPlainObject(table)) return table;
+        const merged: Record<string, unknown> = { ...table };
+        for (const [code, block] of Object.entries(table)) {
+            if (!isPlainObject(block) || typeof block.same_as !== "string") continue;
+            const base = table[block.same_as];
+            if (block.same_as !== code && isPlainObject(base)) merged[code] = { ...base, ...block };
+        }
+        return merged;
+    };
+    out.shipping_fees = merge(rules.shipping_fees);
+    if (isPlainObject(rules.tracking)) out.tracking = { ...rules.tracking, markets: merge(rules.tracking.markets) };
+    if (isPlainObject(rules.markets)) {
+        const markets: Record<string, unknown> = { ...rules.markets };
+        for (const [key, block] of Object.entries(rules.markets)) {
+            if (!isPlainObject(block) || typeof block.product_costs_same_as !== "string") continue;
+            const base = rules.markets[block.product_costs_same_as];
+            if (block.product_costs_same_as === key || !isPlainObject(base) || !isPlainObject(base.product_costs_vnd)) continue;
+            const own = isPlainObject(block.product_costs_vnd) ? block.product_costs_vnd : {};
+            markets[key] = { ...block, product_costs_vnd: { ...base.product_costs_vnd, ...own } };
+        }
+        out.markets = markets;
+    }
+    return out as T;
+}
+
 // ─── Soát khối nhập trên trang ──────────────────────────────────────
 
 export type MarketInput = {

@@ -107,4 +107,62 @@ t("nước vừa thêm trên trang (chưa khởi động lại) đã nhận camp
     assert.strictEqual(T.marketOfCampaign("TH/SAnh/001", FIXTURE.luat), null);
 });
 
+console.log("── Thị trường: nước mượn cấu hình của nước khác (same_as — UAE LDP mượn UAE, 27/11/2026) ──");
+const SHARED = {
+    markets: {
+        UAE: { shop_label: "AE", product_costs_vnd: { _note: "bảng gốc", "JEWELRY - 02": { hang: 23400, hop: 15000, barcode: "1-1" }, "JEWELRY - 03": { hang: 25500, barcode: "4-1" } } },
+        UAELDP: { shop_label: "AEL", product_costs_same_as: "UAE" },
+        Japan: { shop_label: "JP" },
+    },
+    shipping_fees: {
+        AE: { partner: "D&T Fulfillment", fulfillment_fee_tiers: [{ max_orders_per_day: 150, fee: 3 }], delivered_ship_fee: 17, cod_fee_pct: 0.02 },
+        AEL: { same_as: "AE", _note: "mượn AE" },
+        VN: { partner: "J&T", packing: 0, delivery: 16000 },
+        _todo: "chuỗi ghi chú, không phải khối",
+    },
+    tracking: {
+        provider: "17track",
+        markets: {
+            AE: { label: "UAE", store: "tracking_ae", source: "pos", pos_market: "AE", provider: "weship", stale_days: 4, status_rules: [{ match: "^delivered$", status: "Delivered" }] },
+            AEL: { same_as: "AE", label: "UAE LDP", store: "tracking_ael", pos_market: "AEL" },
+        },
+    },
+};
+t("phí ship, vận đơn, giá vốn: khối mượn nhận đủ ô của khối gốc; ô khai riêng thắng", () => {
+    const r = T.resolveSameAs(SHARED);
+    assert.strictEqual(r.shipping_fees.AEL.delivered_ship_fee, 17);
+    assert.deepStrictEqual(r.shipping_fees.AEL.fulfillment_fee_tiers, SHARED.shipping_fees.AE.fulfillment_fee_tiers);
+    assert.strictEqual(r.shipping_fees.AEL._note, "mượn AE");
+    assert.deepStrictEqual(r.shipping_fees.VN, SHARED.shipping_fees.VN);
+    assert.strictEqual(r.shipping_fees._todo, SHARED.shipping_fees._todo);
+    const ael = r.tracking.markets.AEL;
+    assert.deepStrictEqual([ael.label, ael.store, ael.pos_market], ["UAE LDP", "tracking_ael", "AEL"]);      // riêng
+    assert.deepStrictEqual([ael.source, ael.provider, ael.stale_days], ["pos", "weship", 4]);                 // mượn
+    assert.deepStrictEqual(ael.status_rules, SHARED.tracking.markets.AE.status_rules);
+    assert.strictEqual(r.tracking.provider, "17track");
+    assert.deepStrictEqual(r.markets.UAELDP.product_costs_vnd, SHARED.markets.UAE.product_costs_vnd);
+    assert.strictEqual(r.markets.UAELDP.shop_label, "AEL");
+    assert.deepStrictEqual(r.markets.Japan, SHARED.markets.Japan);
+});
+t("món chỉ shop mượn có thì khai riêng — thắng bảng mượn, không đụng bảng gốc", () => {
+    const own = JSON.parse(JSON.stringify(SHARED));
+    own.markets.UAELDP.product_costs_vnd = { "JEWELRY - 03": { hang: 99999, barcode: "4-1" }, "RING - 01": { hang: 12000 } };
+    own.shipping_fees.AEL.delivered_ship_fee = 15;
+    const r = T.resolveSameAs(own);
+    assert.strictEqual(r.markets.UAELDP.product_costs_vnd["JEWELRY - 03"].hang, 99999);
+    assert.strictEqual(r.markets.UAELDP.product_costs_vnd["RING - 01"].hang, 12000);
+    assert.strictEqual(r.markets.UAELDP.product_costs_vnd["JEWELRY - 02"].hang, 23400);
+    assert.strictEqual(r.markets.UAE.product_costs_vnd["JEWELRY - 03"].hang, 25500);
+    assert.strictEqual(r.shipping_fees.AEL.delivered_ship_fee, 15);
+    assert.strictEqual(r.shipping_fees.AE.delivered_ship_fee, 17);
+});
+t("không sửa luật truyền vào; trỏ tới khối không có / trỏ vào chính nó thì giữ nguyên, không bịa phí", () => {
+    const before = JSON.stringify(SHARED);
+    T.resolveSameAs(SHARED);
+    assert.strictEqual(JSON.stringify(SHARED), before);
+    const bad = { shipping_fees: { AEL: { same_as: "XX" }, AE: { same_as: "AE", delivered_ship_fee: 17 } }, markets: { UAELDP: { product_costs_same_as: "KhongCo" } } };
+    assert.deepStrictEqual(T.resolveSameAs(bad), bad);
+    assert.deepStrictEqual(T.resolveSameAs({}), { shipping_fees: undefined });
+});
+
 console.log(`${ok} phép thử thị trường qua.`);

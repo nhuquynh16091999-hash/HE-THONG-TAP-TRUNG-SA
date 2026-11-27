@@ -160,6 +160,23 @@ def test_month_folder_not_mistaken_for_marketer_thang():
     assert file_set["files"]["Taiwan"] == {} and unclassified
 
 
+def test_uae_ldp_file_not_mistaken_for_uae():
+    # 27/11/2026: "UAE LDP" là thị trường riêng. Chữ "UAE" trong tên file KHÔNG được kéo file landing về UAE.
+    assert rf.find_mkt("UAE LDP T11") == "UAELDP" and rf.find_mkt("UAELDP T11") == "UAELDP"
+    assert rf.find_mkt("uae-ldp t11") == "UAELDP" and rf.find_mkt("LDP UAE T11") == "UAE"   # thứ tự ngược: không đoán
+    assert rf.find_mkt("UAE T11") == "UAE" and rf.find_mkt("TAIWAN T11") == "Taiwan" and rf.find_mkt("SGP T11") == "Singapore"
+    assert rf.find_mkt("JAPAN T11") == "Japan" and rf.find_mkt("VIỆT NAM T11") == "Vietnam"
+    file_set, _, unclassified = rf.classify_files([
+        (_f(1, "UAE LDP T11"), ("Tháng 11", "TEAM ĐÔNG NAM Á", "THAI")),
+        (_f(2, "SGP T11"), ("Tháng 11", "TEAM ĐÔNG NAM Á", "THAI")),
+        (_f(3, "UAE T11"), ("Tháng 11", "TEAM TRUNG ĐÔNG", "LOC")),
+    ])
+    assert not unclassified, unclassified
+    ids = {i: _f(i, "")["id"] for i in (1, 2, 3)}
+    assert file_set["files"]["UAELDP"] == {"Thai": ids[1]} and file_set["files"]["Singapore"] == {"Thai": ids[2]}
+    assert file_set["files"]["UAE"] == {"Loc": ids[3]}
+
+
 def test_two_team_summary_files_not_auto_picked():
     file_set, _, unclassified = rf.classify_files([(_f(1, "TỔNG TEAM THÁNG 10"), ()), (_f(2, "TỔNG TEAM THÁNG 10 (bản sao)"), ())])
     assert file_set["grand"] == "id" + "1".zfill(24) and any("TRÙNG" in x[2] for x in unclassified)

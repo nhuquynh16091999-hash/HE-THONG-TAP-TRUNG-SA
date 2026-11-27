@@ -39,10 +39,26 @@ nước **bằng chính ô này** (Sỹ Anh chốt) — không có ô thứ hai 
 | Singapore | `SG` | đang bán |
 | UAE | `AE` | đang bán |
 | Nhật Bản | `JP` | đang bán — mở 08/10/2026, shop POS từ 09/10/2026 |
+| UAE LDP (UAE bán qua landing page) | `UAELDP` | đang bán — mở 27/11/2026, shop POS riêng 101122738 |
 
 Máy cũng nhận `TAIWAN`, `SINGAPORE`, `SING`, `SGP`, `UAE`, `DUBAI`, `JAPAN`, `JPN`, `NHẬT`, nhưng
 hãy dùng mã hai chữ. (Camp Nhật đầu tiên `JP/THANG/…` chạy trước khi khai mã `JP` → mấy giờ đầu
 08/10/2026 tiền ads Nhật bị tính về Đài.)
+
+**UAE có HAI thị trường (27/11/2026).** `UAE/…` (hoặc `AE/…`) là UAE **chat-sale** — shop POS của
+Lộc. Camp chạy về **landing page** (antalo.io.vn, đơn đổ vào shop POS "ANTALO-LDP") phải ghi ô đầu
+**`UAELDP`**, viết LIỀN, không dấu cách, không gạch nối:
+
+```
+UAELDP/THAI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11
+```
+
+Máy không nhìn được camp chạy về landing hay về tin nhắn — nó chỉ đọc ô đầu. Camp landing còn ghi
+`UAE/…` thì tiền ads cộng vào UAE chat-sale (và tính cho người cầm UAE), còn thị trường UAE LDP có
+đơn mà không có đồng ads nào. Viết `UAE LDP/…` hay `UAE-LDP/…` thì máy KHÔNG nhận ra nước, tính về
+Đài và liệt kê ở `KHONG GHI NUOC`. Máy nhận thêm `LDPUAE`, `AELDP`. Đổi tên camp đang chạy trong
+Trình quản lý quảng cáo là được: vòng kéo lại tháng tự chuyển chi tiêu CẢ THÁNG ĐÓ theo tên mới
+(đổi trước khi hết tháng — tháng đã qua không kéo lại).
 
 **Campaign không ghi nước** (tên cũ kiểu `Lộc/Philippine/…`) vẫn được tính về **Đài
 Loan**, và bị liệt kê trong log báo cáo mỗi giờ dưới dòng `KHONG GHI NUOC`. Bẫy thật

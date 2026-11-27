@@ -9,7 +9,7 @@ import {
     estimatePending3pl, emptyAmounts, allocateOpex, sumParcels, totalFees, computeDeliveryRate,
     type Pending3pl, type Amounts, type OpexItem, type ParcelTotals, type DeliveryRate,
 } from "@/lib/talpha/income-statement";
-import { DELIVERY_RATE_CFG, PENDING_3PL_DAYS, OPEX_CATEGORIES, loadMarketParcels } from "@/lib/talpha/income-statement-sources";
+import { DELIVERY_RATE_CFG, PENDING_3PL_DAYS, OPEX_CATEGORIES, isPosWeshipMarket, loadMarketParcels } from "@/lib/talpha/income-statement-sources";
 
 export const dynamic = "force-dynamic";
 
@@ -83,8 +83,8 @@ export async function GET(req: NextRequest) {
                 const deliveryRate = computeDeliveryRate(n.kien, asOf, DELIVERY_RATE_CFG);
                 const periodParcels = n.kien.filter((k) => k.ngay >= from && k.ngay <= to);
                 const parcelTotals = sumParcels(periodParcels, deliveryRate.r);
-                // UAE: kiện chính là đơn POS — không có độ trễ lên 3PL.
-                const awaiting3pl = m.code === "AE" ? null : estimatePending3pl(
+                // UAE, UAE LDP (đơn POS + WeShip): kiện chính là đơn POS — không có độ trễ lên 3PL.
+                const awaiting3pl = isPosWeshipMarket(m.code) ? null : estimatePending3pl(
                     sheet.market_days.filter((d) => d.code === m.code && d.date >= from && d.date <= to),
                     periodParcels, deliveryRate.r, today, PENDING_3PL_DAYS);
                 const expected = emptyAmounts(); accumulate(expected, parcelTotals.du_kien); if (awaiting3pl) accumulate(expected, awaiting3pl.khoan);

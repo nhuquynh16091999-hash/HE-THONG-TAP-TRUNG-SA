@@ -7,7 +7,7 @@
 import fs from "fs";
 import { RULES_JSON, MARKET_OVERRIDES_TEST_FILE } from "./config-path";
 import { getStartupData } from "./startup-data";
-import { applyMarketOverrides, type OverridesFile } from "./market-config";
+import { applyMarketOverrides, resolveSameAs, type OverridesFile } from "./market-config";
 import type { MarketInfo, MarketStatus, ProductCost, Rules } from "./rules-types";
 
 /** Thị trường nhập ở /admin → Thị trường: bảng market_overrides (15/11/2026 — trước đó file
@@ -38,8 +38,11 @@ function loadStartupOverrides(): OverridesFile | null {
 export const STARTUP_OVERRIDES: OverridesFile | null = loadStartupOverrides();
 
 /** Luật gốc (talpha_rules.json) ĐÃ phủ thị trường nhập trên trang — mọi thứ bên dưới sinh từ đây.
- *  Đọc một lần lúc khởi động: lưu thị trường trên trang xong thì dashboard tự khởi động lại. */
-export const RULES: Rules = applyMarketOverrides(JSON.parse(fs.readFileSync(RULES_JSON(), "utf-8")), STARTUP_OVERRIDES);
+ *  Đọc một lần lúc khởi động: lưu thị trường trên trang xong thì dashboard tự khởi động lại.
+ *  Khối "mượn" (same_as — UAE LDP mượn phí ship, vận đơn, giá vốn của UAE) được nối ngay ở đây nên mọi
+ *  nơi đọc RULES thấy khối đầy đủ, không phải tự lần theo. */
+export const RULES: Rules = resolveSameAs(
+    applyMarketOverrides(JSON.parse(fs.readFileSync(RULES_JSON(), "utf-8")), STARTUP_OVERRIDES));
 
 // ── Tỷ giá & thị trường ──
 // Nước sắp chạy có tỷ giá null → 0 ở đây: doanh thu của nó

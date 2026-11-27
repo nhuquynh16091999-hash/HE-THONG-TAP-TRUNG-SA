@@ -22,12 +22,27 @@ TKQC chạy nó phải nằm trong `/me/adaccounts` của token, nếu không l�
 Hàng Đài đi từ kho Trung Quốc qua 3PL **NAZA供应链**; khách trả tiền cho shipper; NAZA gom
 rồi chuyển về theo kỳ. Singapore: bảng giá 3PL khai ở `shipping_fees.SG` (25/09/2026, chưa ghi tên đối tác), chờ sao kê mẫu.
 
+**UAE LDP — UAE bán qua landing page (mở 27/11/2026, Sỹ Anh yêu cầu tách thành thị trường riêng).** Shop POS
+"D&T314 x ANTALO-LDP - UAE FULFILLMENT" **101122738** (AED, key `TALPHA_POSCAKE_AEL_KEY`) — khoá nước `UAELDP`,
+mã shop **`AEL`**, hiển thị "UAE LDP". Đơn đổ từ landing Webcake (antalo.io.vn), không có page / ad_id; Thái chạy
+(`owner: Thai`, nước nằm ở team Đông Nam Á của Thái — Lộc không thấy). Cùng kho + 3PL D&T + hãng giao WeShip + hàng
+(tên, mã vạch) với shop UAE chat-sale nên **mượn** của UAE bằng `same_as` chứ không chép: `shipping_fees.AEL`,
+`tracking.markets.AEL` (sổ riêng `tracking_ael`), `markets.UAELDP.product_costs_same_as` — dashboard nối lúc nạp
+luật (`lib/talpha/market-config.ts → resolveSameAs`), sửa giá / luật WeShip ở UAE là LDP đổi theo. Code không gõ
+cứng "AE" nữa: phí D&T nhận theo hình bảng giá (`order-costs.ts → DNT_FEES`), Lãi lỗ + bot Zalo nhận theo
+`tracking.markets.<mã>.provider = "weship"` (`isPosWeshipMarket`, `WESHIP_MARKETS`). Tỷ giá 7.000đ/AED, POS chia 100
+(đo 27/11: cod 9900 = 99 AED, đúng giá landing), tính đơn từ 24/11/2026. **Camp phải ghi ô đầu `UAELDP`** —
+`UAE/…` vẫn là UAE chat-sale (`docs/CAMPAIGN_NAMING.md`); 7 camp landing chạy 24–27/11 còn tên `UAE/THÁI/…`, đổi
+tên là vòng kéo lại tháng tự chuyển chi tiêu. Đơn landing gán người theo tag POS → UTM, **ID trước tên sau**
+(`report_data.campaign_from_utm`): tên camp ở UTM là tên lúc khách bấm, camp đổi tên thì tra ID ra tên hiện tại.
+Nhóm Zalo: "ADS + VẬN ĐƠN UAE LDP". File Sheet riêng: "UAE LDP T<n>" (`report_files.find_mkt` nhận cụm dài trước).
+
 **Mỗi thị trường = một team riêng, không liên quan nhau** (Sỹ Anh chốt 05/10/2026; Nhật thêm 08/10/2026):
 
 | Team | Nước | Leader |
 |:--|:--|:--|
 | Trung Đông | UAE | Lộc |
-| Đông Nam Á | Singapore | Thái |
+| Đông Nam Á | Singapore + UAE LDP (27/11/2026) | Thái |
 | Đông Á | Đài Loan + Nhật Bản (gộp 10/10/2026) | Sỹ Anh (tạm thời) |
 
 Thành viên: Trung Đông — Lộc · Đông Nam Á — Thái · Đông Á — Sỹ Anh, Quỳnh, Thương, Thắng

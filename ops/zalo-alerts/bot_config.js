@@ -5,7 +5,7 @@ const CFG = require("./config");
 const { getStore } = require("./bot_store");
 const { marketHelpMessage } = require("./commands");
 const { toMin } = require("./schedule");
-const { MARKETERS, DISPLAY, MARKETS } = require("./rules");
+const { MARKETERS, DISPLAY, MARKETS, WESHIP_MARKETS } = require("./rules");
 
 const ARGS = process.argv.slice(2);
 const DRY = ARGS.includes("--dry-run");
@@ -29,8 +29,8 @@ const MESS_PANCAKE = (((CFG.nhomNuoc || {}).messPancake) || []).map((x) => Strin
 // Tin MỖI GIỜ (ads + tin nhắn Pancake + đơn theo page) — Sỹ Anh yêu cầu 09/10/2026 cho Nhật.
 const HOURLY_CFG = CFG.moiGio || {};
 const HOURLY_MARKETS = (HOURLY_CFG.markets || []).map((x) => String(x).toUpperCase()).filter(isActiveMarket);
-// UAE không qua 17TRACK: đơn POS + tra thẳng trang WeShip (Sỹ Anh chốt 28/09/2026).
-const SHIPMENT_SOURCES = { AE: "đơn POS + tra trang WeShip" };
+// UAE (và UAE LDP — 27/11/2026) không qua 17TRACK: đơn POS + tra thẳng trang WeShip (Sỹ Anh chốt 28/09/2026).
+const SHIPMENT_SOURCES = Object.fromEntries([...WESHIP_MARKETS].map((m) => [m, "đơn POS + tra trang WeShip"]));
 
 function argAfter(flag) {
     const i = ARGS.indexOf(flag);
