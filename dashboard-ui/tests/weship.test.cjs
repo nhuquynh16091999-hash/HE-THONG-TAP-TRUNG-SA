@@ -123,12 +123,85 @@ t("các chặng thường", () => {
     assert.deepStrictEqual(st("Submitted"), ["InfoReceived", null]);
     assert.deepStrictEqual(st("Shipment at Collection Point"), ["InfoReceived", null]);
 });
-t("hoàn về người gửi là kết thúc, đang hoàn là sự cố", () => {
+t("hoàn về người gửi là kết thúc, đang hoàn (chữ chưa gặp — luật đoán) là sự cố", () => {
     assert.deepStrictEqual(st("Returned to Shipper"), ["Returned", null]);
     assert.deepStrictEqual(st("Return in progress"), ["Exception", "Exception_Returning"]);
 });
 t("chữ chưa khai → null (hiện nguyên văn để khai thêm)", () => {
     assert.strictEqual(st("Held at customs"), null);
+});
+
+// Soát 28/11/2026 trên đơn thật (313 mã shop UAE + 77 mã shop UAE LDP) — chữ dưới đây là chữ gốc của hãng.
+console.log("── Chữ hãng dùng thật, soát 28/11/2026 ──");
+const C = require("../.test-build/cod-market.js");
+t("hoàn thật: RETURN TO ORIGIN (ô tóm tắt) và dòng History của nó → Đã hoàn về", () => {
+    assert.deepStrictEqual(st("RETURN TO ORIGIN"), ["Returned", null]);
+    // Có chữ CANCELLED nhưng luật hoàn đứng trên luật từ chối.
+    assert.deepStrictEqual(st("SHIPMENT RETURN TO ORIGIN due to ORDER CANCELLED"), ["Returned", null]);
+});
+t("'Return to Hub' là giao chưa xong, hàng về lại kho hãng — KHÔNG phải đang hoàn, tiền COD vẫn chờ về", () => {
+    // VS1078666: 'Return to Hub' ngày 15/11, hãng đem đi giao lại 24/11 và 28/11.
+    assert.deepStrictEqual(st("Return to Hub"), ["DeliveryFailure", null]);
+    assert.deepStrictEqual(C.classifyByShipment(...st("Return to Hub")), { nhom: "chua_giao" });
+    // Chữ hoàn chưa gặp vẫn rơi về luật chung.
+    assert.deepStrictEqual(st("Return in progress"), ["Exception", "Exception_Returning"]);
+    assert.deepStrictEqual(st("Check-in process done at hub"), ["InTransit", null]);
+});
+t("ô tóm tắt 'Return to Hub' + lần giao cuối NO RESPONSE: giao hỏng từ lần gọi đầu, câu kèm chữ gốc", () => {
+    const p = W.parseWeshipPage(trackingPage("Return to Hub", [
+        eventRow("27 Nov 2026", "09:17 AM", "MAIN OFFICE", "NO RESPONSE"),
+        eventRow("26 Nov 2026", "05:30 PM", "MAIN OFFICE", "NO RESPONSE"),
+        eventRow("26 Nov 2026", "09:44 AM", "MAIN OFFICE", "Shipment out for delivery"),
+    ], "AF101122738O1"), "VS1090001", TZ);
+    const k = W.weshipTrack(p, AE.status_rules);
+    assert.strictEqual(k.status, "DeliveryFailure");
+    assert.strictEqual(k.raw_status, "Return to Hub");
+    assert.strictEqual(k.status_time, "2026-11-26T13:30:00.000Z");
+    assert.strictEqual(k.fail_count, 2);
+    assert.match(k.last_event, /hàng về lại kho hãng.*NO RESPONSE/);
+});
+t("chữ mới ở ô tóm tắt — trước đó không khớp luật nào, đơn rơi khỏi cảnh báo", () => {
+    assert.deepStrictEqual(st("COD NOT READY"), ["DeliveryFailure", "DeliveryFailure_Rescheduled"]);
+    assert.deepStrictEqual(st("LOCATION CHANGED"), ["DeliveryFailure", "DeliveryFailure_InvalidAddress"]);
+    assert.deepStrictEqual(st("OUT OF DELIVERY AREA"), ["DeliveryFailure", "DeliveryFailure_InvalidAddress"]);
+    assert.deepStrictEqual(st("NOT WORKING NO"), ["DeliveryFailure", "DeliveryFailure_NoResponse"]);
+    // "OUT OF DELIVERY AREA" có chữ DELIVERY nhưng không phải đang đi giao.
+    assert.deepStrictEqual(st("Out for Delivery"), ["OutForDelivery", null]);
+});
+t("chữ mới trong History — đếm đủ số lần giao hỏng", () => {
+    assert.deepStrictEqual(st("UNCONTACTABLE"), ["DeliveryFailure", "DeliveryFailure_NoResponse"]);
+    assert.deepStrictEqual(st("PERSON NOT AVAILABLE"), ["DeliveryFailure", "DeliveryFailure_NoBody"]);
+    assert.deepStrictEqual(st("Open Package Request"), ["DeliveryFailure", "DeliveryFailure_Rejected"]);
+    assert.deepStrictEqual(st("Duplicate Order"), ["DeliveryFailure", "DeliveryFailure_Rejected"]);
+    assert.deepStrictEqual(st("Cancel without reason"), ["DeliveryFailure", "DeliveryFailure_Rejected"]);
+    assert.deepStrictEqual(st("BAD ADDRESS"), ["DeliveryFailure", "DeliveryFailure_InvalidAddress"]);
+    assert.deepStrictEqual(st("RSD TO NOV 13"), ["DeliveryFailure", "DeliveryFailure_Rescheduled"]);
+    assert.deepStrictEqual(st("rescheduled on nov 24"), ["DeliveryFailure", "DeliveryFailure_Rescheduled"]);
+    assert.deepStrictEqual(st("FORWARDED TO AGENT"), ["InTransit", null]);
+    assert.deepStrictEqual(st("In Transit"), ["InTransit", null]);
+    assert.deepStrictEqual(st("Arrived at facility"), ["InTransit", null]);
+    const p = W.parseWeshipPage(trackingPage("COD NOT READY", [
+        eventRow("28 Nov 2026", "11:07 AM", "MAIN OFFICE", "COD NOT READY"),
+        eventRow("26 Nov 2026", "10:42 AM", "MAIN OFFICE", "UNCONTACTABLE"),
+        eventRow("25 Nov 2026", "10:30 AM", "MAIN OFFICE", "PERSON NOT AVAILABLE"),
+        eventRow("24 Nov 2026", "09:40 AM", "MAIN OFFICE", "OUT FOR DELIVERY"),
+    ]), "VS1090002", TZ);
+    const k = W.weshipTrack(p, AE.status_rules);
+    assert.strictEqual(k.fail_count, 3);
+    assert.strictEqual(k.status_time, "2026-11-25T06:30:00.000Z");
+    assert.match(k.last_event, /Khách chưa chuẩn bị tiền COD \(lần 3\)/);
+});
+t("'Delivered, Received By <tên>' là đã giao, không phải 'đã vào kho hãng' (chữ received)", () => {
+    assert.deepStrictEqual(st("Delivered, Received By Somebody"), ["Delivered", null]);
+    assert.deepStrictEqual(st("DELIVERY SCHEDULED"), ["InTransit", "InTransit_Scheduled"]);
+});
+t("UAE LDP (shop 101122738) dùng đúng bộ luật này — sổ riêng tracking_ael", () => {
+    const AEL = T.trackMarket("AEL");
+    assert.deepStrictEqual([AEL.provider, AEL.source, AEL.pos_market, AEL.store], ["weship", "pos", "AEL", "tracking_ael"]);
+    for (const x of ["Return to Hub", "COD NOT READY", "LOCATION CHANGED", "OUT OF DELIVERY AREA", "NOT WORKING NO", "RETURN TO ORIGIN"]) {
+        const a = W.mapWeshipStatus(x, AEL.status_rules);
+        assert.deepStrictEqual([a.status, a.sub_status], st(x), x);
+    }
 });
 
 console.log("── Trạng thái một đơn ──");
