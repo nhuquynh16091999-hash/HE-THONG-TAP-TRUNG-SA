@@ -39,6 +39,9 @@ __pycache__/
 # ═══ Log & tạm ═══
 *.log
 logs/
+# `logs/` khớp MỌI thư mục tên logs — kể cả route API (28/11/2026: route Nhật ký AI chưa từng được commit vì dòng trên,
+# máy chủ trả 404). Code tên logs thì thêm ngoại lệ ở đây.
+!/dashboard-ui/src/app/api/talpha/ai-chatbot/logs/
 .tmp/
 *.bak_*
 .DS_Store
