@@ -177,6 +177,11 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   thanh đầu (`components/talpha/refresh-status.tsx` ↔ `/api/talpha/refresh`). Lịch Docker ghi mỗi lượt vào
   `job_runs` và nhặt yêu cầu ở `refresh_requests` (`sync/core/job_log.py`). Thêm việc nền mới thì chạy qua
   `run_and_log()` của `ops/docker/scheduler.py` để nó hiện lên đèn.
+  **Máy chủ VPS (28/11/2026):** lịch Docker không chạy ở đó — `talpha-refresh.timer` (dựng trong `ops/deploy/vps-setup.sh`)
+  gọi `ops/deploy/refresh_request.py` mỗi 20 giây: có yêu cầu thì `systemctl start talpha-sync` rồi `talpha-report`, ghi
+  `job_runs`. Trước đó (16–28/11) nút trên máy chủ không ai nhận, quay "Đang cập nhật…" tới 6 tiếng — dashboard tưởng có lịch
+  vì `job_runs` còn dòng cũ chép từ bản Docker. Yêu cầu chờ quá 3 phút không ai nhận thì `getRefreshStatus()` đóng lại và báo rõ;
+  giờ kéo số lấy cái mới hơn giữa `job_runs` và `sale_order.sync_time` (lượt mỗi giờ của systemd không ghi `job_runs`).
 
 ## Nguyên tắc cứng — vi phạm là số sai hoặc mất dữ liệu
 

@@ -9,8 +9,9 @@ export const dynamic = "force-dynamic";
 // đăng nhập đều xem và bấm được (API_RULES: tabs "*").
 //
 //   GET   → đang cập nhật không, số mới tới lúc nào, vòng báo cáo gần nhất, TKQC / shop đọc lỗi
-//   POST  → ghi yêu cầu "Cập nhật ngay"; lịch việc nền (ops/docker/scheduler.py) nhặt trong ~15 giây, kéo
-//           số rồi dựng báo cáo (1–3 phút). Đang có yêu cầu chờ / đang chạy thì không ghi thêm.
+//   POST  → ghi yêu cầu "Cập nhật ngay"; người nhận lệnh (Docker: ops/docker/scheduler.py · máy chủ VPS:
+//           ops/deploy/refresh_request.py qua talpha-refresh.timer) nhặt trong ~15–20 giây, kéo số rồi dựng
+//           báo cáo (1–3 phút). Đang có yêu cầu chờ / đang chạy thì không ghi thêm.
 
 /** Vừa cập nhật xong thì chờ chừng này mới cho bấm lại — Meta, POS giới hạn số lượt gọi. */
 const COOLDOWN_MINUTES = 3;
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
     const refreshStatus = await getRefreshStatus();
     if (!refreshStatus.co_lich) {
         return NextResponse.json({
-            error: "Máy này chưa có lịch việc nền nhận lệnh cập nhật (chỉ bản chạy bằng Docker có). Số vẫn tự cập nhật mỗi giờ.",
+            error: "Máy này chưa có lịch việc nền nhận lệnh cập nhật. Số vẫn tự cập nhật mỗi giờ.",
             ...refreshStatus,
         }, { status: 409 });
     }

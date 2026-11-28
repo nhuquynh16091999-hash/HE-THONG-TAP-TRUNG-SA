@@ -6,7 +6,8 @@
 // Trước đây người dùng không có cách nào biết số đang kéo về, kéo về lúc nào, hay đang hỏng (token Meta
 // chết 02/09 — Sheet "đẹp giả" 46 tiếng không ai hay). Đèn đọc /api/talpha/refresh: xanh = số mới,
 // vàng = số cũ hơn 75 phút, đỏ = lượt kéo / báo cáo gần nhất hỏng hoặc có TKQC / shop đọc lỗi. Bấm vào
-// xem chi tiết; "Cập nhật ngay" ghi yêu cầu, lịch việc nền nhặt trong ~15 giây, chạy 1–3 phút.
+// xem chi tiết; "Cập nhật ngay" ghi yêu cầu, lịch việc nền nhặt trong ~15–20 giây, chạy 1–3 phút (bản Docker:
+// ops/docker/scheduler.py; máy chủ VPS: ops/deploy/refresh_request.py). Không ai nhặt sau vài phút thì báo rõ.
 // ═══════════════════════════════════════════════════════════════════
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, XCircle } from "lucide-react";
@@ -46,6 +47,8 @@ export default function RefreshStatusButton() {
             if (j.yeu_cau.status === "ok") {
                 setHasNewData(true);
                 setNotice({ loai: "ok", chu: "Đã cập nhật xong — tải lại trang để xem số mới." });
+            } else if (j.yeu_cau.khong_nhan) {
+                setNotice({ loai: "loi", chu: "Máy chủ không nhận lệnh sau vài phút — bộ nhận lệnh đang không chạy (báo quản trị). Số vẫn tự cập nhật mỗi giờ." });
             } else {
                 setNotice({ loai: "loi", chu: "Lượt cập nhật vừa rồi bị lỗi — xem lý do bên dưới." });
             }
@@ -83,7 +86,7 @@ export default function RefreshStatusButton() {
             }
             watchedRequestId.current = j.yeu_cau?.id ?? null;
             setHasNewData(false);
-            setNotice({ loai: "ok", chu: j.da_co ? "Đang có lượt cập nhật — chờ lượt đó xong." : "Đã gửi — máy bắt đầu trong vài giây, mất khoảng 1–3 phút." });
+            setNotice({ loai: "ok", chu: j.da_co ? "Đang có lượt cập nhật — chờ lượt đó xong." : "Đã gửi — máy bắt đầu trong khoảng 20 giây, mất 1–3 phút." });
         } catch {
             setNotice({ loai: "loi", chu: "Không gửi được — kiểm mạng rồi thử lại." });
         } finally {
@@ -184,7 +187,7 @@ export default function RefreshStatusButton() {
                                 type="button"
                                 onClick={requestRefresh}
                                 disabled={sending || isRefreshing || !status.co_lich}
-                                title={status.co_lich ? undefined : "Máy này chưa có lịch việc nền nhận lệnh (chỉ bản Docker có)"}
+                                title={status.co_lich ? undefined : "Máy này chưa có lịch việc nền nhận lệnh cập nhật"}
                                 className="flex items-center gap-1.5 rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-600 disabled:opacity-50"
                             >
                                 {sending || isRefreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}

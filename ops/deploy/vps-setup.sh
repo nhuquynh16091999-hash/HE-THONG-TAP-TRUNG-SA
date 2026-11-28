@@ -331,6 +331,51 @@ done
 systemctl daemon-reload
 echo "   xong — khoá mới có hiệu lực từ vòng chạy kế tiếp"
 
+# ─────────────────────────────────────────────────────────────────────────
+# Nút "Cập nhật ngay" của dashboard (28/11/2026). Dashboard chỉ GHI yêu cầu vào bảng refresh_requests; bản Docker
+# có lịch việc nền nhặt, máy chủ này thì không — từ 16/11 mọi lần bấm nằm chờ mãi, nút quay "Đang cập nhật…".
+# Timer dưới đây gọi ops/deploy/refresh_request.py mỗi 20 giây: không ai bấm thì thoát ngay; có yêu cầu thì chạy
+# talpha-sync rồi talpha-report (qua systemctl — không chồng lượt mỗi giờ). Chỉ dựng khi máy đã có bản Postgres.
+# LogLevelMax: 3 lượt/phút mà ghi "Starting/Finished" là ~13.000 dòng nhật ký mỗi ngày — chỉ giữ dòng script in
+# lúc THẬT SỰ có yêu cầu (SyslogLevel=notice).
+say "Cập nhật ngay · nhận lệnh từ dashboard mỗi 20 giây"
+if [ -x "$APP_DIR/.venv/bin/python" ] && grep -q '^DATABASE_URL=' "$APP_DIR/dashboard-ui/.env.local" \
+        && systemctl cat talpha-sync.service >/dev/null 2>&1 && systemctl cat talpha-report.service >/dev/null 2>&1; then
+    cat > /etc/systemd/system/talpha-refresh.service <<EOF
+[Unit]
+Description=TALPHA — nhận lệnh "Cập nhật ngay" từ dashboard (kéo số rồi dựng báo cáo)
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$APP_DIR/dashboard-ui/.env.local
+ExecStart=$APP_DIR/.venv/bin/python $APP_DIR/ops/deploy/refresh_request.py
+# Chờ được cả lượt kéo số (cắt 30') lẫn lượt báo cáo (cắt 45') của hai dịch vụ kia.
+TimeoutStartSec=4800
+LogLevelMax=notice
+SyslogLevel=notice
+EOF
+    cat > /etc/systemd/system/talpha-refresh.timer <<'EOF'
+[Unit]
+Description=TALPHA — hỏi mỗi 20 giây: có ai bấm "Cập nhật ngay" trên dashboard không
+
+[Timer]
+OnCalendar=*:*:0/20
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+EOF
+    systemctl daemon-reload
+    systemctl enable --now talpha-refresh.timer >/dev/null 2>&1 \
+        && echo "   đã bật — xem: journalctl -u talpha-refresh --since -1h" \
+        || warn "không bật được talpha-refresh.timer — nút Cập nhật ngay sẽ không chạy"
+else
+    warn "bỏ qua — máy chưa có bản Postgres hoặc chưa dựng talpha-sync / talpha-report"
+fi
+
 say "XONG"
 echo "   Kiểm tra:  curl -I http://127.0.0.1:$PORT/login"
 echo "   Nhật ký :  pm2 logs talpha-dashboard"
