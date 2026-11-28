@@ -22,7 +22,7 @@ import { inScope, rankKnowledge, renderKnowledge } from "./retrieval";
 import { buildGeneratorPrompt, checkAnswer, parseGenerated } from "./generator";
 import { evaluateConfidence } from "./confidence";
 import { LEARNABLE_REASONS, reasonLabel } from "./reasons";
-import { redactPii, tokenize, truncate } from "./text";
+import { dominantLanguage, redactPii, resolveTurnLanguage, tokenize, truncate } from "./text";
 import { compactText } from "./pancake-parse";
 
 export type RouterJob = { jobId: number | null; pageId: string; conversationId: string; attempt: number; source: string };
@@ -190,12 +190,15 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     const state = await deps.store.getConversationState(pageId, conversationId);
     const candidatesAll = await deps.store.knowledgeCandidates({ pageId, market: page.market });
     const candidates = candidatesAll.filter((e) => inScope(e, pageId, page.market, now));
+    // Ngôn ngữ quen của page = ngôn ngữ chủ đạo của kiến thức RIÊNG page (trả lời nhanh Pancake, mục tự học) — để câu rất ngắn
+    // như "cod ba?" không bị AI phân loại đoán thành tiếng Việt (28/11/2026).
+    const shopLanguage = dominantLanguage(candidates.filter((e) => e.scope === "page" && e.pageId === pageId).map((e) => `${e.title}\n${e.content}`));
     const recentProductTitles = (state?.lastProducts || [])
         .map((id) => candidates.find((e) => e.id === id)?.title).filter((x): x is string => !!x);
     const history = historyLines(turn.priorMessages, S.context_messages, S.context_chars);
     const turnTextLines = turnLines(turn.turnMessages);
     try {
-        const p = buildClassifierPrompt({ pageName: page.name, history, turn: turnTextLines, recentProducts: recentProductTitles });
+        const p = buildClassifierPrompt({ pageName: page.name, history, turn: turnTextLines, recentProducts: recentProductTitles, shopLanguage });
         const r = await callJson(deps, usage, "classify", p.system, p.user, S.classifier_max_tokens, 0, (t) => parseClassification(t, safeText));
         classification = r;
         step("classify", !!r, r ? `${r.primaryIntent} · ${r.language} · ${r.confidence}` : "JSON không hợp lệ → dự phòng");
@@ -204,6 +207,11 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
         step("classify", false, errText(e));
     }
     if (!classification) classification = fallbackClassify(safeText);
+    const language = resolveTurnLanguage(classification.language, safeText, shopLanguage);
+    if (language !== classification.language) {
+        step("language", true, `${classification.language || "?"} → ${language} (ngôn ngữ quen của page: ${shopLanguage || "chưa rõ"})`);
+        classification = { ...classification, language };
+    }
 
     // ── 9. Luật POS theo ý định (vd hỏi giá) + ý định phải chuyển Sale ──
     const covered = intentsCoveredByPos(rules);

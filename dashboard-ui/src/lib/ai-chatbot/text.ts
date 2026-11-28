@@ -138,11 +138,54 @@ export function detectLanguage(text: string): string {
     return scores[0][0];
 }
 
-/** Hai mã ngôn ngữ có coi là cùng ngôn ngữ trả lời không (unknown → không xét). */
+/** Hai mã ngôn ngữ có coi là cùng ngôn ngữ trả lời không (unknown → không xét). Tiếng Anh ↔ Tagalog coi là một (28/11/2026):
+ *  khách Philippines viết Taglish, trả lời tiếng Anh cho câu Taglish không phải "sai ngôn ngữ". */
 export function sameLanguage(a: string | null | undefined, b: string | null | undefined): boolean {
     const x = String(a || "unknown").toLowerCase().slice(0, 2), y = String(b || "unknown").toLowerCase().slice(0, 2);
     if (x === "un" || y === "un") return true;
-    return x === y;
+    const taglish = new Set(["en", "tl"]);
+    return x === y || (taglish.has(x) && taglish.has(y));
+}
+
+// Chữ CHỈ tiếng Việt có (ă â đ ê ô ơ ư, dấu nặng / hỏi / ngã) — không tính à á é… vì tiếng Pháp / Tây Ban Nha cũng có.
+const VI_STRONG = /[ăâđêôơưạảãầấậẩẫằắặẳẵẹẻẽềếệểễịỉĩọỏõồốộổỗờớợởỡụủũừứựửữỳỵỷỹ]/i;
+const NON_LATIN = new Set(["ja", "ko", "zh", "th", "ar"]);
+
+/** Ngôn ngữ chủ đạo của một loạt chữ (vd kiến thức riêng của page): cần ≥ minCount mẫu đoán được và ngôn ngữ đứng đầu chiếm
+ *  ≥ minShare. Không đủ → null. Tiếng Anh + Tagalog gộp phiếu (Taglish) rồi trả bên nhiều phiếu hơn. */
+export function dominantLanguage(texts: string[], minCount = 3, minShare = 0.6): string | null {
+    const votes = new Map<string, number>();
+    let total = 0;
+    for (const t of texts) {
+        const l = detectLanguage(t);
+        if (l === "unknown") continue;
+        votes.set(l, (votes.get(l) || 0) + 1);
+        total++;
+    }
+    if (total < minCount) return null;
+    const en = votes.get("en") || 0, tl = votes.get("tl") || 0;
+    const ranked = [...votes.entries()].filter(([l]) => l !== "en" && l !== "tl");
+    if (en + tl) ranked.push([en >= tl ? "en" : "tl", en + tl]);
+    ranked.sort((a, b) => b[1] - a[1]);
+    return ranked[0] && ranked[0][1] / total >= minShare ? ranked[0][0] : null;
+}
+
+/**
+ * Chốt ngôn ngữ trả lời một lượt khách (28/11/2026). AI phân loại hay đoán câu rất ngắn không dấu là tiếng Việt ("cod ba?" →
+ * "vi") vì luật "tiếng Việt không dấu vẫn là vi" — ở page bán cho khách Philippines / Nhật là trả lời sai tiếng.
+ *   • Chữ không Latin (Nhật, Hàn, Trung, Thái, Ả Rập) → theo chữ viết.  • Có chữ chỉ tiếng Việt có → "vi".
+ *   • AI không đoán được → ngôn ngữ quen của page, rồi bộ đoán theo từ.
+ *   • AI nói "vi" ở page KHÔNG nói tiếng Việt mà bộ đoán theo từ cũng không ra "vi" → theo bộ đoán / ngôn ngữ page.
+ *   • Còn lại giữ kết quả AI.
+ */
+export function resolveTurnLanguage(classified: string | null | undefined, text: string, shopLanguage: string | null): string {
+    const c = String(classified || "").trim().toLowerCase();
+    const det = detectLanguage(text);
+    if (NON_LATIN.has(det)) return det;
+    if (VI_STRONG.test(text)) return "vi";
+    if (!c || c === "unknown") return shopLanguage || det;
+    if (c.startsWith("vi") && shopLanguage && shopLanguage !== "vi" && det !== "vi") return det !== "unknown" ? det : shopLanguage;
+    return classified as string;
 }
 
 // ─── Dữ liệu cá nhân ────────────────────────────────────────────────

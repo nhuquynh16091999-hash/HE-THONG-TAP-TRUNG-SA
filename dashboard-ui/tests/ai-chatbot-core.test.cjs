@@ -369,4 +369,30 @@ t("tin Telegram escape HTML, có link, nhãn lý do tiếng Việt", () => {
     assert.strictEqual(RS.reasonLabel("already_handled:pos_auto"), "Đã có người / luật tự động trả lời (pos_auto)");
 });
 
+t("ngôn ngữ quen của page + chốt ngôn ngữ câu ngắn (28/11/2026: 'cod ba?' bị AI đoán là tiếng Việt)", () => {
+    const en = ["YES PO, CASH ON DELIVERY! No advance payment, you pay only when you receive it.", "FREE DELIVERY, PO! Anywhere in Japan.",
+        "DELIVERY TAKES 7-10 DAYS, PO. Japan Post will bring it to your door.", "Would you like 1 or 2 sets, po?"];
+    const lang = T.dominantLanguage(en);
+    assert.ok(lang === "en" || lang === "tl", `page tiếng Anh / Taglish, ra ${lang}`);
+    assert.strictEqual(T.dominantLanguage(["Shop có giao hàng toàn quốc nhé", "Hạt giống nảy mầm 95%", "Freeship đơn từ 2 gói"]), "vi");
+    assert.strictEqual(T.dominantLanguage(["only one"]), null, "ít mẫu quá → không đoán");
+    // AI nói "vi" cho câu ngắn ở page tiếng Anh → theo bộ đoán theo từ ("ba" là tiếng Tagalog)
+    assert.strictEqual(T.resolveTurnLanguage("vi", "cod ba?", "en"), "tl");
+    // không đoán được gì → ngôn ngữ page
+    assert.strictEqual(T.resolveTurnLanguage("vi", "???", "en"), "en");
+    assert.strictEqual(T.resolveTurnLanguage("unknown", "ok", "en"), "en");
+    // khách Việt gõ không dấu ở page tiếng Anh vẫn là tiếng Việt (bộ đoán theo từ ra vi)
+    assert.strictEqual(T.resolveTurnLanguage("vi", "co ship ko shop", "en"), "vi");
+    // có chữ chỉ tiếng Việt có → vi, dù AI nói gì
+    assert.strictEqual(T.resolveTurnLanguage("en", "Ship về Đà Nẵng mấy ngày?", "en"), "vi");
+    // page tiếng Việt: giữ kết quả AI; page chưa rõ ngôn ngữ: giữ kết quả AI
+    assert.strictEqual(T.resolveTurnLanguage("vi", "cod ba?", "vi"), "vi");
+    assert.strictEqual(T.resolveTurnLanguage("vi", "cod ba?", null), "vi");
+    // chữ Nhật → ja
+    assert.strictEqual(T.resolveTurnLanguage("vi", "送料はいくらですか", "en"), "ja");
+    // soát câu trả lời: tiếng Anh ↔ Tagalog coi là một (Taglish), tiếng Việt vẫn khác
+    assert.ok(T.sameLanguage("en", "tl") && T.sameLanguage("tl", "en"));
+    assert.ok(!T.sameLanguage("vi", "tl"));
+});
+
 console.log(`\n${ok} phép thử AI Chatbot (lõi) đạt.`);

@@ -279,6 +279,25 @@ t("12. Khách đổi ngôn ngữ → trả lời đúng ngôn ngữ; sai ngôn n
     const r2 = await v.run();
     assert.strictEqual(r2.reason, "answer_rejected:language_mismatch");
 });
+t("12b. Page nói tiếng Anh, khách gõ 'cod ba?' mà AI phân loại đoán 'vi' → trả lời Taglish / tiếng Anh, không tiếng Việt", async () => {
+    const pageKb = (id, title, content) => ({ id, scope: "page", market: "TW", pageId: "P1", kind: "faq", source: "admin", isOfficial: false,
+        title, content, keywords: [], metadata: {}, syncedAt: NOW0 - MIN, validUntil: null });
+    const s = setup({ text: "cod ba?", kb: [
+        pageKb(11, "YES PO, CASH ON DELIVERY!", "No advance payment, no deposit — you pay only when you receive it."),
+        pageKb(12, "FREE DELIVERY, PO!", "Anywhere in Japan — Japan Post delivers right to your door."),
+        pageKb(13, "DELIVERY TAKES 7-10 DAYS, PO", "Japan Post will bring it right to your door."),
+    ] });
+    s.ai.queue.classify.push({ language: "vi", primary_intent: "general", questions: [{ text: "cod ba?", intent: "general", queries: ["cash on delivery", "cod"] }],
+        product_mentions: [], search_queries: ["cod cash on delivery"], confidence: 0.9 });
+    s.ai.queue.generate.push({ answer: "Yes po, cash on delivery! You pay only when you receive it, no deposit needed.", language: "en",
+        used_source_ids: [11], confidence: 0.92, unanswered: [] });
+    const r = await s.run();
+    assert.ok(s.ai.calls[0].system.includes("normally chats with its customers in"), "prompt phân loại có ngôn ngữ quen của page");
+    assert.ok(!s.ai.calls[1].system.includes("Write in Vietnamese"), "không bắt AI viết tiếng Việt");
+    assert.ok(/Write in (Tagalog|English)/.test(s.ai.calls[1].system));
+    assert.strictEqual(r.decision, "answered", `phải trả lời (tiếng Anh cho câu Taglish không bị chặn), ra ${r.reason}`);
+    assert.ok(lastRun(s).trace.some((x) => x.step === "language" && x.detail.startsWith("vi →")));
+});
 t("13. Hỏi tiếp theo ngữ cảnh → sản phẩm đang bàn đưa vào prompt + được ưu tiên tìm", async () => {
     const s = setup({ text: "còn size lớn hơn không" });
     await s.store.saveConversationState({ pageId: "P1", conversationId: "C1", pausedUntil: null, pausedReason: null, language: "vi",

@@ -17,7 +17,7 @@ export const GENERATOR_SCHEMA: FieldSchema = {
     },
 };
 
-const LANGUAGE_NAMES: Record<string, string> = {
+export const LANGUAGE_NAMES: Record<string, string> = {
     vi: "Vietnamese", en: "English", tl: "Tagalog (Filipino)", id: "Indonesian", zh: "Traditional Chinese", ja: "Japanese",
     ko: "Korean", th: "Thai", ar: "Arabic",
 };

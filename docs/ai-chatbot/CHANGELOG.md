@@ -1,5 +1,15 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 28/11/2026 — trả lời đúng ngôn ngữ với câu rất ngắn
+
+Chạy thử trên page Luxeora Gold Jewelry: "cod ba?" (Taglish) được AI phân loại đoán "vi" → câu trả lời tiếng Việt cho khách
+Philippines. Sửa (`text.ts → dominantLanguage, resolveTurnLanguage`, router bước 8, prompt phân loại):
+* Ngôn ngữ quen của page = ngôn ngữ chủ đạo của kiến thức RIÊNG page (trả lời nhanh, mục tự học); báo cho AI phân loại: câu ngắn /
+  khó đoán thì theo lịch sử hội thoại, không có thì theo ngôn ngữ page.
+* Chốt sau phân loại: AI nói "vi" ở page không nói tiếng Việt mà bộ đoán theo từ không ra "vi" và câu không có chữ chỉ tiếng Việt
+  có → theo bộ đoán / ngôn ngữ page (ghi bước "language" vào trace). Chữ Nhật / Hàn / Trung… theo chữ viết.
+* Soát câu trả lời: tiếng Anh ↔ Tagalog coi là cùng ngôn ngữ (Taglish) — không chặn oan rồi chuyển Sale.
+
 ## 28/11/2026 — tải "Trả lời nhanh" Pancake làm kiến thức
 
 * Nút "Tải trả lời nhanh Pancake" ở tab Kiến thức → `POST /api/talpha/ai-chatbot/knowledge/import` (multipart: file .xlsx Pancake
