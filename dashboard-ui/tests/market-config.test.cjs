@@ -107,6 +107,36 @@ t("nước vừa thêm trên trang (chưa khởi động lại) đã nhận camp
     assert.strictEqual(T.marketOfCampaign("TH/SAnh/001", FIXTURE.luat), null);
 });
 
+console.log("── Thị trường: ô mã campaign gõ trên trang (27/11/2026 — mã nhiều chữ không bị tách đôi) ──");
+t("tách theo dấu phẩy; mã nhiều chữ ĐÃ CÓ của nước giữ nguyên; mảnh mới vẫn tách theo khoảng trắng như cũ", () => {
+    assert.deepStrictEqual(T.parseTokenInput("TH, THAI"), ["TH", "THAI"]);
+    assert.deepStrictEqual(T.parseTokenInput("TH THAI"), ["TH", "THAI"]);
+    assert.deepStrictEqual(T.parseTokenInput(" th ;thai\n"), ["th", "thai"]);
+    const own = ["VN", "VIETNAM", "VIỆT NAM", "VIET NAM"];
+    assert.deepStrictEqual(T.parseTokenInput("VN, VIETNAM, VIỆT NAM, VIET NAM", own), own);
+    assert.deepStrictEqual(T.parseTokenInput("vn, việt  nam, VNM", own), ["vn", "việt nam", "VNM"]);
+    assert.deepStrictEqual(T.parseTokenInput("UAELDP, UAE LDP, UAE-LDP, LDP UAE", ["UAELDP", "UAE LDP", "UAE-LDP"]),
+        ["UAELDP", "UAE LDP", "UAE-LDP", "LDP", "UAE"]);       // "LDP UAE" chưa khai → tách, rồi "UAE" bị soát là của nước khác
+    assert.deepStrictEqual(T.parseTokenInput(["VIỆT NAM", " TH "], []), ["VIỆT NAM", "TH"]);
+    assert.deepStrictEqual(T.parseTokenInput("", own), []);
+    assert.deepStrictEqual(T.parseTokenInput(undefined), []);
+});
+t("mở form nước có mã nhiều chữ rồi bấm Lưu: không lỗi, không sinh mã mới (trước đây 'VIỆT NAM' thành 'VIỆT' + 'NAM')", () => {
+    const rules = R.RULES;
+    for (const key of ["Vietnam", "UAELDP"]) {
+        const form = T.inputFromRules(key, rules);
+        assert.ok(form.tokens.some((t) => /[ -]/.test(t)), key + ": phải có mã nhiều chữ để phép thử có nghĩa");
+        const saved = { ...form, tokens: T.parseTokenInput(form.tokens.join(", "), form.tokens) };
+        assert.deepStrictEqual(saved.tokens, form.tokens, key);
+        assert.deepStrictEqual(T.marketInputErrors(saved, rules, false), [], key);
+        assert.deepStrictEqual(T.overrideFromInput(saved, rules), {}, key);
+    }
+    // Mã MỚI gõ trên trang vẫn theo luật dạng cũ; mã của nước khác vẫn bị từ chối.
+    const ldp = T.inputFromRules("UAELDP", rules);
+    assert.ok(T.marketInputErrors({ ...ldp, tokens: [...ldp.tokens, "LDP MOI"] }, rules, false).some((x) => /không hợp lệ/.test(x)));
+    assert.ok(T.marketInputErrors({ ...ldp, tokens: T.parseTokenInput("UAELDP, LDP UAE", ldp.tokens) }, rules, false).some((x) => /UAE đang thuộc UAE/.test(x)));
+});
+
 console.log("── Thị trường: nước mượn cấu hình của nước khác (same_as — UAE LDP mượn UAE, 27/11/2026) ──");
 const SHARED = {
     markets: {

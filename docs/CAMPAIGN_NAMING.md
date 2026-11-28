@@ -47,7 +47,7 @@ hãy dùng mã hai chữ. (Camp Nhật đầu tiên `JP/THANG/…` chạy trư�
 
 **UAE có HAI thị trường (27/11/2026).** `UAE/…` (hoặc `AE/…`) là UAE **chat-sale** — shop POS của
 Lộc. Camp chạy về **landing page** (antalo.io.vn, đơn đổ vào shop POS "ANTALO-LDP") phải ghi ô đầu
-**`UAELDP`**, viết LIỀN, không dấu cách, không gạch nối:
+**`UAELDP`** (máy nhận cả `UAE LDP` và `UAE-LDP`):
 
 ```
 UAELDP/THAI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11
@@ -55,10 +55,22 @@ UAELDP/THAI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11
 
 Máy không nhìn được camp chạy về landing hay về tin nhắn — nó chỉ đọc ô đầu. Camp landing còn ghi
 `UAE/…` thì tiền ads cộng vào UAE chat-sale (và tính cho người cầm UAE), còn thị trường UAE LDP có
-đơn mà không có đồng ads nào. Viết `UAE LDP/…` hay `UAE-LDP/…` thì máy KHÔNG nhận ra nước, tính về
-Đài và liệt kê ở `KHONG GHI NUOC`. Máy nhận thêm `LDPUAE`, `AELDP`. Đổi tên camp đang chạy trong
+đơn mà không có đồng ads nào. Máy so NGUYÊN Ô nên `UAE LDP` không lẫn với `UAE`; nhận thêm `LDPUAE`,
+`AELDP`. Viết kiểu khác (`LDP UAE`, `UAE_LDP`…) thì máy không nhận ra nước, tính về Đài và liệt kê ở
+`KHONG GHI NUOC`. Đổi tên camp đang chạy trong
 Trình quản lý quảng cáo là được: vòng kéo lại tháng tự chuyển chi tiêu CẢ THÁNG ĐÓ theo tên mới
 (đổi trước khi hết tháng — tháng đã qua không kéo lại).
+
+**Camp chạy về landing page: tham số URL (UTM) phải mang MÃ SỐ.** Đơn landing không có page / ad_id — máy nối
+đơn về quảng cáo bằng mã ghi ở UTM, mã nào nằm ô nào cũng được (máy tra mã có thật, không tin vị trí), nhưng
+phải có ít nhất một mã. Mẫu nên dùng cho mọi quảng cáo landing (ô "Tham số URL" của quảng cáo):
+
+```
+utm_source={{site_source_name}}&utm_medium={{adset.name}}&utm_campaign={{campaign.name}}&utm_content={{ad.id}}&utm_term={{adset.id}}&utm_id={{campaign.id}}
+```
+
+Chỉ ghi tên (không mã số nào) thì đơn chỉ gán được người theo ô marketer trong tên camp, không nối được về
+đúng quảng cáo — màn Sức khoẻ quảng cáo sẽ thấy quảng cáo đó tiêu tiền mà 0 đơn.
 
 **Campaign không ghi nước** (tên cũ kiểu `Lộc/Philippine/…`) vẫn được tính về **Đài
 Loan**, và bị liệt kê trong log báo cáo mỗi giờ dưới dòng `KHONG GHI NUOC`. Bẫy thật

@@ -14,7 +14,7 @@
  */
 import { query } from "@/lib/db";
 import { readStoreFresh, updateStore } from "@/lib/talpha/store";
-import { DISPLAY, normPosMarketer } from "@/lib/talpha/rules";
+import { buildAdidOwner, posOrderMarketerDisplay } from "@/lib/talpha/rules";
 import {
     mergeStatus, partnerOrderShipment, TERMINAL, TRACK_CFG,
     type PartnerOrderRow, type SavedTrack, type Shipment, type TrackMarket,
@@ -99,9 +99,10 @@ export async function loadPosMarketShipments<S extends MarketStoreBase>(
     const registerFromDate = TRACK_CFG.register_from_date;
     // NULLS LAST giữ thứ tự BigQuery (NULL cuối khi xếp giảm). Mã đơn không phải số (hoặc dài quá
     // bigint) thì coi là NULL như SAFE_CAST cũ, không làm chết câu.
-    const rows = await query<PosOrderRow>(
+    const rowsQuery = query<PosOrderRow>(
         `SELECT v.order_id, to_char(v.order_date, 'YYYY-MM-DD') AS order_date,
                 v.status_name, v.status_category, v.marketer_name AS marketer,
+                v.resolved_ad_id, v.resolved_adset_id, v.p_utm_campaign,
                 safe_divide(o.cod, NULLIF(v.pos_money_divisor, 0)) AS cod,
                 o.partner, o.bill_full_name AS customer, o.bill_phone_number AS phone,
                 o.shipping_province AS province, o.shipping_district AS district,
@@ -117,13 +118,25 @@ export async function loadPosMarketShipments<S extends MarketStoreBase>(
                   CASE WHEN v.order_id ~ '^-?[0-9]{1,18}$' THEN v.order_id::bigint END DESC NULLS LAST`,
         registerFromDate ? { m: mk.pos_market || mk.code, tu: registerFromDate } : { m: mk.pos_market || mk.code },
     );
+    // Chủ quảng cáo theo mã — đơn landing page (UAE LDP, Việt Nam) phần lớn không có tag POS (27/11/2026).
+    // Mã nhóm quảng cáo cũng tra (X9); trùng mã thì bản quảng cáo thắng, như tab Marketing.
+    type OwnerRow = { ad_id: string; campaign_name: string };
+    const [rows, adRows, adsetRows] = await Promise.all([
+        rowsQuery,
+        query<OwnerRow>(`SELECT ad_id::text AS ad_id, ANY_VALUE(campaign_name) AS campaign_name
+                         FROM fb_ads_data WHERE ad_id IS NOT NULL GROUP BY 1`),
+        query<OwnerRow>(`SELECT adset_id::text AS ad_id, ANY_VALUE(campaign_name) AS campaign_name
+                         FROM fb_adset_data WHERE adset_id IS NOT NULL GROUP BY 1`),
+    ]);
+    const adidOwner = { ...buildAdidOwner(adsetRows), ...buildAdidOwner(adRows) };
     const statuses = store.statuses as Record<string, WeshipSaved>;
     const shipments = rows.map((r) => {
-        const key = normPosMarketer(r.marketer);
+        const marketer = posOrderMarketerDisplay(r.marketer, [r.resolved_ad_id, r.resolved_adset_id], r.p_utm_campaign, adidOwner)
+            ?? (r.marketer || null);
         // Việt Nam: trạng thái J&T đi kèm đơn POS — không có sổ tra riêng.
-        if (mk.provider === "pos") return posJtShipment(r, mk.status_rules, key ? (DISPLAY[key] || key) : (r.marketer || null));
+        if (mk.provider === "pos") return posJtShipment(r, mk.status_rules, marketer);
         const awb = awbFromPartner(r.partner);
-        return posWeshipShipment(r, awb ? statuses[awb] : undefined, key ? (DISPLAY[key] || key) : (r.marketer || null));
+        return posWeshipShipment(r, awb ? statuses[awb] : undefined, marketer);
     });
     // Không có "bảng đối tác" để báo tuổi — tuổi số là lần tra WeShip, nằm ở last_sync.
     return { shipments, store, lastImport: null };

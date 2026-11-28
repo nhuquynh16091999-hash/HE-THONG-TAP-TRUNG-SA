@@ -197,7 +197,7 @@
       "_note": "Mở 27/11/2026 (Sỹ Anh gửi key, yêu cầu tách thành thị trường riêng). Shop POS 'D&T314 x ANTALO-LDP - UAE FULFILLMENT' (101122738, AED) — UAE bán qua LANDING PAGE (Webcake, antalo.io.vn: cross-necklace · prayer-ring · gold-zircon-cross-necklace · heart-gold-set), KHÁC shop UAE chat-sale 101090498 của Lộc. Cùng kho + cùng 3PL D&T Fulfillment (kho 'ANTALO - LDP', hãng giao POS ghi 'UAE EXP' = WeShip, mã AWB dạng VS1081071) nên phí ship, tra vận đơn, giá vốn MƯỢN của UAE (shipping_fees.AEL · tracking.markets.AEL · product_costs_same_as). Đơn không có page / ad_id — nguồn 'Webcake', gán marketer theo tag POS rồi UTM (utm_term = ID nhóm quảng cáo, utm_campaign = tên camp). Người chạy: Thái (camp '…/THÁI/…', tag POS 'Thái Ngô Xuân') → owner Thai, nước nằm ở team Đông Nam Á của Thái. Tỷ giá 7.000đ/AED như UAE. Key ở TALPHA_POSCAKE_AEL_KEY (nhập ở /admin → Thị trường hoặc Khoá kết nối).",
       "_divisor_note": "ĐO 27/11/2026 trên 46 đơn thật: cod = 9900 (20 đơn) · 10900 (18) · 14900 · 19900 · 24900 → 99–249 AED/đơn (≈0,7–1,7 triệu đồng), đúng giá bán trên landing và cùng kiểu shop UAE 101090498 (chia 100, đo 25/09). Chia 1 thì một dây chuyền thành 9.900 AED ≈ 69 triệu đồng — vô lý. POS để total_price = 0, chỉ cod mang tiền.",
       "_orders_from_note": "Đơn đầu tiên của shop tạo 11:22 ngày 24/11/2026 (giờ VN) — mốc là ngày đó, không có đơn nào trước bị bỏ.",
-      "_camp_note": "Camp LDP phải ghi Ô ĐẦU là UAELDP (nhận thêm LDPUAE, AELDP) — vd 'UAELDP/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11'. Camp còn ghi 'UAE/…' thì tiền ads tính về thị trường UAE (chat-sale, Lộc cầm) chứ KHÔNG về đây: 7 camp chạy 24–27/11/2026 đang tên 'UAE/THÁI/…', đổi tên trong Trình quản lý quảng cáo là vòng kéo lại tháng tự chuyển chi tiêu cả tháng sang UAE LDP."
+      "_camp_note": "Camp LDP phải ghi Ô ĐẦU là UAELDP (nhận thêm 'UAE LDP', 'UAE-LDP', LDPUAE, AELDP) — vd 'UAELDP/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11'. Camp còn ghi 'UAE/…' thì tiền ads tính về thị trường UAE (chat-sale, Lộc cầm) chứ KHÔNG về đây: 7 camp chạy 24–27/11/2026 đang tên 'UAE/THÁI/…', đổi tên trong Trình quản lý quảng cáo là vòng kéo lại tháng tự chuyển chi tiêu cả tháng sang UAE LDP."
     }
   },
   "market_aliases": {
@@ -224,8 +224,10 @@
     "VIỆT NAM": "Vietnam",
     "VIET NAM": "Vietnam",
     "VIỆTNAM": "Vietnam",
-    "_UAELDP_note": "UAE bán qua landing page (27/11/2026) là thị trường RIÊNG, mã ô đầu UAELDP. Chỉ chữ + số, không khoảng trắng / gạch nối: trang /admin → Thị trường tách mã bằng dấu cách nên mã có khoảng trắng là sửa nước trên trang bị lỗi. 'UAE' trần vẫn là thị trường UAE chat-sale.",
+    "_UAELDP_note": "UAE bán qua landing page (27/11/2026) là thị trường RIÊNG, mã ô đầu UAELDP. Nhận thêm cách viết tự nhiên 'UAE LDP' và 'UAE-LDP' (so NGUYÊN Ô nên không lẫn với 'UAE' trần — 'UAE' vẫn là thị trường UAE chat-sale). Trang /admin → Thị trường giữ nguyên mã nhiều chữ đã khai ở đây khi lưu (market-config.ts → parseTokenInput).",
     "UAELDP": "UAELDP",
+    "UAE LDP": "UAELDP",
+    "UAE-LDP": "UAELDP",
     "LDPUAE": "UAELDP",
     "AELDP": "UAELDP"
   },
@@ -252,6 +254,8 @@
     "VIỆT NAM",
     "VIET NAM",
     "UAELDP",
+    "UAE LDP",
+    "UAE-LDP",
     "LDPUAE",
     "AELDP"
   ],

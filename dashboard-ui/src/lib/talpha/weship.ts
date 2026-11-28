@@ -179,6 +179,8 @@ export type PosOrderRow = {
     customer?: string | null; phone?: string | null;
     province?: string | null; district?: string | null; note?: string | null; address?: string | null;
     marketer?: string | null; time_send_partner?: string | null;
+    /** Mã quảng cáo / nhóm quảng cáo của đơn (vw_orders_std) và tên camp ghi ở UTM — để gán người khi không có tag POS. */
+    resolved_ad_id?: string | null; resolved_adset_id?: string | null; p_utm_campaign?: string | null;
 };
 
 /** Trạng thái WeShip đã lưu trong sổ của thị trường. */

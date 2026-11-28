@@ -138,8 +138,11 @@ t("UAE LDP (27/11/2026): shop landing page là thị trường RIÊNG — mã ô
     // Camp chưa đổi tên vẫn là UAE chat-sale — máy không đoán landing hay chat từ tên.
     assert.deepStrictEqual(R.campaignMarket("UAE/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11"), { market: "UAE", source: "o_dau" });
     assert.strictEqual(R.campaignMarket("AE/LOC/x").market, "UAE");
-    // Mã campaign chỉ chữ + số: trang /admin → Thị trường tách mã bằng dấu cách, mã có khoảng trắng là sửa nước bị lỗi.
-    for (const t of R.MARKETS_PUBLIC.markets.find((x) => x.key === "UAELDP").tokens) assert.ok(/^[A-Z0-9]{2,20}$/.test(t), t);
+    // Cách viết tự nhiên có dấu cách / gạch nối cũng nhận — so NGUYÊN Ô nên không lẫn với "UAE" trần.
+    assert.deepStrictEqual(R.campaignMarket("UAE LDP/THÁI/PHI/SET 9/Elzaria Jewelry/27-11"), { market: "UAELDP", source: "o_dau" });
+    assert.deepStrictEqual(R.parseCampaign("uae-ldp/THAI/PHI/SET 9/Elzaria Jewelry/27-11"), ["UAELDP", "Thai"]);
+    assert.strictEqual(R.campaignMarket("UAE /THÁI/x").market, "UAE");              // ô "UAE" có dấu cách thừa vẫn là UAE
+    assert.strictEqual(R.campaignMarket("TW/THAI/PHI/UAE LDP/Trang/1-12").market, "Taiwan");   // ô trái nhất thắng
     assert.ok(R.RULES.test_campaign.exempt_markets.includes("UAELDP"));
 });
 t("UAE LDP mượn bảng phí D&T, giá vốn, cấu hình vận đơn của UAE (same_as) — không chép hai bản", () => {
@@ -153,6 +156,25 @@ t("UAE LDP mượn bảng phí D&T, giá vốn, cấu hình vận đơn của UA
     // Ba món shop LDP đang bán (đo 27/11/2026) đều có giá theo mã vạch.
     const barcodes = Object.values(cost("UAELDP")).map((v) => v.barcode);
     for (const b of ["1-1", "4-1", "9-1"]) assert.ok(barcodes.includes(b), b);
+});
+t("Sổ đơn nước đọc POS: không tag thì gán người theo quảng cáo, rồi tên camp ở UTM (đơn landing page)", () => {
+    const owner = R.buildAdidOwner([
+        { ad_id: "52513604828001", campaign_name: "UAELDP/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11" },
+        { ad_id: "52513604827801", campaign_name: "UAELDP/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11" },   // mã nhóm quảng cáo
+        { ad_id: "120255440789130450", campaign_name: "VN/S.ANH/VN/HOA CÁT TƯỜNG/Tổng Kho Hạt Giống/15-11" },
+    ]);
+    const f = R.posOrderMarketerDisplay;
+    // Tag POS thắng mọi thứ khác.
+    assert.strictEqual(f("Thái Ngô Xuân", ["120255440789130450"], "VN/S.ANH/VN/x/y/1-1", owner), "Thái");
+    // Không tag (view trả 'unknown'): chủ quảng cáo theo mã — mã quảng cáo trước, mã nhóm sau.
+    assert.strictEqual(f("unknown", ["52513604828001", null], null, owner), "Thái");
+    assert.strictEqual(f("unknown", [null, "52513604827801"], null, owner), "Thái");
+    assert.strictEqual(f(null, ["120255440789130450"], "khong-phai-ten-camp", owner), "Sỹ Anh");
+    // Mã không tra ra chủ (TKQC token không đọc được): đọc ô marketer trong tên camp ghi ở UTM — tên đúng chuẩn mới tin.
+    assert.strictEqual(f("unknown", ["999"], "UAE/THÁI/PHI/NHẪN UAE/Elzaria Jewelry/24-11 01", owner), "Thái");
+    assert.strictEqual(f("unknown", [], "THÁI/PHI/NHẪN", owner), null);             // ô đầu không phải nước → không đoán
+    assert.strictEqual(f("unknown", [], "52513604828201", owner), null);            // utm_campaign là mã số
+    assert.strictEqual(f("", [undefined, ""], "", owner), null);
 });
 t("camp JP/… tính về Nhật, không rơi về Đài", () => {
     assert.deepStrictEqual(R.campaignMarket("JP/THANG/PHI/002-ATTL/Lucky Charm JP/08-10"), { market: "Japan", source: "o_dau" });
@@ -400,7 +422,7 @@ t("thông tin nước cho giao diện: mã, ký hiệu tiền, trạng thái, m�
     assert.deepStrictEqual(Object.keys(m).sort(), ["AE", "AEL", "JP", "SG", "TW", "VN"]);
     assert.strictEqual(m.AEL.display, "UAE LDP");
     assert.strictEqual(m.AEL.symbol, "AED");
-    assert.deepStrictEqual(m.AEL.tokens, ["UAELDP", "LDPUAE", "AELDP"]);
+    assert.deepStrictEqual(m.AEL.tokens, ["UAELDP", "UAE LDP", "UAE-LDP", "LDPUAE", "AELDP"]);
     assert.strictEqual(m.VN.symbol, "đ");
     assert.strictEqual(m.TW.symbol, "NT$");
     assert.strictEqual(m.JP.symbol, "¥");

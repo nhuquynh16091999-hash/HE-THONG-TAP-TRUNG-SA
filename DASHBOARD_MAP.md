@@ -37,6 +37,24 @@ tên là vòng kéo lại tháng tự chuyển chi tiêu. Đơn landing gán ng�
 (`report_data.campaign_from_utm`): tên camp ở UTM là tên lúc khách bấm, camp đổi tên thì tra ID ra tên hiện tại.
 Nhóm Zalo: "ADS + VẬN ĐƠN UAE LDP". File Sheet riêng: "UAE LDP T<n>" (`report_files.find_mkt` nhận cụm dài trước).
 
+**Đơn landing page nối về quảng cáo bằng MÃ CÓ THẬT, không tin vị trí ô UTM** (27/11/2026 — Việt Nam + UAE LDP).
+`vw_orders_std.resolved_ad_id` từng lấy thẳng `p_utm_term` làm mã quảng cáo; mẫu UTM của landing mỗi camp một kiểu
+(đo tháng 11: 299/357 đơn VN và mọi đơn landing UAE ghi `utm_term` = mã NHÓM quảng cáo, mã quảng cáo nằm ở
+`utm_content`) nên `vw_pos_by_ad`, `vw_ad_windows`, `vw_campaign_lifecycle` nối trượt — 68 quảng cáo VN tiêu tiền
+30 ngày mà chỉ 4 cái thấy đơn POS. Nay view tra trong `fb_ads_all`: mã nào của đơn là mã quảng cáo thì lấy; là mã
+nhóm mà nhóm chỉ có MỘT quảng cáo thì lấy quảng cáo đó; không tra ra thì y như luật cũ. Thử trên kho số thật: đơn
+VN nối đúng quảng cáo 11 → 357, không đơn nào mất nối / đổi sai, mọi cột khác y nguyên. Sổ đơn + Theo dõi vận đơn
+của nước đọc POS (UAE, UAE LDP, VN) gán người theo cùng đường: tag POS → chủ quảng cáo theo mã → tên camp ở UTM
+(`rules.ts → posOrderMarketerDisplay`); báo cáo tra thêm `utm_id` (mã camp). Mã camp nhận cả `UAE LDP`, `UAE-LDP`;
+trang /admin → Thị trường giữ nguyên mã nhiều chữ khi lưu (`market-config.ts → parseTokenInput` — trước đó mở form
+Việt Nam rồi bấm Lưu là "VIỆT NAM" thành hai mã mới "VIỆT" + "NAM").
+
+**Token Meta hỏng không còn làm TKQC rơi im lặng** (27/11/2026). Một token hỏi `/me/adaccounts` lỗi mà token khác
+vẫn sống thì TKQC của token hỏng (thấy trong 7 ngày) vẫn vào vòng kéo → lỗi đúng tên qua "TKQC BỎ QUA" → bot Zalo
+nhắc (`sync/core/ad_accounts.py`). Trước đó: 23–27/11 token `_3` bị Meta chặn ("API access blocked"), 5 TKQC
+"UAE - … - BM Hoang" (camp `UAE/LOC/…`) biến khỏi sync, vòng vẫn báo `errors: []` — chi tiêu UAE chat thiếu 4 ngày
+không ai biết. "API access blocked" là lỗi vĩnh viễn, không thử lại (`ads_sync._is_permanent_meta_error`).
+
 **Mỗi thị trường = một team riêng, không liên quan nhau** (Sỹ Anh chốt 05/10/2026; Nhật thêm 08/10/2026):
 
 | Team | Nước | Leader |

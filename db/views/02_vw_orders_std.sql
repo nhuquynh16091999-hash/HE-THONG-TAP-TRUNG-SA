@@ -10,7 +10,7 @@
 --   • cogs_coverage       : 0..1 — tỷ lệ SỐ LƯỢNG item trong đơn đã khai giá vốn
 --   • fee_*_vnd           : các phí quy về VND
 --   • is_valid/confirmed/returned : cờ trạng thái (dựa status_category)
---   • resolved_ad_id / resolved_adset_id : attribution về ads
+--   • resolved_ad_id / resolved_adset_id : attribution về ads — xem khối NỐI ĐƠN → QUẢNG CÁO bên dưới
 --   • marketer_name       : tách tên marketer (cột gốc là JSON string)
 --
 -- ▸ QUY ƯỚC TIỀN (rule CEO — docs/TALPHA_METRIC_RULES.md):
@@ -58,7 +58,23 @@
 --     GIAO_THANH_CONG = đã giao   | DON_HOAN = hoàn
 --     HUY = huỷ | DON_THO = đơn thô/nháp (chưa tính là cầu thực)
 --
--- Nguồn: sale_order + order_items
+-- ▸ NỐI ĐƠN → QUẢNG CÁO (27/11/2026 — đơn LANDING PAGE của Việt Nam và UAE LDP):
+--   Bản cũ tin VỊ TRÍ: "p_utm_term là mã quảng cáo". Sai với đơn landing (Webcake): mẫu UTM mỗi
+--   camp một kiểu — đo tháng 11/2026 trên kho số thật, shop VN có 357 đơn mang utm_term là mã số,
+--   299 đơn trong đó là mã NHÓM quảng cáo, KHÔNG đơn nào là mã quảng cáo (mã quảng cáo nằm ở
+--   utm_content: 252 đơn); camp landing UAE cũng ghi utm_term = mã nhóm. Hậu quả: resolved_ad_id
+--   mang mã nhóm → vw_pos_by_ad, vw_ad_windows, vw_campaign_lifecycle nối theo ad_id trượt hết —
+--   quảng cáo landing tiêu tiền mà hiện 0 đơn POS.
+--   Nay tra theo MÃ CÓ THẬT trong fb_ads_all thay vì tin vị trí, thứ tự:
+--     1. mã nào của đơn (utm_term → utm_content → ô ad_id POS) LÀ mã quảng cáo → lấy;
+--     2. mã nào (utm_term → utm_content → utm_medium → ô adset_id / ad_id POS) là mã NHÓM mà nhóm
+--        đó chỉ có ĐÚNG MỘT quảng cáo → lấy quảng cáo đó (164/166 nhóm 60 ngày gần nhất là vậy);
+--        nhóm nhiều quảng cáo thì KHÔNG đoán;
+--     3. không tra ra gì (TKQC token không đọc được, nhóm nhiều quảng cáo) → y như bản cũ:
+--        utm_term mã số dài, không có thì ô ad_id POS. marketer-perf vẫn tra chủ theo cả mã nhóm.
+--   Bước 3 giữ nguyên nên đơn nào trước đây nối được thì nay vẫn nối được; chỉ THÊM đơn nối được.
+--
+-- Nguồn: sale_order + order_items + fb_ads_all (mã quảng cáo / nhóm quảng cáo có thật)
 -- ═══════════════════════════════════════════════════════════════════
 
 CREATE VIEW vw_orders_std AS
@@ -104,6 +120,61 @@ ad_tz AS (
     ) t
     GROUP BY ad_id_str
 ),
+known_ads AS (
+    -- Mã quảng cáo CÓ THẬT (mọi TKQC token đọc được) + nhóm của nó. Mỗi mã một dòng → nối không nhân dòng.
+    SELECT CAST(ad_id AS text) AS ad_id, ANY_VALUE(CAST(adset_id AS text)) AS adset_id
+    FROM fb_ads_all
+    WHERE ad_id IS NOT NULL
+    GROUP BY 1
+),
+known_adsets AS (
+    -- Mã NHÓM quảng cáo có thật. only_ad_id = quảng cáo DUY NHẤT của nhóm; nhóm nhiều quảng cáo → NULL
+    -- (không biết đơn thuộc quảng cáo nào thì không đoán).
+    SELECT CAST(adset_id AS text) AS adset_id,
+           CASE WHEN COUNT(DISTINCT ad_id) = 1 THEN MIN(CAST(ad_id AS text)) END AS only_ad_id
+    FROM fb_ads_all
+    WHERE adset_id IS NOT NULL
+    GROUP BY 1
+),
+order_ids AS (
+    -- Các mã của đơn có thể trỏ về quảng cáo: mã số dài ở UTM (landing ghi) và hai ô POS (sale nhập).
+    -- Điều kiện "mã số dài" giữ đúng như bản cũ: chỉ chữ số, dài hơn 10 ký tự.
+    SELECT
+        o.shop_id, o.id,
+        CASE WHEN o.p_utm_term    ~ '^[0-9]{11,}$' THEN o.p_utm_term    END AS utm_term_id,
+        CASE WHEN o.p_utm_content ~ '^[0-9]{11,}$' THEN o.p_utm_content END AS utm_content_id,
+        CASE WHEN o.p_utm_medium  ~ '^[0-9]{11,}$' THEN o.p_utm_medium  END AS utm_medium_id,
+        NULLIF(TRIM(o.ad_id), '')                                           AS pos_ad_id,
+        NULLIF(TRIM(o.adset_id), '')                                        AS pos_adset_id
+    FROM sale_order o
+),
+order_ads AS (
+    -- Mỗi đơn một dòng: quảng cáo / nhóm CÓ THẬT tra được từ các mã của đơn, và tra bằng đường nào.
+    SELECT
+        i.shop_id, i.id,
+        COALESCE(ka_term.ad_id, ka_content.ad_id, ka_pos.ad_id,
+                 ks_term.only_ad_id, ks_content.only_ad_id, ks_medium.only_ad_id,
+                 ks_posset.only_ad_id, ks_posad.only_ad_id)                 AS known_ad_id,
+        COALESCE(ka_term.adset_id, ka_content.adset_id, ka_pos.adset_id,
+                 ks_medium.adset_id, ks_term.adset_id, ks_content.adset_id,
+                 ks_posset.adset_id, ks_posad.adset_id)                     AS known_adset_id,
+        CASE
+            WHEN ka_term.ad_id IS NOT NULL OR ka_content.ad_id IS NOT NULL  THEN 'utm'
+            WHEN ka_pos.ad_id IS NOT NULL                                   THEN 'pos_field'
+            WHEN ks_term.only_ad_id IS NOT NULL OR ks_content.only_ad_id IS NOT NULL
+                 OR ks_medium.only_ad_id IS NOT NULL                        THEN 'utm'
+            WHEN ks_posset.only_ad_id IS NOT NULL OR ks_posad.only_ad_id IS NOT NULL THEN 'pos_field'
+        END                                                                 AS known_method
+    FROM order_ids i
+    LEFT JOIN known_ads    ka_term    ON ka_term.ad_id       = i.utm_term_id
+    LEFT JOIN known_ads    ka_content ON ka_content.ad_id    = i.utm_content_id
+    LEFT JOIN known_ads    ka_pos     ON ka_pos.ad_id        = i.pos_ad_id
+    LEFT JOIN known_adsets ks_term    ON ks_term.adset_id    = i.utm_term_id
+    LEFT JOIN known_adsets ks_content ON ks_content.adset_id = i.utm_content_id
+    LEFT JOIN known_adsets ks_medium  ON ks_medium.adset_id  = i.utm_medium_id
+    LEFT JOIN known_adsets ks_posset  ON ks_posset.adset_id  = i.pos_adset_id
+    LEFT JOIN known_adsets ks_posad   ON ks_posad.adset_id   = i.pos_ad_id
+),
 base AS (
     SELECT
         o.id                                                AS order_id,
@@ -143,6 +214,7 @@ base AS (
 
         o.p_utm_term, o.p_utm_medium, o.p_utm_campaign,
         o.ad_id, o.adset_id, o.marketer,
+        oa.known_ad_id, oa.known_adset_id, oa.known_method,
         -- Tên marketer tách sẵn ở đây để tầng ngoài dùng được 2 lần (tên + nhóm).
         COALESCE(
             CASE WHEN STARTS_WITH(TRIM(o.marketer), '{')
@@ -153,6 +225,7 @@ base AS (
     FROM sale_order o
     LEFT JOIN items_cogs c ON o.shop_id = c.shop_id AND o.id = c.order_id
     LEFT JOIN ad_tz atz   ON o.ad_id = atz.ad_id_str
+    LEFT JOIN order_ads oa ON oa.shop_id = o.shop_id AND oa.id = o.id
     WHERE o.inserted_at IS NOT NULL AND o.inserted_at != ''
 )
 SELECT
@@ -188,8 +261,9 @@ SELECT
     -- Số chia đã dùng (X13) — để tầng trên/QA đối chiếu được, đừng đoán lại.
     pos_money_divisor,
 
-    -- ─── Attribution ───
+    -- ─── Attribution ─── (khối NỐI ĐƠN → QUẢNG CÁO ở đầu file: mã có thật trước, luật vị trí cũ sau)
     CASE
+        WHEN known_ad_id IS NOT NULL                       THEN known_ad_id
         WHEN p_utm_term IS NOT NULL
              AND LENGTH(p_utm_term) > 10
              AND (p_utm_term ~ '^[0-9]+$') THEN p_utm_term
@@ -197,6 +271,7 @@ SELECT
         ELSE NULL
     END                                                    AS resolved_ad_id,
     CASE
+        WHEN known_adset_id IS NOT NULL                    THEN known_adset_id
         WHEN p_utm_medium IS NOT NULL
              AND LENGTH(p_utm_medium) > 10
              AND (p_utm_medium ~ '^[0-9]+$') THEN p_utm_medium
@@ -209,10 +284,11 @@ SELECT
     -- biết đơn đó nối bằng utm hay bằng ô ad_id của POS, và phải bóc tay mỗi lần
     -- (X9 mất 25,8% đơn, phát hiện thủ công). Có cột này thì
     -- vw_attribution_quality đo được ngay tỷ trọng từng bậc.
-    --   'utm'      : p_utm_term là id số dài — tin cậy nhất, do pixel ghi
-    --   'pos_field': lấy từ ô ad_id POS — người nhập, có thể là adset id (X9)
+    --   'utm'      : mã số dài ghi ở UTM (utm_term / utm_content / utm_medium) — tin cậy nhất, do pixel ghi
+    --   'pos_field': lấy từ ô ad_id / adset_id POS — người nhập, có thể là adset id (X9)
     --   'none'     : không gán được
     CASE
+        WHEN known_method IS NOT NULL                      THEN known_method
         WHEN p_utm_term IS NOT NULL
              AND LENGTH(p_utm_term) > 10
              AND (p_utm_term ~ '^[0-9]+$')  THEN 'utm'

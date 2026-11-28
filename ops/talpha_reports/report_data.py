@@ -165,7 +165,7 @@ def _campaign_ids(query, date_from: str, date_to: str) -> dict:
         f"WHERE date BETWEEN DATE '{date_from}' - 60 AND DATE '{date_to}' AND campaign_id IS NOT NULL") if r.cid}
 
 
-def campaign_from_utm(utm_campaign, utm_content, utm_term, campaign_ids: dict, ad2camp: dict):
+def campaign_from_utm(utm_campaign, utm_content, utm_term, campaign_ids: dict, ad2camp: dict, utm_id=None):
     """Đơn từ LANDING (Webcake — Việt Nam, 12/11/2026): POS không có page/ad_id, chỉ có UTM. Sỹ Anh chốt
     "đơn Việt Nam gán theo tên camp": utm_campaign là TÊN camp ("VN/THÁI/…") hoặc ID camp; utm_content /
     utm_term là ID quảng cáo / nhóm QC. ID tra qua fb_ads_data (TK token không thấy thì không ra tên →
@@ -173,9 +173,9 @@ def campaign_from_utm(utm_campaign, utm_content, utm_term, campaign_ids: dict, a
     ID TRƯỚC, TÊN SAU (27/11/2026, mở UAE LDP): tên camp ghi ở UTM là tên LÚC KHÁCH BẤM. Camp đổi tên sau đó
     (7 camp landing UAE chạy 24–27/11 tên "UAE/THÁI/…", đổi ô đầu sang "UAELDP") thì tên cũ trỏ sang nước
     khác với shop → đơn rơi "(không gán)". ID không đổi theo tên: tra ID ra tên HIỆN TẠI trong fb_ads_data;
-    không ID nào tra được mới tin tên ghi ở UTM."""
+    không ID nào tra được mới tin tên ghi ở UTM. utm_id = ID camp (mẫu UTM của landing UAE ghi ở đây)."""
     c=(utm_campaign or "").strip()
-    for x in (c, utm_content, utm_term):
+    for x in (utm_id, c, utm_content, utm_term):
         x=(x or "").strip()
         if x and (campaign_ids.get(x) or ad2camp.get(x)): return campaign_ids.get(x) or ad2camp.get(x)
     if "/" in c and campaign_market(c)[1]=="o_dau": return c
@@ -193,7 +193,7 @@ def _add_orders(orders: list, page_index: dict, pos_names: dict, camp_tab: dict,
         cqc=ad2camp.get(r.ad_id or "") or ad2camp.get(r.adset_id or "")
         utm_camp=None
         if not cqc:
-            cqc=utm_camp=campaign_from_utm(r.p_utm_campaign, r.p_utm_content, r.p_utm_term, campaign_ids, ad2camp)
+            cqc=utm_camp=campaign_from_utm(r.p_utm_campaign, r.p_utm_content, r.p_utm_term, campaign_ids, ad2camp, r.p_utm_id)
         # Đơn shop nước nào chỉ theo camp nước đó — cả khi nối theo page lẫn khi dự phòng theo quảng cáo.
         # 17/09/2026: đơn Đài #381 (0 TWD, không tag) mang quảng cáo + page của camp Singapore của Lộc →
         # Lộc ngày 15/09 ra 3 đơn, POS 2.
@@ -265,7 +265,7 @@ def collect_cells(pg, date_from: str, date_to: str) -> ReportCells:
     purely_test_pages=test_pages-main_pages  # page CHỈ chạy camp test → đơn không ad_id trên page đó = test
     ORDERS=Q(f"""SELECT id, date_in_tz(inserted_at,'{POS_TZ}') d,
     safe_json(marketer) ->> 'name' nm, shop_label, page_id, page_name, seller_name,
-    ad_id, adset_id, status_name, p_utm_campaign, p_utm_content, p_utm_term,
+    ad_id, adset_id, status_name, p_utm_campaign, p_utm_content, p_utm_term, p_utm_id,
     COALESCE(cod,0) cod, CASE WHEN status_category='{GTC_CAT}' THEN COALESCE(cod,0) ELSE 0 END cod_gtc
   FROM sale_order
   WHERE date_in_tz(inserted_at,'{POS_TZ}') BETWEEN '{date_from}' AND '{date_to}' AND status_category NOT IN ('HUY','DON_THO')

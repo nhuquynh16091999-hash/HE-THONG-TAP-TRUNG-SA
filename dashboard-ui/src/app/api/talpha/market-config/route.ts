@@ -4,7 +4,7 @@ import { getAccess } from "@/lib/talpha/access";
 import { getCredential, verifyCredential, saveCredential } from "@/lib/talpha/credentials";
 import { maskCredential, credentialValueError } from "@/lib/talpha/credential-utils";
 import { POS_API_URL } from "@/lib/talpha/rules";
-import { overrideFromInput, marketInputErrors, inputFromRules, marketOfCampaign, applyMarketOverrides, type MarketInput } from "@/lib/talpha/market-config";
+import { overrideFromInput, marketInputErrors, inputFromRules, marketOfCampaign, applyMarketOverrides, parseTokenInput, type MarketInput } from "@/lib/talpha/market-config";
 import { needsRestart, readOverrides, readBaseRules, scheduleRestart, latestRules, saveMarketOverride, overridesFingerprint } from "@/lib/talpha/market-store";
 
 export const dynamic = "force-dynamic";
@@ -58,9 +58,10 @@ async function listMarkets() {
 const str = (v: unknown) => String(v ?? "").trim();
 const numberOrNull = (v: unknown) => (v === "" || v === null || v === undefined ? null : Number(v));
 
-/** Ô form → ThiTruongNhap. Kiểu sai (chữ ở ô số…) để lại cho loiThiTruong báo, không đoán. */
-function parseMarketInput(b: Record<string, unknown>): MarketInput {
-    const tokens = Array.isArray(b.tokens) ? b.tokens : str(b.tokens).split(/[,\s]+/);
+/** Ô form → ThiTruongNhap. Kiểu sai (chữ ở ô số…) để lại cho loiThiTruong báo, không đoán.
+ *  `ownTokens` = mã campaign nước này đang có — mã nhiều chữ ("VIỆT NAM", "UAE LDP") không bị tách đôi (parseTokenInput). */
+function parseMarketInput(b: Record<string, unknown>, ownTokens: string[]): MarketInput {
+    const tokens = parseTokenInput(b.tokens, ownTokens);
     return {
         key: str(b.key),
         display: str(b.display),
@@ -73,7 +74,7 @@ function parseMarketInput(b: Record<string, unknown>): MarketInput {
         status: str(b.status) as MarketInput["status"],
         orders_from: str(b.orders_from) || null,
         flag: str(b.flag),
-        tokens: tokens.map(str).filter(Boolean),
+        tokens,
         team: str(b.team) || null,
     };
 }
@@ -97,10 +98,10 @@ export async function POST(req: NextRequest) {
     }
     const body = await req.json().catch(() => null);
     if (!isPlainObject(body?.nuoc)) return NextResponse.json({ error: "Thiếu thông tin nước" }, { status: 400 });
-    const n = parseMarketInput(body.nuoc);
     const isNew = body.la_moi === true;
 
     const rules = await latestRules();
+    const n = parseMarketInput(body.nuoc, inputFromRules(str(body.nuoc.key), rules).tokens);
     const errors = marketInputErrors(n, rules, isNew);
     // Key POS dán ngay trong form (để trống = giữ key đang có). Soát trước khi gọi shop.
     const pastedKey = str(body.key_pos);

@@ -445,6 +445,34 @@ export function buildAdidOwner(rows: { ad_id?: string | number | null; campaign_
     return out;
 }
 
+/**
+ * Tên người phụ trách hiện ở Sổ đơn / Theo dõi vận đơn của nước đọc đơn THẲNG từ POS (UAE, UAE LDP,
+ * Việt Nam). Cùng rule 3 bậc: tag POS → chủ quảng cáo tra theo mã (quảng cáo hoặc nhóm quảng cáo). Thêm một
+ * bậc cho đơn LANDING PAGE (27/11/2026): không tag, mã không tra ra chủ (TKQC token không đọc được) thì đọc ô
+ * marketer trong TÊN CAMP ghi ở UTM — chỉ khi tên đó đúng chuẩn, ô đầu là nước. Shop landing UAE: 35/46 đơn
+ * không có tag POS, trước đây cột này ghi "unknown". null = không bậc nào ra người (nơi gọi tự xử lý).
+ */
+export function posOrderMarketerDisplay(
+    posMarketer: string | null | undefined,
+    adIds: (string | number | null | undefined)[],
+    utmCampaign: string | null | undefined,
+    adidOwner: Record<string, string>,
+): string | null {
+    const show = (key: string) => DISPLAY[key] || key;
+    const tagged = normPosMarketer(posMarketer);
+    if (tagged) return show(tagged);
+    for (const id of adIds) {
+        const owner = id === null || id === undefined || id === "" ? undefined : adidOwner[String(id)];
+        if (owner) return show(owner);
+    }
+    const name = String(utmCampaign || "");
+    if (name.includes("/") && campaignMarket(name).source === "o_dau") {
+        const [, nv] = parseCampaign(name);
+        if (nv) return show(nv);
+    }
+    return null;
+}
+
 /** Gán 1 đơn về marketer theo rule CEO 3 bậc. */
 export function attributeOrder(
     posMarketer?: string | null,

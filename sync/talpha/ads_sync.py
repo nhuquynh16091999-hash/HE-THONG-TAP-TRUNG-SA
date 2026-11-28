@@ -108,6 +108,9 @@ def _is_permanent_meta_error(err) -> bool:
         "unsupported get request",
         "malformed access token",
         "session has expired",
+        # App / token bị Meta chặn (27/11/2026: token _3, 5 TKQC "UAE - … - BM Hoang") — phải người vào
+        # Business Manager sửa. Thử lại là 5 TK × 3 lần × 30 giây mỗi vòng sync mà vẫn không ra số.
+        "api access blocked",
     ))
 
 

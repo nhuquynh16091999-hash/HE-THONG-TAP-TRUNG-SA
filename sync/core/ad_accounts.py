@@ -91,13 +91,20 @@ def ad_accounts_to_fetch(conn, tokens: list, rules: dict) -> list:
     """TKQC phải kéo chi tiêu vòng này: [{'id': 'act_…', 'name', 'token', 'token_env_var'}] — MỌI TKQC mọi token thấy,
     mỗi TK một lần, đọc bằng token ĐẦU TIÊN thấy nó. tokens = cac_token().
     Không token nào hỏi được Meta (token chết…) thì trả các TKQC thấy trong 7 ngày gần nhất để vòng kéo
-    báo lỗi đúng tên từng TK thay vì im lặng không kéo gì."""
-    collected, token_by_var = {}, dict(tokens)
+    báo lỗi đúng tên từng TK thay vì im lặng không kéo gì.
+    MỘT token hỏi không được mà token khác vẫn sống (27/11/2026): TKQC token hỏng đó đọc trong 7 ngày gần
+    nhất — và không token nào khác thấy — VẪN vào vòng kéo với chính token đó. Kéo sẽ lỗi, nhưng lỗi ĐÚNG
+    TÊN từng TK qua đường sẵn có ("TKQC BỎ QUA" → bot Zalo nhắc tên) thay vì rơi khỏi sync im lặng:
+    23–27/11/2026 token _3 bị Meta chặn ("API access blocked"), 5 TKQC "UAE - … - BM Hoang" (đang chạy camp
+    UAE/LOC, ~17 triệu trong tháng) biến khỏi mọi vòng, sync vẫn báo errors: [] — không ai biết chi tiêu UAE
+    thiếu 4 ngày. Quá 7 ngày không ai sửa token thì các TK đó tự rời vòng kéo (như TK chết hẳn)."""
+    collected, token_by_var, failed_tokens = {}, dict(tokens), []
     for token_var, tok in tokens:
         try:
             ds = list_token_ad_accounts(tok)
         except Exception as e:   # noqa: BLE001
             log.error(f"  {token_var}: hỏi Meta danh sách TKQC lỗi ({e})")
+            failed_tokens.append(token_var)
             continue
         log.info(f"  {token_var}: thấy {len(ds)} TKQC")
         for a in ds:
@@ -114,6 +121,18 @@ def ad_accounts_to_fetch(conn, tokens: list, rules: dict) -> list:
                     "WHERE last_seen_at > now() - interval '7 days' ORDER BY name")]
     for aid, name, category in write_ad_account_directory(conn, list(collected.values()), rules):
         log.warning(f"  TKQC MỚI: {name} (act_{aid}) — loại '{category}'. Xem lại loại ở /admin → TKQC.")
-    return [{"id": f"act_{aid}", "name": a.get("name") or aid, "currency": a.get("currency"),
-             "token_env_var": a["token_env_var"], "token": token_by_var[a["token_env_var"]]}
-            for aid, a in collected.items()]
+    out = [{"id": f"act_{aid}", "name": a.get("name") or aid, "currency": a.get("currency"),
+            "token_env_var": a["token_env_var"], "token": token_by_var[a["token_env_var"]]}
+           for aid, a in collected.items()]
+    if failed_tokens:
+        orphaned = [r for r in conn.execute(
+            "SELECT account_id, name, currency, token_env_var FROM ad_accounts "
+            "WHERE token_env_var = ANY(%s) AND last_seen_at > now() - interval '7 days' ORDER BY name",
+            (failed_tokens,)) if r[0] not in collected]
+        if orphaned:
+            log.error(f"  {', '.join(failed_tokens)} hỏng — {len(orphaned)} TKQC của token đó vẫn đưa vào vòng kéo để báo "
+                      f"tên: {[name or aid for aid, name, _, _ in orphaned]}")
+        out += [{"id": f"act_{aid}", "name": name or aid, "currency": currency, "token_env_var": token_var,
+                 "token": token_by_var.get(token_var) or ""}
+                for aid, name, currency, token_var in orphaned]
+    return out

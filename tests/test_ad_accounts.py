@@ -149,3 +149,27 @@ class TestMultipleTokens:
         monkeypatch.setattr(T, "list_token_ad_accounts", fake_fetch)
         ds = T.ad_accounts_to_fetch(pg, [("TALPHA_META_ACCESS_TOKEN", "chet"), ("TALPHA_META_ACCESS_TOKEN_2", "cu")], RULES)
         assert [(d["id"], d["token_env_var"]) for d in ds] == [("act_3", "TALPHA_META_ACCESS_TOKEN_2")]
+
+    def test_dead_token_keeps_its_recent_accounts_so_they_get_reported(self, pg, monkeypatch):
+        # 27/11/2026: token _3 bị Meta chặn ("API access blocked") trong khi token chính vẫn sống — 5 TKQC
+        # "UAE - … - BM Hoang" rơi khỏi vòng kéo im lặng 4 ngày. Nay TK của token hỏng vẫn vào vòng kéo
+        # (kéo lỗi → "TKQC BỎ QUA" → bot Zalo nhắc tên); TK token khác còn thấy thì đọc bằng token đó.
+        from sync.core import ad_accounts as T
+        live = {"song": [_meta("1", "Linh Thy Hoang")],
+                "chan": [_meta("5", "UAE - 05 - BM Hoang 1"), _meta("6", "UAE - 06 - BM Hoang 1"), _meta("1", "Linh Thy Hoang")]}
+        tokens = [("TALPHA_META_ACCESS_TOKEN", "song"), ("TALPHA_META_ACCESS_TOKEN_3", "chan")]
+        monkeypatch.setattr(T, "list_token_ad_accounts", lambda tok: live[tok])
+        assert len(T.ad_accounts_to_fetch(pg, tokens, RULES)) == 3      # cả hai token sống: danh bạ ghi TK 5, 6 thuộc token _3
+
+        def blocked(tok):
+            if tok == "chan":
+                raise RuntimeError("Meta /me/adaccounts: API access blocked.")
+            return live[tok]
+        monkeypatch.setattr(T, "list_token_ad_accounts", blocked)
+        ds = T.ad_accounts_to_fetch(pg, tokens, RULES)
+        assert [(d["id"], d["token"], d["token_env_var"]) for d in ds] == [
+            ("act_1", "song", "TALPHA_META_ACCESS_TOKEN"),
+            ("act_5", "chan", "TALPHA_META_ACCESS_TOKEN_3"), ("act_6", "chan", "TALPHA_META_ACCESS_TOKEN_3")]
+        # Quá 7 ngày không ai sửa token: TK rời vòng kéo, như TK chết hẳn.
+        pg.execute("UPDATE ad_accounts SET last_seen_at = now() - interval '8 days' WHERE account_id IN ('5', '6')")
+        assert [d["id"] for d in T.ad_accounts_to_fetch(pg, tokens, RULES)] == ["act_1"]

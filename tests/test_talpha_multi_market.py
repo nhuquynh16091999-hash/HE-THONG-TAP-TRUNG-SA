@@ -135,6 +135,9 @@ class TestUaeLdp:
     def test_uaeldp_first_segment_is_its_own_market(self):
         assert campaign_market("UAELDP/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11") == ("UAELDP", "o_dau")
         assert campaign_market("ldpuae/THAI/x")[0] == "UAELDP" and campaign_market("AELDP/THAI/x")[0] == "UAELDP"
+        # Cách viết tự nhiên có dấu cách / gạch nối cũng nhận — so nguyên ô, không lẫn "UAE" trần.
+        assert campaign_market("UAE LDP/THÁI/PHI/SET 9/Elzaria Jewelry/27-11") == ("UAELDP", "o_dau")
+        assert campaign_market("uae-ldp/THAI/x") == ("UAELDP", "o_dau")
 
     def test_plain_uae_stays_chat_market(self):
         # Camp còn ghi "UAE/…" KHÔNG tự nhảy sang LDP — tên camp không nói được là landing hay chat.
@@ -167,6 +170,9 @@ class TestOrderCampaignFromUtm:
         assert f(old, "52513015195001", "52513015195201", {}, {"52513015195201": new}) == new
         assert f(old, None, None, {"52513015194801": new}, {}) == old   # không ID nào tra được → tin tên ở UTM
         assert f("52513015194801", None, None, {"52513015194801": new}, {}) == new   # utm_campaign là ID camp
+        # utm_id = ID camp (mẫu UTM landing UAE): tra được dù utm_term / utm_content không có trong kho quảng cáo.
+        assert f(old, "ten-quang-cao", "khong-co", {"52513015194801": new}, {}, "52513015194801") == new
+        assert f(old, None, None, {}, {}, "khong-co") == old
 
     def test_name_only_when_first_segment_is_market(self):
         f = self._fn()

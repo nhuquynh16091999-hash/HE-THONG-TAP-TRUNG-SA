@@ -138,6 +138,27 @@ export type MarketInput = {
     flag: string; tokens: string[]; team: string | null;
 };
 
+/**
+ * Ô "Mã trên tên campaign" gõ trên trang → danh sách mã. Tách theo dấu phẩy / chấm phẩy / xuống dòng trước;
+ * mảnh nào ĐÃ là mã của nước này (`ownTokens` — mã nhiều chữ khai ở talpha_rules.json: "VIỆT NAM", "UAE LDP",
+ * "UAE-LDP") thì giữ nguyên, mảnh còn lại tách tiếp theo khoảng trắng như trước ("TH THAI" → hai mã).
+ * Trước 27/11/2026 route tách thẳng theo khoảng trắng: mở form nước có mã nhiều chữ rồi bấm Lưu là "VIỆT NAM"
+ * thành hai mã MỚI "VIỆT" + "NAM" ghi vào phần phủ — "VIỆT" còn là tệp khách người Việt ở Đài, camp kiểu cũ
+ * "THUONG/VIỆT/…" sẽ chạy sang Việt Nam mà không ai báo.
+ */
+export function parseTokenInput(raw: unknown, ownTokens: string[] = []): string[] {
+    const clean = (x: unknown) => String(x ?? "").trim().replace(/\s+/g, " ");
+    if (Array.isArray(raw)) return raw.map(clean).filter(Boolean);
+    const own = new Set(ownTokens.map((t) => clean(t).toUpperCase()));
+    const out: string[] = [];
+    for (const piece of String(raw ?? "").split(/[,;\n]+/).map(clean)) {
+        if (!piece) continue;
+        if (own.has(piece.toUpperCase())) out.push(piece);
+        else out.push(...piece.split(" "));
+    }
+    return out;
+}
+
 const teamOf = (key: string, rules: RulesWithMarkets): string | null =>
     Object.entries(rules.access?.teams || {}).find(([, t]) => isPlainObject(t) && Array.isArray(t.markets) && (t.markets as string[]).includes(key))?.[0] || null;
 const numberOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -229,6 +250,9 @@ export function marketInputErrors(n: MarketInput, rules: RulesWithMarkets, isNew
     const aliases = rules.market_aliases || {};
     for (const t of n.tokens) {
         const T = t.trim().toUpperCase();
+        // Mã ĐÃ thuộc nước này (khai ở file luật — có thể nhiều chữ: "VIỆT NAM", "UAE LDP") thì không soát lại
+        // dạng: nó đang chạy thật. Luật dạng chỉ áp cho mã MỚI gõ trên trang.
+        if (aliases[T] === n.key) continue;
         if (!/^[\p{Lu}0-9]{2,20}$/u.test(T)) { error.push(`Mã campaign "${t}" không hợp lệ (2–20 chữ hoặc số, không khoảng trắng)`); continue; }
         if (aliases[T] && aliases[T] !== n.key) error.push(`Mã campaign ${T} đang thuộc ${aliases[T]}`);
     }
