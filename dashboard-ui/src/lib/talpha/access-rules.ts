@@ -24,6 +24,8 @@ export const ALL_TABS = [
     "attendance",
     // AI Chatbot (25/11/2026, docs/ai-chatbot/) — mặc định chỉ giám đốc (vai khác thêm id tab vào access.roles.*.tabs).
     "ai-overview", "ai-knowledge", "ai-learning", "ai-logs", "ai-settings",
+    // Tính biên lợi nhuận (28/11/2026) — bảng tính, không có số bán thật. Giám đốc + vai có khai ở access.roles.*.tabs.
+    "margin-calc",
 ] as const;
 
 /** Tab của riêng người dùng (Chấm công) — ai đăng nhập cũng thấy. Khai ở personal-tabs.ts (trình duyệt cũng đọc). */
@@ -197,6 +199,8 @@ export const API_RULES: Record<string, ApiRule> = {
     // chặn chỉ giám đốc. Cấu hình nơi chấm (IP, vị trí): chỉ giám đốc.
     "/api/talpha/attendance": { tabs: ["attendance"] },
     "/api/talpha/attendance/settings": { full: true },
+    // Tính biên lợi nhuận (28/11/2026) — số mặc định từng nước (tiền, tỷ giá, phí 3PL); route tự cắt nước theo team.
+    "/api/talpha/margin-calc": { tabs: ["margin-calc"] },
     // AI Chatbot (25/11/2026) — route tự cắt page / kiến thức / nhật ký theo nước của người xem. Mỗi route đúng tab của nó
     // (có tab Tổng quan không có nghĩa là sửa được Kiến thức). Tiền tố trần + cài đặt + worker: giám đốc.
     "/api/talpha/ai-chatbot": { full: true },

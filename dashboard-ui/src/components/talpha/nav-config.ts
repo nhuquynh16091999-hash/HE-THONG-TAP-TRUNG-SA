@@ -104,6 +104,13 @@ export const NAV_GROUPS: NavGroup[] = [
     },
     // Chấm công (20/11/2026): ai đăng nhập cũng thấy (PERSONAL_TABS) — tự chấm vào / ra, lịch tháng; giám đốc xem cả công ty.
     { id: "cham-cong", emoji: "🕒", label: "Chấm công", tabs: [{ id: "attendance", label: "Chấm công", slug: "attendance" }] },
+    // Tính biên lợi nhuận (28/11/2026, Sỹ Anh yêu cầu đặt dưới Chấm công): bảng tính một combo COD trước khi chạy — giá bán
+    // theo nước (quy VNĐ), tiền hàng theo số lượng combo, phí FFM, tỷ lệ giao ước tính → biên lợi nhuận. Không đọc số bán
+    // thật; số mặc định từ talpha_rules.json (shipping_fees + margin_calculator). Giám đốc + leader + marketer.
+    {
+        id: "bien-loi-nhuan", emoji: "🧮", label: "Tính biên lợi nhuận",
+        tabs: [{ id: "margin-calc", label: "Tính biên lợi nhuận", slug: "margin-calc" }],
+    },
 ];
 
 /** Đường dẫn → tab, tab → (nhãn, đường dẫn, mục). */

@@ -276,4 +276,18 @@ t("Lãi lỗ (Kế toán, 04/11/2026): mọi vai có tab, gọi được route �
     assert.ok(mk.tabs.includes("income-statement"));
     assert.ok(A.ALL_TABS.includes("income-statement"));
 });
+// Tính biên lợi nhuận (28/11/2026): bảng tính trước khi chạy — người định giá / chạy quảng cáo dùng; sale không cần.
+t("Tính biên lợi nhuận: giám đốc + leader + marketer thấy tab và gọi được route; sale / người chưa có team thì không", () => {
+    const mk = A.accessForUser({ id: "6", name: "MK", role: "marketer", teams: ["dong_nam_a"] });
+    for (const u of [sanh, loc, thai, mk]) {
+        assert.ok(A.canTab(u, "margin-calc"), u.name);
+        assert.ok(A.checkApi(u, "/api/talpha/margin-calc", q("")).ok, u.name);
+    }
+    const noTeam = A.accessForUser({ id: "9", name: "Mới", role: "marketer", teams: [] });
+    for (const u of [thuong, noTeam]) {
+        assert.ok(!A.canTab(u, "margin-calc"), u.name);
+        assert.ok(!A.checkApi(u, "/api/talpha/margin-calc", q("")).ok, u.name);
+    }
+    assert.ok(A.ALL_TABS.includes("margin-calc") && !A.PERSONAL_TABS.includes("margin-calc"));
+});
 console.log(`\n${pass} phép thử phân quyền qua.`);

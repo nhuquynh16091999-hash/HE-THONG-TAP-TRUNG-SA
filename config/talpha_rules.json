@@ -391,12 +391,12 @@
       "leader": {
         "label": "Leader thị trường",
         "desc": "Mọi số của team mình: báo cáo, P&L, đơn, vận đơn, kế toán (lãi lỗ, tiền COD về), quảng cáo, kho, khách",
-        "tabs": ["overview", "pnl", "product-pnl", "order-ledger", "income-statement", "cod-recon", "tracking", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "market-intel", "customer-segments", "competitor-research", "messages"]
+        "tabs": ["overview", "pnl", "product-pnl", "order-ledger", "income-statement", "cod-recon", "tracking", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "market-intel", "customer-segments", "competitor-research", "messages", "margin-calc"]
       },
       "marketer": {
         "label": "Marketer",
         "desc": "Quảng cáo của team mình",
-        "tabs": ["income-statement", "marketing", "ad-spend", "ads-command", "ad-health", "products", "customer-segments", "competitor-research"]
+        "tabs": ["income-statement", "marketing", "ad-spend", "ads-command", "ad-health", "products", "customer-segments", "competitor-research", "margin-calc"]
       },
       "sale": {
         "label": "Sale · vận đơn",
@@ -750,6 +750,42 @@
       "_note": "UAE LDP (27/11/2026) dùng CHUNG kho + bảng giá D&T Fulfillment với UAE → same_as: dashboard chép nguyên khối AE vào đây lúc nạp luật (lib/talpha/market-config.ts → resolveSameAs), sửa giá ở AE là AEL đổi theo. Ô nào khai thêm ở đây thì thắng ô cùng tên của AE. Bậc phí fulfillment tính theo số đơn/ngày của RIÊNG shop LDP — D&T tính gộp hai shop thì cả hai vẫn ở bậc đầu (dưới 150 đơn/ngày) nên chưa lệch."
     },
     "_todo_other_markets": "Đài Loan (TW), Singapore (SG), UAE (AE), UAE LDP (AEL — mượn AE), Nhật Bản (JP), Việt Nam (VN) đã khai."
+  },
+  "_margin_calculator_note": "Tab 🧮 Tính biên lợi nhuận (Sỹ Anh yêu cầu 28/11/2026, lib/talpha/margin-calc.ts): bảng tính một combo COD trước khi chạy — giá bán theo nước (quy VNĐ) · tiền hàng theo số lượng combo · phí FFM (đóng hàng, ship, VAT, thu hộ COD, đơn hoàn) · tỷ lệ giao ước tính → biên lợi nhuận. SỐ MẶC ĐỊNH của nước đã có shop lấy ở markets (tiền, tỷ giá) + shipping_fees.<mã> (chỉ khối phí cố định một đơn: D&T — delivered_ship_fee…, J&T Việt Nam — delivery; khối tính theo cân bằng RMB của NAZA thì người dùng tự nhập phí bình quân). extra_markets = thị trường ĐANG CÂN NHẮC, chưa có shop trên dashboard: khai tiền, tỷ giá và một khối shipping_fees cùng kiểu D&T; khi mở nước đó thật (markets + shipping_fees cùng mã) thì dòng ở đây tự bị bỏ qua. default_delivery_rate = tỷ lệ giao điền sẵn (nước nào khai delivery_rate riêng thì theo nước đó). Người dùng sửa số trên trang chỉ lưu ở trình duyệt của họ, không ghi về đây.",
+  "margin_calculator": {
+    "default_delivery_rate": 0.65,
+    "_default_delivery_rate_note": "65% — mức file ước tính chi phí Saudi của D&T đang dùng (cột 'Tỉ lệ Chi phí / COD' 21,47% = (26,78 × 65% + 11 × 35%) ÷ 99). Chỉ là số điền sẵn, sửa được trên trang.",
+    "extra_markets": {
+      "SA": {
+        "display": "Ả Rập Saudi",
+        "flag": "🇸🇦",
+        "currency": "SAR",
+        "currency_symbol": "SAR",
+        "rate_vnd": 7025,
+        "_rate_note": "1 SAR = 7.025đ — tỷ giá trong bảng 'ƯỚC TÍNH CHI PHÍ' Sỹ Anh gửi 28/11/2026 (99 SAR = 695.475đ). Soát lại khi mở thị trường.",
+        "sample_price": 99,
+        "shipping_fees": {
+          "partner": "D&T Fulfillment",
+          "_source": "Bảng 'PHÍ DỊCH VỤ THỊ TRƯỜNG Ả RẬP SAUDI' của D&T Fulfillment — Sỹ Anh gửi ảnh 28/11/2026. Mọi phí trừ trực tiếp vào các kỳ trả COD.",
+          "currency": "SAR",
+          "fulfillment_fee_tiers": [
+            { "max_orders_per_day": 150, "fee": 5 },
+            { "max_orders_per_day": 350, "fee": 4 },
+            { "max_orders_per_day": 500, "fee": 3 }
+          ],
+          "_fulfillment_note": "Phí fulfillment mỗi đơn theo số đơn TRUNG BÌNH/NGÀY; chỉ tính trên đơn đã xuất kho thành công — đơn hoàn cũng mất phí này (bảng 'TỔNG CHI PHÍ / ĐƠN HOÀN' = đóng hàng 5 + ship hoàn 6 = 11 SAR).",
+          "delivered_ship_fee": 18,
+          "ship_vat_pct": 0.1,
+          "cod_fee_flat": 3,
+          "cod_fee_pct": 0,
+          "return_ship_fee": 6,
+          "_ship_note": "Vận chuyển đơn thành công 18 SAR + VAT 10%, đồng giá đơn dưới 1 kg; thu hộ đơn thành công 3 SAR/đơn; vận chuyển đơn hoàn 6 SAR.",
+          "_cod_fee_note": "Bảng phí ghi thu hộ 3 SAR/đơn, nhưng bảng 'ƯỚC TÍNH CHI PHÍ' cùng file lại tính 1,98 SAR (= 2% × 99 SAR, kiểu UAE). Khai theo BẢNG PHÍ (3 SAR cố định) — cần hỏi lại D&T; nếu là 2% thì đổi cod_fee_flat = 0, cod_fee_pct = 0.02.",
+          "warehouse": "Miễn phí lưu kho cho mọi khách; khách không chạy thì tính phí lưu kho 10 AED/pcs/tháng. Đối soát COD 1 lần/tuần.",
+          "margin_note": "Bảng phí D&T Saudi (28/11/2026): đóng hàng 5 / 4 / 3 SAR theo số đơn/ngày · ship 18 SAR + VAT 10% · thu hộ 3 SAR/đơn · ship hoàn 6 SAR. Bảng ước tính của D&T tính thu hộ 2% COD thay vì 3 SAR — cần hỏi lại."
+        }
+      }
+    }
   },
   "cod_settlement": {
     "jt_vn": {

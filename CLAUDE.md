@@ -166,6 +166,11 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   `/admin` → Chấm công, có nút lấy IP / vị trí hiện tại và "Kiểm tra ngay" cấu hình chưa lưu. Bảng `attendance_settings`
   · `attendance_punches` (migration 0008, sổ chỉ thêm — huỷ chứ không xoá). Phần thuần + test: `attendance-rules.ts`.
   IP đọc từ `X-Real-IP` nginx ghi đè — ai gọi thẳng cổng 3000 tự khai được header này; toạ độ GPS do trình duyệt gửi.
+* **Tính biên lợi nhuận** (28/11/2026): tab 🧮 ngay dưới Chấm công — bảng tính một combo COD trước khi chạy (giá bán theo nước
+  quy VNĐ · tiền hàng theo số lượng combo · phí FFM · tỷ lệ giao ước tính → biên lợi nhuận, trần quảng cáo, tỷ lệ giao hoà vốn).
+  Không đọc kho số. Công thức thuần + test ở `lib/talpha/margin-calc.ts`; số mặc định từng nước từ `markets` + `shipping_fees`,
+  nước đang cân nhắc chưa có shop (Ả Rập Saudi) khai ở `talpha_rules.json → margin_calculator.extra_markets`. Số người dùng gõ
+  chỉ nằm ở localStorage trình duyệt. Giám đốc + leader + marketer (`access.roles.*.tabs` có `margin-calc`).
 * **AI Chatbot** (25/11/2026, `docs/ai-chatbot/` — đọc ARCHITECTURE.md trước khi sửa): AI trả lời tin nhắn Pancake mà luật
   POS không xử lý, chỉ khi có dữ liệu (Knowledge Base). Code `dashboard-ui/src/lib/ai-chatbot/` (`router.ts` thuần, test
   `tests/ai-chatbot-*.test.cjs`; `npm run test:ai-pg` cần Postgres), bảng `ai_*` (migration 0009, `PRIVATE_TABLES`), luật
