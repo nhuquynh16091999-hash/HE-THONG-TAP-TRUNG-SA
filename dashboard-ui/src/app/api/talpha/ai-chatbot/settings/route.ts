@@ -10,7 +10,7 @@ import {
 } from "@/lib/ai-chatbot/admin-store";
 import { PAGE_STATUS_LABELS } from "@/lib/ai-chatbot/page-policy";
 import { normalizeSettings, pickEditable, PROVIDERS, type ProviderName } from "@/lib/ai-chatbot/settings";
-import { DRIVERS, PROVIDER_KEY_VARS, PROVIDER_LABELS } from "@/lib/ai-chatbot/providers";
+import { DRIVERS, PROVIDER_LABELS } from "@/lib/ai-chatbot/providers";
 import { PANCAKE_PUBLIC_V1 } from "@/lib/ai-chatbot/pancake-client";
 import { sendTelegram, telegramGetMe } from "@/lib/ai-chatbot/telegram";
 import {
@@ -22,21 +22,14 @@ import { bad, ok, readJson, scopeOf, serverError } from "@/lib/ai-chatbot/route-
 
 export const dynamic = "force-dynamic";
 
-// AI Chatbot → Cài đặt (CHỈ giám đốc — API_RULES). GET = cài đặt đang chạy + phần sửa + page + luật POS + trạng thái khoá
-// (đã che) + worker. PUT = lưu phần sửa (kiểm lỗi, sai → 400, không lưu gì). POST {action} = các nút trên trang.
-// Khoá AI / Telegram / token page / chìa webhook lưu ở api_credentials (MÃ HOÁ) — gọi thử trước rồi mới lưu.
-const KEY_KINDS: Record<string, string> = {
-    deepseek: PROVIDER_KEY_VARS.deepseek[0], openai: PROVIDER_KEY_VARS.openai[0], gemini: PROVIDER_KEY_VARS.gemini[0], telegram: TELEGRAM_TOKEN_VAR,
-};
-
-const SECRET_ACTIONS = new Set(["save_key", "delete_key", "save_page_token", "delete_page_token", "read_page_tokens", "rotate_webhook_secret",
+// AI Chatbot → Cài đặt (CHỈ giám đốc — API_RULES). GET = cài đặt đang chạy + phần sửa + page + luật POS + có khoá hay chưa
+// + worker. PUT = lưu phần sửa (kiểm lỗi, sai → 400, không lưu gì). POST {action} = các nút trên trang.
+// Khoá AI + Bot Token Telegram (28/11/2026): nhập ở Quản trị → Khoá kết nối → AI Chatbot (lib/talpha/credentials.ts) — trang này
+// không nhận khoá và chỉ trả CÓ / CHƯA, không trả khoá đã che. Token page / chìa webhook vẫn lưu ở đây (api_credentials, MÃ HOÁ).
+const SECRET_ACTIONS = new Set(["save_page_token", "delete_page_token", "read_page_tokens", "rotate_webhook_secret",
     "reveal_webhook_url", "set_page", "save_rule"]);
 
-function keyStatus(name: string, fallback?: string) {
-    const v = getCredential(name);
-    const fb = !v && fallback ? getCredential(fallback) : "";
-    return { has: !!(v || fb), masked: maskCredential(v || fb), via: v ? name : fb ? fallback : null };
-}
+const KEYS_PAGE = "Quản trị → Khoá kết nối → AI Chatbot";
 
 /** URL webhook. `reveal` = false → chìa bị che (GET trả bản che; bản đầy đủ chỉ qua nút "Hiện URL" của người đăng nhập). */
 function webhookUrl(reveal = false): string | null {
@@ -64,11 +57,11 @@ export async function GET(req: NextRequest) {
         const usedProviders = [...new Set([S.classifier.provider, S.generator.provider])];
         // Việc cần làm — tính sẵn để trang hiện một danh sách ngắn thay vì bắt người dùng tự dò từng mục.
         const checklist = [
-            { key: "ai_key", ok: usedProviders.every((p) => !!providerKey(p)), label: `Khoá AI cho ${usedProviders.join(" + ")}` },
+            { key: "ai_key", ok: usedProviders.every((p) => !!providerKey(p)), label: `Khoá AI ${usedProviders.map((p) => PROVIDER_LABELS[p]).join(" + ")} (${KEYS_PAGE})` },
             { key: "pancake", ok: accountTokens > 0, label: "Token tài khoản Pancake (Quản trị → Khoá kết nối) — token page tự đọc từ đây" },
             { key: "pages", ok: running > 0, label: `Page đang chạy: ${running}/${pages.length} (tự động — xem bảng Page nếu thiếu)` },
             { key: "kb", ok: (kb[0]?.products || 0) + (kb[0]?.other || 0) > 0, label: `Kiến thức: ${kb[0]?.products || 0} sản phẩm POS + ${kb[0]?.other || 0} mục khác` },
-            { key: "telegram", ok: !!S.telegram.enabled && !!S.telegram.chat_id && !!getCredential(TELEGRAM_TOKEN_VAR), label: "Telegram báo Sale (tuỳ chọn)" },
+            { key: "telegram", ok: !!S.telegram.enabled && !!S.telegram.chat_id && !!getCredential(TELEGRAM_TOKEN_VAR), label: `Telegram báo Sale (tuỳ chọn) — Bot Token ở ${KEYS_PAGE}, Chat ID ở dưới` },
             { key: "enabled", ok: S.enabled, label: S.enabled ? `AI đang bật (${S.mode === "live" ? "gửi thật" : "shadow — chưa gửi"})` : "Bật công tắc tổng" },
         ];
         return ok({
@@ -83,11 +76,12 @@ export async function GET(req: NextRequest) {
             })),
             pos_rules: rules,
             providers: PROVIDERS.map((p) => ({ id: p, label: PROVIDER_LABELS[p] })),
+            // Chỉ có / chưa — khoá (kể cả bản che) không rời trang Quản trị.
             keys: {
-                deepseek: keyStatus(PROVIDER_KEY_VARS.deepseek[0]),
-                openai: keyStatus(PROVIDER_KEY_VARS.openai[0]),
-                gemini: keyStatus(PROVIDER_KEY_VARS.gemini[0], PROVIDER_KEY_VARS.gemini[1]),
-                telegram: keyStatus(TELEGRAM_TOKEN_VAR),
+                deepseek: !!providerKey("deepseek"),
+                openai: !!providerKey("openai"),
+                gemini: !!providerKey("gemini"),
+                telegram: !!getCredential(TELEGRAM_TOKEN_VAR),
             },
             account_tokens: accountTokens,
             webhook_url: webhookUrl(),
@@ -157,27 +151,8 @@ export async function POST(req: NextRequest) {
             await setPageMode(query, scope, pageId, mode as "auto" | "on" | "off", b.note ? String(b.note).slice(0, 300) : null);
             return ok({ ok: true });
         }
-        if (action === "save_key") {
-            const name = KEY_KINDS[String(b.kind)];
-            const value = String(b.value || "").trim();
-            if (!name) return bad("Loại khoá không hợp lệ");
-            if (value.length < 10 || value.length > 500) return bad("Khoá không hợp lệ");
-            if (b.kind === "telegram") {
-                const t = await telegramGetMe((u, i) => fetch(u, i), value);
-                if (!t.ok) return bad(t.detail);
-                await saveCredential(name, value, `${t.detail} · ${new Date().toISOString().slice(0, 10)}`, scope.actor);
-                return ok({ ok: true, detail: t.detail });
-            }
-            const models = await DRIVERS[b.kind as ProviderName].listModels(value, (u, i) => fetch(u, i), 20_000).catch((e: Error) => e);
-            if (models instanceof Error) return bad(`Khoá bị từ chối: ${models.message}`);
-            await saveCredential(name, value, `${models.length} model · ${new Date().toISOString().slice(0, 10)}`, scope.actor);
-            return ok({ ok: true, detail: `Gọi được — ${models.length} model`, models: models.slice(0, 200) });
-        }
-        if (action === "delete_key") {
-            const name = KEY_KINDS[String(b.kind)];
-            if (!name) return bad("Loại khoá không hợp lệ");
-            await saveCredential(name, null, "", scope.actor);
-            return ok({ ok: true });
+        if (action === "save_key" || action === "delete_key") {
+            return bad(`Khoá AI / Bot Token Telegram nhập ở ${KEYS_PAGE}`, 410);
         }
         if (action === "list_models") {
             const p = String(b.provider) as ProviderName;

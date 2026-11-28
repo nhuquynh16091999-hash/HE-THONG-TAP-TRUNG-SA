@@ -11,7 +11,7 @@ import { costUsd, normalizeSettings, type AiSettings, type ProviderName } from "
 import { createPgStore, type PgStore } from "./store-pg";
 import { createPancakeClient, readExistingPageTokens, type PancakeClient } from "./pancake-client";
 import { callModel, PROVIDER_KEY_VARS, RateLimiter } from "./providers";
-import { formatEscalation, sendTelegram } from "./telegram";
+import { formatEscalation, sendTelegram, TELEGRAM_TOKEN_VAR } from "./telegram";
 import { AiError, type AiChatRequest, type AiChatResult, type AiPort, type NotifierPort } from "./types";
 import { vnDayStart, vnMonthStart, type RouterDeps } from "./router";
 
@@ -46,7 +46,7 @@ export function invalidateSettings() { settingsCache = null; }
 export function pageTokenVar(pageId: string): string {
     return `AI_PANCAKE_PAGE_TOKEN_${String(pageId).replace(/[^\w]/g, "_")}`;
 }
-export const TELEGRAM_TOKEN_VAR = "AI_TELEGRAM_BOT_TOKEN";
+export { TELEGRAM_TOKEN_VAR };
 export const WEBHOOK_SECRET_VAR = "AI_PANCAKE_WEBHOOK_SECRET";
 
 export function providerKey(p: ProviderName): string {

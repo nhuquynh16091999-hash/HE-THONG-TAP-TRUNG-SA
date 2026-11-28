@@ -35,6 +35,8 @@ const CREDENTIAL_GROUPS: { id: string; nhan: string; giai: string }[] = [
     { id: "pancake", nhan: "Pancake", giai: "Đếm tin nhắn ở nước Meta không báo số tin nhắn (Nhật). Token tài khoản Pancake sống khoảng 90 ngày." },
     { id: "track17", nhan: "17TRACK", giai: "Theo dõi hành trình vận đơn Đài, Singapore, Nhật. Nhiều tài khoản thì quota cộng dồn." },
     { id: "gemini", nhan: "Gemini (AI)", giai: "Ô “Hỏi dashboard” ở Báo cáo → Tổng quan, chỉ giám đốc thấy. Câu hỏi và kết quả truy vấn được gửi sang Google để trả lời." },
+    // 28/11/2026: khoá AI Chatbot chuyển từ AI Chatbot → Cài đặt AI về đây — trang đó không còn ô nhập hay hiện khoá.
+    { id: "ai_chatbot", nhan: "AI Chatbot", giai: "Khoá hãng AI để AI Chatbot đọc hiểu tin khách và soạn trả lời, cộng bot Telegram báo Sale. Chỉ cần khoá của hãng đang chọn ở AI Chatbot → Cài đặt AI → Model AI; chọn Gemini mà không nhập khoá riêng thì dùng khoá ở tab Gemini (AI)." },
     { id: "zalo", nhan: "Zalo (bot)", giai: "Bot gửi báo cáo ads + vận đơn vào nhóm Zalo từng nước bằng một nick PHỤ (đăng nhập kiểu Zalo Web). Ghép nick bằng mã QR, chọn nhóm, gửi thử ngay ở đây — phiên đăng nhập nằm ở máy chạy bot, không lưu trên trang." },
 ];
 
@@ -147,8 +149,8 @@ export default function CredentialsTab() {
                 <div className="max-w-2xl">
                     <h2 className="text-lg font-bold text-foreground">Khoá kết nối</h2>
                     <p className="text-sm text-slate-400">
-                        Khoá chết thì dán khoá mới vào đây. Máy gọi thử khoá với Meta, POS, Pancake, 17TRACK, Gemini
-                        trước, gọi được mới lưu. Dashboard dùng khoá mới ngay; sync và Sheet dùng từ vòng chạy
+                        Khoá chết thì dán khoá mới vào đây. Máy gọi thử khoá với Meta, POS, Pancake, 17TRACK, Gemini,
+                        hãng AI của AI Chatbot, Telegram trước, gọi được mới lưu. Dashboard dùng khoá mới ngay; sync và Sheet dùng từ vòng chạy
                         đầu giờ kế tiếp. Deploy không đè khoá nhập ở đây.
                     </p>
                 </div>
@@ -175,7 +177,9 @@ export default function CredentialsTab() {
                     const groupKeys = credentials.filter((k) => k.loai === n.id);
                     const hasFailed = groupKeys.some((k) => checks[k.ten] && !checks[k.ten].ok && k.nguon !== "thieu");
                     // Meta: token 2, 3 là tuỳ chọn — chỉ báo thiếu khi không có token nào. POS: mỗi nước một key, thiếu là thiếu.
-                    const missing = n.id === "pos" ? groupKeys.some((k) => k.nguon === "thieu") : groupKeys.length > 0 && groupKeys.every((k) => k.nguon === "thieu");
+                    // AI Chatbot: không báo thiếu — chọn Gemini thì chạy bằng khoá tab Gemini; "Việc cần làm" ở Cài đặt AI báo đúng hãng đang chọn.
+                    const missing = n.id === "pos" ? groupKeys.some((k) => k.nguon === "thieu")
+                        : n.id !== "ai_chatbot" && groupKeys.length > 0 && groupKeys.every((k) => k.nguon === "thieu");
                     return (
                         <button key={n.id} type="button" onClick={() => setTab(n.id)}
                             className={cn(

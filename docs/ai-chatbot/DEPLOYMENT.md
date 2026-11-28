@@ -30,12 +30,12 @@ Từ 26/11/2026 page chạy **TỰ ĐỘNG** (migration 0010): page mới nối 
 trả lời (vd bot AI Sale cũ) tự né. Tag "Bot AI" là TUỲ CHỌN. Trang Cài đặt AI có mục **"Việc cần làm"** tự đánh dấu.
 
 1. **Token tài khoản Pancake** (Quản trị → Khoá kết nối): tài khoản là ADMIN các page và CÓ GÓI CƯỚC. Token page tự đọc từ đây.
-2. **Khoá AI**: Cài đặt AI → Khoá → "Thử + lưu"; chọn model → Lưu → "Test kết nối". Đo 26/11/2026: `gemini-2.5-flash` đã bị
+2. **Khoá AI**: Quản trị → Khoá kết nối → tab **AI Chatbot** → "Nhập khoá" → "Kiểm rồi lưu" (28/11/2026 — trước ở Cài đặt AI → Khoá; trang Cài đặt AI nay chỉ hiện có / chưa). Ở Cài đặt AI chọn model → Lưu → "Test kết nối". Đo 26/11/2026: `gemini-2.5-flash` đã bị
    Google ngừng cho tài khoản mới; `gemini-flash-lite-latest` + `gemini-3.5-flash` chạy được (flash-lite thỉnh thoảng 503 —
    phân loại tự chuyển sang model trả lời).
 3. **Kiến thức**: sản phẩm POS tự đồng bộ (shop POS mới tự đồng bộ ngay); chỉ cần nhập chính sách đổi trả, giao hàng,
    bảo hành… theo nước.
-4. **Telegram** (tuỳ chọn): tạo bot @BotFather, thêm vào nhóm, dán token + chat id, "Gửi tin thử". Nhận cả báo page lỗi.
+4. **Telegram** (tuỳ chọn): tạo bot @BotFather, thêm vào nhóm; Bot Token dán ở Quản trị → Khoá kết nối → AI Chatbot, chat id ở Cài đặt AI; "Gửi tin thử". Nhận cả báo page lỗi.
 
 Không bắt buộc: tạo tag trên Pancake (có thì AI gắn, không có thì bỏ qua), sổ luật POS (có sẵn 2 luật: tin đầu + hỏi giá),
 đổi chế độ từng page (chỉ khi muốn ép "Luôn bật" page chưa gán nước, hoặc "Tắt" một page).

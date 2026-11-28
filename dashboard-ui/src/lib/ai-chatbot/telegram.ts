@@ -8,6 +8,10 @@ import type { FetchLike } from "./providers";
 
 const API = "https://api.telegram.org";
 
+/** Tên khoá Bot Token trong api_credentials — nhập ở Quản trị → Khoá kết nối → AI Chatbot (28/11/2026). Đặt ở file thuần này
+ *  (không ở runtime.ts) để lib/talpha/credentials.ts import được mà không vòng lặp module. */
+export const TELEGRAM_TOKEN_VAR = "AI_TELEGRAM_BOT_TOKEN";
+
 export function formatEscalation(p: EscalationPayload): string {
     const lines = [
         `🆘 <b>AI cần Sale hỗ trợ</b>${p.mode === "shadow" ? " <i>(chế độ thử)</i>" : ""}`,

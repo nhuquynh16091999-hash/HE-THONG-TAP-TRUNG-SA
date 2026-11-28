@@ -1,5 +1,14 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 28/11/2026 — khoá AI chuyển về Quản trị
+
+* Khoá DeepSeek / OpenAI / Gemini riêng + Bot Token Telegram nhập ở **Quản trị → Khoá kết nối → tab AI Chatbot**
+  (`lib/talpha/credentials.ts`, loại `ai_chatbot`, gọi thử bằng liệt kê model / `getMe`). Sỹ Anh không muốn khoá lộ ngoài
+  trang Quản trị. Tên khoá trong `api_credentials` giữ nguyên → khoá đã lưu vẫn chạy.
+* Cài đặt AI: bỏ khung "Khoá" (ô nhập + khoá đã che); chỉ còn dòng có / chưa + link. API `settings` trả `keys` dạng
+  true / false; `save_key` / `delete_key` trả 410.
+* `TELEGRAM_TOKEN_VAR` chuyển sang `telegram.ts` (file thuần) để `credentials.ts` import không vòng lặp; `runtime.ts` xuất lại.
+
 ## 25–26/11/2026 — bản đầu (commit + deploy 26/11, AI tắt + shadow trên máy chủ)
 
 ### Thêm

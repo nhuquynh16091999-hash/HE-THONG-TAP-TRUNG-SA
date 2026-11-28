@@ -2,9 +2,11 @@
 
 // 🧠 AI Chatbot → Cài đặt AI (25/11/2026, CHỈ giám đốc): công tắc tổng, chế độ shadow / live, provider + model, ngưỡng,
 // trần chi phí, thời gian xử lý, tag, Telegram, webhook, page bật AI + token page, sổ luật POS, worker.
-// Lưu = PUT /api/talpha/ai-chatbot/settings (sai → báo từng lỗi, không lưu gì). Khoá: gọi thử trước khi lưu (mã hoá).
+// Lưu = PUT /api/talpha/ai-chatbot/settings (sai → báo từng lỗi, không lưu gì).
+// Khoá AI + Bot Token Telegram (28/11/2026): nhập ở Quản trị → Khoá kết nối → AI Chatbot — trang này chỉ hiện CÓ / CHƯA.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { CheckCircle2, Circle, KeyRound, Play, Plus, Power, RefreshCw, Save, ShieldAlert, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, Circle, KeyRound, Play, Plus, Power, RefreshCw, Save, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ActionButton, Card, ErrorBox, Loading, Notice, Pill, api, btnCls, fmtTime, inputCls, useApi, useFlash } from "./shared";
 
@@ -16,7 +18,7 @@ type Data = {
     checklist: { key: string; ok: boolean; label: string }[];
     pos_rules: { id: number; page_id: string | null; page_name: string | null; kind: string; pattern: string; note: string | null; enabled: boolean }[];
     providers: { id: string; label: string }[];
-    keys: Record<string, { has: boolean; masked: string; via: string | null }>;
+    keys: Record<string, boolean>;
     account_tokens: number; webhook_url: string | null; worker: any; queue: Record<string, number>;
 };
 
@@ -125,15 +127,7 @@ export default function AiSettingsTab() {
                     ))}
                 </div>
                 </details>
-            </Card>
-
-            <Card title={<span className="flex items-center gap-2"><KeyRound className="h-4 w-4 text-orange-500" /> Khoá (mã hoá trong kho, gọi thử trước khi lưu)</span>}>
-                <div className="grid gap-3 md:grid-cols-2">
-                    {[["deepseek", "DeepSeek API key"], ["openai", "OpenAI API key"], ["gemini", "Gemini API key (trống = dùng khoá 'Hỏi AI')"], ["telegram", "Telegram Bot Token"]].map(([k, label]) => (
-                        <KeyRow key={k} kind={k} label={label} status={data.keys[k]} onSave={(v) => post({ action: "save_key", kind: k, value: v }, (r) => r.detail || "Đã lưu khoá")}
-                            onDelete={() => post({ action: "delete_key", kind: k }, () => "Đã xoá khoá")} />
-                    ))}
-                </div>
+                <KeyStatusLine keys={data.keys} />
             </Card>
 
             <details className="rounded-xl border border-border bg-card p-3 md:p-4">
@@ -167,7 +161,10 @@ export default function AiSettingsTab() {
                     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!d.telegram?.enabled} onChange={(e) => setNested("telegram", "enabled", e.target.checked)} /> Bật báo Telegram</label>
                     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!d.telegram?.notify_in_shadow} onChange={(e) => setNested("telegram", "notify_in_shadow", e.target.checked)} /> Báo cả ở chế độ shadow</label>
                 </div>
-                <div className="mt-2"><ActionButton onClick={() => post({ action: "test_telegram", chat_id: d.telegram?.chat_id }, (r) => r.detail)}>Gửi tin thử</ActionButton></div>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <ActionButton onClick={() => post({ action: "test_telegram", chat_id: d.telegram?.chat_id }, (r) => r.detail)}>Gửi tin thử</ActionButton>
+                    <span className="text-[11px] text-muted-foreground">Bot Token: {data.keys.telegram ? "đã có" : "chưa có"} — nhập ở <Link className="underline" href={KEYS_HREF}>Quản trị → Khoá kết nối → AI Chatbot</Link>. Tạo bot bằng @BotFather, thêm bot vào nhóm Sale.</span>
+                </div>
             </Card>
 
             <details className="rounded-xl border border-border bg-card p-3 md:p-4">
@@ -232,20 +229,18 @@ function ModelPicker({ label, value, providers, onChange, onTest }: {
     );
 }
 
-function KeyRow({ kind, label, status, onSave, onDelete }: {
-    kind: string; label: string; status: { has: boolean; masked: string; via: string | null }; onSave: (v: string) => Promise<unknown>; onDelete: () => Promise<unknown>;
-}) {
-    const [v, setV] = useState("");
+/** Trang Khoá kết nối, tab AI Chatbot — nơi DUY NHẤT nhập / thay / xem khoá AI (chỉ giám đốc). */
+const KEYS_HREF = "/admin/credentials?tab=ai_chatbot";
+const KEY_LABELS: [string, string][] = [["deepseek", "DeepSeek"], ["openai", "OpenAI"], ["gemini", "Gemini"], ["telegram", "Telegram"]];
+
+/** Có khoá hãng nào chưa — không hiện khoá, không có ô nhập. */
+function KeyStatusLine({ keys }: { keys: Record<string, boolean> }) {
     return (
-        <div className="rounded-lg border border-border p-3 text-sm">
-            <div className="mb-1 flex items-center gap-2"><span className="font-medium">{label}</span>
-                {status?.has ? <Pill tone="green">{status.masked}{status.via && status.via !== label ? ` · ${status.via}` : ""}</Pill> : <Pill tone="amber">chưa có</Pill>}</div>
-            <div className="flex gap-2">
-                <input type="password" autoComplete="off" className={inputCls} value={v} onChange={(e) => setV(e.target.value)} placeholder="Dán khoá mới" />
-                <ActionButton primary disabled={v.trim().length < 10} onClick={async () => { await onSave(v.trim()); setV(""); }}>Thử + lưu</ActionButton>
-                {status?.has && status.via !== "GEMINI_API_KEY" && <ActionButton onClick={onDelete} title="Xoá khoá"><Trash2 className="h-4 w-4" /></ActionButton>}
-            </div>
-            {kind === "telegram" && <p className="mt-1 text-[11px] text-muted-foreground">Tạo bot bằng @BotFather, thêm bot vào nhóm Sale, lấy chat id nhóm.</p>}
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3 text-xs">
+            <KeyRound className="h-3.5 w-3.5 text-orange-500" />
+            <span className="text-muted-foreground">Khoá:</span>
+            {KEY_LABELS.map(([k, label]) => <Pill key={k} tone={keys[k] ? "green" : "slate"}>{label}: {keys[k] ? "có" : "chưa"}</Pill>)}
+            <span className="text-muted-foreground">— nhập / thay ở <Link className="underline" href={KEYS_HREF}>Quản trị → Khoá kết nối → AI Chatbot</Link></span>
         </div>
     );
 }

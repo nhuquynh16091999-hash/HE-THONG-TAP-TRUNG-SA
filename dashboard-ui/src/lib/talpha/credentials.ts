@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════
-// Khoá kết nối — MỘT chỗ đọc token Meta, key POS, token Pancake, key 17TRACK (04/11/2026).
+// Khoá kết nối — MỘT chỗ đọc token Meta, key POS, token Pancake, key 17TRACK (04/11/2026), khoá Gemini (15/11),
+// khoá AI Chatbot + bot Telegram (28/11).
 //
 // Khoá chết thường xuyên: token Meta đã đổi ba lần từ 08/2026, token Pancake sống khoảng
 // 90 ngày, TKQC mất quyền. Trước đây thay khoá là sửa .env.local trên đúng một máy Mac rồi
@@ -29,6 +30,10 @@ import { META_TOKEN_VARS } from "./ad-account-rules";
 import { PANCAKE_API, PANCAKE_TOKEN_VARS, tokenExpiry } from "./pancake";
 import { getQuota, keyId } from "./track17";
 import { TRACK_MARKETS } from "./tracking";
+// File thuần của AI Chatbot (không import credentials.ts) — import thẳng không vòng lặp module.
+import { DRIVERS, PROVIDER_KEY_VARS, PROVIDER_LABELS } from "@/lib/ai-chatbot/providers";
+import { TELEGRAM_TOKEN_VAR, telegramGetMe } from "@/lib/ai-chatbot/telegram";
+import type { ProviderName } from "@/lib/ai-chatbot/settings";
 
 const REFRESH_INTERVAL_MS = 5 * 60_000;
 const RETRY_AFTER_ERROR_MS = 30_000;
@@ -104,13 +109,15 @@ export function envWithCredentials(): Record<string, string | undefined> {
 
 // ─── Danh sách khoá ─────────────────────────────────────────────────
 
-export type CredentialKind = "meta" | "pos" | "pancake" | "track17" | "gemini";
+export type CredentialKind = "meta" | "pos" | "pancake" | "track17" | "gemini" | "ai_chatbot";
 export type CredentialDef = {
     ten: string;
     nhan: string;
     dung_cho: string;
     loai: CredentialKind;
     shop?: { name: string; shop_id: string; api_url: string };
+    /** Khoá AI Chatbot: gọi thử bằng hãng AI nào / bot Telegram. */
+    ai?: ProviderName | "telegram";
 };
 
 type RawYaml = {
@@ -186,6 +193,26 @@ export function listCredentials(): CredentialDef[] {
         dung_cho: "Ô “Hỏi dashboard” ở Báo cáo → Tổng quan (chỉ giám đốc thấy). Lấy miễn phí ở aistudio.google.com/apikey",
         loai: "gemini",
     });
+    // Khoá AI Chatbot (28/11/2026) — trước nhập ở AI Chatbot → Cài đặt AI và trang đó hiện khoá đã che; Sỹ Anh muốn khoá
+    // không lộ ra ngoài trang Quản trị (chỉ giám đốc) nên gom về đây. Tên khoá giữ nguyên → khoá đã lưu vẫn chạy.
+    out.push(
+        {
+            ten: PROVIDER_KEY_VARS.deepseek[0], nhan: "Khoá DeepSeek", ai: "deepseek", loai: "ai_chatbot",
+            dung_cho: "AI Chatbot: phân loại + soạn câu trả lời khi Cài đặt AI chọn DeepSeek. Lấy ở platform.deepseek.com",
+        },
+        {
+            ten: PROVIDER_KEY_VARS.openai[0], nhan: "Khoá OpenAI (GPT)", ai: "openai", loai: "ai_chatbot",
+            dung_cho: "AI Chatbot: khi Cài đặt AI chọn OpenAI GPT. Lấy ở platform.openai.com/api-keys",
+        },
+        {
+            ten: PROVIDER_KEY_VARS.gemini[0], nhan: "Khoá Gemini riêng cho AI Chatbot (tuỳ chọn)", ai: "gemini", loai: "ai_chatbot",
+            dung_cho: "Trống = AI Chatbot dùng chung khoá ở tab Gemini (AI). Nhập khi muốn tách hạn mức / chi phí khỏi trang Hỏi AI",
+        },
+        {
+            ten: TELEGRAM_TOKEN_VAR, nhan: "Bot Telegram báo Sale (tuỳ chọn)", ai: "telegram", loai: "ai_chatbot",
+            dung_cho: "AI không trả lời được thì báo nhóm Sale. Tạo bot bằng @BotFather, thêm bot vào nhóm; Chat ID nhập ở AI Chatbot → Cài đặt AI",
+        },
+    );
     return out;
 }
 
@@ -351,6 +378,18 @@ async function verifyTrack17(key: string): Promise<VerifyResult> {
     return { ok: true, chi_tiet: `Còn ${q.remain.toLocaleString("vi-VN")}/${q.total.toLocaleString("vi-VN")} lượt đăng ký mã` };
 }
 
+/** Khoá AI Chatbot: liệt kê model (miễn phí, không tốn token) / getMe của bot Telegram. */
+async function verifyAiChatbot(d: CredentialDef, value: string): Promise<VerifyResult> {
+    if (d.ai === "telegram") {
+        const me = await telegramGetMe((u, i) => fetch(u, i), value, TIMEOUT_MS);
+        if (!me.ok) throw new Error(me.detail);
+        return { ok: true, chi_tiet: `${me.detail} — nhớ thêm bot vào nhóm Sale và nhập Chat ID ở AI Chatbot → Cài đặt AI` };
+    }
+    if (!d.ai) throw new Error("Khoá AI Chatbot thiếu hãng AI để gọi thử");
+    const models = await DRIVERS[d.ai].listModels(value, (u, i) => fetch(u, i), TIMEOUT_MS);
+    return { ok: true, chi_tiet: `Gọi được ${PROVIDER_LABELS[d.ai]} — ${models.length} model` };
+}
+
 /** Gọi thử một khoá với dịch vụ thật. Không ghi gì, không tốn quota. */
 export async function verifyCredential(d: CredentialDef, value: string): Promise<VerifyResult> {
     if (!value) return { ok: false, chi_tiet: "Chưa có khoá" };
@@ -359,6 +398,7 @@ export async function verifyCredential(d: CredentialDef, value: string): Promise
         if (d.loai === "pos") return await verifyPos(d, value);
         if (d.loai === "pancake") return await verifyPancake(value);
         if (d.loai === "gemini") return await verifyGemini(value);
+        if (d.loai === "ai_chatbot") return await verifyAiChatbot(d, value);
         return await verifyTrack17(value);
     } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
