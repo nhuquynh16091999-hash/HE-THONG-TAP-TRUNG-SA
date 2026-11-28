@@ -111,14 +111,28 @@ export function quickRepliesToKb(pageId: string, replies: QuickReply[]): { entri
     return { entries, skipped };
 }
 
-/** Đoán page theo tên file Pancake xuất ("quick_replies_<tên page>_<số>.xlsx"): page có tên dài nhất nằm trong tên file. */
+/** Phần tên page trong tên file Pancake xuất ("quick_replies_<tên page>_<số>.xlsx", có khi thêm " (1)"), đã chuẩn hoá. */
+export function filePageKey(fileName: string): string {
+    return normalizeText(String(fileName || "").replace(/\.xlsx?$/i, "").replace(/\s*\(\d+\)\s*$/, "")
+        .replace(/^quick[_\s-]*replies[_\s-]*/i, "").replace(/[_\s-]*\d{6,}$/, ""));
+}
+
+/**
+ * Page có tên TRÙNG HẲN tên trong file (sau chuẩn hoá: hoa thường, dấu, chữ kiểu 𝑯𝒐𝒏𝒈). 28/11/2026: bỏ khớp "tên page nằm
+ * trong tên file" — file "HerbaLife Natural Care - KSA" bị gán nhầm vào page "HerbaLife Natural Care" (Đài).
+ */
 export function guessPageFromFileName<T extends { name: string }>(fileName: string, pages: T[]): T | null {
-    const f = normalizeText(fileName.replace(/\.xlsx?$/i, "").replace(/^quick[_\s-]*replies[_\s-]*/i, "").replace(/[_\s-]*\d{6,}$/, ""));
+    const f = filePageKey(fileName);
+    return f ? pages.find((p) => normalizeText(p.name) === f) || null : null;
+}
+
+/** Tải file vào hàng page X nhưng tên file trùng hẳn tên một page KHÁC → trả page đó (chặn tải nhầm). Không trùng page nào → null. */
+export function fileBelongsToOtherPage<T extends { page_id: string; name: string }>(fileName: string, pageId: string, pages: T[]): T | null {
+    const f = filePageKey(fileName);
     if (!f) return null;
-    const exact = pages.find((p) => normalizeText(p.name) === f);
-    if (exact) return exact;
-    const hits = pages.filter((p) => { const n = normalizeText(p.name); return n.length >= 4 && f.includes(n); });
-    return hits.sort((a, b) => b.name.length - a.name.length)[0] || null;
+    const same = pages.filter((p) => normalizeText(p.name) === f);
+    if (!same.length || same.some((p) => p.page_id === pageId)) return null;
+    return same[0];
 }
 
 // ─── Từ khoá tìm kiếm do AI viết thêm (28/11/2026) ─────────────────────────

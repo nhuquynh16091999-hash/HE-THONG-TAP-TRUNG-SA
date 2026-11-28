@@ -1,5 +1,15 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 28/11/2026 — trả lời nhanh Pancake: mỗi page một nút + trạng thái
+
+* Sỹ Anh báo nút tải "đang lỗi". Đo: khung tải mở ở CUỐI trang (dưới bảng + khung chạy thử) → bấm nút như không có gì; đoán page
+  theo "tên page nằm trong tên file" gán nhầm file "HerbaLife Natural Care - KSA" vào page HerbaLife Đài; ~20/54 file trong
+  Downloads là page không có trong dashboard (Kuwait, Bahrain, Saudi…) → không chọn được page.
+* Bảng "Trả lời nhanh Pancake theo page" ở ĐẦU tab Kiến thức: mỗi page một hàng, nút Tải file / Tải lại riêng, trạng thái (số câu
+  đang dùng / đã tắt, lần tải, người tải, từ khoá AI xong chưa, trạng thái AI của page). `GET /api/talpha/ai-chatbot/knowledge/import`.
+* Đoán page chỉ khi tên file TRÙNG HẲN tên page (`guessPageFromFileName`); tải file của page khác vào một hàng → chặn ở trình duyệt
+  và máy chủ (`fileBelongsToOtherPage`, 409; cố ý thì `force=1`).
+
 ## 28/11/2026 — trả lời đúng ngôn ngữ với câu rất ngắn
 
 Chạy thử trên page Luxeora Gold Jewelry: "cod ba?" (Taglish) được AI phân loại đoán "vi" → câu trả lời tiếng Việt cho khách

@@ -174,6 +174,21 @@ t("guessPageFromFileName: tên file Pancake → đúng page (ưu tiên trùng t�
     assert.strictEqual(Q.guessPageFromFileName("abc.xlsx", pages), null);
 });
 
+t("đoán page CHỈ khi trùng hẳn tên (28/11/2026: file HerbaLife KSA từng bị gán nhầm vào page HerbaLife Đài) + chặn tải nhầm hàng", () => {
+    const pages = [{ page_id: "TW1", name: "HerbaLife Natural Care " }, { page_id: "JP1", name: "Luxeora Gold Jewelry" },
+        { page_id: "JP2", name: "Luxeora Gold Jewelry JP" }, { page_id: "JP3", name: "𝑯𝒐𝒏𝒈𝑲𝒐𝒏𝒈 𝑮𝒐𝒍𝒅𝒆𝒏 𝑩𝒓𝒂𝒄𝒆𝒍𝒆𝒕" },
+        { page_id: "SG1", name: "Golden Elegance Singapore" }, { page_id: "SG2", name: "Golden Elegance Singapore" }];
+    assert.strictEqual(Q.guessPageFromFileName("quick_replies_HerbaLife Natural Care - KSA_1794543337.xlsx", pages), null);
+    assert.strictEqual(Q.filePageKey("quick_replies_HerbaLife Natural Care - KSA_1794543337 (1).xlsx"), "herbalife natural care ksa");
+    assert.strictEqual(Q.guessPageFromFileName("quick_replies_𝑯𝒐𝒏𝒈𝑲𝒐𝒏𝒈 𝑮𝒐𝒍𝒅𝒆𝒏 𝑩𝒓𝒂𝒄𝒆𝒍𝒆𝒕_1793259880.xlsx", pages).page_id, "JP3");
+    // tải file của Luxeora JP vào hàng Luxeora → chặn; đúng hàng → cho; tên file không trùng page nào → cho (file đổi tên)
+    assert.strictEqual(Q.fileBelongsToOtherPage("quick_replies_Luxeora Gold Jewelry JP_1794644630.xlsx", "JP1", pages).page_id, "JP2");
+    assert.strictEqual(Q.fileBelongsToOtherPage("quick_replies_Luxeora Gold Jewelry JP_1794644630.xlsx", "JP2", pages), null);
+    assert.strictEqual(Q.fileBelongsToOtherPage("kich-ban-moi.xlsx", "JP1", pages), null);
+    // hai page trùng tên: tải ở hàng nào trong hai hàng đó cũng được
+    assert.strictEqual(Q.fileBelongsToOtherPage("quick_replies_Golden Elegance Singapore_1.xlsx", "SG2", pages), null);
+});
+
 t("buildKeywordPrompt / parseKeywordResult: từ khoá theo đúng thứ tự câu, bỏ số dài, gộp trùng, câu thiếu = rỗng", () => {
     const p = Q.buildKeywordPrompt("Luxeora", [{ title: "SPECIAL PROMO", content: "1 Set – ¥8,999", shortcut: "gia", topic: "1. Chào & giá" },
         { title: "COD", content: "Cash on delivery", shortcut: "cod", topic: "3. Giải đáp" }]);

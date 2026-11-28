@@ -4,9 +4,9 @@
 // chỉ bật / tắt ở đây); chính sách, dịch vụ, FAQ, thông tin page do admin bổ sung (sửa / xoá được, có lịch sử). AI chỉ trả
 // lời từ các mục đang bật, đúng phạm vi (page → nước → chung). Khung "Chạy thử" chạy đủ quy trình AI trên hội thoại giả —
 // không gửi gì cho khách. Nguồn: /api/talpha/ai-chatbot/knowledge, /sandbox.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, History, Pencil, Plus, RefreshCw, Search, Send, Trash2, Upload, X } from "lucide-react";
-import { guessPageFromFileName } from "@/lib/ai-chatbot/kb-quick-replies";
+import { fileBelongsToOtherPage } from "@/lib/ai-chatbot/kb-quick-replies";
 import { cn } from "@/lib/utils";
 import {
     ActionButton, Card, DecisionBadge, Empty, ErrorBox, Loading, Notice, Pager, Pill, api, btnCls, btnPrimary, fmtTime, fmtUsd, inputCls,
@@ -48,7 +48,6 @@ export default function AiKnowledgeTab() {
     const { data, error, loading, reload } = useApi<{ rows: Row[]; total: number; page: number; size: number; sync_running: boolean; chat_sync_running: boolean; chat_last_run: ChatRun | null; can_write_global: boolean }>(url);
     // Học từ tin nhắn chạy NỀN trên máy chủ: bấm nút → nhớ giờ bấm → tải lại mỗi 5 giây tới khi có lượt xong mới hơn giờ bấm.
     const [chatWaitSince, setChatWaitSince] = useState<string | null>(null);
-    const [showUpload, setShowUpload] = useState(false);
     useEffect(() => {
         if (!chatWaitSince) return;
         const run = data?.chat_last_run;
@@ -98,6 +97,7 @@ export default function AiKnowledgeTab() {
         <div className="space-y-3">
             <Notice>AI <b>chỉ</b> trả lời bằng các mục đang bật dưới đây. Câu hỏi không có dữ liệu → AI không đoán, chuyển Sale và đưa vào <b>AI Learning</b>.
                 Giá / tồn kho sản phẩm cũ hơn hạn trong Cài đặt AI thì AI không được báo giá.</Notice>
+            <QuickReplyPages onDone={() => reload()} />
             <div className="flex flex-wrap items-center gap-2">
                 <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); setPage(1); }}>
                     <input className={cn(inputCls, "w-56")} placeholder="Tìm (không dấu được)" value={qInput} onChange={(e) => setQInput(e.target.value)} />
@@ -116,8 +116,6 @@ export default function AiKnowledgeTab() {
                     {data?.can_write_global && <ActionButton onClick={sync} disabled={data?.sync_running}><RefreshCw className="h-3.5 w-3.5" /> Đồng bộ sản phẩm POS</ActionButton>}
                     {data?.can_write_global && <ActionButton onClick={syncChat} disabled={data?.chat_sync_running || !!chatWaitSince}
                         title="Rút thông tin sản phẩm, giá, chính sách từ tin mẫu (trả lời nhanh, kịch bản) sale / bot đã gửi trong Pancake — mỗi page một lượt AI"><Bot className="h-3.5 w-3.5" /> Học từ tin nhắn Pancake</ActionButton>}
-                    <ActionButton onClick={async () => setShowUpload((v) => !v)} title="Tải file Trả lời nhanh xuất từ Pancake — AI trả lời theo đúng các câu đó">
-                        <Upload className="h-3.5 w-3.5" /> Tải trả lời nhanh Pancake</ActionButton>
                     <button type="button" className={btnPrimary} onClick={() => setEditing("new")}><Plus className="h-4 w-4" /> Thêm kiến thức</button>
                 </div>
             </div>
@@ -171,7 +169,6 @@ export default function AiKnowledgeTab() {
             ) : <Empty>Chưa có mục kiến thức nào khớp. Bấm <b>Thêm kiến thức</b> hoặc <b>Đồng bộ sản phẩm POS</b>.</Empty>)}
 
             <Sandbox meta={meta.data} />
-            {showUpload && <QuickReplyUpload pages={meta.data?.pages || []} onClose={() => setShowUpload(false)} onDone={() => reload()} />}
             {editing && <KbForm entry={editing === "new" ? null : editing} meta={meta.data} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); flash.ok("Đã lưu"); reload(); }} />}
             {historyId !== null && <KbHistory id={historyId} onClose={() => setHistoryId(null)} />}
         </div>
@@ -338,52 +335,121 @@ type QrResult = {
     page: string; total: number; inserted: number; updated: number; unchanged: number; disabled: number; kept_deleted: number;
     skipped: { shortcut: string; why: string }[];
 };
+type QrPage = {
+    page_id: string; name: string; market: string | null; ai_enabled: boolean; ai_status: string; ai_status_label: string;
+    qr_active: number; qr_disabled: number; kw_done: number; last_upload_at: string | null; last_file: string | null; last_by: string | null;
+};
+const AI_TONE: Record<string, "green" | "blue" | "amber" | "red" | "slate"> = {
+    running: "green", running_read_only: "blue", off: "slate", auto_off: "slate", no_market: "amber", no_plan: "red",
+    no_permission: "red", no_token: "amber", other_bot: "amber", error: "red",
+};
 
-/** Tải file "Trả lời nhanh" xuất từ Pancake (Cài đặt page → Trả lời nhanh → Xuất Excel) → mỗi câu thành một mục kiến thức của page. */
-function QuickReplyUpload({ pages, onClose, onDone }: { pages: Meta["pages"]; onClose: () => void; onDone: () => void }) {
-    const [file, setFile] = useState<File | null>(null);
-    const [pageId, setPageId] = useState("");
-    const [busy, setBusy] = useState(false);
-    const [err, setErr] = useState("");
-    const [result, setResult] = useState<QrResult | null>(null);
-    const pick = (f: File | null) => {
-        setFile(f); setResult(null); setErr("");
-        const g = f ? guessPageFromFileName(f.name, pages) : null;
-        if (g) setPageId(g.page_id);
+/**
+ * Trả lời nhanh Pancake THEO PAGE (28/11/2026 — Sỹ Anh: "1 hàng page có 1 nút riêng biệt, và trạng thái"). Mỗi hàng một nút tải
+ * file .xlsx (Pancake → Cài đặt page → Trả lời nhanh → Xuất), trạng thái: số câu đang dùng / đã tắt, lần tải gần nhất, từ khoá AI.
+ * Tải nhầm file của page khác (tên file trùng hẳn tên page khác) → chặn ngay ở trình duyệt (máy chủ cũng chặn).
+ */
+function QuickReplyPages({ onDone }: { onDone: () => void }) {
+    const { data, error, reload } = useApi<{ pages: QrPage[] }>("/api/talpha/ai-chatbot/knowledge/import");
+    const [filter, setFilter] = useState("");
+    const [view, setView] = useState<"main" | "done" | "all">("main");
+    const [busy, setBusy] = useState<string | null>(null);
+    const [rowMsg, setRowMsg] = useState<Record<string, { ok: boolean; text: string }>>({});
+    const [pollUntil, setPollUntil] = useState(0);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const target = useRef<QrPage | null>(null);
+    const pages = data?.pages || [];
+
+    // Sau khi tải: AI viết từ khoá chạy nền ~30 giây → hỏi lại mỗi 8 giây trong 2 phút để cột trạng thái tự cập nhật.
+    useEffect(() => {
+        if (!pollUntil || Date.now() > pollUntil) return;
+        const pending = pages.some((p) => p.qr_active > 0 && p.kw_done < p.qr_active);
+        if (!pending) return;
+        const id = setTimeout(reload, 8000);
+        return () => clearTimeout(id);
+    }, [pollUntil, pages, reload]);
+
+    const choose = (p: QrPage) => {
+        target.current = p;
+        if (inputRef.current) { inputRef.current.value = ""; inputRef.current.click(); }
     };
-    const submit = async () => {
-        if (!file || !pageId) return;
-        setBusy(true); setErr(""); setResult(null);
+    const upload = async (file: File | undefined) => {
+        const p = target.current;
+        if (!file || !p) return;
+        const say = (ok: boolean, text: string) => setRowMsg((m) => ({ ...m, [p.page_id]: { ok, text } }));
+        if (!/\.xlsx$/i.test(file.name)) { say(false, "Chỉ nhận file .xlsx xuất từ Pancake (Trả lời nhanh → Xuất)"); return; }
+        const other = fileBelongsToOtherPage(file.name, p.page_id, pages);
+        if (other) { say(false, `File "${file.name}" là của page "${other.name}" — bấm Tải ở hàng page đó`); return; }
+        setBusy(p.page_id);
         try {
             const fd = new FormData();
             fd.append("file", file);
-            fd.append("page_id", pageId);
-            setResult(await api<QrResult>("/api/talpha/ai-chatbot/knowledge/import", { method: "POST", body: fd }));
+            fd.append("page_id", p.page_id);
+            const r = await api<QrResult>("/api/talpha/ai-chatbot/knowledge/import", { method: "POST", body: fd });
+            say(true, `Đọc ${r.total} câu → thêm ${r.inserted}, cập nhật ${r.updated}, giữ nguyên ${r.unchanged}`
+                + `${r.disabled ? `, tắt ${r.disabled} câu không còn trong file` : ""}${r.skipped.length ? ` · bỏ ${r.skipped.length} mẫu điền thông tin: ${r.skipped.map((s) => s.shortcut).join(", ")}` : ""}`);
+            setPollUntil(Date.now() + 120_000);
+            reload();
             onDone();
-        } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-        finally { setBusy(false); }
+        } catch (e) {
+            say(false, e instanceof Error ? e.message : String(e));
+        } finally {
+            setBusy(null);
+        }
     };
+
+    const rows = pages
+        .filter((p) => view === "all" || (view === "done" ? p.qr_active + p.qr_disabled > 0 : p.qr_active + p.qr_disabled > 0 || p.ai_enabled || !!p.market))
+        .filter((p) => !filter || `${p.name} ${p.market || ""} ${p.page_id}`.toLowerCase().includes(filter.toLowerCase()))
+        .sort((a, b) => Number(b.qr_active > 0) - Number(a.qr_active > 0) || Number(b.ai_enabled) - Number(a.ai_enabled) || a.name.localeCompare(b.name));
+    const doneCount = pages.filter((p) => p.qr_active > 0).length;
+
     return (
-        <Card title={<span className="flex items-center gap-2"><Upload className="h-4 w-4 text-orange-500" /> Tải trả lời nhanh Pancake</span>}
-            actions={<button type="button" className="p-1 text-muted-foreground hover:text-foreground" onClick={onClose} aria-label="Đóng"><X className="h-4 w-4" /></button>}>
-            <p className="mb-2 text-xs text-muted-foreground">Trên Pancake: <b>Cài đặt page → Trả lời nhanh → Xuất file Excel</b>, rồi tải file đó lên đây. Mỗi câu trả lời sẵn thành một mục
-                kiến thức của page, giữ nguyên chữ — AI trả lời khách theo đúng các câu này. Tải lại file mới thì cập nhật theo file; câu không còn trong file tự tắt.
-                Bỏ qua mẫu điền thông tin / xác nhận đơn (việc của Sale). Sau khi tải, AI viết thêm từ khoá tìm kiếm cho từng câu (khách hỏi tiếng Anh / Taglish
-                vẫn tìm ra) — chạy nền khoảng nửa phút. Ảnh trong câu trả lời sẵn chưa gửi được — AI chỉ gửi chữ.</p>
-            <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto]">
-                <input type="file" accept=".xlsx" className={cn(inputCls, "py-1.5")} onChange={(e) => pick(e.target.files?.[0] || null)} aria-label="File trả lời nhanh" />
-                <select className={inputCls} value={pageId} onChange={(e) => setPageId(e.target.value)} aria-label="Page">
-                    <option value="">— Chọn page dùng các câu này —</option>
-                    {pages.map((p) => <option key={p.page_id} value={p.page_id}>{p.name}{p.market ? ` · ${p.market}` : ""} ({p.page_id})</option>)}
+        <Card title={<span className="flex items-center gap-2"><Upload className="h-4 w-4 text-orange-500" /> Trả lời nhanh Pancake theo page ({doneCount} page đã tải)</span>}
+            actions={<>
+                <input className={cn(inputCls, "w-44")} placeholder="Lọc page" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                <select className={cn(inputCls, "w-48")} value={view} onChange={(e) => setView(e.target.value as typeof view)} aria-label="Hiện page">
+                    <option value="main">Page có nước / AI chạy / đã tải</option><option value="done">Chỉ page đã tải</option><option value="all">Tất cả page</option>
                 </select>
-                <button type="button" className={btnPrimary} disabled={!file || !pageId || busy} onClick={submit}>{busy ? "Đang nhập…" : "Tải lên"}</button>
-            </div>
-            {err && <p className="mt-2 text-sm text-rose-600">{err}</p>}
-            {result && (
-                <div className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300">
-                    Page <b>{result.page}</b>: đọc {result.total} câu → thêm {result.inserted}, cập nhật {result.updated}, giữ nguyên {result.unchanged}
-                    {result.disabled ? `, tắt ${result.disabled} câu không còn trong file` : ""}{result.kept_deleted ? `, ${result.kept_deleted} câu bạn đã xoá vẫn để xoá` : ""}.
-                    {result.skipped.length > 0 && <div className="mt-1 text-xs">Bỏ qua: {result.skipped.map((s) => `${s.shortcut} (${s.why})`).join(" · ")}</div>}
+            </>}>
+            <p className="mb-2 text-xs text-muted-foreground">Trên Pancake: <b>Cài đặt page → Trả lời nhanh → Xuất file Excel</b>, rồi bấm <b>Tải file</b> ở đúng hàng page. Mỗi câu trả lời sẵn thành một
+                mục kiến thức của page, giữ nguyên chữ; tải lại file mới thì cập nhật theo file, câu không còn trong file tự tắt. Bỏ qua mẫu điền thông tin / xác nhận đơn
+                (việc của Sale). Sau khi tải, AI viết thêm từ khoá tìm kiếm (~nửa phút). Page không có trong danh sách = dashboard chưa kéo được page đó từ Pancake.</p>
+            <input ref={inputRef} type="file" accept=".xlsx" className="hidden" onChange={(e) => upload(e.target.files?.[0])} aria-label="File trả lời nhanh" />
+            {error ? <ErrorBox>{error}</ErrorBox> : !data ? <Loading /> : (
+                <div className="max-h-[420px] overflow-auto">
+                    <table className="w-full min-w-[720px] text-sm">
+                        <thead className="sticky top-0 bg-card text-left text-xs text-muted-foreground">
+                            <tr><th className="py-1.5 pr-2">Page</th><th className="pr-2">Nước</th><th className="pr-2">AI</th><th className="pr-2">Trả lời nhanh</th><th className="text-right"></th></tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((p) => {
+                                const msg = rowMsg[p.page_id];
+                                const has = p.qr_active + p.qr_disabled > 0;
+                                return (
+                                    <tr key={p.page_id} className="border-t border-border/50 align-top">
+                                        <td className="py-1.5 pr-2">{p.name}<div className="text-[11px] text-muted-foreground">{p.page_id}</div></td>
+                                        <td className="pr-2">{p.market || "—"}</td>
+                                        <td className="pr-2"><Pill tone={AI_TONE[p.ai_status] || "slate"}>{p.ai_status_label}</Pill></td>
+                                        <td className="pr-2 text-xs">
+                                            {has ? <>
+                                                <div><Pill tone={p.qr_active ? "green" : "slate"}>{p.qr_active} câu đang dùng</Pill>{p.qr_disabled ? <span className="ml-1 text-muted-foreground">· {p.qr_disabled} câu đã tắt</span> : null}</div>
+                                                <div className="mt-0.5 text-muted-foreground">tải {p.last_upload_at ? fmtTime(p.last_upload_at) : "—"}{p.last_by ? ` · ${p.last_by}` : ""}</div>
+                                                {p.qr_active > 0 && <div className="text-muted-foreground">{p.kw_done >= p.qr_active ? "từ khoá AI: xong" : `từ khoá AI: ${p.kw_done}/${p.qr_active} — đang viết…`}</div>}
+                                            </> : <span className="text-muted-foreground">Chưa tải</span>}
+                                            {msg && <div className={cn("mt-1", msg.ok ? "text-emerald-600" : "text-rose-600")}>{msg.text}</div>}
+                                        </td>
+                                        <td className="whitespace-nowrap text-right">
+                                            <button type="button" className={has ? btnCls : btnPrimary} disabled={busy !== null} onClick={() => choose(p)}>
+                                                {busy === p.page_id ? "Đang tải…" : has ? "Tải lại" : "Tải file"}
+                                            </button>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                            {!rows.length && <tr><td colSpan={5} className="py-6 text-center text-xs text-muted-foreground">Không có page nào khớp.</td></tr>}
+                        </tbody>
+                    </table>
                 </div>
             )}
         </Card>
