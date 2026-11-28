@@ -1,0 +1,157 @@
+// ═══════════════════════════════════════════════════════════════════
+// AI Chatbot — CÂU TRẢ LỜI SẴN PANCAKE → KIẾN THỨC (THUẦN, có test: tests/ai-chatbot-kb-chat.test.cjs). 28/11/2026.
+//
+// Pancake không có API đọc "Trả lời nhanh", nhưng xuất được file Excel (Cài đặt page → Trả lời nhanh → Xuất). Sỹ Anh tải
+// file đó lên tab Kiến thức → mỗi câu trả lời sẵn thành MỘT mục kiến thức phạm vi PAGE, GIỮ NGUYÊN CHỮ (không cho AI viết
+// lại — đây là chữ shop đã duyệt). Phần đọc file (exceljs) + ghi DB ở kb-quick-replies-import.ts.
+//
+// Khuôn file Pancake (đo trên file thật 28/11/2026, page Luxeora Gold Jewelry):
+//   sheet "topics"        : name | color
+//   sheet "quick_replies" : quickReplyIndex | topic | shortcut | message | photos | folders | files
+//   MỘT câu trả lời sẵn có thể chiếm nhiều dòng cùng quickReplyIndex (gửi lần lượt nhiều tin); photos = link ảnh cách nhau
+//   bằng dấu cách.
+// ═══════════════════════════════════════════════════════════════════
+import { normalizeText } from "./text";
+import { simpleHash } from "./kb-pos";
+import { parseModelJson, validate } from "./json";
+
+export type QuickReply = { index: string; topic: string; shortcut: string; messages: string[]; photos: string[] };
+
+const HEADER_ALIASES: Record<string, string[]> = {
+    index: ["quickreplyindex", "index", "stt"],
+    topic: ["topic", "chu de", "chủ đề"],
+    shortcut: ["shortcut", "phim tat", "phím tắt", "tu khoa", "từ khoá", "từ khóa"],
+    message: ["message", "noi dung", "nội dung", "tin nhan", "tin nhắn"],
+    photos: ["photos", "anh", "ảnh", "images"],
+};
+
+const cell = (v: unknown) => (v === null || v === undefined ? "" : String(v)).replace(/\r\n?/g, "\n").trim();
+
+/** Bảng (mảng dòng, mỗi dòng mảng ô đã ra chữ) → các câu trả lời sẵn, theo thứ tự trong file. */
+export function parseQuickReplyRows(rows: unknown[][]): { replies: QuickReply[]; error: string | null } {
+    const want = (h: string, key: string) => HEADER_ALIASES[key].some((a) => normalizeText(h) === normalizeText(a));
+    let headerAt = -1;
+    let col: Record<string, number> = {};
+    for (let i = 0; i < Math.min(rows.length, 10); i++) {
+        const heads = (rows[i] || []).map(cell);
+        const map: Record<string, number> = {};
+        for (const key of Object.keys(HEADER_ALIASES)) {
+            const j = heads.findIndex((h) => h && want(h, key));
+            if (j >= 0) map[key] = j;
+        }
+        if (map.message !== undefined && (map.shortcut !== undefined || map.index !== undefined)) { headerAt = i; col = map; break; }
+    }
+    if (headerAt < 0) return { replies: [], error: "Không thấy cột shortcut / message — có phải file Trả lời nhanh xuất từ Pancake không?" };
+    const byKey = new Map<string, QuickReply>();
+    const order: QuickReply[] = [];
+    for (const row of rows.slice(headerAt + 1)) {
+        const get = (k: string) => (col[k] === undefined ? "" : cell((row || [])[col[k]]));
+        const index = get("index"), shortcut = get("shortcut"), message = get("message"), photos = get("photos");
+        const key = index || shortcut;
+        if (!key || (!message && !photos)) continue;
+        let q = byKey.get(key);
+        if (!q) {
+            q = { index, topic: get("topic"), shortcut, messages: [], photos: [] };
+            byKey.set(key, q);
+            order.push(q);
+        }
+        if (!q.shortcut && shortcut) q.shortcut = shortcut;
+        if (message) q.messages.push(message);
+        for (const u of photos.split(/\s+/)) if (/^https?:\/\//i.test(u)) q.photos.push(u);
+    }
+    return { replies: order, error: order.length ? null : "File không có câu trả lời sẵn nào" };
+}
+
+/** Mẫu để điền thông tin khách / xác nhận đơn ("Name:", "Phone:", "¥___") — việc của Sale, không phải kiến thức. */
+export function isFormTemplate(text: string): boolean {
+    if (/_{3,}/.test(text)) return true;
+    const blankFields = text.split("\n").filter((l) => /[\p{L}\p{N})]\s*[:：]\s*$/u.test(l.trim())).length;
+    return blankFields >= 3;
+}
+
+/** Dòng chữ đầu tiên có nghĩa, bỏ emoji / ký hiệu đầu dòng — làm tiêu đề. */
+export function cleanTitle(text: string): string {
+    for (const raw of text.split("\n")) {
+        const t = raw.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu, "").replace(/^[\s\-–—•*#>|]+/, "").replace(/\s+/g, " ").trim();
+        if (t.replace(/[^\p{L}\p{N}]/gu, "").length >= 3) return t.length > 120 ? `${t.slice(0, 119)}…` : t;
+    }
+    return "";
+}
+
+export type QuickReplyEntry = {
+    ref: string; kind: "faq"; title: string; content: string; keywords: string[];
+    metadata: { origin: "pancake_quick_reply"; shortcut: string; topic: string; photos: string[] };
+};
+
+export const QR_REF_PREFIX = "pancake_qr:";
+export const isQuickReplyRef = (ref: string | null | undefined) => !!ref && ref.startsWith(QR_REF_PREFIX);
+
+/** Câu trả lời sẵn → mục kiến thức của page, hoặc lý do bỏ qua. */
+export function quickRepliesToKb(pageId: string, replies: QuickReply[]): { entries: QuickReplyEntry[]; skipped: { shortcut: string; why: string }[] } {
+    const entries: QuickReplyEntry[] = [];
+    const skipped: { shortcut: string; why: string }[] = [];
+    const usedRefs = new Set<string>();
+    for (const q of replies) {
+        const label = q.shortcut || `#${q.index}`;
+        const content = q.messages.join("\n\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4000);
+        if (content.replace(/[^\p{L}\p{N}]/gu, "").length < 10) { skipped.push({ shortcut: label, why: "không có chữ (chỉ ảnh / quá ngắn)" }); continue; }
+        if (isFormTemplate(content)) { skipped.push({ shortcut: label, why: "mẫu điền thông tin / xác nhận đơn — việc của Sale" }); continue; }
+        let ref = `${QR_REF_PREFIX}${pageId}:${simpleHash(normalizeText(q.shortcut || q.index))}`;
+        if (usedRefs.has(ref)) ref = `${ref}-${simpleHash(q.index || content)}`;   // trùng phím tắt trong cùng file
+        usedRefs.add(ref);
+        const topic = q.topic.replace(/^\s*\d+[.)]\s*/, "").trim();
+        const shortcutWords = q.shortcut.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean);
+        const title = cleanTitle(content) || label;
+        entries.push({
+            ref, kind: "faq", title: title.slice(0, 200), content,
+            keywords: [...new Set([...shortcutWords, topic].filter(Boolean))].slice(0, 15),
+            metadata: { origin: "pancake_quick_reply", shortcut: q.shortcut, topic: q.topic, photos: q.photos.slice(0, 10) },
+        });
+    }
+    return { entries, skipped };
+}
+
+/** Đoán page theo tên file Pancake xuất ("quick_replies_<tên page>_<số>.xlsx"): page có tên dài nhất nằm trong tên file. */
+export function guessPageFromFileName<T extends { name: string }>(fileName: string, pages: T[]): T | null {
+    const f = normalizeText(fileName.replace(/\.xlsx?$/i, "").replace(/^quick[_\s-]*replies[_\s-]*/i, "").replace(/[_\s-]*\d{6,}$/, ""));
+    if (!f) return null;
+    const exact = pages.find((p) => normalizeText(p.name) === f);
+    if (exact) return exact;
+    const hits = pages.filter((p) => { const n = normalizeText(p.name); return n.length >= 4 && f.includes(n); });
+    return hits.sort((a, b) => b.name.length - a.name.length)[0] || null;
+}
+
+// ─── Từ khoá tìm kiếm do AI viết thêm (28/11/2026) ─────────────────────────
+// Phím tắt Pancake là tiếng Việt viết tắt ("gia", "saore", "giao") còn khách hỏi tiếng Anh / Taglish / Nhật ("how much",
+// "magkano", "why so cheap") → bộ tìm kiến thức (từ khoá + trigram) có thể hụt. AI viết thêm CỤM TỪ KHÁCH HAY GÕ cho từng câu.
+// Chỉ là từ khoá để TÌM — câu trả lời gửi khách vẫn là chữ gốc trong file, nên AI viết sai từ khoá không làm AI nói sai.
+
+export function buildKeywordPrompt(pageName: string, items: { title: string; content: string; shortcut: string; topic: string }[]): { system: string; user: string } {
+    const system = `You help a shop's customer-care search engine. Each <reply> is a saved answer the shop "${pageName}" sends to customers.
+For EACH reply, list up to 8 short search phrases (1-4 words) that customers would type when this reply is the right answer.
+Mix the languages the shop's customers use: English, Tagalog / Taglish, Vietnamese WITHOUT diacritics, and the reply's own language. Include common typos / slang (e.g. "hm", "magkano", "legit ba").
+Phrases describe the QUESTION, not facts: no prices, numbers, names of people or promises.
+Return ONLY one JSON object: {"items": [{"i": <reply number>, "keywords": [string]}]} with one item per reply.`;
+    const user = items.map((it, i) => `<reply i="${i + 1}" shortcut="${it.shortcut}" topic="${it.topic}">\n${it.title}\n${it.content.slice(0, 500)}\n</reply>`).join("\n");
+    return { system, user };
+}
+
+/** Kết quả AI → danh sách từ khoá theo đúng thứ tự `count` câu (câu thiếu = mảng rỗng). JSON hỏng → null. */
+export function parseKeywordResult(text: string, count: number): string[][] | null {
+    const v = validate<{ items: { i: number; keywords: string[] }[] }>(parseModelJson(text), {
+        type: "object",
+        properties: { items: { type: "array", maxItems: 200, items: { type: "object", properties: {
+            i: { type: "number", min: 1, max: 1000 }, keywords: { type: "array", maxItems: 30, items: { type: "string", maxLength: 80 } },
+        } } } },
+    });
+    if (!v.ok) return null;
+    const out: string[][] = Array.from({ length: count }, () => []);
+    for (const it of v.value.items) {
+        const idx = Math.round(it.i) - 1;
+        if (idx < 0 || idx >= count) continue;
+        out[idx] = [...new Set(it.keywords.map((k) => compactKeyword(k)).filter((k) => k.length >= 2 && !/\d{3,}/.test(k)))].slice(0, 10);
+    }
+    return out;
+}
+
+const compactKeyword = (k: string) => String(k || "").replace(/\s+/g, " ").trim().slice(0, 40);

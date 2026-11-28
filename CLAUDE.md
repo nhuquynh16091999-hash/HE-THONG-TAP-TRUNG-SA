@@ -169,7 +169,8 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
 * **AI Chatbot** (25/11/2026, `docs/ai-chatbot/` — đọc ARCHITECTURE.md trước khi sửa): AI trả lời tin nhắn Pancake mà luật
   POS không xử lý, chỉ khi có dữ liệu (Knowledge Base). Code `dashboard-ui/src/lib/ai-chatbot/` (`router.ts` thuần, test
   `tests/ai-chatbot-*.test.cjs`; `npm run test:ai-pg` cần Postgres), bảng `ai_*` (migration 0009, `PRIVATE_TABLES`), luật
-  `talpha_rules.json → ai_chatbot`, worker chạy TRONG tiến trình dashboard (`instrumentation.ts`, tắt: `TALPHA_AI_WORKER=0`).
+  `talpha_rules.json → ai_chatbot`, Kiến thức = sản phẩm POS + file "Trả lời nhanh" Pancake tải lên (`kb-quick-replies.ts`,
+  source_ref "pancake_qr:") + mục tự học từ tin mẫu phía page trong `pancake_messages` (`kb-chat.ts`, source_ref "pancake_chat:"; 28/11/2026), worker chạy TRONG tiến trình dashboard (`instrumentation.ts`, tắt: `TALPHA_AI_WORKER=0`).
   Chỉ Public API chính thức của Pancake + token PAGE đọc có sẵn — **không gọi `generate_page_access_token`** (giết token bot
   AI Sale cũ đang gửi thật trên VPS). Mặc định tắt + shadow; đừng bật cùng page với bot AI Sale cũ.
 * **Người dùng thấy và tự chạy cập nhật số** (15/11/2026): đèn "Cập nhật lúc…" + nút "Cập nhật ngay" trên

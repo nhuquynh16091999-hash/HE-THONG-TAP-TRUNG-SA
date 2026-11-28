@@ -5,7 +5,8 @@
 // lời từ các mục đang bật, đúng phạm vi (page → nước → chung). Khung "Chạy thử" chạy đủ quy trình AI trên hội thoại giả —
 // không gửi gì cho khách. Nguồn: /api/talpha/ai-chatbot/knowledge, /sandbox.
 import { useEffect, useMemo, useState } from "react";
-import { Bot, History, Pencil, Plus, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
+import { Bot, History, Pencil, Plus, RefreshCw, Search, Send, Trash2, Upload, X } from "lucide-react";
+import { guessPageFromFileName } from "@/lib/ai-chatbot/kb-quick-replies";
 import { cn } from "@/lib/utils";
 import {
     ActionButton, Card, DecisionBadge, Empty, ErrorBox, Loading, Notice, Pager, Pill, api, btnCls, btnPrimary, fmtTime, fmtUsd, inputCls,
@@ -15,12 +16,22 @@ import {
 const KIND_LABELS: Record<string, string> = {
     product: "Sản phẩm", service: "Dịch vụ", policy: "Chính sách", faq: "FAQ", page_info: "Thông tin page", pos_rule: "Luật POS (văn bản)", document: "Tài liệu",
 };
-const SOURCE_LABELS: Record<string, string> = { pos_sync: "POS (chính thức)", admin: "Admin bổ sung", learning: "FAQ đã duyệt" };
+// "pancake_qr" / "pancake_chat" (28/11/2026) không phải cột source thật — mục từ file Trả lời nhanh / học từ tin nhắn lưu source
+// "admin" + source_ref "pancake_qr:…" / "pancake_chat:…" (khỏi migration); máy chủ lọc theo source_ref (admin-store.ts → listKb).
+const SOURCE_LABELS: Record<string, string> = {
+    pos_sync: "POS (chính thức)", pancake_qr: "Trả lời nhanh Pancake", pancake_chat: "Tin nhắn Pancake (tự học)", admin: "Admin bổ sung", learning: "FAQ đã duyệt",
+};
+const refSource = (ref: string | null | undefined) => (ref || "").startsWith("pancake_qr:") ? "pancake_qr" : (ref || "").startsWith("pancake_chat:") ? "pancake_chat" : null;
+const sourceLabel = (r: { source: string; source_ref?: string | null }) => SOURCE_LABELS[refSource(r.source_ref) || r.source] || r.source;
 
 type Row = {
-    id: number; scope: string; market: string | null; page_id: string | null; kind: string; source: string; is_official: boolean;
+    id: number; scope: string; market: string | null; page_id: string | null; kind: string; source: string; source_ref: string | null; is_official: boolean;
     title: string; content: string; keywords: string[]; enabled: boolean; disabled_reason: string | null; synced_at: string | null;
     valid_until: string | null; updated_at: string; updated_by: string | null; variants: { name: string; price: number | null; stock: number | null }[] | null; currency: string | null;
+};
+type ChatRun = {
+    started_at: string; finished_at: string; error: string | null;
+    results: { page: string; scripts: number; inserted: number; updated: number; kept: number; dropped: number; skipped: string | null; error: string | null }[];
 };
 type Meta = { pages: { page_id: string; name: string; market: string | null }[]; markets: string[]; full: boolean };
 
@@ -34,7 +45,25 @@ export default function AiKnowledgeTab() {
     const url = useMemo(() => `/api/talpha/ai-chatbot/knowledge?${new URLSearchParams({
         page: String(page), size: "25", ...(q ? { q } : {}), ...(kind ? { kind } : {}), ...(source ? { source } : {}), ...(enabled ? { enabled } : {}),
     })}`, [page, q, kind, source, enabled]);
-    const { data, error, loading, reload } = useApi<{ rows: Row[]; total: number; page: number; size: number; sync_running: boolean; can_write_global: boolean }>(url);
+    const { data, error, loading, reload } = useApi<{ rows: Row[]; total: number; page: number; size: number; sync_running: boolean; chat_sync_running: boolean; chat_last_run: ChatRun | null; can_write_global: boolean }>(url);
+    // Học từ tin nhắn chạy NỀN trên máy chủ: bấm nút → nhớ giờ bấm → tải lại mỗi 5 giây tới khi có lượt xong mới hơn giờ bấm.
+    const [chatWaitSince, setChatWaitSince] = useState<string | null>(null);
+    const [showUpload, setShowUpload] = useState(false);
+    useEffect(() => {
+        if (!chatWaitSince) return;
+        const run = data?.chat_last_run;
+        if (data && !data.chat_sync_running && run && run.started_at >= chatWaitSince) {
+            setChatWaitSince(null);
+            if (run.error) { flash.err(new Error(run.error)); return; }
+            const learned = run.results.filter((x) => x.inserted || x.updated);
+            const errors = run.results.filter((x) => x.error);
+            flash.ok(`Học từ tin nhắn Pancake xong: ${learned.length ? learned.map((x) => `${x.page} +${x.inserted}${x.updated ? ` ~${x.updated}` : ""}`).join(" · ") : "không có mục mới"}`
+                + ` · ${run.results.length - learned.length - errors.length} page chưa có tin mẫu / mẫu không đổi${errors.length ? ` · ⚠ ${errors.map((x) => `${x.page}: ${x.error}`).join("; ")}` : ""}`);
+            return;
+        }
+        const t = setTimeout(reload, 5000);
+        return () => clearTimeout(t);
+    }, [chatWaitSince, data, reload, flash]);
     const meta = useApi<Meta>("/api/talpha/ai-chatbot/knowledge?meta=1");
 
     const toggle = async (r: Row) => {
@@ -51,6 +80,16 @@ export default function AiKnowledgeTab() {
             const r = await api<{ results: { market: string; fetched: number; inserted: number; updated: number; disabled: number; error: string | null }[] }>(
                 "/api/talpha/ai-chatbot/knowledge", { json: { action: "sync" } });
             flash.ok(`Đồng bộ POS xong: ${r.results.map((x) => `${x.market} ${x.fetched} SP (+${x.inserted} ~${x.updated} -${x.disabled})${x.error ? ` ⚠ ${x.error}` : ""}`).join(" · ") || "không shop nào"}`);
+            reload();
+        } catch (e) { flash.err(e); }
+    };
+    // Học từ tin mẫu sale / bot đã gửi trong Pancake (lib/ai-chatbot/kb-chat.ts) — mỗi page một lượt gọi AI, có thể mất vài phút.
+    const syncChat = async () => {
+        const since = new Date(Date.now() - 2000).toISOString();
+        try {
+            await api("/api/talpha/ai-chatbot/knowledge", { json: { action: "sync_chat" } });
+            flash.ok("Đang học từ tin nhắn Pancake (mỗi page một lượt AI, có thể vài phút) — xong trang tự báo, danh sách tự cập nhật");
+            setChatWaitSince(since);
             reload();
         } catch (e) { flash.err(e); }
     };
@@ -75,6 +114,10 @@ export default function AiKnowledgeTab() {
                 </select>
                 <div className="ml-auto flex flex-wrap gap-2">
                     {data?.can_write_global && <ActionButton onClick={sync} disabled={data?.sync_running}><RefreshCw className="h-3.5 w-3.5" /> Đồng bộ sản phẩm POS</ActionButton>}
+                    {data?.can_write_global && <ActionButton onClick={syncChat} disabled={data?.chat_sync_running || !!chatWaitSince}
+                        title="Rút thông tin sản phẩm, giá, chính sách từ tin mẫu (trả lời nhanh, kịch bản) sale / bot đã gửi trong Pancake — mỗi page một lượt AI"><Bot className="h-3.5 w-3.5" /> Học từ tin nhắn Pancake</ActionButton>}
+                    <ActionButton onClick={async () => setShowUpload((v) => !v)} title="Tải file Trả lời nhanh xuất từ Pancake — AI trả lời theo đúng các câu đó">
+                        <Upload className="h-3.5 w-3.5" /> Tải trả lời nhanh Pancake</ActionButton>
                     <button type="button" className={btnPrimary} onClick={() => setEditing("new")}><Plus className="h-4 w-4" /> Thêm kiến thức</button>
                 </div>
             </div>
@@ -102,12 +145,12 @@ export default function AiKnowledgeTab() {
                                                 </div>
                                             )}
                                         </td>
-                                        <td className="pr-2 text-xs">{KIND_LABELS[r.kind] || r.kind}<div className="text-muted-foreground">{SOURCE_LABELS[r.source] || r.source}</div></td>
+                                        <td className="pr-2 text-xs">{KIND_LABELS[r.kind] || r.kind}<div className="text-muted-foreground">{sourceLabel(r)}</div></td>
                                         <td className="pr-2 text-xs">{r.scope === "global" ? "Chung" : r.scope === "market" ? `Nước ${r.market}` : `Page ${r.page_id}`}</td>
-                                        <td className="whitespace-nowrap pr-2 text-xs text-muted-foreground">{fmtTime(r.updated_at)}{r.synced_at ? <div>POS: {fmtTime(r.synced_at)}</div> : null}</td>
+                                        <td className="whitespace-nowrap pr-2 text-xs text-muted-foreground">{fmtTime(r.updated_at)}{r.synced_at ? <div>{refSource(r.source_ref) === "pancake_chat" ? "học" : refSource(r.source_ref) === "pancake_qr" ? "tải file" : "POS"}: {fmtTime(r.synced_at)}</div> : null}</td>
                                         <td className="pr-2">
                                             <button type="button" onClick={() => toggle(r)} title="Bật / tắt">
-                                                {r.enabled ? <Pill tone="green">Đang bật</Pill> : <Pill tone="slate">Tắt{r.disabled_reason === "not_in_pos" ? " · hết trên POS" : ""}</Pill>}
+                                                {r.enabled ? <Pill tone="green">Đang bật</Pill> : <Pill tone={r.disabled_reason?.startsWith("chờ duyệt") ? "amber" : "slate"}>{r.disabled_reason?.startsWith("chờ duyệt") ? "Chờ duyệt — bấm để bật" : `Tắt${r.disabled_reason === "not_in_pos" ? " · hết trên POS" : ""}`}</Pill>}
                                             </button>
                                             {r.valid_until && <div className="mt-0.5 text-[11px] text-muted-foreground">hạn {fmtTime(r.valid_until)}</div>}
                                         </td>
@@ -128,6 +171,7 @@ export default function AiKnowledgeTab() {
             ) : <Empty>Chưa có mục kiến thức nào khớp. Bấm <b>Thêm kiến thức</b> hoặc <b>Đồng bộ sản phẩm POS</b>.</Empty>)}
 
             <Sandbox meta={meta.data} />
+            {showUpload && <QuickReplyUpload pages={meta.data?.pages || []} onClose={() => setShowUpload(false)} onDone={() => reload()} />}
             {editing && <KbForm entry={editing === "new" ? null : editing} meta={meta.data} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); flash.ok("Đã lưu"); reload(); }} />}
             {historyId !== null && <KbHistory id={historyId} onClose={() => setHistoryId(null)} />}
         </div>
@@ -214,7 +258,7 @@ function KbHistory({ id, onClose }: { id: number; onClose: () => void }) {
                 {data && (
                     <div className="space-y-3 text-sm">
                         <div><div className="font-medium">{data.entry.title}</div>
-                            <div className="text-xs text-muted-foreground">#{data.entry.id} · {SOURCE_LABELS[data.entry.source] || data.entry.source}{data.entry.sourceRef ? ` · ${data.entry.sourceRef}` : ""} · tạo {fmtTime(data.entry.createdAt)} bởi {data.entry.createdBy || "—"}</div></div>
+                            <div className="text-xs text-muted-foreground">#{data.entry.id} · {sourceLabel({ source: data.entry.source, source_ref: data.entry.sourceRef })}{data.entry.sourceRef ? ` · ${data.entry.sourceRef}` : ""} · tạo {fmtTime(data.entry.createdAt)} bởi {data.entry.createdBy || "—"}</div></div>
                         <p className="whitespace-pre-wrap rounded-lg bg-muted/50 p-2 text-xs">{data.entry.content}</p>
                         <ol className="space-y-2">
                             {data.revisions.map((r: any) => (
@@ -284,6 +328,62 @@ function Sandbox({ meta }: { meta: Meta | null }) {
                     {res.learning?.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">Sẽ vào AI Learning: {res.learning.join(" · ")}</p>}
                     <details><summary className="cursor-pointer text-xs text-muted-foreground">Các bước ({res.trace?.length || 0})</summary>
                         <ol className="mt-1 space-y-0.5 text-xs">{(res.trace || []).map((s: any, i: number) => <li key={i}>{s.ok ? "✓" : "✗"} <b>{s.step}</b>{s.detail ? ` — ${s.detail}` : ""}</li>)}</ol></details>
+                </div>
+            )}
+        </Card>
+    );
+}
+
+type QrResult = {
+    page: string; total: number; inserted: number; updated: number; unchanged: number; disabled: number; kept_deleted: number;
+    skipped: { shortcut: string; why: string }[];
+};
+
+/** Tải file "Trả lời nhanh" xuất từ Pancake (Cài đặt page → Trả lời nhanh → Xuất Excel) → mỗi câu thành một mục kiến thức của page. */
+function QuickReplyUpload({ pages, onClose, onDone }: { pages: Meta["pages"]; onClose: () => void; onDone: () => void }) {
+    const [file, setFile] = useState<File | null>(null);
+    const [pageId, setPageId] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const [result, setResult] = useState<QrResult | null>(null);
+    const pick = (f: File | null) => {
+        setFile(f); setResult(null); setErr("");
+        const g = f ? guessPageFromFileName(f.name, pages) : null;
+        if (g) setPageId(g.page_id);
+    };
+    const submit = async () => {
+        if (!file || !pageId) return;
+        setBusy(true); setErr(""); setResult(null);
+        try {
+            const fd = new FormData();
+            fd.append("file", file);
+            fd.append("page_id", pageId);
+            setResult(await api<QrResult>("/api/talpha/ai-chatbot/knowledge/import", { method: "POST", body: fd }));
+            onDone();
+        } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+        finally { setBusy(false); }
+    };
+    return (
+        <Card title={<span className="flex items-center gap-2"><Upload className="h-4 w-4 text-orange-500" /> Tải trả lời nhanh Pancake</span>}
+            actions={<button type="button" className="p-1 text-muted-foreground hover:text-foreground" onClick={onClose} aria-label="Đóng"><X className="h-4 w-4" /></button>}>
+            <p className="mb-2 text-xs text-muted-foreground">Trên Pancake: <b>Cài đặt page → Trả lời nhanh → Xuất file Excel</b>, rồi tải file đó lên đây. Mỗi câu trả lời sẵn thành một mục
+                kiến thức của page, giữ nguyên chữ — AI trả lời khách theo đúng các câu này. Tải lại file mới thì cập nhật theo file; câu không còn trong file tự tắt.
+                Bỏ qua mẫu điền thông tin / xác nhận đơn (việc của Sale). Sau khi tải, AI viết thêm từ khoá tìm kiếm cho từng câu (khách hỏi tiếng Anh / Taglish
+                vẫn tìm ra) — chạy nền khoảng nửa phút. Ảnh trong câu trả lời sẵn chưa gửi được — AI chỉ gửi chữ.</p>
+            <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto]">
+                <input type="file" accept=".xlsx" className={cn(inputCls, "py-1.5")} onChange={(e) => pick(e.target.files?.[0] || null)} aria-label="File trả lời nhanh" />
+                <select className={inputCls} value={pageId} onChange={(e) => setPageId(e.target.value)} aria-label="Page">
+                    <option value="">— Chọn page dùng các câu này —</option>
+                    {pages.map((p) => <option key={p.page_id} value={p.page_id}>{p.name}{p.market ? ` · ${p.market}` : ""} ({p.page_id})</option>)}
+                </select>
+                <button type="button" className={btnPrimary} disabled={!file || !pageId || busy} onClick={submit}>{busy ? "Đang nhập…" : "Tải lên"}</button>
+            </div>
+            {err && <p className="mt-2 text-sm text-rose-600">{err}</p>}
+            {result && (
+                <div className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300">
+                    Page <b>{result.page}</b>: đọc {result.total} câu → thêm {result.inserted}, cập nhật {result.updated}, giữ nguyên {result.unchanged}
+                    {result.disabled ? `, tắt ${result.disabled} câu không còn trong file` : ""}{result.kept_deleted ? `, ${result.kept_deleted} câu bạn đã xoá vẫn để xoá` : ""}.
+                    {result.skipped.length > 0 && <div className="mt-1 text-xs">Bỏ qua: {result.skipped.map((s) => `${s.shortcut} (${s.why})`).join(" · ")}</div>}
                 </div>
             )}
         </Card>

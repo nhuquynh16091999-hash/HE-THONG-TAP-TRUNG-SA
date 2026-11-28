@@ -1,5 +1,39 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 28/11/2026 — tải "Trả lời nhanh" Pancake làm kiến thức
+
+* Nút "Tải trả lời nhanh Pancake" ở tab Kiến thức → `POST /api/talpha/ai-chatbot/knowledge/import` (multipart: file .xlsx Pancake
+  xuất ở Cài đặt page → Trả lời nhanh, page_id; tự đoán page theo tên file). Khuôn file đo trên file thật: sheet `quick_replies`
+  = quickReplyIndex | topic | shortcut | message | photos | folders | files, một câu nhiều dòng cùng quickReplyIndex.
+* `lib/ai-chatbot/kb-quick-replies.ts` (thuần, test trong `tests/ai-chatbot-kb-chat.test.cjs`): mỗi câu → MỘT mục kiến thức
+  phạm vi page, GIỮ NGUYÊN CHỮ (không cho AI viết lại); bỏ mẫu điền thông tin / xác nhận đơn (`___`, ≥ 3 ô "Tên:" trống).
+  `source = 'admin'` + `source_ref = 'pancake_qr:<page>:<hash phím tắt>'` (không migration).
+* `kb-quick-replies-import.ts`: file là nguồn đúng của page — tải lại thì cập nhật theo file, bật lại mục đang tắt; câu không
+  còn trong file → tắt; mục người đã xoá giữ xoá. Sau khi tải, CHẠY NỀN một lượt AI viết từ khoá tìm kiếm cho từng câu
+  (phím tắt Pancake là tiếng Việt, khách hỏi tiếng Anh / Taglish) — từ khoá chỉ để tìm, chữ gửi khách vẫn là chữ gốc.
+  Đo trên file thật (page Luxeora Gold Jewelry): 25 câu → 22 mục, bỏ 3 mẫu điền thông tin.
+
+## 28/11/2026 — học kiến thức từ tin nhắn Pancake
+
+Đo trên máy chủ 28/11: 66 sản phẩm POS trong Kiến thức nhưng tên là mã nội bộ ("040", "TW-LO-01"), 0 mô tả, tồn kho 0 ở
+TW / SG / JP / VN → AI không có gì để trả lời. Pancake KHÔNG có API chính thức đọc sản phẩm / mẫu trả lời nhanh / Botcake.
+
+* `lib/ai-chatbot/kb-chat.ts` (thuần, test `tests/ai-chatbot-kb-chat.test.cjs`): lấy tin PHÍA PAGE trong `pancake_messages`
+  mà page gửi y hệt / gần y hệt ở ≥ `chat_kb_min_conversations` hội thoại trong `chat_kb_days` ngày (= mẫu trả lời nhanh,
+  kịch bản, flow bot); bỏ tin có SĐT / email; AI rút mục product / policy / faq / page_info; mục có số / link không nằm
+  trong mẫu bị loại.
+* `lib/ai-chatbot/kb-chat-sync.ts`: mỗi page một lượt AI (model trả lời, purpose `kb_extract`, tính trần chi phí); mẫu không
+  đổi → không gọi AI; ghi `ai_kb_entries` phạm vi PAGE, `source = 'admin'` + `source_ref = 'pancake_chat:<page>:<loại>:<hash>'`
+  (KHÔNG cần migration — trang lọc / gắn nhãn theo source_ref). Mục người đã sửa / tắt / xoá không bị đè.
+* Lịch: worker chạy 10 phút sau khởi động rồi mỗi `chat_kb_hours` giờ khi AI bật. Nút "Học từ tin nhắn Pancake" ở tab
+  Kiến thức (chạy NỀN — trang tự hỏi lại tới khi xong). Cài đặt mới `chat_kb_hours` / `_days` / `_min_conversations` /
+  `chat_kb_auto_enable` (false = mục học được để tắt, nhãn "Chờ duyệt").
+
+## 28/11/2026 — Nhật ký AI hết 404
+
+* `.gitignore` dòng `logs/` khớp luôn thư mục route `api/talpha/ai-chatbot/logs/` → route chưa từng được commit (tab Nhật ký AI
+  trả 404 trên máy chủ). Viết lại route + thêm ngoại lệ trong `.gitignore`.
+
 ## 28/11/2026 — khoá AI chuyển về Quản trị
 
 * Khoá DeepSeek / OpenAI / Gemini riêng + Bot Token Telegram nhập ở **Quản trị → Khoá kết nối → tab AI Chatbot**

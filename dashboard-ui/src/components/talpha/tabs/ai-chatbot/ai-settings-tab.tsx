@@ -39,6 +39,10 @@ const FLOW_FIELDS: [string, string, string?][] = [
     ["context_messages", "Số tin ngữ cảnh"], ["context_chars", "Ngân sách ký tự ngữ cảnh"], ["max_answer_chars", "Độ dài trả lời tối đa (ký tự)"],
     ["price_max_age_hours", "Giá / tồn kho cũ hơn (giờ) → không báo giá"], ["kb_sync_hours", "Đồng bộ sản phẩm POS mỗi (giờ, 0 = tắt)"],
     ["other_bot_quiet_hours", "Né page / hội thoại có bot khác trong (giờ)"], ["page_error_backoff_minutes", "Page lỗi: nghỉ rồi thử lại sau (phút)"],
+    // Học kiến thức từ tin mẫu Pancake (28/11/2026, lib/ai-chatbot/kb-chat.ts) — nút ở tab Kiến thức.
+    ["chat_kb_hours", "Học từ tin nhắn Pancake mỗi (giờ, 0 = chỉ bấm tay)", "mẫu không đổi thì không gọi AI"],
+    ["chat_kb_days", "Học từ tin page gửi trong (ngày)", "mẫu cũ hay mang giá cũ"],
+    ["chat_kb_min_conversations", "Tin mẫu = page gửi y hệt ở ≥ (hội thoại)"],
 ];
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -148,7 +152,8 @@ export default function AiSettingsTab() {
                 </div>
                 <div className="mt-3 flex flex-wrap gap-4 text-sm">
                     {[["allow_partial_answers", "Cho trả lời một phần (phần thiếu chuyển Sale)"], ["respect_dashboard_assignment", "Hội thoại đã gán Sale trên dashboard → AI im"],
-                        ["respect_pancake_assignee", "Hội thoại có người phụ trách trên Pancake → AI im"], ["poll_enabled", "Quét tin mới theo lịch"]].map(([k, label]) => (
+                        ["respect_pancake_assignee", "Hội thoại có người phụ trách trên Pancake → AI im"], ["poll_enabled", "Quét tin mới theo lịch"],
+                        ["chat_kb_auto_enable", "Mục học từ tin nhắn Pancake tự BẬT (bỏ chọn = để tắt, chờ duyệt ở tab Kiến thức)"]].map(([k, label]) => (
                         <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={!!d[k]} onChange={(e) => set(k, e.target.checked)} /> {label}</label>
                     ))}
                 </div>

@@ -35,6 +35,8 @@ const WORKER_ID = gid[ID_SLOT] ??= `${os.hostname()}:${process.pid}:${Math.rando
 
 type State = {
     started: boolean; stopping: boolean; lastRecover: number; lastCleanup: number; lastKbSync: number; lastTokenSync?: number; lastKbFirstCheck?: number;
+    /** Lần học kiến thức từ tin nhắn Pancake gần nhất (kb-chat-sync.ts) + lúc worker khởi động (học lần đầu sau 10 phút). */
+    lastChatKb?: number; startedAt?: number;
     lastPoll: Map<string, number>; active: number; lastTickAt: number; lastError: string | null; processed: number;
 };
 const g = globalThis as unknown as { [SLOT]?: State };
@@ -52,7 +54,7 @@ export function startAiChatbotWorker() {
     if (process.env.TALPHA_AI_WORKER === "0") { console.log("[ai-chatbot] worker tắt (TALPHA_AI_WORKER=0)"); return; }
     if (g[SLOT]?.started) return;
     g[SLOT] = { started: true, stopping: false, lastRecover: 0, lastCleanup: 0, lastKbSync: Date.now(), lastPoll: new Map(),
-        active: 0, lastTickAt: 0, lastError: null, processed: 0 };
+        active: 0, lastTickAt: 0, lastError: null, processed: 0, startedAt: Date.now() };
     console.log(`[ai-chatbot] worker ${WORKER_ID} chạy`);
     void loop();
 }
@@ -104,6 +106,13 @@ async function housekeeping(S: AiSettings, st: State) {
         void import("./kb-sync").then(async (m) => {
             if (await m.hasUnsyncedShop()) { st.lastKbSync = Date.now(); await m.syncPosKnowledge("shop POS mới"); }
         }).catch((e) => console.error("[ai-chatbot] kiểm shop POS mới lỗi:", errText(e)));
+    }
+    // Học kiến thức từ tin mẫu Pancake (28/11/2026): lần đầu 10 phút sau khi worker chạy (khỏi dồn lúc deploy), rồi mỗi
+    // chat_kb_hours giờ. Mẫu không đổi thì không gọi AI (kb-chat-sync.ts) — lượt lặp gần như không tốn tiền.
+    if (S.chat_kb_hours > 0 && now - (st.startedAt || 0) > 10 * 60_000 && now - (st.lastChatKb || 0) > S.chat_kb_hours * 3600_000) {
+        st.lastChatKb = now;
+        void import("./kb-chat-sync").then((m) => m.syncChatKnowledge("lịch học tin nhắn"))
+            .catch((e) => console.error("[ai-chatbot] học tin nhắn Pancake lỗi:", errText(e)));
     }
     // Token page: page mới nối Pancake / token đổi → tự đọc (không cần bấm, không cấu hình từng page).
     if (now - (st.lastTokenSync || 0) > TOKEN_SYNC_MS) {

@@ -129,7 +129,10 @@ export async function listKb(q: QueryFn, scope: Scope, f: {
         enabled: f.enabled === "1" ? true : f.enabled === "0" ? false : null, limit: size, offset: (page - 1) * size,
     };
     const where = `e.deleted_at IS NULL AND ${kbVisible} AND (@kind::text IS NULL OR e.kind = @kind)
-        AND (@source::text IS NULL OR e.source = @source) AND (@sc::text IS NULL OR e.scope = @sc)
+        AND (@source::text IS NULL OR (@source IN ('pancake_chat', 'pancake_qr') AND e.source_ref LIKE @source || ':%')
+             OR (@source NOT IN ('pancake_chat', 'pancake_qr') AND e.source = @source
+                 AND COALESCE(e.source_ref, '') NOT LIKE 'pancake_chat:%' AND COALESCE(e.source_ref, '') NOT LIKE 'pancake_qr:%'))
+        AND (@sc::text IS NULL OR e.scope = @sc)
         AND (@market::text IS NULL OR e.market = @market) AND (@enabled::boolean IS NULL OR e.enabled = @enabled)
         AND (@search::text IS NULL OR unaccent(e.title) ILIKE unaccent(@search) OR unaccent(e.content) ILIKE unaccent(@search)
              OR array_to_string(e.keywords, ' ') ILIKE @search)`;

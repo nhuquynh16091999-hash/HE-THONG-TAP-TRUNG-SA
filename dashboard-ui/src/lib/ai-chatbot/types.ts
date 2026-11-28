@@ -162,7 +162,7 @@ export type RunInput = {
 
 // ─── Cổng ra ngoài (router chỉ biết các interface này — Postgres / Pancake / AI thật hay giả đều được) ───
 
-export type AiPurpose = "classify" | "generate" | "test" | "sandbox";
+export type AiPurpose = "classify" | "generate" | "test" | "sandbox" | "kb_extract";
 export type AiChatRequest = {
     purpose: AiPurpose;
     system: string;

@@ -59,6 +59,14 @@ export type AiSettings = {
     webhook_allowed_ips: string[];
     poll_enabled: boolean;
     kb_sync_hours: number;
+    /** Học kiến thức từ tin nhắn mẫu Pancake (kb-chat.ts, 28/11/2026): mỗi chừng này giờ (0 = tắt lịch, nút vẫn bấm được). */
+    chat_kb_hours: number;
+    /** Chỉ xét tin phía page trong chừng này ngày gần nhất (mẫu cũ hay mang giá cũ). */
+    chat_kb_days: number;
+    /** Một tin là "mẫu" khi page gửi nó ở ít nhất chừng này hội thoại khác nhau. */
+    chat_kb_min_conversations: number;
+    /** true = mục học được BẬT ngay; false = tắt, chờ người xem ở tab Kiến thức rồi bật. */
+    chat_kb_auto_enable: boolean;
     /** Link mở hội thoại trên Pancake trong tin Telegram — {page_id}, {conversation_id}. Dạng link CHƯA xác minh trong
      *  tài liệu chính thức → để trang sửa được. Rỗng = không gắn link Pancake. */
     pancake_url_template: string;
@@ -97,9 +105,13 @@ const NUMBERS: Record<string, NumSpec> = {
     kb_sync_hours: { min: 0, max: 168, fallback: 6, int: true },
     other_bot_quiet_hours: { min: 1, max: 720, fallback: 24, int: true },
     page_error_backoff_minutes: { min: 5, max: 1440, fallback: 30, int: true },
+    chat_kb_hours: { min: 0, max: 720, fallback: 24, int: true },
+    chat_kb_days: { min: 3, max: 180, fallback: 30, int: true },
+    chat_kb_min_conversations: { min: 2, max: 100, fallback: 3, int: true },
 };
 
 const BOOLS: Record<string, boolean> = {
+    chat_kb_auto_enable: true,
     enabled: false,
     allow_partial_answers: true,
     pages_auto: true,
@@ -237,6 +249,10 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         webhook_allowed_ips: strList(pick("webhook_allowed_ips"), 20),
         poll_enabled: bool("poll_enabled"),
         kb_sync_hours: num("kb_sync_hours"),
+        chat_kb_hours: num("chat_kb_hours"),
+        chat_kb_days: num("chat_kb_days"),
+        chat_kb_min_conversations: num("chat_kb_min_conversations"),
+        chat_kb_auto_enable: bool("chat_kb_auto_enable"),
         pancake_url_template: (() => {
             const v = str("pancake_url_template", "", 300);
             if (v && !/^https:\/\/[\w.-]+\//.test(v)) { errors.push("pancake_url_template: phải bắt đầu bằng https://"); return ""; }
@@ -266,6 +282,7 @@ export const EDITABLE_KEYS = [
     "page_error_backoff_minutes", "respect_dashboard_assignment",
     "respect_pancake_assignee", "pause_tags", "tag_answered", "tag_needs_help", "own_sender_names", "persona", "telegram",
     "webhook_enabled", "webhook_allowed_ips", "poll_enabled", "kb_sync_hours", "pancake_url_template",
+    "chat_kb_hours", "chat_kb_days", "chat_kb_min_conversations", "chat_kb_auto_enable",
 ] as const;
 
 /** Chỉ giữ khoá sửa được — trang gửi thừa khoá (pricing…) thì bỏ. */

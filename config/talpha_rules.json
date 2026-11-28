@@ -2094,7 +2094,7 @@
     "default_radius_m": 150,
     "max_accuracy_m": 200
   },
-  "_ai_chatbot_note": "AI Chatbot (25/11/2026, docs/ai-chatbot/): AI trả lời tin nhắn Pancake mà luật tự động của POS KHÔNG xử lý, chỉ khi có dữ liệu trong Knowledge Base; thiếu dữ liệu → không suy diễn, gắn tag cần hỗ trợ + báo Telegram + AI Learning. Đây là GIÁ TRỊ GỐC — trang AI Settings lưu phần sửa vào bảng ai_bot_settings và phủ lên (trừ pricing, synonyms: chỉ sửa ở đây). MẶC ĐỊNH AN TOÀN: enabled false, mode shadow (soạn + ghi log, KHÔNG gửi). pages_auto (26/11/2026): page TỰ chạy khi đủ điều kiện (đã gán nước, đọc được tin, không bị Pancake chặn, không có bot khác trả lời trong other_bot_quiet_hours) — không cần bật từng page; token page tự đọc (token đang dùng, không sinh mới); page lỗi nghỉ page_error_backoff_minutes rồi tự thử lại. Tag 'AI SALE' trong pause_tags = tag bot AI Sale cũ gắn. live_test_conversations: chế độ live chỉ gửi cho các hội thoại trong danh sách (staging). pos_grace_seconds: chờ luật tự động của POS chạy rồi mới xét (POS đã trả lời thì AI im). pricing: USD / 1 triệu token — SỐ THAM KHẢO, soát lại bảng giá hiện hành của từng hãng; model không có dòng riêng tính theo dòng * (đặt cao để trần chi phí chặn sớm). own_sender_names: tên người gửi khi module gửi bằng token page (bot AI Sale cũ đo được 'Public API'). Tag 'Bot AI' và 'Bot AI - Cần hỗ trợ' phải TẠO TAY trên Pancake (public API không tạo được tag).",
+  "_ai_chatbot_note": "AI Chatbot (25/11/2026, docs/ai-chatbot/): AI trả lời tin nhắn Pancake mà luật tự động của POS KHÔNG xử lý, chỉ khi có dữ liệu trong Knowledge Base; thiếu dữ liệu → không suy diễn, gắn tag cần hỗ trợ + báo Telegram + AI Learning. Đây là GIÁ TRỊ GỐC — trang AI Settings lưu phần sửa vào bảng ai_bot_settings và phủ lên (trừ pricing, synonyms: chỉ sửa ở đây). MẶC ĐỊNH AN TOÀN: enabled false, mode shadow (soạn + ghi log, KHÔNG gửi). pages_auto (26/11/2026): page TỰ chạy khi đủ điều kiện (đã gán nước, đọc được tin, không bị Pancake chặn, không có bot khác trả lời trong other_bot_quiet_hours) — không cần bật từng page; token page tự đọc (token đang dùng, không sinh mới); page lỗi nghỉ page_error_backoff_minutes rồi tự thử lại. Tag 'AI SALE' trong pause_tags = tag bot AI Sale cũ gắn. live_test_conversations: chế độ live chỉ gửi cho các hội thoại trong danh sách (staging). pos_grace_seconds: chờ luật tự động của POS chạy rồi mới xét (POS đã trả lời thì AI im). pricing: USD / 1 triệu token — SỐ THAM KHẢO, soát lại bảng giá hiện hành của từng hãng; model không có dòng riêng tính theo dòng * (đặt cao để trần chi phí chặn sớm). own_sender_names: tên người gửi khi module gửi bằng token page (bot AI Sale cũ đo được 'Public API'). Tag 'Bot AI' và 'Bot AI - Cần hỗ trợ' phải TẠO TAY trên Pancake (public API không tạo được tag). chat_kb_* (28/11/2026, kb-chat.ts): học mục kiến thức (sản phẩm, chính sách) từ TIN MẪU phía page trong pancake_messages — tin page gửi y hệt ở ≥ chat_kb_min_conversations hội thoại trong chat_kb_days ngày; AI rút mục, số / link phải có trong tin mẫu; chạy mỗi chat_kb_hours giờ khi AI bật (0 = chỉ bấm tay); chat_kb_auto_enable false = mục học được để TẮT chờ duyệt.",
   "ai_chatbot": {
     "enabled": false,
     "mode": "shadow",
@@ -2141,6 +2141,10 @@
     "webhook_allowed_ips": ["203.171.22.6"],
     "poll_enabled": true,
     "kb_sync_hours": 6,
+    "chat_kb_hours": 24,
+    "chat_kb_days": 30,
+    "chat_kb_min_conversations": 3,
+    "chat_kb_auto_enable": true,
     "pancake_url_template": "https://pancake.vn/{page_id}?c_id={conversation_id}",
     "pricing": {
       "_note": "USD / 1 triệu token (input = prompt, output = trả lời). Tham khảo 11/2026 — soát lại trước khi tin con số chi phí.",

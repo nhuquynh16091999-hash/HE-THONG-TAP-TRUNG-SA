@@ -8,6 +8,7 @@ import { MARKET_CODE } from "@/lib/talpha/access-rules";
 import { bad, intParam, ok, readJson, scopeOf, serverError } from "@/lib/ai-chatbot/route-helpers";
 import { runtime } from "@/lib/ai-chatbot/runtime";
 import { kbSyncRunning, syncPosKnowledge } from "@/lib/ai-chatbot/kb-sync";
+import { chatKbLastRun, chatKbSyncRunning, syncChatKnowledge } from "@/lib/ai-chatbot/kb-chat-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,8 @@ export const dynamic = "force-dynamic";
 //   POST {…mục}                                        → thêm (mục admin bổ sung; sản phẩm chỉ đến từ đồng bộ POS)
 //   POST {action: "toggle", id, enabled}               → bật / tắt
 //   POST {action: "sync"}                              → đồng bộ sản phẩm POS ngay (chỉ người xem hết)
+//   POST {action: "sync_chat", page_ids?, force?}      → học kiến thức từ tin mẫu Pancake (chỉ người xem hết, kb-chat.ts) — CHẠY
+//                                                        NỀN (vài phút, quá giờ chờ nginx); GET trả chat_sync_running + chat_last_run
 //   PUT  {id, …mục}                                    → sửa (mục đồng bộ POS không sửa nội dung — chỉ bật / tắt)
 //   DELETE ?id=                                        → xoá mềm (lịch sử giữ)
 // Ghi mục chung: chỉ người xem hết; mục theo nước / page: người thuộc nước đó.
@@ -43,7 +46,7 @@ export async function GET(req: NextRequest) {
             scope: sp.get("scope") || undefined, market: (sp.get("market") || "").toUpperCase() || undefined,
             enabled: sp.get("enabled") || undefined, page: sp.get("page"), size: sp.get("size"),
         });
-        return ok({ ...data, sync_running: kbSyncRunning(), can_write_global: scope.full });
+        return ok({ ...data, sync_running: kbSyncRunning(), chat_sync_running: chatKbSyncRunning(), chat_last_run: scope.full ? chatKbLastRun() : null, can_write_global: scope.full });
     } catch (e) {
         return serverError(e, "knowledge GET");
     }
@@ -60,6 +63,13 @@ export async function POST(req: NextRequest) {
             const results = await syncPosKnowledge(scope.actor);
             runtime().pg.invalidateKb();
             return ok({ ok: true, results });
+        }
+        if (b?.action === "sync_chat") {
+            if (!scope.full) return bad("Chỉ giám đốc chạy được học từ tin nhắn Pancake", 403);
+            const pageIds = Array.isArray(b.page_ids) ? b.page_ids.map(String).filter((x: string) => /^[\w.:-]{1,80}$/.test(x)).slice(0, 200) : undefined;
+            if (chatKbSyncRunning()) return ok({ ok: true, started: false, running: true });
+            void syncChatKnowledge(scope.actor, { pageIds, force: b.force === true }).catch((e) => console.error("[ai-chatbot] học tin nhắn Pancake lỗi:", e));
+            return ok({ ok: true, started: true });
         }
         if (b?.action === "toggle") {
             const id = Number(b.id);
