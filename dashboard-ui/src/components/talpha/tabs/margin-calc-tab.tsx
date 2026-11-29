@@ -28,7 +28,7 @@ type SheetForm = {
 };
 const TEXT_KEYS = ["rate", "unit_cost", "extra_cost", "delivery", "ads", "packing", "ship", "vat", "cod_flat", "cod_pct", "return_ship"] as const;
 const STORAGE_KEY = "talpha-margin-calc-v1";
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
 
 const pctText = (v: number) => String(Math.round(v * 1e6) / 1e4);
 const defaultSheet = (m: MarginPreset): SheetForm => ({
@@ -64,16 +64,17 @@ function mergeSaved(base: SheetForm, saved: unknown): SheetForm {
 }
 
 /**
- * Bản lưu v1 (28/11/2026): ô "ship đơn hoàn" còn là TỔNG phí ship của đơn hoàn — Việt Nam điền sẵn 16.000đ (= chiều đi).
- * Từ v2 (29/11/2026) đơn hoàn luôn cộng phí chiều đi, ô đó chỉ còn phí CHIỀU VỀ → bỏ số v1 của riêng ô đó để lấy lại
- * mặc định mới (giữ thì Việt Nam bị tính chiều đi hai lần). Các ô khác và các dòng combo giữ nguyên.
+ * Ô "Phí ship đơn hoàn" = TOÀN BỘ phí ship một đơn hoàn phải trả (bản lưu v1 28/11/2026 và v3 cùng nghĩa này — đọc thẳng).
+ * Riêng bản lưu v2 (sáng 29/11/2026) từng cộng thêm ship chiều đi vào đơn hoàn nên ô đó chỉ còn "phí chiều về" — Việt Nam
+ * lưu 0 thay vì 16.000đ. Sỹ Anh bỏ cách tính đó ngay trong ngày → bỏ số v2 của riêng ô này để lấy lại mặc định (giữ thì
+ * đơn hoàn Việt Nam ra 0đ). Các ô khác và các dòng combo giữ nguyên.
  */
 function readSaved(): { market?: string; sheets?: Record<string, unknown> } {
     try {
         const j = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
         if (!j || typeof j !== "object") return {};
-        if (j.v === SAVE_VERSION) return j;
-        if (j.v !== 1) return {};
+        if (j.v === SAVE_VERSION || j.v === 1) return j;
+        if (j.v !== 2) return {};
         const sheets: Record<string, unknown> = {};
         for (const [code, sheet] of Object.entries(j.sheets && typeof j.sheets === "object" ? j.sheets : {})) {
             if (!sheet || typeof sheet !== "object") continue;
@@ -330,14 +331,14 @@ export default function MarginCalcTab() {
                                 </div>
                             )}
                         </div>
-                        <NumField label="Phí ship chiều đi (đơn hoàn cũng mất)" value={sheet.ship} onChange={(v) => patch({ ship: v })} suffix={`${cur} / đơn`} placeholder="0" />
+                        <NumField label="Phí ship đơn giao thành công" value={sheet.ship} onChange={(v) => patch({ ship: v })} suffix={`${cur} / đơn`} placeholder="0" />
                         <NumField label="VAT trên phí ship" value={sheet.vat} onChange={(v) => patch({ vat: v })} suffix="%" placeholder="0" />
                         <NumField label="Phí thu hộ COD — cố định" value={sheet.cod_flat} onChange={(v) => patch({ cod_flat: v })} suffix={`${cur} / đơn`} placeholder="0" />
                         <NumField label="Phí thu hộ COD — theo % tiền COD" value={sheet.cod_pct} onChange={(v) => patch({ cod_pct: v })} suffix="% COD" placeholder="0" />
                         <NumField
                             className="sm:col-span-2"
-                            label="Phí ship chiều về của đơn hoàn" value={sheet.return_ship} onChange={(v) => patch({ return_ship: v })} suffix={`${cur} / đơn`} placeholder="0"
-                            hint={`Một đơn hoàn mất: đóng hàng + ship chiều đi${selected.result.returned.ship_vat > 0 ? " + VAT" : ""} + ship chiều về = ${fmtLocal(returnTotal)} ${cur}${hasRate && preset.currency !== "VND" ?` (${fmtVnd(returnTotal * parseAmount(sheet.rate))})` : ""}`}
+                            label="Phí ship đơn hoàn" value={sheet.return_ship} onChange={(v) => patch({ return_ship: v })} suffix={`${cur} / đơn`} placeholder="0"
+                            hint={`Một đơn hoàn mất: đóng hàng + ship đơn hoàn = ${fmtLocal(returnTotal)} ${cur}${hasRate && preset.currency !== "VND" ? ` (${fmtVnd(returnTotal * parseAmount(sheet.rate))})` : ""} — không tính phí ship của đơn giao thành công.`}
                         />
                     </div>
                 </section>
@@ -428,7 +429,7 @@ export default function MarginCalcTab() {
             )}
 
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Mọi số tính bình quân trên MỘT ĐƠN GỬI ĐI: đơn hoàn không ra tiền nhưng vẫn mất phí đóng hàng + ship chiều đi + ship chiều về, đơn giao được phải gánh.
+                Mọi số tính bình quân trên MỘT ĐƠN GỬI ĐI: đơn hoàn không ra tiền nhưng vẫn mất phí đóng hàng + phí ship đơn hoàn, đơn giao được phải gánh.
                 Hàng hoàn coi như về kho bán tiếp nên không mất tiền hàng. Số bạn nhập chỉ lưu trên trình duyệt này.
             </p>
         </div>
@@ -463,15 +464,13 @@ function Detail({ name, r, goods, currency, rate, p, hasAds, vatPct, codPct, cod
     const codHow = [codFlat > 0 ? `${fmtLocal(codFlat)} ${currency}` : "", codPct > 0 ? `${fmtLocal(codPct)}% COD` : ""].filter(Boolean).join(" + ") || "—";
     const successRows: [string, string, number][] = [
         ["Phí đóng hàng", `${fmtLocal(r.success.packing)} ${currency}`, r.success.packing],
-        ["Phí ship chiều đi", `${fmtLocal(r.success.ship)} ${currency}`, r.success.ship],
+        ["Phí ship", `${fmtLocal(r.success.ship)} ${currency}`, r.success.ship],
         ["VAT", vatPct > 0 ? `${fmtLocal(vatPct)}% phí ship` : "—", r.success.ship_vat],
         ["Phí thu hộ COD", codHow, r.success.cod_fee],
     ];
     const returnRows: [string, string, number][] = [
         ["Phí đóng hàng", `${fmtLocal(r.returned.packing)} ${currency}`, r.returned.packing],
-        ["Phí ship chiều đi", `${fmtLocal(r.returned.ship)} ${currency}`, r.returned.ship],
-        ["VAT", vatPct > 0 ? `${fmtLocal(vatPct)}% phí ship` : "—", r.returned.ship_vat],
-        ["Phí ship chiều về", `${fmtLocal(r.returned.return_ship)} ${currency}`, r.returned.return_ship],
+        ["Phí ship đơn hoàn", `${fmtLocal(r.returned.return_ship)} ${currency}`, r.returned.return_ship],
     ];
     const breakeven = r.breakeven_delivery_rate;
 
