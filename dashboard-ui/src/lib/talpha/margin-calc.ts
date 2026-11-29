@@ -13,7 +13,10 @@
 //   FFM                = p × phí đơn thành công + (1 − p) × phí đơn hoàn
 //   lợi nhuận          = doanh thu − tiền hàng − FFM − quảng cáo
 //   BIÊN LỢI NHUẬN     = lợi nhuận ÷ doanh thu thực thu
-// Đơn hoàn không ra tiền nhưng vẫn mất phí đóng hàng + phí ship hoàn — đơn giao được phải gánh.
+//   phí đơn thành công = đóng hàng + ship chiều đi + VAT phí ship + thu hộ COD
+//   phí đơn HOÀN       = đóng hàng + ship chiều đi + VAT phí ship + ship chiều về   (không có phí thu hộ)
+// Đơn hoàn không ra tiền nhưng hàng ĐÃ ĐI nên vẫn mất phí đóng hàng + ship chiều đi, cộng thêm ship chiều về — đơn
+// giao được phải gánh. (Sỹ Anh chốt 29/11/2026: bản đầu chỉ tính đóng hàng + ship hoàn theo bảng ước tính của D&T là SAI.)
 //
 // File THUẦN, không import gì: tab (trình duyệt), route /api/talpha/margin-calc (máy chủ) và
 // tests/margin-calc.test.cjs cùng dùng. Phí mặc định từng nước KHÔNG gõ ở đây — buildMarginPresets()
@@ -24,15 +27,15 @@
 export type MarginFees = {
     /** Phí đóng hàng (fulfillment) một đơn đã xuất kho — đơn hoàn cũng mất. */
     packing: number;
-    /** Phí ship đơn giao thành công, chưa VAT. */
+    /** Phí ship CHIỀU ĐI một đơn, chưa VAT — đơn hoàn cũng mất. */
     ship: number;
-    /** VAT trên phí ship đơn thành công — 0.1 = 10%. */
+    /** VAT trên phí ship chiều đi — 0.1 = 10%. */
     ship_vat_pct: number;
     /** Phí thu hộ COD cố định một đơn thành công. */
     cod_flat: number;
     /** Phí thu hộ COD theo % tiền COD — 0.02 = 2%. */
     cod_pct: number;
-    /** Phí ship đơn hoàn. */
+    /** Phí ship CHIỀU VỀ của đơn hoàn — thu THÊM ngoài phí chiều đi. */
     return_ship: number;
 };
 
@@ -54,8 +57,8 @@ export type MarginResult = {
     price_vnd: number;
     /** Phí một đơn GIAO THÀNH CÔNG, tiền nước bán. */
     success: { packing: number; ship: number; ship_vat: number; cod_fee: number; total: number };
-    /** Phí một đơn HOÀN, tiền nước bán. */
-    returned: { packing: number; return_ship: number; total: number };
+    /** Phí một đơn HOÀN, tiền nước bán: đóng hàng + ship chiều đi + VAT + ship chiều về. */
+    returned: { packing: number; ship: number; ship_vat: number; return_ship: number; total: number };
     /** Bình quân một đơn gửi đi, VNĐ. */
     revenue_vnd: number;
     goods_vnd: number;
@@ -112,7 +115,7 @@ export function computeMargin(input: MarginInput): MarginResult {
     const codFee = nonNeg(f.cod_flat) + price * nonNeg(f.cod_pct);
     const successTotal = packing + ship + shipVat + codFee;
     const returnShip = nonNeg(f.return_ship);
-    const returnTotal = packing + returnShip;
+    const returnTotal = packing + ship + shipVat + returnShip;
 
     const priceVnd = price * rate;
     const revenue = p * priceVnd;
@@ -138,7 +141,7 @@ export function computeMargin(input: MarginInput): MarginResult {
     return {
         price_vnd: priceVnd,
         success: { packing, ship, ship_vat: shipVat, cod_fee: codFee, total: successTotal },
-        returned: { packing, return_ship: returnShip, total: returnTotal },
+        returned: { packing, ship, ship_vat: shipVat, return_ship: returnShip, total: returnTotal },
         revenue_vnd: revenue,
         goods_vnd: goodsExpected,
         ffm_success_vnd: ffmSuccess,
@@ -202,9 +205,10 @@ function packingTiers(fee: Obj): PackingTier[] {
 /**
  * Một khối `shipping_fees.<mã>` → phí cố định một đơn. Hai kiểu khối quy được:
  *   • D&T (UAE, Saudi): fulfillment_fee_tiers · delivered_ship_fee · ship_vat_pct · cod_fee_flat · cod_fee_pct ·
- *     return_ship_fee. Phí đóng hàng mặc định = bậc ĐẦU (ít đơn nhất — số dè dặt cho hàng mới).
+ *     return_ship_fee (phí chiều về của đơn hoàn). Phí đóng hàng mặc định = bậc ĐẦU (ít đơn nhất — số dè dặt cho hàng mới).
  *   • Phí cố định một đơn (J&T Việt Nam): packing · delivery · cod_flat · cod_pct — giao hay hoàn đều mất `delivery`
- *     (có `return_delivery` thì đơn hoàn theo số đó).
+ *     một lần; phí chiều về thu thêm của đơn hoàn = `return_delivery` (không khai = 0).
+ * Đơn hoàn LUÔN tính cả phí chiều đi (computeMargin) nên ô return_ship chỉ là phần chiều về.
  * Khối tính theo cân bằng tiền khác (NAZA: RMB / kg) hoặc tiền phí khác tiền bán → null.
  */
 export function feesFromShippingBlock(fee: unknown, marketCurrency: string): MarginFees | null {
@@ -231,7 +235,7 @@ export function feesFromShippingBlock(fee: unknown, marketCurrency: string): Mar
             ship_vat_pct: pct(fee.ship_vat_pct),
             cod_flat: amount(fee.cod_flat),
             cod_pct: pct(fee.cod_pct),
-            return_ship: isNum(fee.return_delivery) ? amount(fee.return_delivery) : amount(fee.delivery),
+            return_ship: amount(fee.return_delivery),
         };
     }
     return null;

@@ -1,5 +1,6 @@
 // node tests/margin-calc.test.cjs (chạy qua npm test — tsc dựng .test-build trước)
 // Tính biên lợi nhuận (28/11/2026): công thức một combo COD + số mặc định từng nước đọc từ talpha_rules.json.
+// 29/11/2026 (Sỹ Anh): đơn hoàn mất CẢ ship chiều đi (+ VAT) chứ không chỉ đóng hàng + ship hoàn như bảng ước tính D&T.
 const assert = require("assert");
 const M = require("../.test-build/margin-calc.js");
 const { RULES } = require("../.test-build/rules.js");
@@ -14,35 +15,49 @@ const TABLE = { ...SHEET, cod_flat: 3, cod_pct: 0 };      // bảng phí ghi thu
 const base = (o = {}) => ({ price: 99, rate_vnd: 7025, goods_vnd: 0, fees: SHEET, delivery_rate: 0.65, ads_vnd: 0, ...o });
 
 console.log("── Công thức ──");
-t("khớp bảng ước tính của D&T: đơn thành công 26,78 SAR = 188.129,5đ · đơn hoàn 11 SAR = 77.275đ · chi phí / COD 21,47%", () => {
+t("đơn thành công khớp bảng ước tính của D&T: 5 + 18 + VAT 1,8 + thu hộ 2% = 26,78 SAR = 188.129,5đ", () => {
     const r = M.computeMargin(base());
     near(r.price_vnd, 695475);
     near(r.success.ship_vat, 1.8);
     near(r.success.cod_fee, 1.98);
     near(r.success.total, 26.78);
     near(r.success.total * 7025, 188129.5, 1e-3);
-    near(r.returned.total, 11);
-    near(r.returned.total * 7025, 77275);
-    assert.strictEqual((r.ffm_per_cod * 100).toFixed(2), "21.47");
 });
-t("thu hộ 3 SAR cố định (bảng phí): đơn thành công 27,8 SAR, chi phí / COD 22,14%", () => {
+t("đơn hoàn mất cả ship chiều đi: đóng hàng 5 + ship đi 18 + VAT 1,8 + ship về 6 = 30,8 SAR = 216.370đ (KHÔNG phải 11 SAR của D&T)", () => {
+    const r = M.computeMargin(base());
+    assert.deepStrictEqual(Object.keys(r.returned), ["packing", "ship", "ship_vat", "return_ship", "total"]);
+    near(r.returned.packing, 5);
+    near(r.returned.ship, 18);
+    near(r.returned.ship_vat, 1.8);
+    near(r.returned.return_ship, 6);
+    near(r.returned.total, 30.8);
+    near(r.returned.total * 7025, 216370, 1e-3);
+    near(r.ffm_return_vnd, 0.35 * 30.8 * 7025, 1e-3);
+    assert.strictEqual((r.ffm_per_cod * 100).toFixed(2), "28.47");     // (26,78 × 65% + 30,8 × 35%) ÷ 99
+    // đơn hoàn = đơn thành công − phí thu hộ COD + ship chiều về
+    near(r.returned.total, r.success.total - r.success.cod_fee + 6);
+    // không có phí chiều về (UAE) thì đơn hoàn vẫn mất đóng hàng + chiều đi
+    near(M.computeMargin(base({ fees: { ...SHEET, return_ship: 0 } })).returned.total, 24.8);
+});
+t("thu hộ 3 SAR cố định (bảng phí): đơn thành công 27,8 SAR, đơn hoàn vẫn 30,8 SAR, chi phí / COD 29,14%", () => {
     const r = M.computeMargin(base({ fees: TABLE }));
     near(r.success.cod_fee, 3);
     near(r.success.total, 27.8);
-    assert.strictEqual((r.ffm_per_cod * 100).toFixed(2), "22.14");
+    near(r.returned.total, 30.8);                           // phí thu hộ COD không tính cho đơn hoàn
+    assert.strictEqual((r.ffm_per_cod * 100).toFixed(2), "29.14");
 });
 t("biên lợi nhuận = (doanh thu − tiền hàng − FFM − quảng cáo) ÷ doanh thu thực thu, bình quân một đơn gửi đi", () => {
     const r = M.computeMargin(base({ fees: TABLE, goods_vnd: 38400 }));
     near(r.revenue_vnd, 0.65 * 695475);                    // 452.058,75
     near(r.goods_vnd, 0.65 * 38400);                       // hàng hoàn về kho — chỉ đơn giao được mất tiền hàng
     near(r.ffm_success_vnd, 0.65 * 27.8 * 7025, 1e-3);
-    near(r.ffm_return_vnd, 0.35 * 11 * 7025, 1e-3);
-    near(r.ffm_vnd, 21.92 * 7025, 1e-3);                   // 153.988
-    near(r.profit_vnd, 452058.75 - 24960 - 153988, 1e-3);  // 273.110,75
-    near(r.margin, 273110.75 / 452058.75, 1e-9);
+    near(r.ffm_return_vnd, 0.35 * 30.8 * 7025, 1e-3);
+    near(r.ffm_vnd, 28.85 * 7025, 1e-3);                   // 202.671,25
+    near(r.profit_vnd, 452058.75 - 24960 - 202671.25, 1e-3);  // 224.427,5
+    near(r.margin, 224427.5 / 452058.75, 1e-9);
     assert.strictEqual(r.margin, r.margin_before_ads);
     near(r.max_ads_vnd, r.profit_vnd);
-    near(r.max_ads_per_price, 273110.75 / 695475, 1e-9);
+    near(r.max_ads_per_price, 224427.5 / 695475, 1e-9);
 });
 t("quảng cáo trừ thẳng vào lợi nhuận một đơn gửi đi; biên trước quảng cáo giữ nguyên", () => {
     const no = M.computeMargin(base({ fees: TABLE, goods_vnd: 38400 }));
@@ -61,8 +76,10 @@ t("tỷ lệ giao hoà vốn: tính lại ở đúng tỷ lệ đó thì lợi n
 t("giao 100% vẫn lỗ → không có tỷ lệ hoà vốn; không phí hoàn, không quảng cáo → tỷ lệ nào cũng không lỗ", () => {
     assert.strictEqual(M.computeMargin(base({ fees: TABLE, goods_vnd: 600000 })).breakeven_delivery_rate, null);
     assert.strictEqual(M.computeMargin(base({ fees: TABLE, ads_vnd: 600000 })).breakeven_delivery_rate, null);
-    const free = { packing: 0, ship: 10, ship_vat_pct: 0, cod_flat: 0, cod_pct: 0, return_ship: 0 };
+    const free = { packing: 0, ship: 0, ship_vat_pct: 0, cod_flat: 2, cod_pct: 0, return_ship: 0 };   // đơn hoàn không mất gì
     assert.strictEqual(M.computeMargin(base({ fees: free })).breakeven_delivery_rate, 0);
+    // chỉ cần có phí ship chiều đi là đơn hoàn đã mất tiền → có tỷ lệ hoà vốn > 0
+    assert.ok(M.computeMargin(base({ fees: { ...free, ship: 10 } })).breakeven_delivery_rate > 0);
 });
 t("giá 0 hoặc tỷ lệ giao 0 → không có biên (null), không ra NaN / Infinity; giao 0% chỉ còn mất phí đơn hoàn", () => {
     const zeroPrice = M.computeMargin(base({ price: 0 }));
@@ -70,7 +87,7 @@ t("giá 0 hoặc tỷ lệ giao 0 → không có biên (null), không ra NaN / I
     assert.strictEqual(zeroPrice.ffm_per_cod, null);
     const noDelivery = M.computeMargin(base({ delivery_rate: 0 }));
     assert.strictEqual(noDelivery.margin, null);
-    near(noDelivery.profit_vnd, -77275);
+    near(noDelivery.profit_vnd, -216370, 1e-3);
     for (const r of [zeroPrice, noDelivery, M.computeMargin(base({ rate_vnd: NaN, delivery_rate: 5, goods_vnd: -1 }))]) {
         for (const v of Object.values(r)) if (typeof v === "number") assert.ok(Number.isFinite(v));
     }
@@ -98,6 +115,7 @@ t("Saudi (đang cân nhắc): tiền SAR, tỷ giá + bảng phí D&T gửi 28/1
     assert.strictEqual(sa.rate_vnd, 7025);
     assert.strictEqual(sa.sample_price, 99);
     assert.deepStrictEqual(sa.fees, { packing: 5, ship: 18, ship_vat_pct: 0.1, cod_flat: 3, cod_pct: 0, return_ship: 6 });
+    near(M.computeMargin(base({ fees: sa.fees })).returned.total, 30.8);
     assert.deepStrictEqual(sa.packing_tiers.map((x) => x.fee), [5, 4, 3]);
     assert.strictEqual(sa.delivery_rate, RULES.margin_calculator.default_delivery_rate);
     assert.strictEqual(all.default_delivery_rate, 0.65);
@@ -109,17 +127,26 @@ t("UAE + UAE LDP: phí D&T đang khai ở shipping_fees.AE (LDP mượn), tỷ g
         packing: f.fulfillment_fee_tiers[0].fee, ship: f.delivered_ship_fee, ship_vat_pct: 0,
         cod_flat: 0, cod_pct: f.cod_fee_pct, return_ship: f.return_ship_fee,
     });
+    // đơn hoàn UAE trong bảng tính = đóng hàng + ship chiều đi (không có phí chiều về)
+    near(M.computeMargin(base({ price: 100, rate_vnd: ae.rate_vnd, fees: ae.fees })).returned.total, ae.fees.packing + ae.fees.ship);
     assert.deepStrictEqual(ael.fees, ae.fees);
     assert.strictEqual(ae.rate_vnd, RULES.markets.UAE.rate_vnd);
     assert.strictEqual(ae.partner, "D&T Fulfillment");
 });
-t("Việt Nam: phí J&T cố định một đơn — giao hay hoàn đều mất", () => {
+t("Việt Nam: phí J&T cố định một đơn — giao hay hoàn đều mất MỘT lần phí chiều đi, không có phí chiều về riêng", () => {
     const vn = by("VN"), f = RULES.shipping_fees.VN;
     assert.strictEqual(vn.currency, "VND");
     assert.strictEqual(vn.rate_vnd, 1);
     assert.strictEqual(vn.fees.ship, f.delivery);
-    assert.strictEqual(vn.fees.return_ship, f.delivery);
+    assert.strictEqual(vn.fees.return_ship, 0);              // chiều đi đã nằm trong công thức đơn hoàn — không cộng lần hai
     assert.strictEqual(vn.fees.packing, f.packing);
+    const r = M.computeMargin(base({ price: 200000, rate_vnd: 1, fees: vn.fees }));
+    near(r.returned.total, f.packing + f.delivery);
+    near(r.returned.total, r.success.total);
+    // khối phí cố định có khai phí chiều về riêng thì cộng THÊM vào đơn hoàn
+    const withReturn = M.feesFromShippingBlock({ ...f, return_delivery: 9000 }, "VND");
+    assert.strictEqual(withReturn.return_ship, 9000);
+    near(M.computeMargin(base({ price: 200000, rate_vnd: 1, fees: withReturn })).returned.total, f.packing + f.delivery + 9000);
 });
 t("nước 3PL tính theo cân bằng RMB (Đài, Singapore, Nhật): không điền phí, có ghi chú để tự nhập", () => {
     for (const code of ["TW", "SG", "JP"]) {

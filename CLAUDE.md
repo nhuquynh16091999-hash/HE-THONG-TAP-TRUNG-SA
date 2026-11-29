@@ -168,7 +168,8 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   IP đọc từ `X-Real-IP` nginx ghi đè — ai gọi thẳng cổng 3000 tự khai được header này; toạ độ GPS do trình duyệt gửi.
 * **Tính biên lợi nhuận** (28/11/2026): tab 🧮 ngay dưới Chấm công — bảng tính một combo COD trước khi chạy (giá bán theo nước
   quy VNĐ · tiền hàng theo số lượng combo · phí FFM · tỷ lệ giao ước tính → biên lợi nhuận, trần quảng cáo, tỷ lệ giao hoà vốn).
-  Không đọc kho số. Công thức thuần + test ở `lib/talpha/margin-calc.ts`; số mặc định từng nước từ `markets` + `shipping_fees`,
+  Không đọc kho số. Đơn hoàn = đóng hàng + ship chiều đi (kèm VAT) + ship chiều về (Sỹ Anh chốt 29/11/2026 — KHÔNG theo bảng
+  ước tính D&T chỉ cộng đóng hàng + ship hoàn). Công thức thuần + test ở `lib/talpha/margin-calc.ts`; số mặc định từng nước từ `markets` + `shipping_fees`,
   nước đang cân nhắc chưa có shop (Ả Rập Saudi) khai ở `talpha_rules.json → margin_calculator.extra_markets`. Số người dùng gõ
   chỉ nằm ở localStorage trình duyệt. Giám đốc + leader + marketer (`access.roles.*.tabs` có `margin-calc`).
 * **AI Chatbot** (25/11/2026, `docs/ai-chatbot/` — đọc ARCHITECTURE.md trước khi sửa): AI trả lời tin nhắn Pancake mà luật
