@@ -212,7 +212,7 @@ export async function notifySale(deps: RouterDeps, S: AiSettings, page: PageConf
             customerName: snap.conversation?.customerName || null,
             question: truncate(base.customerText, 800),
             context: historyLines(turn.priorMessages, 4, 900),
-            reason, reasonLabel: `${reasonLabel(reason)}${extra ? ` — ${truncate(extra, 300)}` : ""}`,
+            reason, reasonLabel: `${reasonLabel(reason)}${extra ? ` — ${truncate(extra, 900)}` : ""}`,
             dashboardUrl: links.dashboardUrl, pancakeUrl: links.pancakeUrl, mode: S.mode,
         };
         const r = await deps.notifier.notify(payload);
@@ -229,7 +229,7 @@ export async function notifySale(deps: RouterDeps, S: AiSettings, page: PageConf
  *  thoại, hết trần chi phí, quá số lượt) thì không. */
 const HANDOFF_MESSAGE_REASONS = new Set(["intent", "no_knowledge", "no_knowledge_partial", "low_confidence", "answer_rejected",
     "forbidden_topic", "generation_invalid", "ai_error", "suspicious_input", "non_text",
-    // AI lên đơn không xong (POS lỗi / không rõ, hết hàng, quá nhiều lượt…) → khách nhận câu "đợi em lên đơn", Sale làm nốt.
+    // AI lên đơn không xong (POS lỗi / không rõ, hết hàng, quá nhiều lượt…) → khách nhận câu chờ (chốt đơn: "dạ vâng ạ, đợi em chút"), Sale làm nốt.
     "order_failed", "order_unknown", "order_too_long", "order_needs_sale", "order_no_catalog", "order_followup"]);
 
 /** Lý do chuyển Sale này có gửi câu chờ cho khách không (trang Chạy thử hiện trước câu khách sẽ nhận). */

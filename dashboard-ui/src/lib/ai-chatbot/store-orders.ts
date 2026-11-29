@@ -24,7 +24,7 @@ export function createOrderStore(q: QueryFn, now: () => number) {
             const d = (r.draft || {}) as Partial<OrderDraft>;
             return {
                 id: Number(r.id), pageId: r.page_id, conversationId: r.conversation_id, market: r.market || null, status: r.status as OrderStatus,
-                items: d.items || [], name: d.name || null, phone: d.phone || null, address: d.address || {},
+                items: d.items || [], wanted: typeof d.wanted === "string" ? d.wanted : null, name: d.name || null, phone: d.phone || null, address: d.address || {},
                 issues: d.issues || [], issueRounds: Number(d.issueRounds || 0), language: d.language || null, geo: d.geo || null,
                 confirm: d.confirm && typeof d.confirm.text === "string" && typeof d.confirm.hash === "string"
                     ? { messageId: d.confirm.messageId || null, text: d.confirm.text, live: d.confirm.live === true, hash: d.confirm.hash,
@@ -38,7 +38,7 @@ export function createOrderStore(q: QueryFn, now: () => number) {
 
         /** Lưu đơn nháp. Chỉ ghi đè đơn còn collecting / confirming — đơn đang tạo / đã tạo không bị lượt khác đè. */
         async saveOrderDraft(d: OrderDraft): Promise<number> {
-            const draft = JSON.stringify({ items: d.items, name: d.name, phone: d.phone, address: d.address, issues: d.issues,
+            const draft = JSON.stringify({ items: d.items, wanted: d.wanted, name: d.name, phone: d.phone, address: d.address, issues: d.issues,
                 issueRounds: d.issueRounds, language: d.language, geo: d.geo, confirm: d.confirm, postalSource: d.postalSource, asked: d.asked,
                 turns: d.turns });
             if (d.id) {

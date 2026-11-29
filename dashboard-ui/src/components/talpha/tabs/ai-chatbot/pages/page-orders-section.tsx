@@ -56,10 +56,9 @@ export function PageOrdersSection({ on, shipFee, products, posProducts, general,
     // Còn thiếu gì để AI lên đơn được — một dòng, thay cho mấy đoạn giải thích dài.
     const missing = [
         ...(!products.length ? ["chọn sản phẩm page bán"] : []),
-        ...products.filter((p) => !p.name.trim()).map((p) => `đặt tên gọi cho “${posOf(p.id)?.title || `#${p.id}`}” (không đặt thì khách thấy mã này trong đơn)`),
-        ...(!(market && orderMarkets.includes(market)) ? [`nước ${market || "(chưa gán)"} chưa có luật SĐT / địa chỉ — báo kỹ thuật`] : []),
+        ...products.filter((p) => !p.name.trim()).map((p) => `đặt tên gọi với khách cho “${posOf(p.id)?.title || `#${p.id}`}”`),
     ];
-    const blocking = !products.length || !(market && orderMarkets.includes(market));
+    const noRule = !(market && orderMarkets.includes(market));
     return (
         <>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={on} onChange={(e) => onChange({ ordersOn: e.target.checked })} />
@@ -108,9 +107,11 @@ export function PageOrdersSection({ on, shipFee, products, posProducts, general,
                             </div>
                         );
                     })}
-                    {missing.length
-                        ? <p className={cn("text-xs", blocking ? "text-rose-600 dark:text-rose-400" : "text-amber-700 dark:text-amber-400")}>{blocking ? "AI chưa lên đơn được — còn thiếu: " : "Nên làm thêm: "}{missing.join(" · ")}</p>
-                        : <p className="text-xs text-emerald-700 dark:text-emerald-400">✓ Đủ để AI lên đơn. Có giá combo (vd 2 cái rẻ hơn) thì bấm “Giá combo” — không khai thì AI tính giá POS × số lượng.</p>}
+                    {noRule
+                        ? <p className="text-xs text-rose-600 dark:text-rose-400">Nước {market || "(chưa gán)"} chưa có luật SĐT / địa chỉ — AI chưa lên đơn được (báo kỹ thuật).</p>
+                        : missing.length
+                            ? <p className="text-xs text-amber-700 dark:text-amber-400">Chưa đủ để AI tự tạo đơn POS — AI vẫn hỏi đủ tên, SĐT, địa chỉ của khách, khách xác nhận xong thì gửi Sale (Telegram) lên đơn tay. Để AI tự tạo đơn: {missing.join(" · ")}.</p>
+                            : <p className="text-xs text-emerald-700 dark:text-emerald-400">✓ Đủ để AI tự tạo đơn POS. Page chào giá combo (vd 2 cái rẻ hơn) thì bấm “Giá combo” — không khai thì AI tính giá POS × số lượng; số lượng không có giá combo thì AI vẫn hỏi thông tin rồi gửi Sale lên đơn tay.</p>}
                     {!telegramOn && <p className="text-xs text-amber-700 dark:text-amber-400">Telegram báo Sale đang tắt (Cài đặt chung) — đơn AI lên / đơn lỗi sẽ không ai được báo.</p>}
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
                         <details open={shipFee.trim() !== "" || undefined}>
@@ -127,7 +128,7 @@ export function PageOrdersSection({ on, shipFee, products, posProducts, general,
                                 <li>Giá = giá POS × số lượng; giá combo chỉ lấy từ ô ở trên (AI không tự lấy giá khuyến mãi). Khách đặt số lượng không có trong bảng combo → chuyển Sale.</li>
                                 <li>AI soát SĐT + các phần địa chỉ bắt buộc theo nước; chỗ nghi sai thì hỏi lại “có phải … không”.{market && postalMarkets.includes(market) ? " Mã bưu chính máy tự tra từ địa chỉ — khách không cần nhớ mã." : ""}</li>
                                 <li>Bảng đơn đọc lại (món, tổng tiền, tên, SĐT, địa chỉ) do máy dựng; chỉ lên đơn khi khách xác nhận ngay sau đó (trong {general.confirm_valid_minutes ?? 180} phút) và đơn không đổi.</li>
-                                <li>Mỗi hội thoại AI lên <b>một đơn</b>; khách đặt thêm / sửa đơn sau đó → chuyển Sale. Hết hàng, POS lỗi, hỏi quá {general.max_turns} lượt → chuyển Sale kèm câu “đợi em lên đơn”.</li>
+                                <li>Mỗi hội thoại AI lên <b>một đơn</b>; khách đặt thêm / sửa đơn sau đó → chuyển Sale. Hết hàng, POS lỗi, hỏi quá {general.max_turns} lượt → chuyển Sale kèm câu chờ.</li>
                                 <li>Chế độ thử / Chạy thử không tạo đơn POS. Lần đầu bật: gửi thật cho MỘT hội thoại thử, đặt một đơn rồi xem trong POS.</li>
                             </ul>
                         </details>

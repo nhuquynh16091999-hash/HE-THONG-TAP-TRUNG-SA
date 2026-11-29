@@ -23,6 +23,9 @@ const PO = require(B + "postal.js");
 
 let ok = 0;
 const t = (name, fn) => { try { fn(); ok++; console.log("  ✓", name); } catch (e) { console.error("  ✗", name); throw e; } };
+/** Phép thử bất đồng bộ — chạy lần lượt ở cuối file (t() không chờ Promise). */
+const asyncTests = [];
+const ta = (name, fn) => asyncTests.push([name, fn]);
 
 console.log("── AI Chatbot: chữ ──");
 t("bỏ dấu + chuẩn hoá", () => {
@@ -482,6 +485,53 @@ t("bảng giá theo số lượng người dùng nhập: dòng sai bị bỏ + b
     assert.strictEqual(errors.length, 3);
     assert.deepStrictEqual(OR.parseOrderProducts("x"), []);
 });
+t("thời gian giao hàng trong kiến thức: chỉ lấy con số nằm trong khoảng thời gian (không lẫn giá / số lượng cùng mục)", () => {
+    assert.deepStrictEqual(OR.durationDigits("7–10 days via Japan Post. FREE delivery anywhere in Japan — right to your door"), ["7", "10"]);
+    assert.deepStrictEqual(OR.durationDigits("1 set ¥8,999, 2 set ¥15,999. Miễn phí giao hàng toàn Nhật, 3-5 ngày."), ["3", "5"]);
+    assert.deepStrictEqual(OR.durationDigits("お届けは７〜１０日ほどです"), ["7", "10"]);
+    assert.deepStrictEqual(OR.durationDigits("到貨約 5 天，2 週內可退換"), ["5", "2"]);
+    assert.deepStrictEqual(OR.durationDigits("Miễn phí giao hàng toàn Nhật, giao tận cửa. Hotline 0912 345 678"), []);
+});
+t("câu chốt đơn chúc theo BUỔI của khách: tính bằng giờ nước của khách (không phải giờ Việt Nam); thiếu / sai múi giờ → không nói buổi", () => {
+    const at = (iso) => Date.parse(iso);
+    // 12:00 UTC = 21:00 Tokyo (tối) = 16:00 Dubai (chiều) = 19:00 Hà Nội (tối)
+    assert.deepStrictEqual(["Asia/Tokyo", "Asia/Dubai", "Asia/Ho_Chi_Minh"].map((z) => OR.dayPart(at("2026-11-25T12:00:00Z"), z)), ["evening", "afternoon", "evening"]);
+    assert.strictEqual(OR.dayPart(at("2026-11-25T00:30:00Z"), "Asia/Tokyo"), "morning");      // 09:30
+    assert.strictEqual(OR.dayPart(at("2026-11-25T14:00:00Z"), "Asia/Tokyo"), "night");        // 23:00
+    assert.strictEqual(OR.dayPart(at("2026-11-25T19:59:00Z"), "Asia/Tokyo"), "night");        // 04:59
+    assert.strictEqual(OR.dayPart(at("2026-11-25T20:00:00Z"), "Asia/Tokyo"), "morning");      // 05:00
+    assert.strictEqual(OR.dayPart(at("2026-11-25T12:00:00Z"), undefined), null);
+    assert.strictEqual(OR.dayPart(at("2026-11-25T12:00:00Z"), "Khong/CoThat"), null);
+    const base = { pageName: "Shop", persona: "", language: "vi", facts: "x", maxChars: 600, voice: { address: "", language: "", greeting: "", closing: "", emoji: true },
+        missingLabels: [], sideQuestions: [], sideKnowledge: "" };
+    const created = OF.buildComposePrompt({ ...base, step: "created", dayPart: "evening" }).system;
+    assert.ok(created.includes("thank them very much for trusting the shop") && created.includes("message them very soon to confirm the order and the delivery") && created.includes("EVENING"));
+    assert.ok(created.includes("no compliments about the product"));
+    assert.ok(OF.buildComposePrompt({ ...base, step: "handoff", dayPart: "morning" }).system.includes("MORNING"));
+    assert.ok(OF.buildComposePrompt({ ...base, step: "created", dayPart: null }).system.includes("no time of day"));
+    // câu XIN thông tin: lịch sự, không khen ngợi
+    const ask = OF.buildComposePrompt({ ...base, step: "ask", missingLabels: ["recipient name"] }).system;
+    assert.ok(ask.includes("Politely ask ONLY") && ask.includes("no compliments") && !ask.includes("EVENING"));
+});
+t("lên đơn tay (chưa cấu hình sản phẩm): lời tóm tắt khách muốn gì không được có giá; viết lại cùng số lượng không tính là đổi; khối đọc lại không có tiền", () => {
+    assert.strictEqual(OR.cleanWanted("  2 set dây chuyền tim  "), "2 set dây chuyền tim");
+    assert.strictEqual(OR.cleanWanted("2 sets 18K heart set"), "2 sets 18K heart set");
+    for (const bad of ["2 set ¥15,999", "2 set 15999", "2 set giá 8.999", "1 set 99 SGD", "", null]) assert.strictEqual(OR.cleanWanted(bad), null, String(bad));
+    assert.strictEqual(OR.sameWanted("2 set dây chuyền tim", "2 set dây chuyền tim vàng"), true);
+    assert.strictEqual(OR.sameWanted("2 set dây chuyền tim", "3 set dây chuyền tim"), false);
+    assert.strictEqual(OR.sameWanted("2 set dây chuyền tim", "2 vòng tay bạc"), false);
+    const base = draftOf({ items: [], wanted: "2 set dây chuyền tim" });
+    const ex = (o) => ({ items: null, wanted: null, name: null, address: null, address_issues: [], confirm: "none", cancel: false, wants_human: false, ...o });
+    assert.strictEqual(OR.mergeOrder(base, ex({ wanted: "2 set dây chuyền tim vàng nhé" }), [], null).wanted, "2 set dây chuyền tim");
+    assert.strictEqual(OR.mergeOrder(base, ex({ wanted: "3 set dây chuyền tim" }), [], null).wanted, "3 set dây chuyền tim");
+    assert.strictEqual(OR.mergeOrder(base, ex({ wanted: "2 set ¥15,999" }), [], null).wanted, "2 set dây chuyền tim", "có giá → bỏ, giữ bản cũ");
+    assert.strictEqual(OR.manualSummary(base, []), ["• 2 set dây chuyền tim", "Recipient: Tanaka Yuki", "Phone: 09012345678", "Address: 〒637-1556 奈良県 吉野郡十津川村 桑畑223"].join("\n"));
+    // khớp được sản phẩm (thiếu giá combo) → dùng tên gọi với khách × số lượng, không dùng lời tóm tắt
+    assert.deepStrictEqual(OR.manualItems(draftOf({ wanted: "3 cái" , items: [{ variationId: "VAR1", quantity: 3 }] }), catalog), ["Set 18K Gold Heart × 3"]);
+    // dấu của đơn tính cả món khách muốn (chuỗi thêm)
+    const c0 = { missing: [], invalid: [], pricing: null, complete: true };
+    assert.notStrictEqual(OR.orderHash(base, c0, "manual|2 set"), OR.orderHash(base, c0, "manual|3 set"));
+});
 t("khối đơn đọc lại cho khách do CODE dựng: món, ship, tổng COD, tên, SĐT thật, địa chỉ — đúng số sẽ gửi POS", () => {
     const tiered = OR.orderCatalog([prodEntry()], NOW, 24 * 3600e3, [{ id: 1, name: "Set tim vàng 18K", tiers: [{ qty: 2, total: 15999 }] }]);
     const d = draftOf();
@@ -547,6 +597,9 @@ t("bản đọc lại: AI chỉ viết câu mở / kết + dịch nhãn — có 
         labels: { total: "Tổng tiền", shipping: "Phí ship 500", free: "miễn phí", name: "Tên: x", phone: "SĐT", address: "Địa chỉ" } }));
     assert.deepStrictEqual([w.labels.total, w.labels.shipping, w.labels.name, w.labels.phone], ["Tổng tiền", "Shipping", "Recipient", "SĐT"]);
     assert.strictEqual(OF.parseConfirmWrap(JSON.stringify({ intro: "", outro: "x" })), null);
+    // AI đọc đơn: trường "wanted" (khách muốn gì) — thiếu / rỗng = null
+    assert.strictEqual(OF.parseExtraction('{"wanted": " 2 set ", "confirm": "none"}').wanted, "2 set");
+    assert.strictEqual(OF.parseExtraction('{"confirm": "yes"}').wanted, null);
     assert.deepStrictEqual(OF.checkConfirmWrap("Chị xem lại đơn giúp em nhé\nĐúng thì chị nhắn OK ạ", ["nhan vien se"]), []);
     assert.deepStrictEqual(OF.checkConfirmWrap("Tổng 15999 nhé", []), ["digits_in_wrap"]);
     assert.ok(OF.checkConfirmWrap("Nhân viên sẽ gọi chị", ["nhan vien se"])[0].startsWith("reveals_ai"));
@@ -838,6 +891,21 @@ t("tin Telegram escape HTML, có link, nhãn lý do tiếng Việt", () => {
     assert.ok(!s.includes("CHẠY THỬ") && !s.includes("chế độ thử"), "gửi thật không gắn nhãn thử");
 });
 
+ta("Telegram: lỗi MẠNG (chưa tới được Telegram) → thử lại; hết giờ chờ / Telegram từ chối → không thử lại (tránh tin trùng)", async () => {
+    const fake = (plan) => { const calls = []; return { calls, fn: async (url) => { calls.push(url); const x = plan[calls.length - 1];
+        if (x === "net") throw new TypeError("fetch failed"); if (x === "timeout") { const e = new Error("The operation was aborted due to timeout"); e.name = "TimeoutError"; throw e; }
+        return { ok: x === 200, status: x, json: async () => (x === 200 ? { ok: true } : { ok: false, description: "Bad Request: chat not found" }) }; } }; };
+    const a = fake(["net", 200]);
+    assert.deepStrictEqual(await TG.sendTelegram(a.fn, "TOKEN123", "-1", "hi", 1000, [1, 1]), { ok: true });
+    assert.strictEqual(a.calls.length, 2);
+    const b = fake(["net", "net", "net"]);
+    const rb = await TG.sendTelegram(b.fn, "TOKEN123", "-1", "hi", 1000, [1, 1]);
+    assert.deepStrictEqual([rb.ok, b.calls.length, /Lỗi mạng/.test(rb.error), rb.error.includes("TOKEN123")], [false, 3, true, false]);
+    const c = fake(["timeout", 200]);
+    assert.deepStrictEqual([(await TG.sendTelegram(c.fn, "T", "-1", "hi", 1000, [1, 1])).error, c.calls.length], ["Telegram không trả lời", 1]);
+    const d = fake([400, 200]);
+    assert.deepStrictEqual([(await TG.sendTelegram(d.fn, "T", "-1", "hi", 1000, [1, 1])).ok, d.calls.length], [false, 1]);
+});
 t("tin Telegram từ tab Chạy thử gắn nhãn CHẠY THỬ (29/11/2026), shadow vẫn nhãn chế độ thử", () => {
     const p = { pageId: "P1", pageName: "Shop", market: "JP", conversationId: "sandbox", customerName: "Khách thử", question: "giảm giá không",
         context: [], reason: "low_confidence", reasonLabel: "x", dashboardUrl: null, pancakeUrl: null };
@@ -871,4 +939,9 @@ t("ngôn ngữ quen của page + chốt ngôn ngữ câu ngắn (28/11/2026: 'co
     assert.ok(!T.sameLanguage("vi", "tl"));
 });
 
-console.log(`\n${ok} phép thử AI Chatbot (lõi) đạt.`);
+(async () => {
+    for (const [name, fn] of asyncTests) {
+        try { await fn(); ok++; console.log("  ✓", name); } catch (e) { console.error("  ✗", name); console.error(e); process.exit(1); }
+    }
+    console.log(`\n${ok} phép thử AI Chatbot (lõi) đạt.`);
+})();

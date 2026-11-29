@@ -1,5 +1,36 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 29/11/2026 tối — lỗi trên máy chủ: khách "2 set nhé" → AI báo "em lên đơn ngay" mà chưa hỏi thông tin, Sale không nhận Telegram
+
+* Đo trên máy chủ (hội thoại thử của user, page Luxeora Gold Jewelry): page đã bật AI tự lên đơn nhưng AI KHÔNG vào bước hỏi thông tin
+  mà chuyển Sale ngay (`order_no_catalog`), vì (1) sản phẩm POS trong kho đồng bộ bằng bản cũ — chưa có mã biến thể, lịch đồng bộ 6 giờ
+  chưa tới lượt sau deploy; (2) sản phẩm đã chọn chưa đặt tên gọi, chưa khai giá combo. Khi chuyển Sale khách nhận câu chờ "em lên đơn cho
+  bạn ngay" — nghe như đã lên đơn. Telegram báo Sale lỗi `fetch failed` một lần (mạng), không thử lại.
+* User chốt cách xử lý: "nếu config chưa có tên + giá thì vẫn hỏi lại thông tin khách hàng và gửi thông tin về sale kèm NOTE: chưa có
+  thông tin sản phẩm ở cài đặt nên chưa lên được đơn hàng. Sau khi chốt đơn với khách thì trả lời kiểu thảo mai 1 chút".
+* **Lên đơn TAY** (`order-flow.ts` → `manual`, bước `handoff`): page chưa chọn sản phẩm / chưa đặt tên gọi / chưa đồng bộ sản phẩm POS, hoặc
+  đơn chưa tính được giá (chưa có giá POS, số lượng chưa khai giá combo, giá combo sai, tiền lẻ) → AI KHÔNG chuyển Sale ngay nữa mà đi đủ
+  luồng: hỏi tên / SĐT / địa chỉ, soát (tỉnh, mã bưu chính tự tra), đọc lại KHÔNG có giá (`manualSummary`: món khách muốn + tên + SĐT + địa
+  chỉ), khách xác nhận → gửi khách câu chốt, Sale nhận Telegram `order_manual` gồm NOTE + món khách muốn + tên + SĐT + địa chỉ, gắn tag cần
+  hỗ trợ, đơn nháp thành `handed_off` (khách đặt tiếp → Sale). Không tạo đơn POS. Món khách muốn khi chưa khớp được sản phẩm POS: AI tóm
+  tắt theo chữ khách vào `draft.wanted` (có giá / số tiền thì bỏ; viết lại cùng số lượng không tính là "đơn đã đổi"). Hết hàng (khi bật
+  soát tồn) vẫn chuyển Sale ngay. Trang cài đặt không còn chặn lưu khi thiếu tên gọi — báo vàng "AI vẫn hỏi thông tin, Sale lên đơn tay".
+* **Câu chốt theo mẫu user**: câu SAU KHI khách xác nhận (đã lên đơn / gửi Sale lên đơn tay) gồm 3 ý — cảm ơn đã tin tưởng đặt hàng → thông
+  tin đơn đã ghi nhận đầy đủ, shop sẽ nhắn rất sớm để xác nhận đơn + giao hàng → lời chúc theo BUỔI của khách, tính bằng giờ nước của
+  khách (`order_countries[*].timezone` → `dayPart`: sáng 5–11h, chiều 11–18h, tối 18–22h, đêm 22–5h). Không khen sản phẩm.
+  Kiến thức của page có ghi THỜI GIAN GIAO HÀNG (vd FAQ "DELIVERY TAKES 7–10 DAYS") thì câu chốt nhắc thêm một câu "thời gian giao hàng
+  khoảng 7–10 ngày": `order-step.ts → deliveryKnowledge` tìm mục bằng `delivery_time_queries`, chỉ nhận mục có ghi số ngày / tuần; mọi
+  chữ số trong câu chốt phải là số nằm trong khoảng thời gian đó (`durationDigits`) hoặc trong tên sản phẩm — AI viết số khác thì câu bị
+  loại, dùng câu soạn sẵn (đơn vẫn lên). Kiến thức không ghi thì không nhắc.
+  Câu XIN thông tin (sau "2 set nhé") chỉ lịch sự, gọn — không khen ngợi (user: "không cần thảo mai đâu, xin thông tin dạng lịch sự là được"); câu soạn sẵn `orders.created_messages` và câu chờ
+  `handoff_messages_order` cũng viết lại (không hứa "em lên đơn ngay").
+* Kèm: worker thấy sản phẩm POS thiếu mã biến thể → đồng bộ ngay (`hasUnsyncedShop`); Telegram lỗi mạng thử lại 2 lần (hết giờ chờ / bị
+  từ chối thì không, tránh tin trùng); `order-flow.ts` / `order-rules.ts` tách `order-prompts.ts` / `order-phone.ts` (re-export, nơi khác
+  import như cũ).
+* Đo AI thật ở Chạy thử với đúng cấu hình máy chủ (sản phẩm chưa tên, chưa giá combo): "2 set nhé" → AI cảm ơn + hỏi thông tin → hỏi
+  lại "Kuwabata / Kuwahata" → đọc lại không giá → "ok" → câu chốt ngọt + báo "gửi Sale lên đơn tay". Cấu hình đủ: vẫn ra bản đọc lại có
+  giá combo 15.999 và tạo đơn (thử). Test: lõi 94 · router 116 · Postgres 22.
+
 ## 29/11/2026 — tab Hướng dẫn cho từng page + gọn mục "AI tự lên đơn"
 
 * User: "thêm 1 tab hướng dẫn ở sau cùng, để hướng dẫn mỗi lần cấu hình cho page mới". Cài đặt theo page → tab cuối **Hướng dẫn**

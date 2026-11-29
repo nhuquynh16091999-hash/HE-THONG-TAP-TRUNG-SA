@@ -67,7 +67,7 @@ export type AiSettings = {
     handoff_message: string;
     /** Câu chờ mặc định theo ngôn ngữ (mã 2 chữ: vi, en, zh, ja…) — talpha_rules.json. */
     handoff_messages: Record<string, string>;
-    /** Câu chờ khi khách CHỐT ĐƠN (ý định order) — "đợi em lên đơn". Thiếu ngôn ngữ → dùng handoff_messages. */
+    /** Câu chờ khi khách CHỐT ĐƠN (ý định order) — ghi nhận + "đợi em chút", không hứa đã lên đơn. Thiếu ngôn ngữ → dùng handoff_messages. */
     handoff_messages_order: Record<string, string>;
     /** Cụm lộ là AI / chuyển người — câu trả lời có cụm này bị loại (generator.checkAnswer → reveals_ai). */
     reveal_phrases: string[];
@@ -87,6 +87,8 @@ export type AiSettings = {
     orders: OrderSettings;
     /** Luật SĐT / địa chỉ từng nước (mã shop_label) cho lên đơn. */
     order_countries: Record<string, CountryRule>;
+    /** Truy vấn tìm mục kiến thức nói THỜI GIAN GIAO HÀNG ("7–10 days") — câu chốt đơn nhắc thêm khi kiến thức của page có. */
+    delivery_time_queries: string[];
     /** Nguồn dữ liệu mã bưu chính từng nước (file chính thức của bưu điện) — postal-store.ts tự tải và làm mới. */
     postal_sources: Record<string, { url: string; format: "jp_rome"; refresh_days: number; min_rows: number }>;
     telegram: { enabled: boolean; chat_id: string; notify_in_shadow: boolean };
@@ -217,6 +219,7 @@ function parseCountries(v: unknown): Record<string, CountryRule> {
                 .filter((x): x is CountryRule["required"][number] => ["post_code", "province", "city", "district", "ward", "street", "building"].includes(x)),
             geo: r.geo === true,
             postal_lookup: r.postal_lookup === true,
+            timezone: typeof r.timezone === "string" && /^[A-Za-z_]+\/[A-Za-z_\/+-]+$/.test(r.timezone) ? r.timezone : undefined,
             money_decimals: Number.isInteger(r.money_decimals) && Number(r.money_decimals) >= 0 && Number(r.money_decimals) <= 3 ? Number(r.money_decimals) : 2,
             address_help: typeof r.address_help === "string" ? r.address_help.slice(0, 600) : undefined,
             labels: isObj(r.labels) ? Object.fromEntries(Object.entries(r.labels).filter(([, x]) => typeof x === "string").map(([k2, x]) => [k2, String(x).slice(0, 120)])) : undefined,
@@ -363,6 +366,7 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
             : {},
         orders: parseOrders(pick("orders"), parseOrders(b.orders, DEFAULT_ORDERS)),
         order_countries: parseCountries(b.order_countries),
+        delivery_time_queries: strList(b.delivery_time_queries, 40),
         postal_sources: parsePostalSources(b.postal_sources),
         telegram: {
             enabled: typeof tg.enabled === "boolean" ? tg.enabled : tgBase.enabled === true,

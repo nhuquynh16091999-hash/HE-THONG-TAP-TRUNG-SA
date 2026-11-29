@@ -24,7 +24,7 @@ import type { TurnAnalysis } from "./pos-detect";
 import { rankKnowledge, renderKnowledge } from "./retrieval";
 import { errText, notifySale, questionQueries, recordLearning, saveState, type TurnBase, type Usage } from "./router-support";
 import { orderTurn } from "./order-flow";
-import { phoneFromTexts, type CountryRule } from "./order-rules";
+import { durationDigits, fullAddress, phoneFromTexts, type CountryRule, type OrderDraft } from "./order-rules";
 import { redactPii, truncate } from "./text";
 
 export type OrderStepCtx = {
@@ -42,7 +42,27 @@ export type OrderStepCtx = {
 /** Câu hỏi THÔNG TIN khách hỏi kèm lúc đặt hàng — AI trả lời ngắn từ kiến thức trong cùng câu. Ý định khác ("general", "unknown":
  *  thường là khách đang đưa tên / địa chỉ) không tính là câu hỏi. */
 const SIDE_INTENTS = new Set(["product_info", "product_usage", "product_comparison", "service_info", "warranty", "shipping", "return_policy", "promotion", "price"]);
-const STEP_REASON = { ask: "order_collecting", confirm: "order_confirming", created: "order_created", cancelled: "order_cancelled" } as const;
+const STEP_REASON = { ask: "order_collecting", confirm: "order_confirming", created: "order_created", handoff: "order_manual", cancelled: "order_cancelled" } as const;
+
+/**
+ * Mục kiến thức của page nói THỜI GIAN GIAO HÀNG — để câu chốt đơn nhắc thêm "giao khoảng 7–10 ngày" (user 29/11/2026: "nhớ kiểm tra ở
+ * kiến thức"). Tìm bằng các truy vấn ở talpha_rules.json → delivery_time_queries, CHỈ nhận mục có ghi số ngày / tuần. Không có → "".
+ */
+export function deliveryKnowledge(candidates: KbEntry[], S: AiSettings, now: number): string {
+    if (!S.delivery_time_queries.length) return "";
+    const items = rankKnowledge(candidates, S.delivery_time_queries, { topK: 8, minScore: S.min_retrieval_score, now, priceMaxAgeMs: S.price_max_age_hours * 3600_000,
+        boostIds: [], synonyms: S.synonyms })
+        .filter((it) => it.score >= S.min_retrieval_score && it.entry.source !== "pos_sync" && durationDigits(`${it.entry.title}\n${it.entry.content}`).length > 0).slice(0, 2);
+    return items.length ? renderKnowledge(items, 1200, now) : "";
+}
+
+/** Tin báo Sale lên đơn TAY (page chưa cấu hình xong sản phẩm / giá): NOTE + đủ thông tin khách vừa xác nhận để Sale tạo đơn ngay. */
+export function manualOrderNote(r: { manual: string | null; items: string[]; draft: OrderDraft }): string {
+    return [`⚠️ NOTE: chưa có thông tin sản phẩm ở cài đặt nên chưa lên được đơn hàng${r.manual ? ` (${r.manual})` : ""} — Sale lên đơn tay giúp.`,
+        `Khách muốn: ${r.items.join(", ") || "(xem hội thoại)"}`,
+        `Tên: ${r.draft.name || "—"} · SĐT: ${r.draft.phone || "—"}`,
+        `Địa chỉ: ${fullAddress(r.draft.address, r.draft.market) || "—"}`].join("\n");
+}
 /** Đơn giữ chỗ "đang tạo" quá mức này mà chưa có kết quả = tiến trình chết giữa lúc gọi POS → không rõ POS đã tạo chưa. */
 export const ORDER_CREATE_STUCK_MS = 5 * 60_000;
 
@@ -97,6 +117,7 @@ export async function runOrderStep(c: OrderStepCtx): Promise<RouterOutcome | nul
         conversationId, draft, ordering, sideQuestions: side.map((q) => q.text), sideKnowledge: sideItems.length ? renderKnowledge(sideItems, 1500, c.now) : "",
         adId: c.snap.conversation?.adId || null, postId: c.snap.conversation?.postId || null,
         liveNow: canSendLive(S, conversationId) && page.canSend,
+        deliveryKnowledge: deliveryKnowledge(c.candidates, S, c.now),
     });
     if (r.kind === "not_order") return null;
     if (r.kind === "escalate") {
@@ -130,7 +151,12 @@ export async function runOrderStep(c: OrderStepCtx): Promise<RouterOutcome | nul
         // Khách đã thấy bản đọc lại GỬI THẬT và vừa xác nhận, nhưng giờ page không gửi thật nữa (đổi chế độ giữa chừng) → không âm thầm
         // ghi "thử" rồi bỏ: Sale lên đơn giúp.
         if (r.step === "created" && r.draft.confirm?.live) return c.escalate("order_needs_sale:mode_changed", { questions: c.questions, draft: logAnswer });
-        if (r.step === "created") {
+        if (r.step === "handoff") {
+            const id = r.draft.id ?? await deps.store.saveOrderDraft({ ...r.draft, status: "confirming" });
+            await deps.store.finishOrder(id, "simulated", null, `lên đơn tay: ${r.manual}`);
+            step("order", true, `THỬ — khi gửi thật: KHÔNG tạo đơn POS, gửi Sale lên đơn tay (${r.manual}): ${r.summary}`);
+            await notifySale(deps, S2, page, snap2, turn2, c.base, "order_manual", manualOrderNote(r), trace, "order");
+        } else if (r.step === "created") {
             const id = await deps.store.saveOrderDraft({ ...r.draft, status: "confirming" });
             await deps.store.finishOrder(id, "simulated", null, null);
             step("order", true, `THỬ — khi gửi thật sẽ tạo đơn POS: ${r.summary}`);
@@ -148,6 +174,25 @@ export async function runOrderStep(c: OrderStepCtx): Promise<RouterOutcome | nul
     if (r.step === "created" && !S2.orders.enabled) return c.escalate("intent:order", { questions: c.questions, draft: logAnswer });
     const paced = await c.pace(S2);
     if (paced) return paced;
+
+    // Khách đã xác nhận nhưng chưa lên đơn POS được (thiếu cấu hình sản phẩm / giá): báo Sale ĐỦ thông tin + NOTE (khoá chống trùng riêng
+    // "order" — gửi tin cho khách lỗi thì Sale vẫn có thông tin), gửi khách câu chốt, đơn nháp → Sale tiếp nhận, tag cần hỗ trợ.
+    if (r.step === "handoff") {
+        await notifySale(deps, S2, page, snap2, turn2, c.base, "order_manual", manualOrderNote(r), trace, "order");
+        const sentHandoff = await c.send(r.answer, c.questions, logAnswer);
+        if ("stop" in sentHandoff) return sentHandoff.stop;
+        const id = r.draft.id ?? await deps.store.saveOrderDraft({ ...r.draft, status: "confirming" });
+        await deps.store.finishOrder(id, "handed_off", null, `lên đơn tay: ${r.manual}`);
+        step("order", true, `chưa lên đơn POS (${r.manual}) — đã gửi Sale lên đơn tay: ${r.summary}`);
+        await reportSide();
+        const help: { ok: boolean; error?: string; skipped?: boolean } = await deps.chat.addTag(pageId, conversationId, S2.tag_needs_help).catch((e) => ({ ok: false, error: errText(e) }));
+        step("tag_needs_help", help.ok, help.skipped ? help.error : help.ok ? S2.tag_needs_help : help.error);
+        await remember(true);
+        return c.finish("answered", reason, {
+            answer: logAnswer, sentMessageId: sentHandoff.sent.messageId || null,
+            tagStatus: help.skipped ? "skipped: page chưa tạo tag" : help.ok ? "ok" : `failed: ${truncate(help.error || "", 120)}`,
+        }, r.answer);
+    }
 
     if (r.step === "created" && r.create) {
         const id = r.draft.id;

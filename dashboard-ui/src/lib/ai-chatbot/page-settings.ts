@@ -145,7 +145,7 @@ export function normalizePageSettings(raw: unknown): { value: PageSettings; erro
             if (Number.isFinite(f) && f >= 0 && f <= 1_000_000) ord.shipping_fee = f; else errors.push("orders.shipping_fee: số ≥ 0");
         }
         // Bật lên đơn thì PHẢI chọn sản phẩm page bán: không thì bản đọc lại chỉ hiện mã POS, khách không soát được AI chọn đúng món chưa.
-        if (ord.enabled && !(ord.products || []).length) errors.push("orders: bật AI tự lên đơn thì chọn ít nhất một sản phẩm page bán (kèm tên gọi với khách)");
+        // Chưa chọn sản phẩm / chưa đặt tên gọi KHÔNG chặn lưu: AI vẫn hỏi thông tin khách rồi gửi Sale lên đơn tay (order-flow.ts → manual).
         if (Object.keys(ord).length) v.orders = ord;
     }
     if (v.tag_answered && v.tag_needs_help && v.tag_answered === v.tag_needs_help) errors.push("tag_answered và tag_needs_help phải khác nhau");
@@ -182,7 +182,8 @@ export function handoffText(S: Pick<AiSettings, "handoff_enabled" | "handoff_mes
     if (S.handoff_message) return S.handoff_message;
     const lang = String(language || "").toLowerCase().split("-")[0].slice(0, 2);
     const pageLang = String(S.voice?.language || "").toLowerCase().split("-")[0].slice(0, 2);
-    // Khách CHỐT ĐƠN ("2 set", "lấy cái này") → "đợi em lên đơn" tự nhiên hơn "đợi em kiểm tra".
+    // Khách CHỐT ĐƠN ("2 set", "lấy cái này") → câu ghi nhận ("dạ vâng ạ, đợi em chút") tự nhiên hơn "đợi em kiểm tra". KHÔNG hứa
+    // "em lên đơn ngay" (29/11/2026 — user: chưa có tên / SĐT / địa chỉ nào mà đã báo lên đơn): Sale vào hỏi tiếp thông tin.
     const order = /^(intent:order|order_)/.test(String(reason || "")) ? S.handoff_messages_order || {} : {};
     return order[lang] || S.handoff_messages[lang] || order[pageLang] || S.handoff_messages[pageLang] || order.en || S.handoff_messages.en || "";
 }

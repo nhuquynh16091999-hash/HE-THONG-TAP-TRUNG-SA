@@ -192,6 +192,8 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   cho khách (code dựng — `orderSummary`). Khách "ok" chỉ thành đơn khi tin page ngay trước là đúng bản đọc lại đã gửi thật và đơn chưa đổi;
   mỗi hội thoại AI lên MỘT đơn (đặt tiếp trong `orders.reorder_block_hours` giờ → Sale). Tiền gửi POS × `posMoneyDivisor()`;
   chế độ thử / Chạy thử không bao giờ tạo đơn POS. Tạo đơn trên POS thật chưa được đo — sửa `pos-orders.ts` thì thử trên hội thoại thử.
+  Page CHƯA cấu hình xong sản phẩm (chưa chọn / chưa đặt tên gọi / chưa có giá cho số lượng khách đặt) → AI vẫn hỏi + soát thông tin
+  khách, khách xác nhận xong thì gửi Sale qua Telegram đủ thông tin kèm NOTE để lên đơn TAY (`order_manual`) — không tạo đơn POS.
   **Mã bưu chính tự tra** (29/11/2026, migration 0014): nước khai `order_countries[*].postal_lookup` (JP) thì khách không phải gõ mã —
   `postal.ts` (thuần) khớp địa chỉ với bảng `postal_codes` (file chính thức Japan Post, dashboard tự tải + làm mới theo
   `ai_chatbot.postal_sources`; bưu điện đổi đường dẫn thì sửa ở đó), gõ sai nhẹ tên khu thì đề xuất và hỏi một lần.

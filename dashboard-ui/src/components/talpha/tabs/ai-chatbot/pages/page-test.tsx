@@ -11,24 +11,26 @@ import type { PageItem } from "./types";
 type Res = {
     outcome: string; decision: string | null; reason: string | null; answer: string | null; confidence: number | null;
     retrieved: { id: number; title: string; score: number }[]; images: { id: number; kind: string; title: string }[]; handoff_preview?: string | null;
-    order_draft?: OrderDraftView | null; order_simulated?: boolean; telegram?: { sent: boolean; error: string | null } | null;
+    order_draft?: OrderDraftView | null; order_simulated?: boolean; order_manual?: string | null; telegram?: { sent: boolean; error: string | null } | null;
     tokens: number; cost_usd: number; trace: { step: string; ok: boolean; detail?: string }[]; learning: string[]; kb_size: number;
 };
 
 type OrderDraftView = {
-    status: string; items: { variationId: string; quantity: number }[]; name: string | null; phone: string | null;
+    status: string; items: { variationId: string; quantity: number }[]; wanted?: string | null; name: string | null; phone: string | null;
     address: Record<string, string>; issues: string[]; turns: number;
 };
 
-function OrderBox({ d, simulated }: { d: OrderDraftView | null | undefined; simulated?: boolean }) {
+function OrderBox({ d, simulated, manual }: { d: OrderDraftView | null | undefined; simulated?: boolean; manual?: string | null }) {
     if (!d && !simulated) return null;
     const addr = d ? ["post_code", "province", "city", "district", "ward", "street", "building"].map((k) => d.address?.[k]).filter(Boolean).join(" · ") : "";
     return (
         <div className="rounded-lg border border-sky-300 bg-sky-50 p-2 text-xs dark:border-sky-500/30 dark:bg-sky-500/10">
-            {simulated && <p className="font-medium text-emerald-700 dark:text-emerald-400">✅ Khách đã xác nhận — khi gửi thật AI tạo đơn trên POS + báo Sale qua Telegram. Chạy thử KHÔNG tạo đơn.</p>}
+            {simulated && (manual
+                ? <p className="font-medium text-amber-700 dark:text-amber-400">✅ Khách đã xác nhận — khi gửi thật AI <b>KHÔNG tạo đơn POS</b> ({manual}) mà gửi Sale qua Telegram đủ tên, SĐT, địa chỉ, món khách muốn + NOTE để lên đơn tay.</p>
+                : <p className="font-medium text-emerald-700 dark:text-emerald-400">✅ Khách đã xác nhận — khi gửi thật AI tạo đơn trên POS + báo Sale qua Telegram. Chạy thử KHÔNG tạo đơn.</p>)}
             {d && <>
                 <p className="font-medium">🛒 Đơn AI đang làm — {d.status === "confirming" ? "đã đọc lại đơn, chờ khách xác nhận" : "đang hỏi thông tin"} (lượt {d.turns})</p>
-                <p>Sản phẩm: {d.items.length ? d.items.map((it) => `${it.variationId.slice(0, 8)}… × ${it.quantity}`).join(", ") : "—"} · Tên: {d.name || "—"} · SĐT: {d.phone || "—"}</p>
+                <p>Sản phẩm: {d.items.length ? d.items.map((it) => `${it.variationId.slice(0, 8)}… × ${it.quantity}`).join(", ") : d.wanted || "—"} · Tên: {d.name || "—"} · SĐT: {d.phone || "—"}</p>
                 <p>Địa chỉ: {addr || "—"}</p>
                 {d.issues?.length > 0 && <p className="text-amber-700 dark:text-amber-400">AI nghi: {d.issues.join(" · ")}</p>}
             </>}
@@ -55,7 +57,7 @@ function ResultView({ res }: { res: Res }) {
                     {res.answer && <details className="mt-1"><summary className="cursor-pointer text-xs text-muted-foreground">Bản nháp AI đã soạn (không gửi)</summary><p className="whitespace-pre-wrap text-xs">{res.answer}</p></details>}
                 </div>
             )}
-            <OrderBox d={res.order_draft} simulated={res.order_simulated} />
+            <OrderBox d={res.order_draft} simulated={res.order_simulated} manual={res.order_manual} />
             {res.images?.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                     {res.images.map((im) => (

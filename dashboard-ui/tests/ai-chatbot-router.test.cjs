@@ -826,12 +826,12 @@ const ORDER_KB = () => [
 // Bộ phân loại thật bật needs_human cho mọi lượt "muốn đặt hàng" — page bật lên đơn thì AI vẫn phải tự lo (không chuyển Sale).
 const ORDER_CLS = (text, intent = "order") => ({ language: "vi", primary_intent: intent, questions: [{ text, intent }], product_mentions: [], search_queries: [], confidence: 0.9,
     needs_human: intent === "order" });
-const EX = (o = {}) => ({ items: null, name: null, address: null, address_issues: [], confirm: "none", cancel: false, wants_human: false, ...o });
+const EX = (o = {}) => ({ items: null, wanted: null, name: null, address: null, address_issues: [], confirm: "none", cancel: false, wants_human: false, ...o });
 const ADDR = { post_code: "637-1556", province: "奈良県", province_en: "Nara", city: "吉野郡十津川村", street: "桑畑223" };
 function orderSetup(o = {}) {
     const s = setup({
-        kb: ORDER_KB(), rules: [], text: o.text ?? "2 set",
-        page: { market: "JP", settings: { orders: { enabled: true, products: [{ id: 1, name: "", tiers: [{ qty: 2, total: 15999 }] }], ...(o.orders || {}) }, ...(o.pageSettings || {}) } },
+        kb: o.kb || ORDER_KB(), rules: [], text: o.text ?? "2 set",
+        page: { market: "JP", settings: { orders: { enabled: true, products: [{ id: 1, name: "Set 18K Saudi Gold Heart", tiers: [{ qty: 2, total: 15999 }] }], ...(o.orders || {}) }, ...(o.pageSettings || {}) } },
         settings: { order_countries: { JP: JP_RULE }, handoff_messages: { vi: "Dạ bạn đợi em kiểm tra nhé" }, handoff_messages_order: { vi: "Dạ bạn đợi em lên đơn nhé" }, ...(o.settings || {}) },
         ...(o.noPos ? { noPos: true } : {}),
         ...(o.postal ? { postal: o.postal } : {}),
@@ -976,7 +976,7 @@ t("LÊN ĐƠN: giá POS / bảng giá combo đổi giữa lúc đọc lại và 
     const s = orderSetup();
     const { st } = await toConfirm(s);
     const page = s.store.pages.get("P1");
-    s.store.pages.set("P1", { ...page, settings: { ...page.settings, orders: { enabled: true, products: [{ id: 1, name: "", tiers: [{ qty: 2, total: 16999 }] }] } } });
+    s.store.pages.set("P1", { ...page, settings: { ...page.settings, orders: { enabled: true, products: [{ id: 1, name: "Set 18K Saudi Gold Heart", tiers: [{ qty: 2, total: 16999 }] }] } } });
     const r = await next(s, st, "ok", ...YES(), WRAP);
     assert.strictEqual(r.reason, "order_confirming", JSON.stringify(r.trace));
     assert.strictEqual(s.pos.created.length, 0);
@@ -985,14 +985,22 @@ t("LÊN ĐƠN: giá POS / bảng giá combo đổi giữa lúc đọc lại và 
     assert.strictEqual(r2.reason, "order_created");
     assert.strictEqual(s.pos.created[0].order.expected_total, 16999);
 });
-t("LÊN ĐƠN: số lượng không có trong bảng giá combo của page (bảng có 2, khách lấy 3) → Sale lo, AI không tự suy giá", async () => {
+t("LÊN ĐƠN: số lượng không có trong bảng giá combo (bảng có 2, khách lấy 3) → AI KHÔNG tự suy giá, vẫn hỏi thông tin; khách xác nhận → gửi Sale lên đơn tay, không tạo đơn POS", async () => {
     const s = orderSetup({ text: "3 set" });
-    s.ai.queue.classify.push(ORDER_CLS("3 set"), EX({ items: [{ variation_id: "VAR1", quantity: 3 }], address: ADDR }));
-    const r = await s.run();
-    assert.strictEqual(r.decision, "escalated");
-    assert.ok(r.reason.startsWith("order_needs_sale:combo_unknown"), r.reason);
-    assert.strictEqual(s.chat.sends[0], "Dạ bạn đợi em lên đơn nhé");
+    const st = { t: NOW0, n: 0 };
+    s.ai.queue.classify.push(ORDER_CLS("3 set"), EX({ items: [{ variation_id: "VAR1", quantity: 3 }], wanted: "3 set", address: ADDR }));
+    s.ai.queue.generate.push({ message: "Dạ em cảm ơn bạn nhiều ạ! Bạn cho em xin tên người nhận và số điện thoại nhé" });
+    const r1 = await s.run();
+    assert.strictEqual(r1.reason, "order_collecting", JSON.stringify(r1.trace));
+    assert.ok(r1.trace.some((x) => x.step === "order" && /chưa khai giá combo/.test(x.detail || "")));
+    const r2 = await next(s, st, "Tanaka Yuki 090-1234-5678", ORDER_CLS("Tanaka Yuki [sđt]", "general"), EX({ name: "Tanaka Yuki" }), WRAP);
+    assert.strictEqual(r2.reason, "order_confirming", JSON.stringify(r2.trace));
+    assert.ok(s.chat.sends[1].includes("• Set 18K Saudi Gold Heart × 3\nNgười nhận: Tanaka Yuki"), s.chat.sends[1]);
+    assert.ok(!/JPY|Tổng thanh toán/.test(s.chat.sends[1]), "chưa có giá → bản đọc lại không có tiền");
+    const r3 = await next(s, st, "ok", ...YES(), "Dạ em cảm ơn bạn nhiều lắm ạ, em ghi nhận đơn rồi nha!");
+    assert.deepStrictEqual([r3.decision, r3.reason], ["answered", "order_manual"], JSON.stringify(r3.trace));
     assert.strictEqual(s.pos.created.length, 0);
+    assert.strictEqual(orderOf(s)[0].status, "handed_off");
 });
 t("LÊN ĐƠN: hội thoại ĐÃ có đơn AI lên → khách 'lấy thêm 1 set' / gõ lại SĐT → chuyển Sale, KHÔNG mở đơn thứ hai", async () => {
     const s = orderSetup();
@@ -1285,6 +1293,34 @@ t("LÊN ĐƠN (UAE — nước KHÔNG có mã bưu chính, không có dữ liệ
         ["AE", "971", null, "Villa 12, Street 5, Al Barsha 1", 99.5]);
     assert.ok(!s.notifier.sent.find((n) => n.reason === "order_created").reasonLabel.includes("mã bưu chính"), "nước không dùng mã bưu chính → không nhắc Sale tra mã");
 });
+t("CÂU CHỐT: kiến thức của page có thời gian giao hàng → câu cảm ơn nhắc thêm (số phải khớp kiến thức); AI bịa số ngày khác → bỏ, dùng câu soạn sẵn; kiến thức không ghi số ngày → không đưa", async () => {
+    const OS = require(B + "order-step.js");
+    const DQ = { delivery_time_queries: ["giao hàng mấy ngày", "how long is delivery"], order_countries: { JP: { ...JP_RULE, timezone: "Asia/Tokyo" } },
+        orders: { created_messages: { vi: "Dạ shop cảm ơn bạn rất nhiều đã tin tưởng và đặt hàng ạ!" } } };
+    const s = orderSetup({ settings: DQ });
+    assert.ok(OS.deliveryKnowledge(s.store.kb, s.settings, NOW0).includes("3-5 ngày"));
+    assert.strictEqual(OS.deliveryKnowledge(s.store.kb.map((e) => ({ ...e, content: "Miễn phí giao hàng toàn Nhật, giao tận cửa." })), s.settings, NOW0), "", "không ghi số ngày → không đưa");
+    assert.strictEqual(OS.deliveryKnowledge(s.store.kb, { ...s.settings, delivery_time_queries: [] }, NOW0), "");
+    const { st } = await toConfirm(s);
+    const good = "Dạ shop cảm ơn bạn rất nhiều đã tin tưởng và đặt hàng ạ! Thông tin đơn hàng shop đã ghi nhận đầy đủ, shop sẽ nhắn bạn rất sớm để xác nhận đơn và giao hàng. Thời gian giao hàng khoảng 3-5 ngày ạ. Chúc bạn buổi tối tốt lành!";
+    const r = await next(s, st, "ok", ...YES(), good);
+    assert.strictEqual(r.reason, "order_created", JSON.stringify(r.trace));
+    assert.strictEqual(s.chat.sends[2], good);
+    const closing = s.ai.calls[s.ai.calls.length - 1];
+    assert.ok(closing.system.includes("(2b) if <knowledge> states how long delivery takes") && closing.system.includes("EVENING"), "21:00 Tokyo = buổi tối của khách");
+    assert.ok(closing.messages[0].content.includes("<knowledge>") && closing.messages[0].content.includes("3-5 ngày"));
+    // AI viết số ngày KHÔNG có trong kiến thức → câu bị loại, gửi câu soạn sẵn (đơn vẫn tạo)
+    const bad = orderSetup({ settings: DQ });
+    const b = await toConfirm(bad);
+    const r2 = await next(bad, b.st, "ok", ...YES(), "Dạ shop cảm ơn bạn ạ! Thời gian giao hàng khoảng 1-2 ngày ạ.");
+    assert.strictEqual(r2.reason, "order_created", JSON.stringify(r2.trace));
+    assert.deepStrictEqual([bad.chat.sends[2], bad.pos.created.length], ["Dạ shop cảm ơn bạn rất nhiều đã tin tưởng và đặt hàng ạ!", 1]);
+    // page không khai truy vấn / kiến thức không có → lời nhắc không có phần thời gian giao hàng
+    const none = orderSetup();
+    const n = await toConfirm(none);
+    await next(none, n.st, "ok", ...YES(), "Dạ em đã lên đơn cho bạn rồi ạ!");
+    assert.ok(!none.ai.calls[none.ai.calls.length - 1].system.includes("(2b)") && !none.ai.calls[none.ai.calls.length - 1].messages[0].content.includes("<knowledge>"));
+});
 // ── Sửa theo bản soát độc lập lần 2 ──
 t("LÊN ĐƠN: trần số câu trả lời / giờ KHÔNG cắt ngang đơn đang làm (khách 'ok' sau 2 câu của AI vẫn lên đơn); hội thoại không có đơn thì vẫn cắt", async () => {
     const s = orderSetup({ settings: { max_replies_per_conversation_hour: 2 } });
@@ -1342,12 +1378,68 @@ t("LÊN ĐƠN: khách đã thấy bản đọc lại GỬI THẬT rồi page chu
     assert.deepStrictEqual([r.decision, r.reason], ["escalated", "order_needs_sale:mode_changed"], JSON.stringify(r.trace));
     assert.deepStrictEqual([s.pos.created.length, orderOf(s)[0].status], [0, "handed_off"]);
 });
-t("LÊN ĐƠN: page bật lên đơn mà CHƯA chọn sản phẩm bán → không lên đơn (bản đọc lại sẽ chỉ có mã POS), chuyển Sale", async () => {
+t("LÊN ĐƠN TAY: page chưa đặt tên gọi / giá cho sản phẩm → AI VẪN hỏi tên, SĐT, địa chỉ → đọc lại (không giá) → khách xác nhận → Sale nhận Telegram đủ thông tin + NOTE; không tạo đơn POS", async () => {
+    const s = orderSetup({ orders: { products: [{ id: 1, name: " ", tiers: [] }] } });
+    const st = { t: NOW0, n: 0 };
+    s.ai.queue.classify.push(ORDER_CLS("2 set"), EX({ wanted: "2 set dây chuyền tim", address: ADDR }));
+    s.ai.queue.generate.push({ message: "Dạ em cảm ơn bạn nhiều ạ, bạn chọn mẫu xinh quá! Bạn cho em xin tên người nhận và số điện thoại nhé" });
+    const r1 = await s.run();
+    assert.deepStrictEqual([r1.decision, r1.reason], ["answered", "order_collecting"], JSON.stringify(r1.trace));
+    assert.ok(r1.trace.some((x) => x.step === "order" && /chưa đặt tên gọi.*vẫn hỏi thông tin khách/.test(x.detail || "")));
+    const ask = s.ai.calls[s.ai.calls.length - 1];
+    assert.ok(ask.system.includes("Politely ask ONLY") && ask.system.includes("no compliments") && ask.system.includes("recipient name") && ask.messages[0].content.includes("- 2 set dây chuyền tim"));
+    assert.ok(!ask.system.split("TASK:")[1].includes("which product"), "đã biết khách muốn gì → không hỏi lại sản phẩm");
+    const r2 = await next(s, st, "Tanaka Yuki 090-1234-5678", ORDER_CLS("Tanaka Yuki [sđt]", "general"), EX({ name: "Tanaka Yuki" }), WRAP);
+    assert.strictEqual(r2.reason, "order_confirming", JSON.stringify(r2.trace));
+    assert.strictEqual(s.chat.sends[1], ["Bạn xem lại đơn giúp em nhé", "", "• 2 set dây chuyền tim", "Người nhận: Tanaka Yuki", "SĐT: 09012345678",
+        "Địa chỉ: 〒637-1556 奈良県 吉野郡十津川村 桑畑223", "", "Đúng thì bạn nhắn OK giúp em ạ"].join("\n"));
+    // AI viết lại lời tóm tắt khác chữ, cùng số lượng → không tính là đơn đã đổi; khách "ok" → chốt
+    const r3 = await next(s, st, "ok", ORDER_CLS("ok", "general"), EX({ confirm: "yes", wanted: "2 set dây chuyền tim vàng" }), "Dạ em cảm ơn bạn nhiều lắm ạ! Bạn chọn mẫu này xinh lắm, shop sẽ nhắn bạn ngay để xác nhận đơn nha");
+    assert.deepStrictEqual([r3.decision, r3.reason], ["answered", "order_manual"], JSON.stringify(r3.trace));
+    assert.strictEqual(s.pos.created.length, 0, "không tạo đơn POS");
+    assert.ok(s.chat.sends[2].startsWith("Dạ em cảm ơn bạn nhiều lắm"));
+    const tg = s.notifier.sent.find((n) => n.reason === "order_manual");
+    for (const part of ["NOTE: chưa có thông tin sản phẩm ở cài đặt nên chưa lên được đơn hàng", "chưa đặt tên gọi", "Khách muốn: 2 set dây chuyền tim", "Tên: Tanaka Yuki", "SĐT: 09012345678", "桑畑223"]) {
+        assert.ok(tg.reasonLabel.includes(part), `Telegram thiếu "${part}": ${tg.reasonLabel}`);
+    }
+    assert.deepStrictEqual([orderOf(s)[0].status, orderOf(s)[0].error], ["handed_off", "lên đơn tay: sản phẩm #1 chưa đặt tên gọi với khách (Cài đặt theo page → AI tự lên đơn)"]);
+    assert.ok(s.chat.tags.includes("Bot AI - Cần hỗ trợ"));
+    assert.ok(!lastRun(s).answer.includes("09012345678"), "nhật ký AI vẫn che SĐT");
+    // khách nhắn đặt tiếp → Sale (đã có đơn Sale đang lo)
+    const r4 = await next(s, st, "lấy thêm 1 set nữa", ORDER_CLS("lấy thêm 1 set"), EX({ wanted: "1 set" }), null);
+    assert.strictEqual(r4.reason, "order_followup", JSON.stringify(r4.trace));
+});
+t("LÊN ĐƠN TAY: chưa chọn sản phẩm nào / chưa đồng bộ sản phẩm POS → cũng hỏi thông tin khách (không chuyển Sale ngay); khách đổi số lượng lúc xác nhận → đọc lại; chế độ thử ghi 'simulated'", async () => {
     const s = orderSetup({ orders: { products: [] } });
-    s.ai.queue.classify.push(ORDER_CLS("2 set"));
-    const r = await s.run();
-    assert.deepStrictEqual([r.decision, r.reason], ["escalated", "order_no_catalog"], JSON.stringify(r.trace));
-    assert.strictEqual(s.ai.calls.length, 1);
+    const st = { t: NOW0, n: 0 };
+    s.ai.queue.classify.push(ORDER_CLS("2 set"), EX({ wanted: "2 set", name: "Tanaka Yuki", address: ADDR }));
+    s.ai.queue.generate.push({ message: "Dạ em cảm ơn bạn ạ! Bạn cho em xin số điện thoại nhé" });
+    const r1 = await s.run();
+    assert.strictEqual(r1.reason, "order_collecting", JSON.stringify(r1.trace));
+    const r2 = await next(s, st, "090-1234-5678", ORDER_CLS("[sđt]", "general"), EX(), WRAP);
+    assert.strictEqual(r2.reason, "order_confirming", JSON.stringify(r2.trace));
+    const r3 = await next(s, st, "ok, mà cho mình 3 set nhé", ORDER_CLS("3 set"), EX({ confirm: "yes", wanted: "3 set" }), WRAP);
+    assert.strictEqual(r3.reason, "order_confirming", JSON.stringify(r3.trace));
+    assert.ok(s.chat.sends[2].includes("• 3 set"));
+    assert.strictEqual(s.pos.created.length, 0);
+    // chưa đồng bộ sản phẩm POS (không có mã biến thể) → cùng luồng
+    const noSync = orderSetup({ kb: ORDER_KB().map((e) => (e.id === 1 ? { ...e, metadata: { currency: "JPY", product_id: "PROD1", variants: [{ name: "Mặc định", price: 8999 }] } } : e)) });
+    noSync.ai.queue.classify.push(ORDER_CLS("2 set"), EX({ wanted: "2 set", address: ADDR }));
+    noSync.ai.queue.generate.push({ message: "Dạ em cảm ơn bạn ạ! Bạn cho em xin tên và số điện thoại nhé" });
+    const n1 = await noSync.run();
+    assert.strictEqual(n1.reason, "order_collecting", JSON.stringify(n1.trace));
+    assert.ok(n1.trace.some((x) => x.step === "order" && /chưa đồng bộ sản phẩm POS/.test(x.detail || "")));
+    // chế độ thử
+    const sh = orderSetup({ orders: { products: [] }, pageSettings: { mode: "shadow" } });
+    const st2 = { t: NOW0, n: 0 };
+    sh.ai.queue.classify.push(ORDER_CLS("2 set"), EX({ wanted: "2 set", name: "Tanaka Yuki", address: ADDR }));
+    sh.ai.queue.generate.push({ message: "Dạ bạn cho em xin số điện thoại nhé" });
+    await sh.run();
+    await next(sh, st2, "090-1234-5678", ORDER_CLS("[sđt]", "general"), EX(), WRAP);
+    sh.conv.messages.push({ id: "sb1", kind: "ai_self", at: st2.t + 1000, text: orderOf(sh)[0].confirm.text });
+    const z = await next(sh, st2, "ok", ...YES(), "Dạ em cảm ơn bạn nhiều lắm ạ!");
+    assert.deepStrictEqual([z.decision, orderOf(sh)[0].status, sh.chat.sends.length, sh.pos.created.length], ["shadow", "simulated", 0, 0]);
+    assert.ok(orderOf(sh)[0].error.startsWith("lên đơn tay:"));
 });
 t("LÊN ĐƠN: nhận ra lượt đặt hàng dù bộ phân loại không nhất quán (ý định chính 'order' mà câu hỏi 'price'; chỉ bật needs_human; khách gõ SĐT)", async () => {
     const ask = { message: "Dạ bạn cho em xin tên người nhận và số điện thoại nhé ạ" };

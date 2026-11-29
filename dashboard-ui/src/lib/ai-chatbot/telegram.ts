@@ -37,7 +37,23 @@ export function formatEscalation(p: EscalationPayload): string {
 
 export type TelegramResult = { ok: boolean; error?: string; retryAfter?: number };
 
-export async function sendTelegram(fetchFn: FetchLike, token: string, chatId: string, text: string, timeoutMs = 15_000): Promise<TelegramResult> {
+/**
+ * Gửi tin. Lỗi MẠNG (chưa kết nối được tới Telegram — "fetch failed") → thử lại tối đa 2 lần (sau 1,5 rồi 4 giây): 29/11/2026 tin báo
+ * Sale của một lượt chuyển Sale thật mất vì một lần lỗi mạng thoáng qua. Hết giờ chờ (có thể Telegram đã nhận) thì KHÔNG thử lại.
+ */
+export async function sendTelegram(fetchFn: FetchLike, token: string, chatId: string, text: string, timeoutMs = 15_000,
+    retryDelaysMs: number[] = [1500, 4000]): Promise<TelegramResult> {
+    let r = await sendOnce(fetchFn, token, chatId, text, timeoutMs);
+    for (const ms of retryDelaysMs) {
+        if (r.ok || !r.network) break;
+        await new Promise((ok) => setTimeout(ok, ms));
+        r = await sendOnce(fetchFn, token, chatId, text, timeoutMs);
+    }
+    const { network: _network, ...out } = r;
+    return out;
+}
+
+async function sendOnce(fetchFn: FetchLike, token: string, chatId: string, text: string, timeoutMs: number): Promise<TelegramResult & { network?: boolean }> {
     if (!token || !chatId) return { ok: false, error: "Chưa cấu hình Bot Token / Chat ID" };
     try {
         const res = await fetchFn(`${API}/bot${token}/sendMessage`, {
@@ -56,7 +72,8 @@ export async function sendTelegram(fetchFn: FetchLike, token: string, chatId: st
     } catch (e) {
         // Không lộ token: thông báo lỗi của fetch có thể chứa URL.
         const msg = (e instanceof Error ? e.message : String(e)).replace(token, "***");
-        return { ok: false, error: /timeout|abort/i.test(msg) ? "Telegram không trả lời" : `Lỗi mạng Telegram: ${msg}` };
+        if (/timeout|abort/i.test(msg)) return { ok: false, error: "Telegram không trả lời" };
+        return { ok: false, error: `Lỗi mạng Telegram: ${msg}`, network: true };
     }
 }
 

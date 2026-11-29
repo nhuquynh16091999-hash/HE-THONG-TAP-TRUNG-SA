@@ -84,7 +84,27 @@ export type CountryRule = {
     /** Cách chia địa chỉ nước đó thành từng phần (cho AI đọc đơn) + tên từng phần khi hỏi khách ("prefecture", "emirate"…). */
     address_help?: string;
     labels?: Record<string, string>;
+    /** Múi giờ của KHÁCH ở nước đó (IANA, vd "Asia/Tokyo") — câu chốt đơn chúc theo buổi của khách ("chúc bạn buổi tối tốt lành"). */
+    timezone?: string;
 };
+
+/** Một khoảng thời gian ghi trong chữ: "7–10 days", "3-5 ngày", "2 週間", "5 天"… */
+const DURATION_RE = /\d+\s*(?:[–—\-~〜至到]\s*\d+\s*)?(?:business\s+|working\s+)?(?:days?|ngày|hari|araw|日間?|天|วัน|일|يوم|أيام|weeks?|tuần|minggu|週間?|周)/gi;
+/** Các con số nằm TRONG khoảng thời gian của một đoạn chữ ("…2 set ¥15,999… giao 3-5 ngày" → ["3", "5"]) — để soát thời gian giao hàng AI nhắc. */
+export function durationDigits(text: string): string[] {
+    return [...String(text || "").normalize("NFKC").matchAll(DURATION_RE)].flatMap((m) => m[0].match(/\d+/g) || []);
+}
+
+export type DayPart = "morning" | "afternoon" | "evening" | "night";
+/** Buổi trong ngày theo giờ địa phương của khách: sáng 5–11h, chiều 11–18h, tối 18–22h, đêm 22–5h. Không có / sai múi giờ → null. */
+export function dayPart(nowMs: number, timeZone: string | undefined): DayPart | null {
+    if (!timeZone) return null;
+    try {
+        const h = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone }).format(new Date(nowMs)));
+        if (!Number.isFinite(h)) return null;
+        return h >= 5 && h < 11 ? "morning" : h >= 11 && h < 18 ? "afternoon" : h >= 18 && h < 22 ? "evening" : "night";
+    } catch { return null; }
+}
 
 export type CatalogItem = {
     entryId: number; productId: string; variationId: string;
@@ -115,6 +135,9 @@ export type ConfirmRecord = { messageId: string | null; text: string; live: bool
 export type OrderDraft = {
     id: number | null; pageId: string; conversationId: string; market: string | null; status: OrderStatus;
     items: OrderItem[];
+    /** Khách muốn mua gì — lời AI tóm tắt theo chữ khách ("2 set dây chuyền tim"), không có giá. Dùng khi chưa khớp được sản phẩm POS
+     *  (page chưa cấu hình xong sản phẩm): bản đọc lại + tin báo Sale lên đơn tay dùng dòng này. */
+    wanted: string | null;
     name: string | null; phone: string | null; address: OrderAddress;
     /** Chỗ AI nghi địa chỉ chưa đúng — câu tiếp theo hỏi lại "có phải … không". */
     issues: string[];
@@ -135,13 +158,15 @@ export type OrderDraft = {
 };
 
 export function newDraft(pageId: string, conversationId: string, market: string | null): OrderDraft {
-    return { id: null, pageId, conversationId, market, status: "collecting", items: [], name: null, phone: null, address: {},
+    return { id: null, pageId, conversationId, market, status: "collecting", items: [], wanted: null, name: null, phone: null, address: {},
         issues: [], issueRounds: 0, language: null, geo: null, confirm: null, postalSource: null, asked: [], turns: 0, posOrderId: null, error: null, updatedAt: null };
 }
 
 /** Kết quả AI đọc lượt khách (order-flow.ts → parseExtraction). null = khách không nói tới mục đó (giữ giá trị cũ). */
 export type OrderExtraction = {
     items: { variation_id: string; quantity: number }[] | null;
+    /** Khách muốn mua gì (lời tóm tắt theo chữ khách, kèm số lượng, KHÔNG giá). null = không nói / không đổi. */
+    wanted: string | null;
     name: string | null;
     address: OrderAddress | null;
     address_issues: string[];
@@ -178,94 +203,8 @@ export function orderCatalog(entries: KbEntry[], now: number, priceMaxAgeMs: num
     return out;
 }
 
-// ─── SĐT ───────────────────────────────────────────────────────────
-
-/**
- * Chuỗi số → SĐT dạng trong nước (+81 90… → 090…; SG bỏ 65). Không khớp luật → null. Thiếu số 0 đầu ("9012345678") chỉ tự thêm
- * khi ra đúng dạng DI ĐỘNG (`mobile_regex`, không khai thì `phone_regex`) — kẻo dãy số bất kỳ thành "số bàn" hợp lệ.
- */
-export function normalizePhone(raw: string, rule: CountryRule): string | null {
-    let d = String(raw || "").replace(/\D/g, "");
-    if (!d) return null;
-    const valid = (x: string) => new RegExp(rule.phone_regex).test(x);
-    if (d.startsWith("00")) d = d.slice(2);
-    if (d.startsWith(rule.country_code) && d.length > rule.country_code.length + 6) {
-        const local = d.slice(rule.country_code.length);
-        const withZero = rule.trunk_zero && !local.startsWith("0") ? `0${local}` : local;
-        if (valid(withZero)) return withZero;
-    }
-    if (valid(d)) return d;
-    if (rule.trunk_zero && !d.startsWith("0") && new RegExp(rule.mobile_regex || rule.phone_regex).test(`0${d}`)) return `0${d}`;
-    return null;
-}
-
-/**
- * Cụm số trong MỘT DÒNG chữ: từng "từ" số (090-1234-5678) và các từ số liền nhau ghép lại (+81 90 1234 5678, 0912 345 678) — không
- * ghép qua xuống dòng, không ghép qua mã bưu chính (từ khớp `postal_regex` có ≥ 5 chữ số: 〒637-1556, 238801 — cụm 3 số "345" của
- * SĐT Đài không tính là mã bưu chính). Trả cả vị trí để che đúng chỗ.
- */
-export function phoneCandidates(text: string, rule: CountryRule, includePostal = false): { text: string; start: number; end: number }[] {
-    const postal = rule.postal_regex ? new RegExp(rule.postal_regex) : null;
-    const out: { text: string; start: number; end: number }[] = [];
-    let offset = 0;
-    for (const line of String(text || "").split("\n")) {
-        for (const run of line.matchAll(/[+\d][\d \t.()+-]*\d/g)) {
-            const tokens = [...run[0].matchAll(/\S+/g)].map((m) => ({ t: m[0], at: offset + (run.index || 0) + (m.index || 0) }));
-            const isPostal = tokens.map(({ t }) => { const s = t.replace(/[().]/g, ""); return !!postal && postal.test(s) && s.replace(/\D/g, "").length >= 5; });
-            for (let i = 0; i < tokens.length; i++) {
-                for (let j = i; j < Math.min(tokens.length, i + 5); j++) {
-                    if (!includePostal && j > i && isPostal.slice(i, j + 1).some(Boolean)) break;
-                    if (!includePostal && j === i && isPostal[i]) continue;
-                    const start = tokens[i].at, end = tokens[j].at + tokens[j].t.length;
-                    out.push({ text: tokens.slice(i, j + 1).map((x) => x.t).join(" "), start, end });
-                }
-            }
-        }
-        offset += line.length + 1;
-    }
-    return out;
-}
-
-/** SĐT hợp lệ CUỐI CÙNG khách gõ trong các tin (tin mới trước). Chữ thô — không qua AI. */
-export function phoneFromTexts(texts: string[], rule: CountryRule): string | null {
-    for (const t of texts) {
-        for (const c of phoneCandidates(t, rule).reverse()) {
-            const p = normalizePhone(c.text, rule);
-            if (p) return p;
-        }
-    }
-    return null;
-}
-
-/** Không có SĐT hợp lệ nhưng có cụm số trông như SĐT (8–15 số, không phải mã bưu chính) → để AI hỏi lại. */
-export function looksLikeBadPhone(texts: string[], rule: CountryRule): boolean {
-    if (phoneFromTexts(texts, rule)) return false;
-    return texts.some((t) => phoneCandidates(t, rule).some((c) => { const n = c.text.replace(/\D/g, "").length; return n >= 8 && n <= 15; }));
-}
-
-/**
- * Che mọi cụm là SĐT hợp lệ của nước đó bằng "[sđt]" (cụm dài trước), giữ nguyên số nhà / mã bưu chính. Kèm che email.
- * `loose`: che thêm dãy TRÔNG NHƯ SĐT mà không hợp lệ ở nước này (gõ thiếu số, SĐT nước khác "+84 912 345 678") — một từ liền có
- * ≥ 9 chữ số, hoặc cụm bắt đầu bằng "+" có 9–15 chữ số. Số nhà kiểu "2-15-10 1203" (nhiều từ ngắn) không bị che.
- */
-export function maskPhones(text: string, rule: CountryRule, loose = false): string {
-    const src = String(text || "");
-    const all = phoneCandidates(src, rule);
-    const digits = (t: string) => t.replace(/\D/g, "").length;
-    const byLen = (a: { start: number; end: number }, b: { start: number; end: number }) => (b.end - b.start) - (a.end - a.start);
-    const hits = all.filter((c) => normalizePhone(c.text, rule)).sort(byLen);
-    if (loose) {
-        hits.push(...all.filter((c) => (!/\s/.test(c.text) && digits(c.text) >= 9) || (c.text.startsWith("+") && digits(c.text) >= 9 && digits(c.text) <= 15)).sort(byLen));
-        // SĐT di động bị ngắt giữa chừng ("090-1234" rồi "5678"): nửa đầu trông như mã bưu chính nên bước lấy SĐT bỏ qua — che thì cứ che.
-        const mobile = new RegExp(rule.mobile_regex || rule.phone_regex);
-        hits.push(...phoneCandidates(src, rule, true).filter((c) => { const n = /\s/.test(c.text) ? normalizePhone(c.text, rule) : null; return !!n && mobile.test(n); }).sort(byLen));
-    }
-    const taken: { start: number; end: number }[] = [];
-    for (const h of hits) if (!taken.some((t) => h.start < t.end && t.start < h.end)) taken.push(h);
-    let out = src;
-    for (const t of taken.sort((a, b) => b.start - a.start)) out = `${out.slice(0, t.start)}[sđt]${out.slice(t.end)}`;
-    return out.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[email]");
-}
+// ─── SĐT (order-phone.ts — tách 29/11/2026, file > 500 dòng) ─────────
+export { normalizePhone, phoneCandidates, phoneFromTexts, looksLikeBadPhone, maskPhones } from "./order-phone";
 
 // ─── Gộp ───────────────────────────────────────────────────────────
 
@@ -275,6 +214,22 @@ const clean = (s: unknown, max = 200) => {
 };
 
 /** Thông tin khách vừa đưa → đơn nháp (khoá AI trả null = giữ cũ; sản phẩm lạ / số lượng sai bị bỏ). */
+const MONEY_IN_TEXT = /[¥$€£₫₱₩฿]|\b(jpy|yen|twd|ntd?|sgd|aed|vnd|usd|php|dhs?|dirhams?|pesos?)\b|円|元|đồng|درهم|\d{3,}|\d[.,]\d{3}/i;
+/** Lời tóm tắt khách muốn mua gì: gọn, không có giá / số tiền (số ≥ 100). */
+export function cleanWanted(v: unknown): string | null {
+    const t = clean(v, 160);
+    return t && t.length >= 2 && !MONEY_IN_TEXT.test(t) ? t : null;
+}
+const numbersOf = (s: string) => (s.match(/\d+/g) || []).join(",");
+const wordsOf = (s: string) => new Set(s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/[^\p{L}\p{N}]+/u).filter((x) => x.length > 1));
+/** Hai lời tóm tắt cùng một ý: cùng các con số (số lượng) và ≥ 50% từ trùng nhau. */
+export function sameWanted(a: string, b: string): boolean {
+    if (numbersOf(a) !== numbersOf(b)) return false;
+    const x = wordsOf(a), y = wordsOf(b);
+    const both = [...x].filter((w) => y.has(w)).length;
+    return both / Math.max(1, Math.min(x.size, y.size)) >= 0.5;
+}
+
 export function mergeOrder(draft: OrderDraft, ex: OrderExtraction, catalog: CatalogItem[], phone: string | null): OrderDraft {
     const out: OrderDraft = { ...draft, address: { ...draft.address }, items: [...draft.items] };
     if (ex.items) {
@@ -286,6 +241,10 @@ export function mergeOrder(draft: OrderDraft, ex: OrderExtraction, catalog: Cata
         }
         if (merged.size) out.items = [...merged].map(([variationId, quantity]) => ({ variationId, quantity }));
     }
+    // Khách muốn gì (chữ AI tóm tắt): bỏ nếu có giá / số tiền (AI không được nói giá); cùng số lượng + gần cùng chữ với bản cũ → giữ bản
+    // cũ (AI hay viết lại câu tóm tắt mỗi lượt — đừng để "khách 'ok'" thành "đơn đã đổi" rồi đọc lại mãi).
+    const w = cleanWanted(ex.wanted);
+    if (w && !(draft.wanted && sameWanted(draft.wanted, w))) out.wanted = w;
     if (ex.name && clean(ex.name, 80).length >= 2) out.name = clean(ex.name, 80);
     if (phone) out.phone = phone;
     if (ex.address) {
@@ -365,8 +324,8 @@ export function checkOrder(d: OrderDraft, catalog: CatalogItem[], rule: CountryR
 /** Món xếp theo mã biến thể — AI trả cùng danh sách món khác thứ tự không tính là "đơn đã đổi". */
 export const sortedItems = (items: OrderItem[]) => [...items].sort((a, b) => a.variationId.localeCompare(b.variationId));
 
-export function orderHash(d: OrderDraft, chk: OrderCheck): string {
-    const s = JSON.stringify([sortedItems(d.items), chk.pricing?.lines.map((l) => [l.label, l.quantity, l.unitPrice]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))), chk.pricing?.discount, chk.pricing?.shipping,
+export function orderHash(d: OrderDraft, chk: OrderCheck, extra = ""): string {
+    const s = JSON.stringify([extra, sortedItems(d.items), chk.pricing?.lines.map((l) => [l.label, l.quantity, l.unitPrice]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))), chk.pricing?.discount, chk.pricing?.shipping,
         chk.pricing?.total, chk.pricing?.currency, d.name, d.phone, ADDRESS_PARTS.map((k) => d.address[k] || "")]);
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
@@ -384,7 +343,7 @@ export function fullAddress(a: OrderAddress, market: string | null): string {
 export const money = (n: number) => (Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 /** Nhãn của khối đơn đọc lại — AI dịch sang ngôn ngữ khách (chỉ chữ, không số); thiếu thì dùng bản tiếng Anh này. */
-export const SUMMARY_LABELS = { total: "Total to pay on delivery (COD)", discount: "Combo discount", shipping: "Shipping", free: "free", name: "Recipient", phone: "Phone", address: "Address" };
+export const SUMMARY_LABELS = { items: "Order", total: "Total to pay on delivery (COD)", discount: "Combo discount", shipping: "Shipping", free: "free", name: "Recipient", phone: "Phone", address: "Address" };
 export type SummaryLabels = typeof SUMMARY_LABELS;
 
 /**
@@ -405,6 +364,24 @@ export function orderSummary(d: OrderDraft, chk: OrderCheck, labels: SummaryLabe
     ].join("\n");
 }
 
+/**
+ * Khối đọc lại khi CHƯA lên đơn POS được (page chưa cấu hình xong sản phẩm / giá — Sale lên đơn tay): món khách muốn (tên gọi với
+ * khách × số lượng nếu khớp được sản phẩm, không thì lời tóm tắt `wanted`), tên, SĐT, địa chỉ. KHÔNG có giá / tổng tiền.
+ */
+export function manualSummary(d: OrderDraft, catalog: CatalogItem[], labels: SummaryLabels = SUMMARY_LABELS): string {
+    return [
+        ...manualItems(d, catalog).map((x) => `• ${x}`),
+        `${labels.name}: ${d.name}`,
+        `${labels.phone}: ${d.phone}`,
+        `${labels.address}: ${fullAddress(d.address, d.market)}`,
+    ].join("\n");
+}
+/** Món khách muốn, dạng chữ: sản phẩm khớp được → "tên gọi × số lượng"; không → lời tóm tắt của khách. */
+export function manualItems(d: OrderDraft, catalog: CatalogItem[]): string[] {
+    const named = d.items.map((it) => { const c = catalog.find((x) => x.variationId === it.variationId); return c ? `${itemLabel(c)} × ${it.quantity}` : ""; }).filter(Boolean);
+    return named.length ? named : d.wanted ? [d.wanted] : [];
+}
+
 /** Chỗ giữ SĐT trong câu AI viết — code điền SĐT thật trước khi gửi (SĐT không đi qua AI). */
 export const PHONE_SLOT = "{PHONE}";
 
@@ -417,7 +394,7 @@ export function orderFacts(d: OrderDraft, chk: OrderCheck, catalog: CatalogItem[
     }
     const p = chk.pricing;
     return [
-        "ORDER ITEMS:", lines.join("\n") || "(none yet)",
+        "ORDER ITEMS:", lines.join("\n") || (d.wanted ? `- ${d.wanted}` : "(none yet)"),
         p ? `SUBTOTAL: ${p.subtotal} ${p.currency}${p.discount ? `\nCOMBO PRICE: ${round2(p.subtotal - p.discount)} ${p.currency} (discount ${p.discount})` : ""}\nSHIPPING: ${p.shipping ? `${p.shipping} ${p.currency}` : "free"}\nTOTAL TO PAY ON DELIVERY (COD): ${p.total} ${p.currency}` : "TOTAL: (not available yet)",
         `NAME: ${d.name || "(missing)"}`,
         `PHONE: ${d.phone ? PHONE_SLOT : "(missing)"}`,

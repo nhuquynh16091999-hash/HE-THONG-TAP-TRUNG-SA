@@ -20,8 +20,11 @@ let running: Promise<KbSyncShopResult[]> | null = null;
 
 /** Có shop POS đang bán, có key, mà kiến thức CHƯA có sản phẩm nào của shop đó (shop vừa thêm) → worker đồng bộ ngay. */
 export async function hasUnsyncedShop(): Promise<boolean> {
+    // Shop chưa có mục nào, HOẶC có mục POS đồng bộ bằng bản cũ (biến thể chưa có mã — AI lên đơn cần mã biến thể; 29/11/2026: deploy
+    // xong, page bật lên đơn chuyển Sale "chưa có sản phẩm POS" suốt tới lượt đồng bộ 6 giờ sau) → coi như chưa đồng bộ.
     const rows = await query<{ shop: string }>(`SELECT DISTINCT split_part(source_ref, ':', 2) AS shop FROM ai_kb_entries
-        WHERE source = 'pos_sync' AND source_ref IS NOT NULL`);
+        WHERE source = 'pos_sync' AND source_ref IS NOT NULL AND deleted_at IS NULL AND enabled
+          AND NOT (jsonb_typeof(metadata->'variants') = 'array' AND jsonb_array_length(metadata->'variants') > 0 AND NOT (metadata->'variants'->0 ? 'id'))`);
     const synced = new Set(rows.map((r) => r.shop));
     const markets = RULES.markets as Record<string, { status?: string }>;
     return SHOP_POS.some((s) => !DISABLED_MARKETS.has(s.name) && (markets[s.name]?.status || "active") === "active"

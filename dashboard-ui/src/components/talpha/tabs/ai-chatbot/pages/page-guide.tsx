@@ -93,8 +93,8 @@ export function PageGuide({ page, onGo }: { page: PageItem; onGo: (tab: PageTab)
         {
             title: "AI tự lên đơn",
             status: ordersReady ? "done" : ordersOn ? "todo" : "optional",
-            summary: !ordersOn ? <>Đang tắt — khách chốt đơn thì chuyển Sale kèm câu “đợi em lên đơn”</>
-                : ordersReady ? <>Đang bật · {orders.products.length} sản phẩm đã đặt tên gọi</> : <>Đang bật nhưng chưa chọn sản phẩm / chưa đặt tên gọi — AI chưa lên đơn được</>,
+            summary: !ordersOn ? <>Đang tắt — khách chốt đơn thì AI gửi câu chờ và chuyển Sale hỏi thông tin, lên đơn</>
+                : ordersReady ? <>Đang bật · {orders.products.length} sản phẩm đã đặt tên gọi — AI tự tạo đơn POS</> : <>Đang bật nhưng chưa chọn sản phẩm / chưa đặt tên gọi — AI vẫn hỏi thông tin khách, xong gửi Sale lên đơn tay (chưa tự tạo đơn POS)</>,
             how: [
                 <>Tab Cài đặt → <b>AI tự lên đơn</b>: tick bật, chọn sản phẩm page bán, đặt <b>tên gọi với khách</b> (trên POS thường chỉ là mã “093”).</>,
                 <>Page chào giá combo (vd 2 set = 15.999) thì bấm <b>Giá combo</b> khai đúng số đó — không khai thì AI tính giá POS × số lượng.</>,

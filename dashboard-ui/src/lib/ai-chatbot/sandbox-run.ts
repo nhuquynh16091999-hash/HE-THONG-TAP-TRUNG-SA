@@ -26,7 +26,7 @@ function cleanDraft(raw: unknown, pageId: string, market: string | null): OrderD
         status: d.status === "confirming" ? "confirming" : "collecting",
         items: (Array.isArray(d.items) ? d.items : []).filter((it: any) => it && typeof it.variationId === "string" && Number.isInteger(it.quantity) && it.quantity >= 1 && it.quantity <= 99)
             .slice(0, 10).map((it: any) => ({ variationId: it.variationId.slice(0, 80), quantity: it.quantity })),
-        name: str(d.name, 80), phone: str(d.phone, 20), address,
+        wanted: str(d.wanted, 200), name: str(d.name, 80), phone: str(d.phone, 20), address,
         issues: (Array.isArray(d.issues) ? d.issues : []).map((x: unknown) => String(x).slice(0, 200)).slice(0, 5),
         issueRounds: Math.max(0, Math.min(10, Number(d.issueRounds) || 0)),
         language: str(d.language, 8),
@@ -55,6 +55,8 @@ export type SandboxResult = {
     order_draft: OrderDraft | null;
     /** Đơn đã "tạo" ở lượt này (chạy thử KHÔNG tạo đơn POS thật). */
     order_simulated: boolean;
+    /** Khách xác nhận xong nhưng page chưa cấu hình đủ sản phẩm / giá → khi gửi thật AI KHÔNG tạo đơn POS mà gửi Sale lên đơn tay. Lý do. */
+    order_manual: string | null;
     /** Chỉ khi người dùng tích gửi Telegram VÀ lượt này có báo Sale. null = không tích / không có gì để báo. */
     telegram: { sent: boolean; error: string | null } | null;
     tokens: number; cost_usd: number; trace: { step: string; ok: boolean; detail?: string }[]; learning: string[]; kb_size: number;
@@ -130,6 +132,7 @@ export async function runSandbox(o: { pageId: string; market: string | null; pag
         // Câu khách sẽ thấy (đơn hàng: nhật ký che SĐT, ở đây hiện câu thật).
         answer: (out.kind === "done" ? out.answer : null) ?? run?.answer ?? null,
         order_draft: active, order_simulated: orders.some((d) => d.status === "simulated"),
+        order_manual: orders.find((d) => d.status === "simulated" && (d.error || "").startsWith("lên đơn tay:"))?.error?.replace(/^lên đơn tay:\s*/, "") ?? null,
         confidence: run?.confidence ?? null, classification: run?.classification ?? null, retrieved: run?.retrieved ?? [],
         images: imageIds.map((id) => store.images.find((im) => im.id === id)).filter((im) => !!im)
             .map((im) => ({ id: im!.id, kind: im!.kind, title: im!.title })),
