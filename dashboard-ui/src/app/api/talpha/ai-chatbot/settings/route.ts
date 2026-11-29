@@ -27,7 +27,7 @@ export const dynamic = "force-dynamic";
 // Khoá AI + Bot Token Telegram (28/11/2026): nhập ở Quản trị → Khoá kết nối → AI Chatbot (lib/talpha/credentials.ts) — trang này
 // không nhận khoá và chỉ trả CÓ / CHƯA, không trả khoá đã che. Token page / chìa webhook vẫn lưu ở đây (api_credentials, MÃ HOÁ).
 const SECRET_ACTIONS = new Set(["save_page_token", "delete_page_token", "read_page_tokens", "rotate_webhook_secret",
-    "reveal_webhook_url", "set_page", "save_rule"]);
+    "reveal_webhook_url", "reveal_page_token", "set_page", "save_rule"]);
 
 const KEYS_PAGE = "Quản trị → Khoá kết nối → AI Chatbot";
 
@@ -71,7 +71,10 @@ export async function GET(req: NextRequest) {
             checklist,
             pages: pages.map((p) => ({
                 page_id: p.pageId, name: p.name, market: p.market, mode: p.mode, enabled: p.enabled, status: p.status,
-                status_label: PAGE_STATUS_LABELS[p.status], has_page_token: p.hasPageToken, last_poll_at: p.lastPollAt ? new Date(p.lastPollAt).toISOString() : null,
+                status_label: PAGE_STATUS_LABELS[p.status], has_page_token: p.hasPageToken,
+                // Bản che (••••b699) — token thật chỉ ra qua nút con mắt (action reveal_page_token, ghi log).
+                page_token_masked: p.hasPageToken ? maskCredential(getCredential(pageTokenVar(p.pageId))) : null,
+                last_poll_at: p.lastPollAt ? new Date(p.lastPollAt).toISOString() : null,
                 health_detail: p.health === "error" ? p.healthDetail : null,
             })),
             pos_rules: rules,
@@ -189,6 +192,14 @@ export async function POST(req: NextRequest) {
             if (err) return bad(err);
             await saveCredential(pageTokenVar(pageId), token, `token page ${pageId}`, scope.actor);
             return ok({ ok: true });
+        }
+        if (action === "reveal_page_token") {
+            // Xem token page đang dùng (29/11/2026) — cùng luật nút con mắt ở Khoá kết nối: chỉ giám đốc ĐĂNG NHẬP (SECRET_ACTIONS
+            // chặn chìa nội bộ + chế độ công khai), đúng MỘT page mỗi lần, mỗi lần xem ghi log (ai, page nào).
+            if (!pageOk) return bad("page_id không hợp lệ");
+            const token = getCredential(pageTokenVar(pageId));
+            console.log(`[ai-chatbot] ${scope.actor} xem token page ${pageId}`);
+            return ok({ ok: true, page_id: pageId, token: token || "" });
         }
         if (action === "delete_page_token") {
             if (!pageOk) return bad("page_id không hợp lệ");

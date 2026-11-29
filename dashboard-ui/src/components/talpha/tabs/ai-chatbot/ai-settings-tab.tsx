@@ -6,7 +6,7 @@
 // Khoá AI + Bot Token Telegram (28/11/2026): nhập ở Quản trị → Khoá kết nối → AI Chatbot — trang này chỉ hiện CÓ / CHƯA.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CheckCircle2, Circle, KeyRound, Play, Plus, Power, RefreshCw, Save, ShieldAlert } from "lucide-react";
+import { Check, CheckCircle2, Circle, Copy, Eye, EyeOff, KeyRound, Loader2, Play, Plus, Power, RefreshCw, Save, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ActionButton, Card, ErrorBox, Loading, Notice, Pill, api, btnCls, fmtTime, inputCls, useApi, useFlash } from "./shared";
 
@@ -14,7 +14,7 @@ type Settings = Record<string, any>;
 type Data = {
     settings: Settings; override: { settings: Settings; updated_at: string | null; updated_by: string | null }; base: Settings;
     pages: { page_id: string; name: string; market: string | null; mode: "auto" | "on" | "off"; enabled: boolean; status: string; status_label: string;
-        has_page_token: boolean; last_poll_at: string | null; health_detail: string | null }[];
+        has_page_token: boolean; page_token_masked: string | null; last_poll_at: string | null; health_detail: string | null }[];
     checklist: { key: string; ok: boolean; label: string }[];
     pos_rules: { id: number; page_id: string | null; page_name: string | null; kind: string; pattern: string; note: string | null; enabled: boolean }[];
     providers: { id: string; label: string }[];
@@ -250,6 +250,48 @@ function KeyStatusLine({ keys }: { keys: Record<string, boolean> }) {
     );
 }
 
+/** Token page: bản che + con mắt (lấy token thật khi bấm — POST reveal_page_token, máy chủ ghi log) + chép. Token chỉ nằm
+ *  trong bộ nhớ trang, bấm lại / tải lại trang là che. */
+function PageTokenReveal({ pageId, masked }: { pageId: string; masked: string }) {
+    const [token, setToken] = useState<string | null>(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
+    const [copied, setCopied] = useState(false);
+    const toggle = async () => {
+        if (token !== null) { setToken(null); setCopied(false); return; }
+        setLoading(true); setError("");
+        try {
+            const r = await api<{ token: string }>("/api/talpha/ai-chatbot/settings", { json: { action: "reveal_page_token", page_id: pageId } });
+            setToken(r.token || "");
+            if (!r.token) setError("Chưa có token");
+        } catch (e) { setError(e instanceof Error ? e.message : "Không xem được token"); }
+        finally { setLoading(false); }
+    };
+    const copy = async () => {
+        if (!token) return;
+        try { await navigator.clipboard.writeText(token); setCopied(true); setTimeout(() => setCopied(false), 1500); }
+        catch { setError("Trình duyệt không cho chép — bôi đen để chép"); }
+    };
+    const iconBtn = "shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-50";
+    return (
+        <span className="block w-full">
+            <span className="inline-flex max-w-full items-center gap-1">
+                <span className={cn("font-mono text-[11px]", token ? "max-w-[240px] break-all text-foreground" : "text-muted-foreground")}>{token || masked}</span>
+                <button type="button" onClick={toggle} disabled={loading} className={iconBtn}
+                    aria-label={token !== null ? "Che token" : "Xem token"} title={token !== null ? "Che token" : "Xem token (máy chủ ghi lại ai xem)"}>
+                    {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : token !== null ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+                {!!token && (
+                    <button type="button" onClick={copy} className={iconBtn} aria-label="Chép token" title="Chép token">
+                        {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                    </button>
+                )}
+            </span>
+            {error && <span className="block text-[11px] text-rose-500">{error}</span>}
+        </span>
+    );
+}
+
 const STATUS_TONE: Record<string, "green" | "blue" | "amber" | "red" | "slate"> = {
     running: "green", running_read_only: "blue", off: "slate", auto_off: "slate", no_market: "amber", no_plan: "red",
     no_permission: "red", no_token: "amber", other_bot: "amber", error: "red",
@@ -290,8 +332,9 @@ function PagesCard({ data, post }: { data: Data; post: (b: Record<string, unknow
                                         <div className="flex gap-1"><input type="password" className={cn(inputCls, "w-36")} value={token} onChange={(e) => setToken(e.target.value)} placeholder="page_access_token" />
                                             <ActionButton primary onClick={async () => { await post({ action: "save_page_token", page_id: p.page_id, token: token.trim() }, () => "Đã lưu token page"); setTokenFor(null); setToken(""); }}>Lưu</ActionButton></div>
                                     ) : (
-                                        <div className="flex items-center gap-1">{p.has_page_token ? <Pill tone="green">tự đọc / có</Pill> : <Pill tone="slate">chưa</Pill>}
-                                            <button type="button" className="text-[11px] text-muted-foreground underline" onClick={() => { setTokenFor(p.page_id); setToken(""); }}>dán tay</button></div>
+                                        <div className="flex flex-wrap items-center gap-1">{p.has_page_token ? <Pill tone="green">tự đọc / có</Pill> : <Pill tone="slate">chưa</Pill>}
+                                            <button type="button" className="text-[11px] text-muted-foreground underline" onClick={() => { setTokenFor(p.page_id); setToken(""); }}>dán tay</button>
+                                            {p.has_page_token && <PageTokenReveal pageId={p.page_id} masked={p.page_token_masked || "••••"} />}</div>
                                     )}
                                 </td>
                                 <td>

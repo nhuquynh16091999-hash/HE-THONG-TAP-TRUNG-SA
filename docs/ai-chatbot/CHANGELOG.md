@@ -1,5 +1,12 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 29/11/2026 — xem token page ở Cài đặt AI
+
+* Bảng Page → cột Token page: bản che (`••••xxxx`, GET trả `page_token_masked`) + nút con mắt xem token thật + nút chép.
+  Token thật chỉ ra khi bấm (`POST settings {action: "reveal_page_token", page_id}`), đúng một page mỗi lần, máy chủ ghi log
+  `[ai-chatbot] <người> xem token page <id>`. Cùng luật nút con mắt ở Khoá kết nối: chỉ giám đốc ĐĂNG NHẬP — chìa nội bộ /
+  chế độ công khai bị chặn (403, `SECRET_ACTIONS`). Token chỉ nằm trong bộ nhớ trang, tải lại là che.
+
 ## 28/11/2026 — trả lời nhanh Pancake: mỗi page một nút + trạng thái
 
 * Sỹ Anh báo nút tải "đang lỗi". Đo: khung tải mở ở CUỐI trang (dưới bảng + khung chạy thử) → bấm nút như không có gì; đoán page
