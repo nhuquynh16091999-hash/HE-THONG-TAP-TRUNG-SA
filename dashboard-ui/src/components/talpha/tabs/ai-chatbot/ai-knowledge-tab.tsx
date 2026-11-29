@@ -3,7 +3,7 @@
 // 🧠 AI Chatbot → Cài đặt theo page (29/11/2026 — thay tab "Kiến thức"). Chỉ page ĐÃ CHỌN mới hiện + mới được AI xét (hộp thư
 // Pancake có nhiều page rác): cột trái = danh sách page (tìm, bật / tắt nhanh, thêm page), cột phải = mọi thứ của MỘT page —
 // Tổng quan · Cài đặt riêng · Kiến thức (sản phẩm, dịch vụ, chính sách, hướng dẫn sử dụng, FAQ, trả lời nhanh Pancake) · Ảnh ·
-// Chạy thử (+ bộ câu hỏi mẫu). "Xoá" page = bỏ chọn (kiến thức, nhật ký giữ nguyên). Nguồn: /api/talpha/ai-chatbot/pages,
+// Chạy thử (+ bộ câu hỏi mẫu) · Hướng dẫn (các bước cấu hình page mới, tự soát bước nào xong). "Xoá" page = bỏ chọn (kiến thức, nhật ký giữ nguyên). Nguồn: /api/talpha/ai-chatbot/pages,
 // /knowledge, /images, /tests, /sandbox. Phần con: ./pages/*.
 import { useMemo, useState } from "react";
 import { Copy, Trash2 } from "lucide-react";
@@ -15,6 +15,7 @@ import { PageSettingsForm } from "./pages/page-settings-form";
 import { PageKnowledge } from "./pages/page-knowledge";
 import { PageImages } from "./pages/page-images";
 import { PageTest } from "./pages/page-test";
+import { PageGuide } from "./pages/page-guide";
 import { CopyDialog } from "./pages/copy-dialog";
 import { PAGE_TABS, type PagesData, type PageItem, type PageTab } from "./pages/types";
 
@@ -96,6 +97,7 @@ export default function AiKnowledgeTab() {
                         {tab === "knowledge" && <PageKnowledge key={page.page_id} page={page} canManage={canManage} flash={flash} onChanged={reload} />}
                         {tab === "images" && <PageImages key={page.page_id} page={page} flash={flash} />}
                         {tab === "test" && <PageTest key={page.page_id} page={page} flash={flash} />}
+                        {tab === "guide" && <PageGuide key={page.page_id} page={page} onGo={setTab} />}
                     </div>
                 ) : (
                     <div className="space-y-3">

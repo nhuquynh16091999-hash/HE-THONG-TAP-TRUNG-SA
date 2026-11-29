@@ -11,7 +11,7 @@ import type { PageItem } from "./types";
 type Res = {
     outcome: string; decision: string | null; reason: string | null; answer: string | null; confidence: number | null;
     retrieved: { id: number; title: string; score: number }[]; images: { id: number; kind: string; title: string }[]; handoff_preview?: string | null;
-    order_draft?: OrderDraftView | null; order_simulated?: boolean;
+    order_draft?: OrderDraftView | null; order_simulated?: boolean; telegram?: { sent: boolean; error: string | null } | null;
     tokens: number; cost_usd: number; trace: { step: string; ok: boolean; detail?: string }[]; learning: string[]; kb_size: number;
 };
 
@@ -49,6 +49,9 @@ function ResultView({ res }: { res: Res }) {
                         ? <><div className="text-xs text-muted-foreground">Khi gửi thật, khách nhận câu chờ:</div><p className="whitespace-pre-wrap">{res.handoff_preview}</p></>
                         : <div className="text-xs text-muted-foreground">Khách không nhận tin gì (lý do này không gửi câu chờ, hoặc page tắt câu chờ).</div>}
                     <div className="mt-1 text-xs text-muted-foreground">Cùng lúc: Sale nhận Telegram + tag cần hỗ trợ; AI im ở hội thoại này để Sale vào trả lời.</div>
+                    {res.telegram && (res.telegram.sent
+                        ? <div className="mt-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">📨 Đã gửi tin báo vào nhóm Telegram (nhãn CHẠY THỬ).</div>
+                        : <div className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">📨 Chưa gửi được Telegram: {res.telegram.error || "lỗi"}</div>)}
                     {res.answer && <details className="mt-1"><summary className="cursor-pointer text-xs text-muted-foreground">Bản nháp AI đã soạn (không gửi)</summary><p className="whitespace-pre-wrap text-xs">{res.answer}</p></details>}
                 </div>
             )}
@@ -80,12 +83,14 @@ function Chat({ page }: { page: PageItem }) {
     const [busy, setBusy] = useState(false);
     // Đơn AI đang làm — chạy thử không lưu kho nên trình duyệt giữ và gửi lại ở lượt sau.
     const [orderDraft, setOrderDraft] = useState<OrderDraftView | null>(null);
+    // Mặc định tắt, không nhớ qua lần mở trang — kẻo quên tắt rồi nhóm Sale nhận tin chạy thử.
+    const [telegram, setTelegram] = useState(false);
     const run = async () => {
         const messages = [...lines, ...(text.trim() ? [{ from: "customer" as const, text: text.trim() }] : [])];
         if (!messages.length || messages[messages.length - 1].from !== "customer") return;
         setErr(""); setRes(null); setBusy(true);
         try {
-            const r = await api<Res>("/api/talpha/ai-chatbot/sandbox", { json: { page_id: page.page_id, messages, first_turn: lines.length === 0, order_draft: orderDraft } });
+            const r = await api<Res>("/api/talpha/ai-chatbot/sandbox", { json: { page_id: page.page_id, messages, first_turn: lines.length === 0, order_draft: orderDraft, telegram } });
             setRes(r);
             setOrderDraft(r.order_draft || null);
             // Câu khách thấy: câu trả lời (đã trả lời / thử) hoặc câu chờ (chuyển Sale).
@@ -110,6 +115,10 @@ function Chat({ page }: { page: PageItem }) {
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void run(); } }} />
                 <ActionButton primary onClick={run} disabled={busy}><Send className="h-4 w-4" /> {busy ? "Đang chạy…" : "Gửi"}</ActionButton>
             </div>
+            <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                <input type="checkbox" checked={telegram} onChange={(e) => setTelegram(e.target.checked)} />
+                Gửi Telegram thật khi chuyển Sale — tin vào nhóm ở Cài đặt AI, gắn nhãn CHẠY THỬ (khách vẫn không nhận gì)
+            </label>
             {err && <div className="mt-2"><ErrorBox>{err}</ErrorBox></div>}
             {res && <div className="mt-3"><ResultView res={res} /></div>}
         </Card>

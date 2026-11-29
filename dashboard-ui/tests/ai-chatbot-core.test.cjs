@@ -835,6 +835,14 @@ t("tin Telegram escape HTML, có link, nhãn lý do tiếng Việt", () => {
     assert.ok(s.includes("Shop &lt;A&gt;") && s.includes("&lt;script&gt;") && s.includes("a=1&amp;b=2"));
     assert.ok(s.includes("Không có dữ liệu để trả lời"));
     assert.strictEqual(RS.reasonLabel("already_handled:pos_auto"), "Đã có người / luật tự động trả lời (pos_auto)");
+    assert.ok(!s.includes("CHẠY THỬ") && !s.includes("chế độ thử"), "gửi thật không gắn nhãn thử");
+});
+
+t("tin Telegram từ tab Chạy thử gắn nhãn CHẠY THỬ (29/11/2026), shadow vẫn nhãn chế độ thử", () => {
+    const p = { pageId: "P1", pageName: "Shop", market: "JP", conversationId: "sandbox", customerName: "Khách thử", question: "giảm giá không",
+        context: [], reason: "low_confidence", reasonLabel: "x", dashboardUrl: null, pancakeUrl: null };
+    assert.ok(TG.formatEscalation({ ...p, mode: "sandbox" }).includes("CHẠY THỬ trên dashboard"));
+    assert.ok(TG.formatEscalation({ ...p, mode: "shadow" }).includes("(chế độ thử)"));
 });
 
 t("ngôn ngữ quen của page + chốt ngôn ngữ câu ngắn (28/11/2026: 'cod ba?' bị AI đoán là tiếng Việt)", () => {

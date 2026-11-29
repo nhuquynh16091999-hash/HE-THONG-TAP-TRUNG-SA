@@ -12,9 +12,15 @@ const API = "https://api.telegram.org";
  *  (không ở runtime.ts) để lib/talpha/credentials.ts import được mà không vòng lặp module. */
 export const TELEGRAM_TOKEN_VAR = "AI_TELEGRAM_BOT_TOKEN";
 
+/** Nhãn sau tiêu đề: "sandbox" = tin từ tab Chạy thử (khách giả, người dùng tích "Gửi Telegram") — Sale khỏi vào tìm hội thoại. */
+const MODE_LABELS: Record<string, string> = {
+    shadow: " <i>(chế độ thử)</i>",
+    sandbox: " <i>(CHẠY THỬ trên dashboard — khách giả, không cần trả lời)</i>",
+};
+
 export function formatEscalation(p: EscalationPayload): string {
     const lines = [
-        `🆘 <b>AI cần Sale hỗ trợ</b>${p.mode === "shadow" ? " <i>(chế độ thử)</i>" : ""}`,
+        `🆘 <b>AI cần Sale hỗ trợ</b>${MODE_LABELS[p.mode] || ""}`,
         `📄 Page: <b>${escapeHtml(p.pageName || p.pageId)}</b>${p.market ? ` · ${escapeHtml(p.market)}` : ""}`,
         `👤 Khách: ${escapeHtml(p.customerName || "(không tên)")} · hội thoại <code>${escapeHtml(p.conversationId)}</code>`,
         `❓ Khách hỏi: ${escapeHtml(truncate(p.question, 700))}`,

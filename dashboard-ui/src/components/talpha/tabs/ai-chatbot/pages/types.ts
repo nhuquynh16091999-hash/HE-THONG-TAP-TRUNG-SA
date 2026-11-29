@@ -42,6 +42,6 @@ export const refSource = (ref: string | null | undefined) => (ref || "").startsW
 export const sourceLabel = (r: { source: string; source_ref?: string | null }) => SOURCE_LABELS[refSource(r.source_ref) || r.source] || r.source;
 
 export const PAGE_TABS = [
-    ["overview", "Tổng quan"], ["settings", "Cài đặt"], ["knowledge", "Kiến thức"], ["images", "Ảnh"], ["test", "Chạy thử"],
+    ["overview", "Tổng quan"], ["settings", "Cài đặt"], ["knowledge", "Kiến thức"], ["images", "Ảnh"], ["test", "Chạy thử"], ["guide", "Hướng dẫn"],
 ] as const;
 export type PageTab = (typeof PAGE_TABS)[number][0];

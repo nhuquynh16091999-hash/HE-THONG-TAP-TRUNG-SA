@@ -1,5 +1,15 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 29/11/2026 — tab Hướng dẫn cho từng page + gọn mục "AI tự lên đơn"
+
+* User: "thêm 1 tab hướng dẫn ở sau cùng, để hướng dẫn mỗi lần cấu hình cho page mới". Cài đặt theo page → tab cuối **Hướng dẫn**
+  (`pages/page-guide.tsx`, chỉ đọc): 7 bước theo thứ tự nên làm — kết nối page, nạp kiến thức, ảnh, cài đặt riêng, AI tự lên đơn, chạy
+  thử, bật AI (thử → một hội thoại thật → mọi khách). Mỗi bước tự soát XONG / CẦN LÀM / TUỲ CHỌN bằng dữ liệu thật của page (nước, token
+  page, số mục kiến thức, ảnh sản phẩm, cài đặt riêng, sản phẩm lên đơn, bộ câu hỏi mẫu, công tắc + chế độ) và có nút mở thẳng tab cần làm.
+* User: "chỉ cần phần tick là đủ mà nhỉ … lúc config page loạn quá". Mục AI tự lên đơn gọn lại: tick → chọn sản phẩm, mỗi sản phẩm một
+  hàng (tên POS · tên gọi với khách · nút Giá combo); một dòng trạng thái "còn thiếu …" / "✓ Đủ để AI lên đơn" thay các đoạn giải thích;
+  phí ship vào "Tuỳ chọn", giải thích vào "AI lên đơn hoạt động thế nào?" (gập sẵn).
+
 ## 29/11/2026 — mã bưu chính TỰ TRA từ địa chỉ (migration 0014)
 
 * User: "có cần thiết mã bưu chính 7 số không, có địa chỉ thì tự tra chứ người mua nhiều khi không biết mã bưu chính". Nước khai

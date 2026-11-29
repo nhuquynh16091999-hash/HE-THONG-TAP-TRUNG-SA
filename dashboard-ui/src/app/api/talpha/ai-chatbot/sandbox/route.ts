@@ -7,8 +7,9 @@ import { bad, canSeePage, ok, readJson, scopeOf, serverError } from "@/lib/ai-ch
 export const dynamic = "force-dynamic";
 
 // AI Chatbot → "Chạy thử" (sandbox): chạy ĐỦ quy trình Router trên hội thoại GIẢ do người dùng gõ, với kiến thức + ảnh + cài
-// đặt riêng của page thật (lib/ai-chatbot/sandbox-run.ts) — KHÔNG đọc / gửi Pancake, KHÔNG ghi nhật ký / Learning / Telegram.
-//   POST {page_id?, market?, messages: [{from: "customer" | "page", text}], first_turn?: boolean}
+// đặt riêng của page thật (lib/ai-chatbot/sandbox-run.ts) — KHÔNG đọc / gửi Pancake, KHÔNG ghi nhật ký / Learning.
+//   POST {page_id?, market?, messages: [{from: "customer" | "page", text}], first_turn?: boolean, telegram?: boolean}
+// telegram: true (người dùng tích ô) → chuyển Sale thì báo THẬT vào nhóm Telegram ở Cài đặt AI, gắn nhãn CHẠY THỬ.
 // Chạy thử gọi AI thật và tính chung trần chi phí — giới hạn mỗi người 20 lượt / 10 phút, kẻo bấm nhiều chạm trần ngày
 // làm bot thật phải chuyển Sale mọi tin.
 const SANDBOX_LIMIT = 20;
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
         if (!scope.full && !(market && scope.codes.includes(market))) return bad("Chọn page / nước thuộc team của bạn", 403);
 
         return ok(await runSandbox({ pageId, market, pageName, messages: msgs.map((m: any) => ({ from: m.from === "customer" ? "customer" : "page", text: String(m.text) })), firstTurn: b.first_turn === true,
-            orderDraft: pageId && b.order_draft && typeof b.order_draft === "object" ? b.order_draft : null }));
+            orderDraft: pageId && b.order_draft && typeof b.order_draft === "object" ? b.order_draft : null, telegram: b.telegram === true }));
     } catch (e: any) {
         if (e?.status) return bad(e.message, e.status);
         if (e?.name === "AiError") return bad(e.message, 502);

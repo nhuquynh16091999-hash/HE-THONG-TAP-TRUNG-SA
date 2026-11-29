@@ -1,15 +1,18 @@
 // ═══════════════════════════════════════════════════════════════════
 // AI Chatbot — chạy thử MỘT lượt khách trên hội thoại giả (trang "Chạy thử" + "Bộ câu hỏi mẫu"). Chạy ĐỦ quy trình Router
 // (phân loại, truy xuất, sinh câu trả lời, soát căn cứ, độ tin cậy, chọn ảnh) với kiến thức + ảnh + cài đặt RIÊNG của page
-// thật — KHÔNG đọc / gửi Pancake, KHÔNG ghi nhật ký / Learning / Telegram (kho trong bộ nhớ). Có gọi AI thật (tính tiền,
+// thật — KHÔNG đọc / gửi Pancake, KHÔNG ghi nhật ký / Learning (kho trong bộ nhớ). Có gọi AI thật (tính tiền,
 // ghi ai_bot_provider_calls purpose = sandbox, tính chung trần chi phí).
 // Luôn chế độ thử (page đặt gửi thật cũng không gửi), bỏ qua giờ làm việc, không chờ debounce / ân hạn POS.
+// Telegram: mặc định KHÔNG gửi. Người dùng tích "Gửi Telegram thật khi chuyển Sale" (`telegram: true`, 29/11/2026 — chỉ tab Chạy
+// thử, Bộ câu hỏi mẫu không bao giờ) thì báo THẬT vào Chat ID ở Cài đặt AI, gắn nhãn CHẠY THỬ — để xem tin báo trông thế nào khi
+// chưa có khách thật (máy local không nhận tin khách). Không cần ô "Bật báo Telegram" / "Báo cả ở chế độ shadow": tích ở đây là đủ.
 // ═══════════════════════════════════════════════════════════════════
 import { query } from "@/lib/db";
 import { processTurn } from "./router";
 import { MemoryStore } from "./memory-store";
-import type { ChatMessage, ChatPort } from "./types";
-import { aiPort, loadSettings, posPort, postalPort, runtime } from "./runtime";
+import type { ChatMessage, ChatPort, NotifierPort } from "./types";
+import { aiPort, loadSettings, posPort, postalPort, runtime, telegramNotifier } from "./runtime";
 import { ADDRESS_PARTS, newDraft, type OrderDraft } from "./order-rules";
 
 /** Đơn nháp trình duyệt gửi lại (chạy thử) → chỉ giữ trường đúng kiểu. Không ảnh hưởng gì thật: chạy thử không tạo đơn, không gửi tin. */
@@ -52,14 +55,18 @@ export type SandboxResult = {
     order_draft: OrderDraft | null;
     /** Đơn đã "tạo" ở lượt này (chạy thử KHÔNG tạo đơn POS thật). */
     order_simulated: boolean;
+    /** Chỉ khi người dùng tích gửi Telegram VÀ lượt này có báo Sale. null = không tích / không có gì để báo. */
+    telegram: { sent: boolean; error: string | null } | null;
     tokens: number; cost_usd: number; trace: { step: string; ok: boolean; detail?: string }[]; learning: string[]; kb_size: number;
 };
 
 export async function runSandbox(o: { pageId: string; market: string | null; pageName: string; messages: SandboxMessage[]; firstTurn?: boolean;
-    orderDraft?: OrderDraft | null }): Promise<SandboxResult> {
+    orderDraft?: OrderDraft | null; telegram?: boolean }): Promise<SandboxResult> {
     const base = await loadSettings(true);
+    const sendTelegram = o.telegram === true;
     const S = { ...base, enabled: true, mode: "shadow" as const, debounce_seconds: 0, pos_grace_seconds: 0, escalation_pause_minutes: 0,
-        telegram: { ...base.telegram, enabled: false }, max_turn_age_minutes: 1440 };
+        telegram: { ...base.telegram, enabled: sendTelegram, notify_in_shadow: sendTelegram }, max_turn_age_minutes: 1440 };
+    const notifier: NotifierPort | null = sendTelegram ? { notify: (p) => telegramNotifier(() => S).notify({ ...p, mode: "sandbox" }) } : null;
     const now = Date.now();
     const pid = o.pageId || "sandbox";
     const rt = runtime();
@@ -94,7 +101,7 @@ export async function runSandbox(o: { pageId: string; market: string | null; pag
         async addTag() { return { ok: true }; },
     };
     const out = await processTurn({ jobId: null, pageId: pid, conversationId: "sandbox", attempt: 1, source: "sandbox" }, {
-        store, chat, ai: aiPort(() => S, { pageId: o.pageId || null, purposeOverride: "sandbox" }), notifier: null,
+        store, chat, ai: aiPort(() => S, { pageId: o.pageId || null, purposeOverride: "sandbox" }), notifier,
         now: () => now, settings: () => S, links: () => ({ dashboardUrl: null, pancakeUrl: null }),
         // Lên đơn khi chạy thử: soát tỉnh bằng danh mục địa lý THẬT của POS (chỉ đọc); KHÔNG bao giờ tạo đơn POS.
         pos: { resolveGeo: (m, a) => posPort().resolveGeo!(m, a), createOrder: async () => ({ ok: false, error: "chạy thử không tạo đơn POS" }) },
@@ -111,7 +118,14 @@ export async function runSandbox(o: { pageId: string; market: string | null; pag
         const lang = run.classification?.language || (det !== "unknown" ? det : "");
         handoffPreview = handoffText(applyPageSettings(base, pageSettings), lang, run.reason) || null;
     }
+    // notifySale ghi bước "telegram" vào trace mỗi lần gửi; thiếu Chat ID thì nó im lặng bỏ qua — báo rõ ở đây.
+    const tgSteps = out.trace.filter((s) => s.step === "telegram");
+    const telegram: SandboxResult["telegram"] = !sendTelegram ? null
+        : tgSteps.length ? { sent: tgSteps.every((s) => s.ok), error: tgSteps.find((s) => !s.ok)?.detail || null }
+        : run?.decision === "escalated" && !S.telegram.chat_id ? { sent: false, error: "Chưa có Chat ID — nhập ở AI Chatbot → Cài đặt AI → Telegram" }
+        : null;
     return {
+        telegram,
         outcome: out.kind, decision: run?.decision ?? null, reason: "reason" in out ? out.reason : null,
         // Câu khách sẽ thấy (đơn hàng: nhật ký che SĐT, ở đây hiện câu thật).
         answer: (out.kind === "done" ? out.answer : null) ?? run?.answer ?? null,
