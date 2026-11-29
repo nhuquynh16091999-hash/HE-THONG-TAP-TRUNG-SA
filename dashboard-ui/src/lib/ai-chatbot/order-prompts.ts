@@ -9,7 +9,7 @@ import type { ChatMessage } from "./types";
 import type { AiSettings } from "./settings";
 import { parseModelJson, validate, type FieldSchema } from "./json";
 import { forbiddenTopicHit } from "./page-settings";
-import { LANGUAGE_NAMES } from "./generator";
+import { CONVERSATION_RULES, LANGUAGE_NAMES } from "./generator";
 import { extractNumbers, extractUrls, truncate } from "./text";
 import {
     ADDRESS_PARTS, itemLabel, maskPhones, PHONE_SLOT, SUMMARY_LABELS,
@@ -39,7 +39,7 @@ export const PART_LABELS: Record<string, string> = {
     items: "which product and how many", name: "recipient name", phone: "phone number",
     "address.post_code": "postal code", "address.province": "prefecture / state / province", "address.city": "city / area",
     "address.district": "district", "address.ward": "ward / commune", "address.street": "street + house / block number",
-    "address.building": "building / room", phone_format: "the phone number looks wrong — ask to re-check it", post_code_format: "the postal code looks wrong — ask to re-check it",
+    "address.building": "building / room", "address.full": "the delivery address", phone_format: "the phone number looks wrong — ask to re-check it", post_code_format: "the postal code looks wrong — ask to re-check it",
     what_to_fix: "the customer says the order is not right but did not say what — ask what should be corrected",
 };
 
@@ -122,6 +122,10 @@ export function buildComposePrompt(o: {
     missingLabels: string[]; sideQuestions: string[]; sideKnowledge: string;
     /** Đơn đang có chỗ địa chỉ nghi sai (ADDRESS DOUBTS) — chỉ khi đó mới bảo AI hỏi lại "có phải … không". */
     doubts?: boolean;
+    /** Các dòng hội thoại gần nhất (đã che SĐT) — để AI không chào / cảm ơn lại, không hỏi lại thứ khách đã nói, không lặp mẫu câu. */
+    history?: string[];
+    /** Lượt này khách vừa nói / đổi sản phẩm hoặc số lượng → xác nhận ngắn ("3 set, em ghi rồi ạ") trước khi hỏi phần thiếu. */
+    itemsJustGiven?: boolean;
     /** Buổi trong ngày theo giờ của khách (order-rules.ts → dayPart) — câu chốt đơn chúc theo buổi. */
     dayPart?: DayPart | null;
     /** Mục kiến thức của page có ghi thời gian giao hàng ("7–10 days") — câu chốt đơn nhắc thêm. Rỗng = không nhắc thời gian giao. */
@@ -137,7 +141,7 @@ export function buildComposePrompt(o: {
     const closing = `The customer has just confirmed their order. Write the closing message in exactly this shape (natural wording, not word for word): (1) thank them very much for trusting the shop and ordering; (2) say their order details are fully noted and the shop will message them very soon to confirm the order and the delivery; ${delivery ? `(2b) if <knowledge> states how long delivery takes, add ONE short sentence with that delivery time (e.g. "Delivery takes about 7–10 days") — copy the numbers exactly from <knowledge>; if it does not state a delivery time, say nothing about it; ` : ""}${wish} Example of the shape in English: "Thank you so much for trusting us and placing your order! We have noted all your order details and will message you very soon to confirm the order and delivery.${delivery ? " Delivery takes about 7–10 days." : ""} Have a lovely evening!" Warm and polite; no compliments about the product, no exaggeration. ${delivery ? NO_RESTATE_KB : NO_RESTATE}`;
     const task: Record<Exclude<OrderStep, "confirm">, string> = {
         // Câu xin thông tin: lịch sự, gọn — KHÔNG khen ngợi / "thảo mai" (user 29/11/2026); lời ngọt để dành cho câu sau khi khách xác nhận đơn.
-        ask: `Politely ask ONLY for what is still needed: ${o.missingLabels.join("; ") || "nothing"}.${o.doubts ? ' For each ADDRESS DOUBT in <order>, ask specifically about that part ("is it … ?").' : " Do not ask the customer to re-check anything they have not given yet."} Keep it short and courteous: a brief polite acknowledgement is fine, but no compliments, flattery or gushing. Do not restate the whole order or any price.`,
+        ask: `${o.itemsJustGiven ? "The customer just stated the product / quantity: first confirm it in a few words (e.g. \"3 sets, noted\"), then " : ""}Politely ask ONLY for what is still needed: ${o.missingLabels.join("; ") || "nothing"}.${o.doubts ? ' For each ADDRESS DOUBT in <order>, ask specifically about that part ("is it … ?").' : " Do not ask the customer to re-check anything they have not given yet."} Keep it short and courteous like a real sales person: a simple "Dạ vâng ạ"-style acknowledgement is enough — do not repeat back what the customer just gave (no "I have your name and phone"), no compliments or flattery, and do not list every address field one by one. Do not restate the whole order or any price.`,
         created: closing,
         handoff: closing,
         cancelled: "Politely acknowledge that the order is cancelled and that they can message any time.",
@@ -147,10 +151,12 @@ export function buildComposePrompt(o: {
     const system = `You are the online shop "${o.pageName}" chatting with a customer about their order.${o.persona ? `\n${o.persona}` : ""}
 Write ONE chat message in ${lang} (at most ${o.maxChars} characters, no markdown headings).
 TASK: ${task[o.step]}${side}
+CONVERSATION:
+${CONVERSATION_RULES.map((x) => `- ${x}`).join("\n")}
 RULES: use ONLY the facts in <order>${o.sideQuestions.length || delivery ? " and <knowledge>" : ""}; never invent prices, dates, fees or numbers. You ARE the shop — never mention staff, a team, transferring, AI, bots or systems. ${voiceRule(o.voice)}
 Return ONLY JSON: {"message": string${o.sideQuestions.length ? ', "side_answered": boolean' : ""}}`;
     const knowledge = delivery ? o.deliveryKnowledge : o.sideQuestions.length ? o.sideKnowledge || "(empty)" : "";
-    return { system, user: `<order>\n${o.facts}\n</order>${knowledge ? `\n<knowledge>\n${knowledge}\n</knowledge>` : ""}` };
+    return { system, user: `<history>\n${(o.history || []).join("\n") || "(none)"}\n</history>\n<order>\n${o.facts}\n</order>${knowledge ? `\n<knowledge>\n${knowledge}\n</knowledge>` : ""}` };
 }
 
 /** Bản đọc lại đơn: AI chỉ viết câu mở, câu kết và DỊCH NHÃN — khối đơn do code chèn vào giữa. */
@@ -163,7 +169,7 @@ export function buildConfirmPrompt(o: { pageName: string; persona: string; langu
         ? `\nThe customer also asked: ${side.map((q) => `"${q}"`).join("; ")}. Start "intro" with a brief answer using ONLY <knowledge> (no prices); if <knowledge> does not answer, say in a few words that you will check that and tell them shortly. Set "side_answered" to true ONLY if <knowledge> answered every extra question.` : "";
     const system = `You are the online shop "${o.pageName}" chatting with a customer who is about to confirm an order.${o.persona ? `\n${o.persona}` : ""}
 The shop's system will insert the order details (items, total, name, phone, address) between your two sentences. You write, in ${lang}:
-- "intro": one short, warm line (thank them for choosing the shop) asking the customer to check their order below.${sideRule}
+- "intro": one short, natural line asking the customer to check their order below — do not greet or thank them again.${sideRule}
 - "outro": one short line asking them to reply to confirm, or to say what should be corrected.
 - "labels": translations into ${lang} of these labels: ${JSON.stringify(SUMMARY_LABELS)}.
 RULES: never write prices, totals, quantities, phone numbers or any amount of money — the system inserts them. Other numbers only if they are in the product name or in <knowledge>. You ARE the shop — never mention staff, a team, AI, bots or systems. ${voiceRule(o.voice)}

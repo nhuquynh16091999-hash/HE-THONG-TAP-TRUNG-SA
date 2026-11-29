@@ -1321,6 +1321,27 @@ t("CÂU CHỐT: kiến thức của page có thời gian giao hàng → câu c�
     await next(none, n.st, "ok", ...YES(), "Dạ em đã lên đơn cho bạn rồi ạ!");
     assert.ok(!none.ai.calls[none.ai.calls.length - 1].system.includes("(2b)") && !none.ai.calls[none.ai.calls.length - 1].messages[0].content.includes("<knowledge>"));
 });
+t("QUY TẮC HỘI THOẠI: câu lên đơn đọc cả lịch sử (không chào / cảm ơn lại), khách vừa nói số lượng → xác nhận ngắn rồi chỉ hỏi phần thiếu; chưa có địa chỉ → hỏi gộp 'địa chỉ nhận hàng'", async () => {
+    const s = orderSetup({ text: "tôi lấy 3 sản phẩm 1 set", orders: { products: [] },
+        messages: [
+            { id: "m0", kind: "customer", at: NOW0 - 30 * MIN, text: "giá như nào" },
+            { id: "m1", kind: "pos_auto", at: NOW0 - 29 * MIN, text: "Dạ shop chào bạn 💛 1 set ¥8,999, 2 set ¥15,999 ạ" },
+            { id: "m2", kind: "customer", at: NOW0 - MIN, text: "tôi lấy 3 sản phẩm 1 set" },
+        ] });
+    s.ai.queue.classify.push(ORDER_CLS("tôi lấy 3 sản phẩm 1 set"), EX({ wanted: "3 set" }));
+    s.ai.queue.generate.push({ message: "Dạ 3 set, em ghi rồi nha. Bạn cho em xin tên, số điện thoại với địa chỉ nhận hàng ạ" });
+    const r = await s.run();
+    assert.strictEqual(r.reason, "order_collecting", JSON.stringify(r.trace));
+    const ask = s.ai.calls[s.ai.calls.length - 1];
+    assert.ok(ask.system.includes("never treat it as a new conversation") && ask.system.includes("Do not greet, thank or introduce the shop again"));
+    assert.ok(ask.system.includes("first confirm it in a few words"));
+    assert.ok(ask.system.includes("the delivery address") && !ask.system.includes("prefecture") && !ask.system.includes("chome-banchi-go"), ask.system);
+    assert.ok(ask.messages[0].content.includes("<history>") && ask.messages[0].content.includes("Shop: Dạ shop chào bạn"));
+    // câu trả lời thường cũng có quy tắc hội thoại
+    const q = setup();
+    await q.run();
+    assert.ok(q.ai.calls.find((c) => c.purpose === "generate").system.includes("Do not greet, thank or introduce the shop again"));
+});
 // ── Sửa theo bản soát độc lập lần 2 ──
 t("LÊN ĐƠN: trần số câu trả lời / giờ KHÔNG cắt ngang đơn đang làm (khách 'ok' sau 2 câu của AI vẫn lên đơn); hội thoại không có đơn thì vẫn cắt", async () => {
     const s = orderSetup({ settings: { max_replies_per_conversation_hour: 2 } });

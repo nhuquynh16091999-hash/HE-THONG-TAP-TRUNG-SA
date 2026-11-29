@@ -235,7 +235,13 @@ export async function orderTurn(o: {
 
     async function compose(s: Exclude<OrderStep, "confirm">, d: OrderDraft, c: OrderCheck, create: PosOrderInput | null = null, extra: string[] = []): Promise<OrderTurnResult> {
         const facts = orderFacts(d, c, catalog);
-        const labels = [...c.missing, ...c.invalid, ...extra].map((k) => o.rule.labels?.[k] || PART_LABELS[k] || k);
+        // Địa chỉ còn trống HẾT → hỏi gộp "địa chỉ nhận hàng" (đừng liệt kê tỉnh / thành phố / khu / số nhà như điền biểu mẫu); thiếu một
+        // phần thì mới hỏi đúng phần đó.
+        const keys = [...c.missing, ...c.invalid, ...extra];
+        const requiredAddr = o.rule.required.filter((part) => !(usePostal && part === "post_code")).map((part) => `address.${part}`);
+        const wholeAddress = requiredAddr.length > 1 && requiredAddr.every((k) => keys.includes(k));
+        const labels = (wholeAddress ? [...keys.filter((k) => !k.startsWith("address.")), "address.full"] : keys)
+            .map((k) => o.rule.labels?.[k] || PART_LABELS[k] || k);
         // Khách ĐÃ xác nhận đơn: câu báo "đã lên đơn" của AI hỏng (sai ngôn ngữ, có số lạ, AI lỗi) không được làm mất đơn — dùng câu
         // soạn sẵn theo ngôn ngữ (talpha_rules.json → orders.created_messages).
         const fallback = s === "created" || s === "handoff" ? (o.orders.created_messages[String(language).slice(0, 2)] || o.orders.created_messages.en || "") : "";
@@ -253,7 +259,8 @@ export async function orderTurn(o: {
         try {
             const p = buildComposePrompt({ step: s, pageName: o.page.name, persona: o.S.persona, language, facts, maxChars: o.S.max_answer_chars,
                 voice: o.S.voice, missingLabels: labels, sideQuestions: side, sideKnowledge: o.sideKnowledge,
-                doubts: d.issues.length > 0, dayPart: dayPart(o.now, o.rule.timezone), deliveryKnowledge: delivery });
+                doubts: d.issues.length > 0, dayPart: dayPart(o.now, o.rule.timezone), deliveryKnowledge: delivery,
+                history: orderLines([...o.prior, ...o.turnMsgs], o.rule, 12), itemsJustGiven: s === "ask" && !!(ex?.items?.length || ex?.wanted) });
             // Viết sai ngôn ngữ (model trôi theo chữ trong dữ kiện) → viết lại MỘT lần, nhắc rõ ngôn ngữ.
             for (let i = 0; i < 2; i++) {
                 const sys = i === 0 ? p.system : `${p.system}\nIMPORTANT: your previous message was in the wrong language. Write the whole message ONLY in ${LANGUAGE_NAMES[language] || language}.`;

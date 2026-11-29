@@ -1,5 +1,18 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 29/11/2026 khuya — quy tắc hội thoại (user chốt)
+
+* User: câu lên đơn "Chào bạn, shop cảm ơn bạn đã đặt hàng ạ. Để shop hoàn tất thông tin giao hàng, bạn vui lòng cho shop biết thêm: tên
+  người nhận, số điện thoại, tỉnh/thành phố, quận/huyện … số nhà – số lô (chome-banchi-go)" quá "kiểu AI" vì hội thoại đã trao đổi từ trước.
+  Gốc: bước viết câu của luồng lên đơn KHÔNG được xem lịch sử hội thoại → luôn mở đầu như tin mới; nhãn địa chỉ Nhật liệt kê từng phần.
+* Quy tắc user đưa (`generator.ts → CONVERSATION_RULES`, dùng cho câu trả lời thường VÀ mọi câu của luồng lên đơn): đọc cả lịch sử trước
+  khi trả lời; không coi tin mới là hội thoại mới; không chào / cảm ơn / giới thiệu shop lại; nhớ thông tin khách đã đưa, không hỏi lại
+  (trừ khi mâu thuẫn / chưa rõ); nói ngắn, tự nhiên như người bán thật; không lặp một mẫu câu.
+* Luồng lên đơn: câu hỏi thông tin nhận `<history>` (12 dòng gần nhất, đã che SĐT); khách vừa nói sản phẩm / số lượng → xác nhận ngắn
+  ("3 set, em ghi rồi ạ") rồi CHỈ hỏi phần thiếu, cùng một tin; địa chỉ còn trống hết → hỏi gộp "địa chỉ nhận hàng" (`address.full`),
+  thiếu một phần mới hỏi đúng phần đó; không nhắc lại thứ khách vừa đưa; câu mở bản đọc lại không chào / cảm ơn lại. Câu cảm ơn SAU khi
+  khách xác nhận giữ nguyên mẫu của user.
+
 ## 29/11/2026 tối — lỗi trên máy chủ: khách "2 set nhé" → AI báo "em lên đơn ngay" mà chưa hỏi thông tin, Sale không nhận Telegram
 
 * Đo trên máy chủ (hội thoại thử của user, page Luxeora Gold Jewelry): page đã bật AI tự lên đơn nhưng AI KHÔNG vào bước hỏi thông tin
