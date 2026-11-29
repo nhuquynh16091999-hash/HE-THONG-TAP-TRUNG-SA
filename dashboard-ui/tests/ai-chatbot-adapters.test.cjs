@@ -177,6 +177,24 @@ t("Pancake: đọc token page CÓ SẴN (không sinh mới)", async () => {
     assert.deepStrictEqual([...m.entries()], [["P1", "tok-1234567890"]]);
 });
 
+t("Pancake: danh sách page tài khoản — tên + nền tảng + token trong MỘT lượt gọi (nút Tải lại page)", async () => {
+    // Khuôn thật đo 29/11/2026: { success, categorized: { activated: [...] } }.
+    const f = fakeFetch([res(200, { success: true, categorized: { activated: [
+        { id: 1529664600220897, name: "Luxeora Gold Jewelry", platform: "facebook", settings: { page_access_token: "tok-abcdefghijk" } },
+        { id: "P2", username: "page_hai", settings: {} },
+        { name: "không có id" },
+    ] } })]);
+    const pages = await PC.readAccountPages(f, "AT");
+    assert.strictEqual(f.calls.length, 1);
+    assert.ok(decodeURIComponent(f.calls[0].url).includes("activated{id,name,platform,"));
+    assert.deepStrictEqual(pages, [
+        { id: "1529664600220897", name: "Luxeora Gold Jewelry", platform: "facebook", pageToken: "tok-abcdefghijk" },
+        { id: "P2", name: "page_hai", platform: null, pageToken: null },
+    ]);
+    const f2 = fakeFetch([res(429, { success: false, message: "Too many requests" })]);
+    await assert.rejects(() => PC.readAccountPages(f2, "AT"), /Too many requests/);
+});
+
 // ─── Telegram ───
 t("Telegram: gửi HTML; lỗi không lộ token", async () => {
     const f = fakeFetch([res(200, { ok: true })]);

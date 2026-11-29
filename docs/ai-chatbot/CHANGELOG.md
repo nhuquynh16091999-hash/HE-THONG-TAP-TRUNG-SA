@@ -1,5 +1,15 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 29/11/2026 — nút "Tải lại page" ở Cài đặt AI
+
+* Thay nút "Đọc token ngay". Một lượt gọi Pancake cho mỗi tài khoản (`readAccountPages`: GET /pages?fields=activated{id,name,
+  platform,settings{page_access_token}} — đo thật: trả đủ tên + nền tảng + token) → page tài khoản đang nối mà `pancake_pages` chưa có
+  thì THÊM ngay (chỉ dòng mới, `ON CONFLICT DO NOTHING` — bản Python vẫn là chủ bảng) + đọc token page. Có page mới → xếp một lượt kéo
+  hộp thư (`requestInboxSync`) để gán nước + kéo tin (máy chủ ≤ 1 phút; Docker local cần service `scheduler`).
+* Page mới chưa có nước thì ở chế độ Tự động là "Chưa gán nước" — luật gán nước theo tên camp 120 ngày (`fb_ads_all`) nằm ở bản
+  Python, lượt kéo hộp thư gán. Worker 30 phút vẫn chỉ đọc token, không thêm page.
+* Hai tài khoản cùng thấy một page: tài khoản ĐẦU có token thắng (trước đây hai token khác nhau thì lưu đè qua lại mỗi lượt).
+
 ## 29/11/2026 — xem token page ở Cài đặt AI
 
 * Bảng Page → cột Token page: bản che (`••••xxxx`, GET trả `page_token_masked`) + nút con mắt xem token thật + nút chép.

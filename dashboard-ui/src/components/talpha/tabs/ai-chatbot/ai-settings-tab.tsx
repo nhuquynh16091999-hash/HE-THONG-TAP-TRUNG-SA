@@ -250,6 +250,19 @@ function KeyStatusLine({ keys }: { keys: Record<string, boolean> }) {
     );
 }
 
+/** Kết quả nút "Tải lại page" (action reload_pages) → một câu. */
+function reloadPagesMessage(r: { seen?: number; added?: { name: string }[]; found?: number; saved?: number; errors?: string[]; inbox_sync_queued?: boolean }): string {
+    const added = r.added || [];
+    const parts = [
+        `Pancake đang nối ${r.seen ?? 0} page`,
+        added.length ? `thêm mới ${added.length}: ${added.map((a) => a.name).join(", ")}` : "không có page mới",
+        `token page: đọc được ${r.found ?? 0}, lưu mới ${r.saved ?? 0}`,
+    ];
+    if (added.length) parts.push(r.inbox_sync_queued ? "đã xếp lượt kéo hộp thư để gán nước + kéo tin cho page mới" : "lượt kéo hộp thư đang chạy sẽ gán nước cho page mới");
+    if (r.errors?.length) parts.push(`lỗi: ${r.errors.join("; ")}`);
+    return parts.join(" · ");
+}
+
 /** Token page: bản che + con mắt (lấy token thật khi bấm — POST reveal_page_token, máy chủ ghi log) + chép. Token chỉ nằm
  *  trong bộ nhớ trang, bấm lại / tải lại trang là che. */
 function PageTokenReveal({ pageId, masked }: { pageId: string; masked: string }) {
@@ -311,9 +324,9 @@ function PagesCard({ data, post }: { data: Data; post: (b: Record<string, unknow
         <Card title={`Page (${running} đang chạy / ${data.pages.length})`} actions={<>
             <input className={cn(inputCls, "w-44")} placeholder="Lọc page" value={filter} onChange={(e) => setFilter(e.target.value)} />
             <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} /> Chỉ page chưa chạy</label>
-            <ActionButton onClick={() => post({ action: "read_page_tokens" }, (r) => `Đọc được ${r.found} token page, lưu mới ${r.saved}${r.errors?.length ? ` · lỗi: ${r.errors.join("; ")}` : ""}${r.note ? ` · ${r.note}` : ""}`)}
-                title="Máy tự làm việc này mỗi 30 phút — bấm khi vừa nối page mới và không muốn chờ">
-                <KeyRound className="h-3.5 w-3.5" /> Đọc token ngay</ActionButton>
+            <ActionButton onClick={() => post({ action: "reload_pages" }, reloadPagesMessage)}
+                title="Hỏi Pancake ngay: thêm page mới nối vào danh sách + đọc token page. Máy vẫn tự làm mỗi 30 phút — bấm khi không muốn chờ">
+                <RefreshCw className="h-3.5 w-3.5" /> Tải lại page</ActionButton>
         </>}>
             <p className="mb-2 text-xs text-muted-foreground">Không cần làm gì với từng page: page mới tự chạy, token tự đọc (token đang dùng — không sinh mới), page die / hết gói / đang có bot khác thì tự nghỉ.
                 Chỉ đổi <b>Chế độ</b> khi muốn ép <b>Luôn bật</b> (page chưa gán nước) hoặc <b>Tắt</b> một page.</p>

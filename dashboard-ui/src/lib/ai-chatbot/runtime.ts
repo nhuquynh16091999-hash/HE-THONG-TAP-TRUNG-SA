@@ -9,7 +9,7 @@ import { RULES } from "@/lib/talpha/rules";
 import { PANCAKE_TOKEN_VARS } from "@/lib/talpha/pancake";
 import { costUsd, normalizeSettings, type AiSettings, type ProviderName } from "./settings";
 import { createPgStore, type PgStore } from "./store-pg";
-import { createPancakeClient, readExistingPageTokens, type PancakeClient } from "./pancake-client";
+import { createPancakeClient, readAccountPages, type PancakeClient } from "./pancake-client";
 import { callModel, PROVIDER_KEY_VARS, RateLimiter } from "./providers";
 import { formatEscalation, sendTelegram, TELEGRAM_TOKEN_VAR } from "./telegram";
 import { AiError, type AiChatRequest, type AiChatResult, type AiPort, type NotifierPort } from "./types";
@@ -173,42 +173,79 @@ export function telegramNotifier(settings: () => AiSettings): NotifierPort {
 }
 
 // ─── Token page TỰ ĐỘNG ───────────────────────────────────────────────
-let tokenSync: Promise<{ found: number; saved: number; errors: string[] }> | null = null;
+export type PageTokenSyncResult = {
+    /** Page (trong danh sách) đọc được token. */
+    found: number;
+    /** Token mới / đổi đã lưu. */
+    saved: number;
+    errors: string[];
+    /** Số page các tài khoản Pancake đang nối. */
+    seen: number;
+    /** Page mới thêm vào danh sách (chỉ khi `addNewPages`). */
+    added: { page_id: string; name: string }[];
+};
+let tokenSync: Promise<PageTokenSyncResult> | null = null;
 let lastTokenSyncAt = 0;
 
 /**
- * Đọc token page CÓ SẴN của mọi page bằng các token tài khoản Pancake (OFFICIAL: GET /pages?fields=activated{id,
+ * Đọc token page CÓ SẴN của mọi page bằng các token tài khoản Pancake (OFFICIAL: GET /pages?fields=activated{id,name,platform,
  * settings{page_access_token}} — chỉ ĐỌC, KHÔNG sinh mới: sinh mới làm chết token đang dùng ở bot AI Sale cũ / tích hợp
  * khác). Lưu (mã hoá) khi page chưa có token hoặc token đã đổi. Page mới nối Pancake tự có token — không cấu hình tay.
  * Đang chạy thì trả lượt đang chạy; `minGapMs` = không chạy lại nếu vừa chạy.
+ *
+ * `addNewPages` (nút "Tải lại page" ở Cài đặt AI, 29/11/2026): page tài khoản đang nối mà danh sách (`pancake_pages`) chưa
+ * có thì THÊM ngay (tên, nền tảng, token tài khoản đọc được) — khỏi chờ lượt kéo hộp thư. Chỉ thêm dòng mới, không sửa dòng
+ * có sẵn: chủ bảng vẫn là `sync/talpha/pancake_inbox_sync.py` (lượt kéo sau tự gán nước + kéo tin cho page mới).
  */
-export function syncPageTokens(actor = "tự đồng bộ", minGapMs = 0): Promise<{ found: number; saved: number; errors: string[] }> {
-    if (tokenSync) return tokenSync;
-    if (minGapMs && Date.now() - lastTokenSyncAt < minGapMs) return Promise.resolve({ found: 0, saved: 0, errors: [] });
+export async function syncPageTokens(actor = "tự đồng bộ", minGapMs = 0, opts: { addNewPages?: boolean } = {}): Promise<PageTokenSyncResult> {
+    if (tokenSync && !opts.addNewPages) return tokenSync;
+    // Nút bấm cần thêm page — lượt tự động đang chạy không làm việc đó, nên chờ nó xong rồi chạy lượt riêng.
+    while (tokenSync) await tokenSync.catch(() => null);
+    if (!opts.addNewPages && minGapMs && Date.now() - lastTokenSyncAt < minGapMs) return { found: 0, saved: 0, errors: [], seen: 0, added: [] };
     lastTokenSyncAt = Date.now();
-    tokenSync = (async () => {
-        const pages = new Set((await query<{ page_id: string }>("SELECT page_id FROM pancake_pages")).map((r) => r.page_id));
-        let found = 0, saved = 0;
+    const run = (async (): Promise<PageTokenSyncResult> => {
+        const known = new Set((await query<{ page_id: string }>("SELECT page_id FROM pancake_pages")).map((r) => r.page_id));
+        const seen = new Set<string>();
+        const withToken = new Set<string>();
+        const added: { page_id: string; name: string }[] = [];
+        let saved = 0;
         const errors: string[] = [];
         for (const v of PANCAKE_TOKEN_VARS) {
             const acct = getCredential(v);
             if (!acct) continue;
             try {
-                const m = await readExistingPageTokens((u, i) => fetch(u, i), acct);
-                for (const [pid, tok] of m) {
-                    if (!pages.has(pid)) continue;
-                    found++;
-                    if (getCredential(pageTokenVar(pid)) === tok) continue;
-                    await saveCredential(pageTokenVar(pid), tok, `tự đọc từ tài khoản Pancake (${v})`, actor);
+                for (const p of await readAccountPages((u, i) => fetch(u, i), acct)) {
+                    seen.add(p.id);
+                    if (!known.has(p.id)) {
+                        if (!opts.addNewPages) continue;
+                        // Token tài khoản ĐẦU TIÊN thấy page ghi vào token_var — cùng luật bản Python.
+                        const rows = await query<{ page_id: string }>(
+                            `INSERT INTO pancake_pages (page_id, name, platform, token_var) VALUES (@id, @name, @platform, @tokenVar)
+                             ON CONFLICT (page_id) DO NOTHING RETURNING page_id`,
+                            { id: p.id, name: p.name, platform: p.platform, tokenVar: v });
+                        known.add(p.id);
+                        if (rows.length) added.push({ page_id: p.id, name: p.name });
+                    }
+                    // Hai tài khoản cùng thấy một page: tài khoản đầu có token thắng (khỏi lưu qua lưu lại mỗi lượt).
+                    if (!p.pageToken || withToken.has(p.id)) continue;
+                    withToken.add(p.id);
+                    if (getCredential(pageTokenVar(p.id)) === p.pageToken) continue;
+                    await saveCredential(pageTokenVar(p.id), p.pageToken, `tự đọc từ tài khoản Pancake (${v})`, actor);
                     saved++;
                 }
             } catch (e) {
                 errors.push(`${v}: ${e instanceof Error ? e.message : String(e)}`);
             }
         }
-        if (saved || errors.length) console.log(`[ai-chatbot] token page: thấy ${found}, lưu mới ${saved}${errors.length ? ` · lỗi: ${errors.join("; ")}` : ""}`);
-        return { found, saved, errors };
-    })().finally(() => { tokenSync = null; });
+        const found = withToken.size;
+        if (saved || added.length || errors.length) {
+            console.log(`[ai-chatbot] token page: thấy ${found}, lưu mới ${saved}${added.length ? ` · thêm page: ${added.map((a) => `${a.name} (${a.page_id})`).join(", ")}` : ""}`
+                + `${errors.length ? ` · lỗi: ${errors.join("; ")}` : ""}`);
+        }
+        return { found, saved, errors, seen: seen.size, added };
+    })();
+    // Lượt mới chỉ bắt đầu khi tokenSync rỗng (vòng while ở trên, không có await xen giữa) → finally luôn nhả đúng lượt của nó.
+    tokenSync = run.finally(() => { tokenSync = null; });
     return tokenSync;
 }
 

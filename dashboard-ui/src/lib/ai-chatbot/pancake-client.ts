@@ -247,17 +247,32 @@ export function conversationsNeedingCheck(rows: Raw[], pageId: string): { id: st
         .map((r) => ({ id: String(r.id), updatedAt: r.updated_at ? String(r.updated_at) : null }));
 }
 
-/** Đọc token page CÓ SẴN bằng token tài khoản admin (OFFICIAL: GET /pages?fields=activated{id,settings{page_access_token}}). */
-export async function readExistingPageTokens(fetchFn: FetchLike, accountToken: string, timeoutMs = 20_000): Promise<Map<string, string>> {
-    const qs = new URLSearchParams({ access_token: accountToken, fields: "activated{id,username,settings{page_access_token}}" });
+export type AccountPage = { id: string; name: string; platform: string | null; pageToken: string | null };
+
+/**
+ * Page tài khoản Pancake đang nối + token page CÓ SẴN, MỘT lượt gọi (OFFICIAL: GET /pages?fields=activated{id,name,platform,
+ * settings{page_access_token}} — đo 29/11/2026: trả `categorized.activated` đủ tên + nền tảng + token). Chỉ ĐỌC, không sinh mới.
+ */
+export async function readAccountPages(fetchFn: FetchLike, accountToken: string, timeoutMs = 20_000): Promise<AccountPage[]> {
+    const qs = new URLSearchParams({ access_token: accountToken, fields: "activated{id,name,platform,username,settings{page_access_token}}" });
     const res = await fetchFn(`${PANCAKE_ACCOUNT_V1}/pages?${qs}`, { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" } as RequestInit);
     const j = await res.json().catch(() => null);
     if (!res.ok || !j || j.success === false) throw new PancakeError(`Pancake từ chối: ${j?.message || `HTTP ${res.status}`}`, { status: res.status });
     const pages = (j.activated || j.categorized?.activated || j.pages || []) as Raw[];
-    const out = new Map<string, string>();
-    for (const p of pages) {
+    return pages.filter((p) => p?.id).map((p) => {
         const tok = p?.settings?.page_access_token;
-        if (p?.id && typeof tok === "string" && tok.length > 10) out.set(String(p.id), tok);
-    }
+        return {
+            id: String(p.id),
+            name: String(p.name || p.username || ""),
+            platform: p.platform ? String(p.platform) : null,
+            pageToken: typeof tok === "string" && tok.length > 10 ? tok : null,
+        };
+    });
+}
+
+/** Đọc token page CÓ SẴN bằng token tài khoản admin — page id → token (page chưa đọc được token thì không có). */
+export async function readExistingPageTokens(fetchFn: FetchLike, accountToken: string, timeoutMs = 20_000): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    for (const p of await readAccountPages(fetchFn, accountToken, timeoutMs)) if (p.pageToken) out.set(p.id, p.pageToken);
     return out;
 }

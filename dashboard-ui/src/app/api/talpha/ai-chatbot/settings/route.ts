@@ -5,6 +5,7 @@ import { getAccess, unauthorized } from "@/lib/talpha/access";
 import { getCredential, saveCredential } from "@/lib/talpha/credentials";
 import { maskCredential } from "@/lib/talpha/credential-utils";
 import { PANCAKE_TOKEN_VARS } from "@/lib/talpha/pancake";
+import { requestInboxSync } from "@/lib/talpha/inbox-sync";
 import {
     getSettingsOverride, listPosRules, parsePosRule, savePosRule, saveSettingsOverride, setPageMode,
 } from "@/lib/ai-chatbot/admin-store";
@@ -26,7 +27,7 @@ export const dynamic = "force-dynamic";
 // + worker. PUT = lưu phần sửa (kiểm lỗi, sai → 400, không lưu gì). POST {action} = các nút trên trang.
 // Khoá AI + Bot Token Telegram (28/11/2026): nhập ở Quản trị → Khoá kết nối → AI Chatbot (lib/talpha/credentials.ts) — trang này
 // không nhận khoá và chỉ trả CÓ / CHƯA, không trả khoá đã che. Token page / chìa webhook vẫn lưu ở đây (api_credentials, MÃ HOÁ).
-const SECRET_ACTIONS = new Set(["save_page_token", "delete_page_token", "read_page_tokens", "rotate_webhook_secret",
+const SECRET_ACTIONS = new Set(["save_page_token", "delete_page_token", "read_page_tokens", "reload_pages", "rotate_webhook_secret",
     "reveal_webhook_url", "reveal_page_token", "set_page", "save_rule"]);
 
 const KEYS_PAGE = "Quản trị → Khoá kết nối → AI Chatbot";
@@ -210,6 +211,14 @@ export async function POST(req: NextRequest) {
             // Cùng hàm worker chạy mỗi 30 phút: đọc token page CÓ SẴN (không sinh mới), lưu khi page chưa có / token đổi.
             const r = await syncPageTokens(scope.actor);
             return ok({ ok: true, ...r, note: r.found === 0 ? "Không đọc được token page nào — tài khoản Pancake phải là ADMIN của page" : undefined });
+        }
+        if (action === "reload_pages") {
+            // Nút "Tải lại page" (29/11/2026): hỏi Pancake ngay các tài khoản đang nối page nào → thêm page mới vào danh sách +
+            // đọc token page. Page mới chưa có nước (luật gán nước theo tên camp nằm ở bản Python) → xếp một lượt kéo hộp thư
+            // để gán nước + kéo tin (máy chủ nhận ≤ 1 phút; Docker cần service scheduler đang chạy).
+            const r = await syncPageTokens(scope.actor, 0, { addNewPages: true });
+            const inbox = r.added.length ? await requestInboxSync(scope.actor) : { queued: false };
+            return ok({ ok: true, ...r, inbox_sync_queued: inbox.queued });
         }
         if (action === "rotate_webhook_secret") {
             await saveCredential(WEBHOOK_SECRET_VAR, crypto.randomBytes(24).toString("hex"), "chìa webhook Pancake", scope.actor);
