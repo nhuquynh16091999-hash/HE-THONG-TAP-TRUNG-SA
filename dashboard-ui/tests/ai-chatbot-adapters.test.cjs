@@ -13,7 +13,8 @@ const noSleep = async () => {};
 function fakeFetch(handlers) {
     const calls = [];
     const f = async (url, init = {}) => {
-        calls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
+        // Tải ảnh lên gửi FormData — giữ nguyên để soát, còn lại là JSON.
+        calls.push({ url, init, body: init.body ? (typeof init.body === "string" ? JSON.parse(init.body) : init.body) : null });
         const h = handlers.shift();
         if (!h) throw new Error("không còn phản hồi giả");
         if (h instanceof Error) throw h;
@@ -177,6 +178,27 @@ t("Pancake: đọc token page CÓ SẴN (không sinh mới)", async () => {
     assert.deepStrictEqual([...m.entries()], [["P1", "tok-1234567890"]]);
 });
 
+t("Pancake: gửi ảnh — tải từng ảnh lên upload_contents (multipart) rồi MỘT tin content_ids, không kèm message", async () => {
+    const f = fakeFetch([res(200, { id: "CT1", attachment_type: "PHOTO", success: true }), res(200, { id: "CT2", attachment_type: "PHOTO", success: true }),
+        res(200, { success: true, id: "MSG9" })]);
+    const files = [{ id: 1, mime: "image/jpeg", bytes: new Uint8Array([0xff, 0xd8, 0xff]), filename: "a.jpg" }, { id: 2, mime: "image/png", bytes: new Uint8Array([0x89, 0x50]), filename: "b.png" }];
+    const r = await client(f).sendImages("P1", "C1", files);
+    assert.deepStrictEqual(r, { ok: true, messageId: "MSG9" });
+    assert.ok(f.calls[0].url.startsWith("https://pages.fm/api/public_api/v1/pages/P1/upload_contents?page_access_token=PT"));
+    assert.ok(f.calls[0].body instanceof FormData && f.calls[0].body.get("file"));
+    assert.ok(!f.calls[0].init.headers, "multipart: để fetch tự đặt Content-Type + boundary");
+    assert.ok(f.calls[2].url.includes("/conversations/C1/messages"));
+    assert.deepStrictEqual(f.calls[2].body, { action: "reply_inbox", content_ids: ["CT1", "CT2"] });
+    // tải lên lỗi → chưa gửi gì cho khách: không mơ hồ, không gọi gửi tin
+    const f2 = fakeFetch([res(500, { success: false, message: "upload failed" })]);
+    const r2 = await client(f2).sendImages("P1", "C1", files);
+    assert.strictEqual(r2.ok, false);
+    assert.strictEqual(r2.ambiguous, false);
+    assert.strictEqual(f2.calls.length, 1);
+    // không có token page → không gọi mạng
+    const f3 = fakeFetch([]);
+    assert.strictEqual((await client(f3, { pageToken: null, accountToken: "AT" }).sendImages("P1", "C1", files)).ok, false);
+});
 t("Pancake: danh sách page tài khoản — tên + nền tảng + token trong MỘT lượt gọi (nút Tải lại page)", async () => {
     // Khuôn thật đo 29/11/2026: { success, categorized: { activated: [...] } }.
     const f = fakeFetch([res(200, { success: true, categorized: { activated: [

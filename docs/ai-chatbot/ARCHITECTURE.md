@@ -58,7 +58,7 @@ Thiếu dữ liệu → không suy diễn, chuyển Sale. Không chắc POS / Sa
 
 ## 4. Xác định "POS đã xử lý" — 3 lớp, thiên về an toàn
 
-1. **Sổ luật POS** (`ai_bot_pos_rules`, sửa trên trang): `first_message` (tin đầu tiên của hội thoại), `keyword`,
+1. **Sổ luật POS** — ĐÃ BỎ 29/11/2026 (migration 0011 tắt mọi luật, trang không còn mục này; router vẫn đọc bảng, bật lại bằng SQL). Trước đó: (`ai_bot_pos_rules`, sửa trên trang): `first_message` (tin đầu tiên của hội thoại), `keyword`,
    `regex`, `intent` (vd `price`). Khớp → AI bỏ qua, ghi lý do `pos_rule:<id>`. Mặc định có 2 luật: tin đầu tiên + hỏi giá
    (đúng ví dụ trong yêu cầu).
 2. **Quan sát có kiểm chứng**: job chỉ chạy sau `pos_grace_seconds` kể từ tin khách; đọc lại hội thoại TƯƠI — có tin phía
@@ -87,3 +87,38 @@ Thiếu dữ liệu → không suy diễn, chuyển Sale. Không chắc POS / Sa
   đầu ra bị chặn nếu có số / link / SĐT không có trong nguồn, lộ prompt hay khoá.
 * Dữ liệu khách: che SĐT / email trước khi gửi AI; KB tách theo page / nước; bảng mới REVOKE khỏi vai chỉ đọc.
 * Chi phí: trần ngày + tháng (USD), trần lượt trả lời / hội thoại / giờ, nhịp gửi theo page.
+
+## Cài đặt theo page (29/11/2026, migration 0011)
+
+* Page phải được CHỌN (`ai_bot_pages.selected`) mới được xét — `page-policy.ts → resolvePage` trả `not_selected`; worker chỉ quét page
+  đã chọn + bật. Không còn điều kiện "phải gán nước".
+* Router lấy `PageConfig.settings` (cài đặt riêng) → `applyPageSettings(chung, riêng)` ngay sau `getPage` và lại sau khi đọc cài đặt lần
+  cuối trước khi gửi. Thứ tự thêm vào luồng: sau "quá cũ" → **giờ làm việc** (`outside_hours`); sau "tin không chữ" → **chủ đề cấm**
+  (`forbidden_topic:…`, chuyển Sale, không gọi AI); ngôn ngữ chính của page thắng ngôn ngữ đoán từ kiến thức riêng.
+* Sinh câu trả lời: thêm "SHOP STYLE" (xưng hô, lời chào lượt đầu, câu kết, emoji) + khối `<images>` (ảnh sản phẩm của mục vừa truy
+  xuất + ảnh phản hồi theo luật). Model trả `image_ids`; router chỉ giữ ảnh đã đưa, ảnh sản phẩm thuộc mục câu trả lời DÙNG, tối đa N.
+* Gửi: câu chữ (outbox `<lượt>`) → ảnh MỘT tin (outbox `<lượt>#img`, `ChatPort.sendImages` = upload_contents + content_ids). Chuyển Sale
+  ở chế độ gửi thật + lý do "khách" (thiếu dữ liệu, tin cậy thấp, ý định chuyển Sale, chủ đề cấm…) → câu báo khách (outbox `<lượt>#handoff`)
+  SAU KHI soát lại như bước 12 (`router-support.ts → handoffCheck`: cài đặt + page + chế độ gửi thật, lượt chưa có tin gửi, đọc lại hội
+  thoại tươi, chốt Sale) — không qua thì chỉ tag + Telegram.
+* Ảnh phản hồi "when_doubt": chỉ đưa cho AI khi câu khách có cụm trong `ai_chatbot.feedback_doubt_keywords` (code chặn, không chỉ prompt).
+* `readSnapshot`: tin chỉ-ảnh qua Public API sát giờ module gửi ảnh (±5 phút, `RouterStore.ownImageSendTimes`) là của mình (`ai_self`);
+  xa hơn vẫn là bot khác.
+* **Bước 8b — AI lên đơn** (`order-step.ts`, page bật `orders.enabled` + nước có luật + có cổng POS): chạy sau phân loại, trước "ý định
+  chuyển Sale". Có đơn nháp đang làm hoặc lượt đặt hàng → `order-flow.ts → orderTurn` (AI đọc → code gộp + soát → AI viết câu) → `preSend`
+  (đọc lại hội thoại) → [bước "created": giữ chỗ → `PosPort.createOrder` → Telegram] → `send` → lưu đơn nháp. Trả null = không phải lượt
+  lên đơn → router đi tiếp như thường. Mọi `escalate` đều bỏ đơn nháp đang làm (Sale tiếp nhận). Chi tiết an toàn ở đầu `order-step.ts`.
+  Ba thứ KHÔNG qua AI: tiền (giá POS × số lượng, giá combo theo bảng `orders.products[].tiers` của page), SĐT (code lấy từ chữ khách,
+  AI chỉ thấy "[sđt]"), và khối đơn đọc lại cho khách (`orderSummary` — code dựng; AI chỉ viết câu mở / kết). Khách "ok" chỉ thành đơn khi
+  tin page ngay trước là đúng bản đọc lại đã gửi thật và `orderHash` chưa đổi. Thứ tự chặn ở đầu bước: đơn kẹt "creating" (hẹn chạy lại →
+  quá 5 phút "không rõ" + Sale) → Sale đã nhắn (bỏ đơn nháp) → khiếu nại / đòi gặp người → hội thoại vừa có đơn đã xong trong
+  `orders.reorder_block_hours` giờ (khách đặt tiếp → Sale, `order_followup`).
+* **Mã bưu chính** (nước khai `postal_lookup`): trong `orderTurn`, sau bước soát tỉnh, gọi `PostalPort.advise` (`postal-store.ts` đọc
+  bảng `postal_codes`, khớp bằng `postal.ts` thuần) → điền mã / thêm câu hỏi lại (một lần mỗi điều) / điền tỉnh-thành từ mã khách đưa.
+  Có dữ liệu thì `post_code` không còn là phần đòi khách (`checkOrder(…, optional)`).
+* **Khách xin xem ảnh** (`image-step.ts`): sau bước truy xuất, không có dữ liệu chữ mà page có ảnh sản phẩm → câu ngắn + ảnh thay vì
+  chuyển Sale; có dữ liệu → câu trả lời + ảnh (code tự thêm ảnh nếu AI quên). Ảnh chưa gắn mục chỉ gửi khi khách xin ảnh.
+* File: `router.ts` (luồng một lượt) + `router-support.ts` (đọc hội thoại, chốt Sale, gọi model, ảnh, chuyển Sale); `admin-store.ts` +
+  `admin-pages.ts` (chọn page, cài đặt riêng, ảnh, câu hỏi mẫu, sao chép page).
+* Chạy thử + bộ câu hỏi mẫu dùng chung `sandbox-run.ts` (kho trong bộ nhớ, cài đặt + ảnh + kiến thức thật của page, luôn không gửi).
+

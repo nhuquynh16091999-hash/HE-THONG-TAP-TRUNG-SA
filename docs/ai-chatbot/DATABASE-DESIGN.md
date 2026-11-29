@@ -33,6 +33,41 @@ Nguyên tắc: **chỉ thêm bảng mới** (tiền tố `ai_`), không sửa / 
 thấy bot khác gửi qua Public API). Page được xét = `pancake_pages` ⟕ `ai_bot_pages` qua luật `page-policy.ts → resolvePage`.
 Dòng đã bật / tắt tay ở 0009 giữ đúng ý (bật = on, tắt = off).
 
+## Migration 0011 — chọn page, cài đặt riêng, ảnh, câu hỏi mẫu (29/11/2026)
+
+* `ai_bot_pages`: `selected` (+ `selected_at`, `selected_by`) — chỉ page đã chọn được xét; `settings` jsonb — cài đặt riêng của page
+  (`page-settings.ts`). Lúc chạy migration: page AI đã xử lý tin 14 ngày / bật tay → chọn, giữ chế độ; page có kiến thức riêng → chọn, `off`.
+* `ai_kb_images`: ảnh của page (`kind` product / feedback, `entry_id` gắn mục kiến thức, `bytes` bytea ≤ 3 MB, `sha256` — UNIQUE một phần
+  (page, sha256) WHERE chưa xoá), xoá mềm. `ai_bot_runs.image_ids` — ảnh đã gửi / định gửi.
+* `ai_test_cases`: bộ câu hỏi mẫu theo page (`last_result` jsonb, `last_run_at`), xoá mềm.
+* `ai_kb_entries.kind` thêm `guide` (Hướng dẫn sử dụng).
+* `ai_bot_pos_rules`: mọi luật đang bật → `enabled = false`, `updated_by = 'migration 0011'` (bỏ sổ luật POS; không xoá).
+* `ai_kb_images`, `ai_test_cases` trong `PRIVATE_TABLES` + REVOKE vai chỉ đọc.
+
+## Migration 0012 — đơn nháp AI lên đơn (29/11/2026)
+
+`ai_order_drafts`: `page_id`, `conversation_id`, `market`, `status` (collecting → confirming → creating → created / failed / unknown; cancelled;
+handed_off = Sale tiếp nhận; simulated = chế độ thử), `draft` jsonb (món `{variationId, quantity}`, tên, SĐT, địa chỉ từng phần,
+chỗ nghi sai, số vòng hỏi lại, ngôn ngữ, mã tỉnh POS, số lượt, `confirm` = bản đọc lại đã đưa khách `{messageId, text, live, hash}`),
+`pos_order_id`, `error`. `updated_at` KHÔNG đổi khi lượt khác lưu lúc đơn đang "creating" (để nhận ra đơn kẹt quá 5 phút). Đơn created /
+unknown / failed / handed_off trong `orders.reorder_block_hours` giờ gần nhất = hội thoại "đã có đơn" (`lastSettledOrder`) → AI không mở
+đơn thứ hai. Giá combo không nằm ở đây — bảng giá theo số lượng ở cài đặt page (`ai_bot_pages.settings.orders.products[].tiers`). UNIQUE một phần (page, hội thoại) WHERE đang làm =
+mỗi hội thoại một đơn đang làm. Giữ chỗ tạo đơn: `UPDATE … SET status = 'creating' WHERE status = 'confirming'` (một lần). Có tên / SĐT /
+địa chỉ khách → `PRIVATE_TABLES` + REVOKE vai chỉ đọc.
+
+## Migration 0013 — nguồn của ảnh tự học (29/11/2026)
+
+`ai_kb_images.source_ref` (text, tuỳ chọn): "pancake_chat_img:<url>" cho ảnh máy tải về từ tin chào hàng của page (kb-chat-images.ts).
+Dòng đã xoá mềm vẫn giữ `source_ref` → ảnh người dùng xoá không bị học lại. Index (page_id, source_ref).
+
+## Migration 0014 — mã bưu chính (29/11/2026)
+
+`postal_codes` (country = mã shop_label, post_code chỉ chữ số, pref_key = khoá tỉnh chữ Latin chuẩn hoá, pref / city / town chữ Nhật +
+chữ Latin) — dữ liệu công khai của bưu điện, KHÔNG thuộc PRIVATE_TABLES. Index theo (country, pref_key), (country, pref_ja), (country,
+post_code). `postal_code_loads` (mỗi nước một dòng: loaded_at, row_count, source, started_at = đang nạp, checked_at, error). Nạp lại =
+thay cả bộ của nước đó trong một transaction sau khi file đã tải + soát xong (postal-store.ts). `ai_order_drafts.draft` thêm
+`postalSource` ("customer" | "lookup"), `asked` (khoá các câu máy đã hỏi lại khách), `confirm.at`.
+
 ## Dọn dữ liệu (chỉ sổ vận hành của module)
 
 `worker.ts → cleanup()` mỗi 6 giờ: job đã xong > 14 ngày, webhook log > 7 ngày, khoá hết hạn > 1 ngày. **Không** đụng

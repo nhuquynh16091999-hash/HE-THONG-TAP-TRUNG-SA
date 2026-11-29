@@ -77,7 +77,8 @@ export function productToKb(p: PosProduct, shop: { shopId: string; market: strin
         currency: shop.currency,
         product_id: p.productId,
         shop_id: shop.shopId,
-        variants: p.variants.slice(0, 30).map((v) => ({ name: v.name, price: v.price, stock: v.stock })),
+        // id biến thể (29/11/2026) — AI lên đơn POS theo variation_id (order-rules.ts → orderCatalog).
+        variants: p.variants.slice(0, 30).map((v) => ({ id: v.id, name: v.name, price: v.price, stock: v.stock })),
     };
     return {
         sourceRef: `pos:${shop.shopId}:${p.productId}`,

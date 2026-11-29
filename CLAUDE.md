@@ -179,6 +179,24 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   source_ref "pancake_qr:") + mục tự học từ tin mẫu phía page trong `pancake_messages` (`kb-chat.ts`, source_ref "pancake_chat:"; 28/11/2026), worker chạy TRONG tiến trình dashboard (`instrumentation.ts`, tắt: `TALPHA_AI_WORKER=0`).
   Chỉ Public API chính thức của Pancake + token PAGE đọc có sẵn — **không gọi `generate_page_access_token`** (giết token bot
   AI Sale cũ đang gửi thật trên VPS). Mặc định tắt + shadow; đừng bật cùng page với bot AI Sale cũ.
+  **Cài đặt theo page** (29/11/2026, migration 0011): chỉ page ĐÃ CHỌN (`ai_bot_pages.selected`) mới hiện + mới được AI xét — page
+  chưa chọn bỏ qua; mỗi page có cài đặt riêng (`ai_bot_pages.settings`, `page-settings.ts → applyPageSettings`: chế độ, giọng, giờ
+  làm việc, câu báo chuyển Sale, chủ đề cấm, luật ảnh), ảnh (`ai_kb_images`, gửi qua `upload_contents` + `content_ids`), bộ câu hỏi
+  mẫu (`ai_test_cases`), sao chép từ page khác. Sổ luật POS đã bỏ (migration tắt hết luật). Tab: `tabs/ai-chatbot/ai-knowledge-tab.tsx`
+  + `pages/*`, route `/api/talpha/ai-chatbot/{pages,images,tests}`, lib `admin-pages.ts`, `router-support.ts`. Mọi tin gửi khách (câu trả
+  lời, ảnh, câu báo chuyển Sale) phải qua bước soát lại ngay trước khi gửi + outbox riêng từng loại.
+  **AI tự lên đơn** (29/11/2026, migration 0012, mặc định TẮT — bật từng page): khách chốt đơn → AI hỏi tên / SĐT / địa chỉ, soát theo nước
+  (`talpha_rules.json → ai_chatbot.order_countries`), đọc lại, khách xác nhận → tạo đơn POS trạng thái "Mới" MỘT lần (`order-rules.ts` thuần ·
+  `order-flow.ts` · `order-step.ts` · `pos-orders.ts`, bảng riêng `ai_order_drafts`). Ba thứ KHÔNG qua AI: SĐT (code lấy, AI thấy "[sđt]"),
+  tiền (giá POS × số lượng; giá combo CHỈ theo bảng giá theo số lượng khai ở cài đặt page — `orders.products[].tiers`), khối đơn đọc lại
+  cho khách (code dựng — `orderSummary`). Khách "ok" chỉ thành đơn khi tin page ngay trước là đúng bản đọc lại đã gửi thật và đơn chưa đổi;
+  mỗi hội thoại AI lên MỘT đơn (đặt tiếp trong `orders.reorder_block_hours` giờ → Sale). Tiền gửi POS × `posMoneyDivisor()`;
+  chế độ thử / Chạy thử không bao giờ tạo đơn POS. Tạo đơn trên POS thật chưa được đo — sửa `pos-orders.ts` thì thử trên hội thoại thử.
+  **Mã bưu chính tự tra** (29/11/2026, migration 0014): nước khai `order_countries[*].postal_lookup` (JP) thì khách không phải gõ mã —
+  `postal.ts` (thuần) khớp địa chỉ với bảng `postal_codes` (file chính thức Japan Post, dashboard tự tải + làm mới theo
+  `ai_chatbot.postal_sources`; bưu điện đổi đường dẫn thì sửa ở đó), gõ sai nhẹ tên khu thì đề xuất và hỏi một lần.
+  **Ảnh** (29/11/2026, migration 0013): ảnh sản phẩm chưa gắn mục = ảnh chung của page, chỉ gửi khi khách xin xem ảnh
+  (`image_request_keywords`, `image-step.ts`); "Học từ tin nhắn" tải cả ảnh trong tin chào hàng của page về tab Ảnh (`kb-chat-images.ts`).
 * **Người dùng thấy và tự chạy cập nhật số** (15/11/2026): đèn "Cập nhật lúc…" + nút "Cập nhật ngay" trên
   thanh đầu (`components/talpha/refresh-status.tsx` ↔ `/api/talpha/refresh`). Lịch Docker ghi mỗi lượt vào
   `job_runs` và nhặt yêu cầu ở `refresh_requests` (`sync/core/job_log.py`). Thêm việc nền mới thì chạy qua
@@ -210,6 +228,12 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
 * **Không commit** `.env`, `bigquery_key.json`, `data/`, `config/manual_data/`.
 * **Nhiều phiên Claude có thể sửa cùng thư mục cùng lúc.** Chỉ `git add` đúng file mình sửa,
   xem `git status` trước khi commit, đừng `git add -A`.
+
+## Quy ước giao diện
+
+* **Ô chọn (dropdown) luôn có ô tìm kiếm** (29/11/2026 — user): dùng `components/ui/searchable-select.tsx` (gõ không dấu, ↑ ↓
+  Enter, chọn nhiều / tạo mới được), KHÔNG dùng `<select>` trần. Chưa đổi hết cả dashboard — **sửa tới màn / component nào thì đổi
+  `<select>` của chỗ đó luôn** (đã đổi: tab Tin nhắn, 🧠 AI Chatbot → Cài đặt theo page + Cài đặt chung).
 
 ## Chẩn đoán số sai
 

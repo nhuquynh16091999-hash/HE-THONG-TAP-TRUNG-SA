@@ -207,6 +207,10 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/ai-chatbot/stats": { tabs: ["ai-overview"] },
     "/api/talpha/ai-chatbot/logs": { tabs: ["ai-logs"] },
     "/api/talpha/ai-chatbot/knowledge": { tabs: ["ai-knowledge"] },
+    // Cài đặt theo page (29/11/2026): xem = có tab; chọn / xoá / bật tắt / token — route tự chặn, chỉ giám đốc.
+    "/api/talpha/ai-chatbot/pages": { tabs: ["ai-knowledge"] },
+    "/api/talpha/ai-chatbot/images": { tabs: ["ai-knowledge"] },
+    "/api/talpha/ai-chatbot/tests": { tabs: ["ai-knowledge"] },
     "/api/talpha/ai-chatbot/learning": { tabs: ["ai-learning"] },
     "/api/talpha/ai-chatbot/sandbox": { tabs: ["ai-knowledge", "ai-learning"] },
     "/api/talpha/ai-chatbot/conversation": { tabs: ["ai-logs", "messages"] },

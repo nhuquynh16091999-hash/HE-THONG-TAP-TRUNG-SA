@@ -3,8 +3,9 @@
 // router mà không ghi database, không gọi Pancake. Hành vi UNIQUE (lượt, outbox, thông báo) giống bản Postgres.
 // ═══════════════════════════════════════════════════════════════════
 import type {
-    ConversationState, Decision, KbEntry, PageConfig, PosRule, RouterStore, RunInput, UnansweredInput,
+    ConversationState, Decision, ImageFile, KbEntry, KbImage, PageConfig, PosRule, RouterStore, RunInput, UnansweredInput,
 } from "./types";
+import { ACTIVE_ORDER_STATUSES, SETTLED_ORDER_STATUSES, type OrderDraft, type OrderStatus } from "./order-rules";
 
 export class MemoryStore implements RouterStore {
     pages = new Map<string, PageConfig>();
@@ -13,6 +14,8 @@ export class MemoryStore implements RouterStore {
     assigned = new Set<string>();
     rules: PosRule[] = [];
     kb: KbEntry[] = [];
+    /** Ảnh của page (không cần file thật — trang Chạy thử chỉ cần biết AI chọn ảnh nào). */
+    images: KbImage[] = [];
     outbox = new Map<string, { status: string; text: string; messageId?: string | null; at: number }>();
     unanswered: UnansweredInput[] = [];
     notifications = new Map<string, { ok: boolean | null; error?: string | null }>();
@@ -59,6 +62,52 @@ export class MemoryStore implements RouterStore {
     async costSince(sinceMs: number) { return this.cost.filter((c) => c.at >= sinceMs).reduce((a, c) => a + c.usd, 0); }
     async listPosRules(pageId: string) { return this.rules.filter((r) => r.pageId === null || r.pageId === pageId); }
     async knowledgeCandidates() { return this.kb; }
+    async pageImages(pageId: string) { return this.images.filter((im) => im.pageId === pageId); }
+    orders = new Map<number, OrderDraft>();
+    async getOrderDraft(pageId: string, conversationId: string, maxAgeMs?: number) {
+        const d = [...this.orders.values()].reverse().find((x) => x.pageId === pageId && x.conversationId === conversationId && ACTIVE_ORDER_STATUSES.includes(x.status));
+        // Như Postgres: đơn nháp bỏ dở quá hạn (chưa tới bước tạo) coi như không có.
+        if (d && maxAgeMs && d.status !== "creating" && d.updatedAt !== null && this.now() - d.updatedAt > maxAgeMs) return null;
+        return d ? { ...d, address: { ...d.address }, items: [...d.items] } : null;
+    }
+    /** Chạy thử: nạp đơn nháp của lượt trước (trình duyệt giữ giữa các lượt). */
+    seedOrder(d: OrderDraft) { const id = d.id ?? this.orders.size + 1; this.orders.set(id, { ...d, id }); }
+    async saveOrderDraft(d: OrderDraft) {
+        const cur = d.id ? this.orders.get(d.id) : [...this.orders.values()].find((x) => x.pageId === d.pageId && x.conversationId === d.conversationId && ACTIVE_ORDER_STATUSES.includes(x.status));
+        if (cur && !["collecting", "confirming"].includes(cur.status)) return cur.id!;
+        if (d.id && !cur) return d.id;                      // như Postgres: id không còn trong kho → không chèn dòng mới
+        const id = cur?.id ?? this.orders.size + 1;
+        this.orders.set(id, { ...d, id, updatedAt: this.now() });
+        return id;
+    }
+    async lastSettledOrder(pageId: string, conversationId: string, sinceMs: number) {
+        const d = [...this.orders.values()].reverse().find((x) => x.pageId === pageId && x.conversationId === conversationId
+            && SETTLED_ORDER_STATUSES.includes(x.status) && (x.updatedAt || 0) >= sinceMs);
+        return d ? { status: d.status, posOrderId: d.posOrderId, at: d.updatedAt || 0 } : null;
+    }
+    async recoverStuckOrders(ms: number) {
+        const out: { id: number; pageId: string; conversationId: string }[] = [];
+        for (const [id, d] of this.orders) {
+            if (d.status !== "creating" || this.now() - (d.updatedAt || 0) < ms) continue;
+            this.orders.set(id, { ...d, status: "unknown", error: "kẹt ở bước tạo đơn", updatedAt: this.now() });
+            out.push({ id, pageId: d.pageId, conversationId: d.conversationId });
+        }
+        return out;
+    }
+    async claimOrderCreate(id: number) {
+        const d = this.orders.get(id);
+        if (!d || d.status !== "confirming") return false;
+        this.orders.set(id, { ...d, status: "creating", updatedAt: this.now() });
+        return true;
+    }
+    async finishOrder(id: number, status: OrderStatus, posOrderId: string | null, error: string | null) {
+        const d = this.orders.get(id);
+        if (d) this.orders.set(id, { ...d, status, posOrderId, error, updatedAt: this.now() });
+    }
+    async imageFiles(ids: number[]): Promise<ImageFile[]> {
+        return ids.filter((id) => this.images.some((im) => im.id === id))
+            .map((id) => ({ id, mime: "image/jpeg", bytes: new Uint8Array([0xff, 0xd8, 0xff]), filename: `anh-${id}.jpg` }));
+    }
     async ownSentMessageIds(pageId: string, conversationId: string) {
         const prefix = `${pageId}|${conversationId}|`;
         return new Set([...this.outbox.entries()].filter(([k, v]) => k.startsWith(prefix) && v.messageId).map(([, v]) => String(v.messageId)));
@@ -67,6 +116,10 @@ export class MemoryStore implements RouterStore {
     async ownSentTexts(pageId: string, conversationId: string) {
         const prefix = `${pageId}|${conversationId}|`;
         return new Set([...this.outbox.entries()].filter(([k, v]) => k.startsWith(prefix) && v.status === "sent").map(([, v]) => v.text.replace(/\s+/g, " ").trim()));
+    }
+    async ownImageSendTimes(pageId: string, conversationId: string) {
+        const prefix = `${pageId}|${conversationId}|`;
+        return [...this.outbox.entries()].filter(([k, v]) => k.startsWith(prefix) && k.endsWith("#img") && v.status === "sent").map(([, v]) => v.at);
     }
     async markOtherBot(pageId: string) { this.otherBotPages.set(pageId, this.now()); }
     async reserveOutbox(pageId: string, conversationId: string, turnMessageId: string, text: string) {

@@ -1,5 +1,195 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 29/11/2026 — mã bưu chính TỰ TRA từ địa chỉ (migration 0014)
+
+* User: "có cần thiết mã bưu chính 7 số không, có địa chỉ thì tự tra chứ người mua nhiều khi không biết mã bưu chính". Nước khai
+  `order_countries[*].postal_lookup` (hiện: JP) thì AI **không đòi khách mã bưu chính** nữa: máy khớp tỉnh / thành phố / khu khách đưa
+  với dữ liệu chính thức của bưu điện rồi điền mã vào đơn (bản đọc lại hiện 〒 để khách thấy).
+* Dữ liệu: file `KEN_ALL_ROME` của Japan Post (~124.840 dòng: mã · tỉnh / thành phố / khu bằng chữ Nhật + chữ Latin) nạp vào bảng
+  `postal_codes` (migration 0014). Dashboard **tự tải** khi chưa có và làm mới mỗi 30 ngày (worker, kiểm mỗi giờ); nút "Nạp lại" ở Cài
+  đặt chung. Tải + soát xong (≥ `min_rows` dòng) mới thay cả bộ trong MỘT transaction. Nguồn ở `ai_chatbot.postal_sources` — 11/2026
+  Japan Post đã đổi đường dẫn tải sang `/service/search/zipcode/download/…` (đường cũ trả 404).
+* Khớp (`postal.ts`, thuần — có test với dữ liệu mẫu, đã chạy thử với cả bộ thật): chữ Latin kiểu Nhật được chuẩn hoá ("Chuo" =
+  "CHUUOU", "Gunma" = "GUMMA", bỏ shi / ku / gun / cho…), chữ Nhật so chuỗi con (thiếu 郡 vẫn khớp), khu nhiều từ ghép lại ("Nishi
+  Shinjuku" = "NISHISHINJUKU", tên dài thắng). Kết quả:
+  - khớp đúng một khu → điền mã, không hỏi gì;
+  - gõ sai nhẹ ("Kuwabata" ≈ "KUWAHATA") → điền mã + hỏi MỘT lần "có phải Kuwahata (桑畑), 637-1556 không";
+  - một từ không dùng hai lần: "Shinjuku-ku 1-2-3" (không nói khu) KHÔNG tự thành khu "Shinjuku" → hỏi, chưa điền mã;
+  - cùng tên khu nhiều mã (chia theo số chome) → liệt kê cho khách chọn; không thấy khu → hỏi tên khu (町名), không bắt nhớ mã;
+  - khách CÓ đưa mã → soát mã có thật không, có khớp tỉnh / thành phố không (lệch → hỏi cái nào đúng); chỉ đưa mã → điền tỉnh / thành
+    phố / khu từ mã.
+  Mỗi điều chỉ hỏi một lần (`draft.asked`); hỏi rồi vẫn không rõ → đơn VẪN lên, Telegram ghi "chưa có mã bưu chính — Sale tra giúp".
+  Chưa nạp được dữ liệu → hỏi mã của khách như cũ. Mã máy tra được tra lại mỗi khi địa chỉ đổi (`draft.postalSource`).
+* Đo bằng AI thật (Chạy thử, đúng hội thoại user chụp): "223 Kuwabata, Totsukawa, Nara" → AI không hỏi mã, hỏi "Kuwabata có phải là
+  Kuwahata (吉野郡十津川村桑畑), mã 637-1556 không" → khách "đúng rồi" → bản đọc lại có 〒637-1556.
+
+## 29/11/2026 — ảnh: hỏi ảnh thì gửi ảnh, tự học ảnh từ tin chào hàng, tối đa 10 ảnh (migration 0013)
+
+* User: "tôi đã upload ảnh nhưng khi hỏi thì không trả lời được, tôi muốn hỏi ảnh thì gửi ảnh luôn". Gốc: ảnh sản phẩm CHƯA gắn mục
+  kiến thức không bao giờ được đưa cho AI. Nay: ảnh sản phẩm chưa gắn mục = **ảnh chung của page**, gửi khi khách XIN XEM ẢNH (câu
+  khách có cụm trong `image_request_keywords` — "ảnh" so chữ gốc nên không khớp "anh ơi"; "pic", "gui hinh" so không dấu nguyên từ;
+  "写真" so chuỗi con). Khách xin ảnh mà AI quên đính kèm → code tự gửi. Khách xin ảnh mà kiến thức không có gì để trả lời bằng chữ →
+  KHÔNG chuyển Sale nữa: gửi câu ngắn theo ngôn ngữ khách (`image_request_messages`) + ảnh (`image-step.ts`, vẫn đủ chốt đọc lại
+  trước khi gửi / outbox / chế độ thử). Ảnh gắn mục vẫn như cũ (gửi khi câu trả lời dùng mục đó).
+* User: "khi đầu tiên khách nhắn sẽ có tin nhắn chào hàng … lấy nội dung tin này đưa vào kiến thức, hình ảnh thì đưa vào hình ảnh".
+  Phần chữ đã có từ 28/11 (`kb-chat.ts`: tin page gửi y hệt ở ≥ 3 hội thoại → mục kiến thức). Thêm phần ẢNH (`kb-chat-images.ts`): ảnh
+  phía page gửi ở ≥ `chat_kb_min_conversations` hội thoại (`pancake_messages.attachments`) được tải về tab Ảnh làm ảnh sản phẩm chung,
+  tối đa `chat_kb_max_images` (10) ảnh / page, chỉ từ máy chủ trong `chat_kb_image_hosts` (content.pancake.vn), ≤ 3 MB, soát định
+  dạng. `ai_kb_images.source_ref` (migration 0013) nhớ ảnh đã học — ảnh người dùng XOÁ không bị thêm lại. Chạy chung lượt "Học từ tin
+  nhắn" (nút ở tab Kiến thức + lịch 24 giờ). Đo local: page Luxeora JP học được 9 ảnh (8 ảnh trong tin chào hàng, gửi ở 28–29 hội thoại).
+* Giới hạn ảnh mỗi lượt: mặc định 3 → **10** (`images.max_per_turn`, page sửa 1–10). Gửi 10 ảnh trong MỘT tin Pancake chưa được đo
+  trên page thật — lần đầu bật gửi thật nên thử trên hội thoại thử.
+* Sửa kèm (lộ ra khi thử "pic po"): câu trả lời tiếng Anh có "a" / "the" bị đoán là tiếng Việt không dấu ("ạ" / "thế") → bị loại
+  `language_mismatch`. `answerLanguageOk` nay coi câu KHÔNG dấu do AI viết không thể là tiếng Việt (AI viết tiếng Việt luôn có dấu).
+
+## 29/11/2026 — AI lên đơn: sửa theo bản soát độc lập LẦN HAI
+
+Bản soát xác nhận 5 lỗi lần một đã sửa đúng, không còn đường tạo trùng đơn cho cùng đơn nháp / tạo đơn ở chế độ thử. Sửa thêm:
+* **Trần số câu / giờ cắt đúng lượt khách "ok"** (`reply_limit` xét trước bước lên đơn) → đang có đơn nháp thì không cắt (đơn có trần
+  riêng `orders.max_turns`).
+* **Địa chỉ gửi POS** (`shipping_address.address`) trước chỉ có số nhà + toà nhà → nay là cả địa chỉ khách đã xác nhận, trừ mã bưu
+  chính và phần đã gửi bằng mã (tỉnh / huyện / xã). POS dùng trường nào để in nhãn VẪN chưa đo trên đơn thật.
+* **Bản đọc lại quá cũ**: `confirm.at` + `orders.confirm_valid_minutes` (180) — khách "ok" sau hạn (lượt trước bị bỏ vì ngoài giờ / tag
+  Sale, Sale có thể đã tự lên đơn) → đọc lại đơn. CHƯA làm: hỏi POS xem đã có đơn cùng SĐT gần đây chưa (Sale lên đơn tay mà không nhắn).
+* Page **phải chọn sản phẩm bán** (`orders.products`) mới lên đơn — không thì bản đọc lại chỉ có mã POS. Bảng giá combo: biến thể khác
+  giá → `combo_invalid` → Sale. Tiền lẻ hơn đơn vị của nước (`order_countries[*].money_decimals`) → `amount_precision` → Sale.
+* Khách đáp "đúng rồi" cho câu hỏi lại địa chỉ không còn rơi về trả lời thường; khách nói "sai rồi" không nói sai gì → hỏi cần sửa gì;
+  câu hỏi kèm ở lượt "ok" / huỷ → báo Sale; câu "đã lên đơn" của AI hỏng → dùng câu soạn sẵn (`orders.created_messages`), đơn vẫn tạo;
+  thứ tự món không làm đổi dấu đơn; nhiều món có giảm combo → khối đơn có dòng giảm.
+* Đổi chế độ / tắt lên đơn giữa chừng: khách đã thấy bản đọc lại gửi thật mà page chuyển chế độ thử → chuyển Sale (không âm thầm ghi
+  "thử"); tắt lên đơn giữa lượt → không tạo đơn POS.
+* Khớp tên tỉnh POS bằng chuỗi con chỉ nhận khi ra đúng MỘT nơi. `createOrder` chỉ gọi POS của nước `active`.
+* SĐT: dòng hội thoại đưa AI che cả dãy trông như SĐT không hợp lệ / SĐT nước khác / SĐT bị ngắt dòng; lỗi POS + bản ghi bù outbox
+  được che trước khi vào nhật ký AI / Telegram.
+* Đơn kẹt "đang tạo" mà không lượt nào quay lại: worker quét mỗi phút (quá 10 phút) → "không rõ" + báo Telegram vận hành. Đơn nháp quá
+  hạn không còn bị ghi "Sale tiếp nhận". MemoryStore khớp lại hành vi Postgres (hạn tuổi, id không còn trong kho).
+* `ADDRESS_HELP` / nhãn từng phần địa chỉ chuyển từ code sang `order_countries[*].address_help` / `labels` (talpha_rules.json).
+* Test: lõi 91 · router 114 · học tin nhắn 21 · Postgres 22.
+
+## 29/11/2026 — AI tự LÊN ĐƠN (migration 0012)
+
+* User: "AI phải tự xin thông tin, làm xong 1 giao dịch luôn, check địa chỉ nếu chưa đúng thì hỏi lại". Page bật **AI tự lên đơn**
+  (Cài đặt theo page → Cài đặt; mặc định TẮT — `ai_chatbot.orders.enabled`): khách chốt đơn → AI hỏi phần còn thiếu (sản phẩm / số
+  lượng, tên, SĐT, địa chỉ từng phần) → soát theo nước → chỗ nghi sai hỏi lại "có phải … không" (tối đa 2 vòng) → đọc lại đơn (món, tổng
+  COD, tên, SĐT, địa chỉ) → khách xác nhận ĐÚNG đơn đó → **tạo đơn POS** trạng thái "Mới" (user chọn; `orders.status`) + Telegram Sale +
+  tag. Khách hỏi kèm ("ship mấy ngày?") thì trả lời ngắn từ kiến thức trong cùng câu; hỏi chuyện khác giữa chừng → trả lời như thường, đơn giữ.
+* File: `order-rules.ts` (thuần: danh mục từ sản phẩm POS, SĐT, gộp, soát, tính tiền, dữ kiện, đơn gửi POS) · `order-flow.ts` (AI đọc
+  thông tin + viết câu, soát câu) · `order-step.ts` (bước 8b của router) · `pos-orders.ts` (cổng POS thật) · `store-orders.ts` + bảng
+  `ai_order_drafts` (migration 0012, PRIVATE_TABLES). Router: tách `preSend` / `pace` / `send` dùng chung cho câu trả lời và câu lên đơn.
+* **An toàn đơn COD**: chỉ tạo khi khách xác nhận đúng đơn vừa đọc lại, không đổi gì từ lúc đó (đổi số lượng / địa chỉ → đọc lại); chỉ ở
+  chế độ gửi thật, sau bước đọc lại hội thoại; tạo MỘT lần (confirming → creating giữ chỗ trong kho; POS hết giờ = "không rõ" → Sale kiểm
+  tra, không tạo lại); đơn nháp chỉ lưu khi khách ĐÃ nhận câu của AI; Sale nhắn sau lần AI cập nhật đơn / mọi lần chuyển Sale → bỏ đơn
+  nháp; quá `orders.max_turns` lượt → chuyển Sale; đơn nháp bỏ dở quá `orders.draft_hours` giờ → bỏ. Chế độ thử + Chạy thử: đi đủ bước,
+  KHÔNG tạo đơn POS (ghi "simulated").
+* **Sau bản soát độc lập (cùng ngày) — siết thêm 5 chỗ:**
+  1. **Bản đọc lại do CODE dựng** (`orderSummary`: món × số lượng, ship, tổng COD, tên, SĐT, địa chỉ — đúng thứ sẽ gửi POS). AI chỉ viết câu
+     mở / câu kết + dịch nhãn, có chữ số / link / lộ là AI thì bỏ (vẫn gửi khối đơn). Trước đó AI tự viết cả bản đọc lại — khách có thể
+     xác nhận một câu không khớp đơn gửi POS.
+  2. **"ok" phải gắn với đúng bản đọc lại đó**: đơn nháp lưu `confirm {messageId, text, live, hash}` sau khi gửi; khách xác nhận chỉ thành
+     đơn khi tin page NGAY TRƯỚC lượt khách là bản ấy (`readbackStillLast`), bản ấy đã GỬI THẬT (soạn ở chế độ thử rồi chuyển gửi thật →
+     đọc lại), và dấu của đơn (`orderHash`: món, giá POS, giảm, ship, tổng, tên, SĐT, địa chỉ) chưa đổi — giá POS / bảng giá / phí ship
+     đổi giữa chừng cũng đọc lại.
+  3. **Giá combo không qua AI nữa**: bỏ hẳn "AI dẫn giá khuyến mãi từ kiến thức". Page khai BẢNG GIÁ THEO SỐ LƯỢNG cho từng sản phẩm
+     (`orders.products[].tiers`, vd 2 cái = 15999). Sản phẩm có bảng mà số lượng khách đặt không có trong bảng → `combo_unknown` → Sale
+     (không tự suy "3 = combo 2 + 1"); giá combo > giá lẻ hoặc < `orders.min_combo_ratio` × giá lẻ → `combo_invalid` → Sale.
+  4. **Mỗi hội thoại AI chỉ lên một đơn**: hội thoại vừa có đơn AI lên xong / "không rõ" / POS lỗi / Sale tiếp nhận trong
+     `orders.reorder_block_hours` (24) giờ → khách nhắn đặt tiếp ("lấy thêm 1 set", gõ lại SĐT, "đặt lại giúp") → chuyển Sale
+     (`order_followup`), không mở đơn thứ hai. Sale nhắn giữa chừng → cùng lượt đó cũng không mở đơn mới.
+  5. **SĐT không lọt sang AI qua dấu xuống dòng**: che SĐT theo từng dòng (`maskPhones`), cụm dài trước.
+  Thêm: đơn kẹt ở "creating" (tiến trình chết giữa lúc gọi POS) → hẹn chạy lại, quá 5 phút ghi "không rõ" + chuyển Sale; gửi POS `cod` =
+  tổng khách đã xác nhận, POS trả thu hộ / tiền hàng khác → cảnh báo Telegram (`moneyWarnings`); POS trả 200 mà không đọc được nội dung =
+  "không rõ"; báo "đơn đã lên" dùng khoá Telegram riêng (gửi câu cho khách lỗi sau đó → Sale vẫn nhận báo chuyển Sale); AI lỗi tạm thời
+  khi đọc đơn → thử lại lượt; SĐT Nhật: số bàn 10 số / di động 11 số ("090…" 10 số = gõ thiếu); mã bưu chính 3 số (Đài) không nuốt SĐT.
+* Lộ ra khi chạy lại bằng AI thật, đã sửa: (a) **soát ngôn ngữ loại nhầm** — câu tiếng Anh hỏi lại địa chỉ có chen chữ Nhật ("is it
+  新宿区?") bị coi là sai ngôn ngữ → chuyển Sale oan; nay `answerLanguageOk` (text.ts) bỏ cụm chữ không-Latin trước khi đoán khi ngôn ngữ
+  cần viết là chữ Latin (dùng cho cả câu trả lời thường ở `generator.ts`); (b) **AI hứa "để em kiểm tra" mà không ai được báo** — khách
+  hỏi kèm lúc đang đặt hàng mà kiến thức không có: AI vẫn lên đơn tiếp, Sale nhận Telegram `order_side_question` + câu hỏi vào AI Learning
+  (cờ `side_answered` do AI tự báo; thiếu cờ = chưa trả lời); bước đọc lại đơn cũng nhận câu hỏi kèm (trả lời ở câu mở, không chữ số);
+  (c) lời nhắc đọc đơn: không được bỏ phần nào của địa chỉ khách gõ ("Yoshino District").
+* **Tiền**: giá = giá biến thể POS (còn tươi theo `price_max_age_hours`) × số lượng; giá combo = bảng giá theo số lượng của page (giảm
+  giá = chênh lệch); phí ship `orders.shipping_fee` (page sửa). Gửi POS theo đơn vị lưu của shop (`posMoneyDivisor`). Câu AI viết (hỏi
+  thông tin, báo đã lên đơn): con số chỉ từ dữ kiện đơn.
+* **SĐT không đi qua AI**: code tự lấy từ chữ khách (`phoneFromTexts` — không ghép nhầm mã bưu chính / số nhà), chuẩn theo nước (+81 90… →
+  090…), AI chỉ thấy "[sđt]" / chỗ giữ `{PHONE}`; Nhật ký AI che SĐT. Luật từng nước ở `ai_chatbot.order_countries` (JP, TW, SG, AE, AEL, VN):
+  dạng SĐT, mã bưu chính, phần địa chỉ bắt buộc. Tên tỉnh soát bằng danh mục địa lý chính thức của POS (`GET /geo/provinces?country_code` —
+  có cả Nhật; "Tokio" → Tokyo), không có thì hỏi lại; địa chỉ khách gõ được chép NGUYÊN VĂN (không dịch / phiên âm).
+* **Sản phẩm của page** (cài đặt page `orders.products`): chọn sản phẩm POS page bán + TÊN GỌI VỚI KHÁCH — đo thật: tên trên POS chỉ là mã
+  ("093", biến thể "1"). `orders.check_stock` mặc định tắt — đo thật: tồn kho POS âm (shop không theo dõi kho).
+* Đơn POS gắn `page_id`, `conversation_id`, `ad_id` / `post_id` của hội thoại (Pancake `ad_ids`, `post_id`) để gán marketer như đơn Sale tạo;
+  shop một kho → gắn kho đó, nhiều kho (UAE) → để Sale chọn (cảnh báo trong Telegram).
+* Nhận ra lượt đặt hàng dù bộ phân loại không nhất quán: ý định chính "order" / câu hỏi "order" / `needs_human` (không phải khiếu nại) /
+  khách vừa gõ SĐT hợp lệ. Một ngôn ngữ suốt đơn (`stickyLanguage`); AI viết sai ngôn ngữ → viết lại một lần. Sửa lỗi cũ: chỗ che "[sđt]" làm
+  câu bị đoán là tiếng Việt.
+* Đo bằng AI thật ở Chạy thử (local, page Luxeora JP): 2 kịch bản 3–4 lượt (địa chỉ có sẵn; SĐT sai + thiếu mã bưu chính + gõ sai tên tỉnh)
+  đi tới "khách xác nhận" đúng, ~$0.004 / đơn. **CHƯA đo tạo đơn trên POS thật** (không tạo đơn thật khi kiểm thử) — `pos-orders.ts` dựng
+  theo OpenAPI chính thức + khuôn đơn thật; lần đầu bật: thử trên MỘT hội thoại thử rồi xem đơn trong POS.
+* Test: lõi 80 (+22 luật lên đơn) · router 99 (+27 lên đơn) · Postgres 22 (+ đơn nháp: một đơn / hội thoại, giữ chỗ một lần song song,
+  bản đọc lại lưu nguyên, đơn vừa xong chặn đơn thứ hai).
+
+## 29/11/2026 — câu chờ tự nhiên khi chuyển Sale, không lộ là AI
+
+* User: câu "em chưa có thông tin chính xác, nên **nhân viên sẽ** kiểm tra giúp bạn…" làm khách biết đang chat với bot. Gốc: luật 5
+  của prompt sinh câu trả lời bảo model "say a staff member will help". Sửa: AI nói như CHÍNH người của shop — cấm nhắc nhân viên /
+  đồng nghiệp / chuyển người / AI / bot; không trả lời được thì "để em kiểm tra rồi báo ngay".
+* **Câu chờ khi chuyển Sale** bật mặc định (`ai_chatbot.handoff_enabled`), câu mặc định theo NGÔN NGỮ KHÁCH (`handoff_messages`: vi, en,
+  zh, ja, ko, th, id, ms, tl, ar — viết kiểu "đợi em kiểm tra rồi báo ngay"); page đặt câu riêng / tắt ở Cài đặt theo page → Cài đặt.
+  Chọn câu: riêng của page → ngôn ngữ khách (đã phân loại / đoán từ câu khách) → ngôn ngữ chính của page → tiếng Anh
+  (`page-settings.ts → handoffText`). Cùng lúc: Telegram cho Sale + tag cần hỗ trợ + AI im `escalation_pause_minutes` ở hội thoại đó → Sale
+  vào trả lời như cùng một người. Thêm lý do "khách gửi ảnh / sticker" (`non_text`) vào nhóm gửi câu chờ.
+* **Chặn câu trả lời lộ là AI**: `ai_chatbot.reveal_phrases` (không dấu, nguyên từ với chữ Latin — "nhan vien se", "tro ly ao", "I am an AI",
+  "staff member", "客服人員會", "スタッフが"…) → `checkAnswer` trả `reveals_ai:…` → không gửi, chuyển Sale + gửi câu chờ. "nhân viên giao
+  hàng sẽ gọi" không bị chặn nhầm.
+* Khách CHỐT ĐƠN ("2 set" — ý định order, AI không tự chốt đơn) → câu chờ riêng `handoff_messages_order` ("đợi em lên đơn"), tự nhiên
+  hơn "đợi em kiểm tra". **Chạy thử** hiện câu chờ khách sẽ nhận khi chuyển Sale (`sandbox-run.ts → handoff_preview`) và thêm nó vào hội
+  thoại thử — trước đó trông như AI im luôn.
+* Test: lõi 58 · router 72 (+5: câu chờ theo ngôn ngữ, câu chờ chốt đơn, tắt câu chờ, chặn câu lộ AI, lời nhắc mới).
+
+## 29/11/2026 — "Cài đặt theo page" (migration 0011)
+
+* **Chọn page mới quản lý** (user: "nhiều page rác"): chỉ page ĐÃ CHỌN mới hiện + mới được AI quét / trả lời (`ai_bot_pages.selected`,
+  `page-policy.ts → not_selected`). Page mới chọn để TẮT; "Xoá khỏi danh sách" = bỏ chọn (kiến thức, ảnh, nhật ký giữ nguyên). Bỏ
+  `pages_auto` + điều kiện "phải gán nước" (page dùng kiến thức chung + riêng; có nước thì thêm theo nước). Worker chỉ quét page đã
+  chọn → ít lượt gọi Pancake hơn. Migration: page AI đã xử lý tin 14 ngày / bật tay → chọn + giữ bật; page có kiến thức riêng → chọn, tắt.
+* Tab **Kiến thức → "Cài đặt theo page"** (`components/talpha/tabs/ai-chatbot/ai-knowledge-tab.tsx` + `pages/*`): danh sách page (tìm
+  không dấu, công tắc nhanh, Thêm page + "Tải lại từ Pancake") · Tổng quan (token xem / chép / dán tay, lượt AI 7 ngày) · Cài đặt ·
+  Kiến thức (lọc theo loại; trả lời nhanh + học từ tin nhắn của page; mục dùng chung) · Ảnh · Chạy thử (+ bộ câu hỏi mẫu). Route
+  `/api/talpha/ai-chatbot/pages` (GET danh sách / `?candidates=1` / `?settings=`; POST select · remove · set_mode · reload ·
+  reveal_token · save_token · save_settings · copy_from). "Cài đặt AI" đổi tên **Cài đặt chung** (bỏ bảng page + sổ luật POS).
+* **Cài đặt riêng từng page** (`ai_bot_pages.settings`, `lib/ai-chatbot/page-settings.ts` — `applyPageSettings` phủ lên chung, router áp
+  cả lần đọc lại trước khi gửi): chế độ thử / gửi thật + hội thoại thử, mô tả shop, **giọng** (xưng hô, ngôn ngữ chính — dùng cho câu
+  ngắn khó đoán, lời chào lượt đầu, câu kết — hotline trong câu kết được coi là căn cứ, emoji), **giờ AI làm việc** (giờ VN, qua đêm
+  được; ngoài giờ → `outside_hours`), **câu báo khách khi chuyển Sale** (chỉ gửi thật, outbox riêng `<lượt>#handoff`, lý do kỹ thuật
+  không gửi), tag, **chủ đề không trả lời** (so không dấu, nguyên từ với chữ Latin → `forbidden_topic`, không gọi AI, không vào
+  Learning), **luật gửi ảnh**. Giá trị gốc ở `talpha_rules.json → ai_chatbot` (voice / active_hours / handoff_message / forbidden_topics /
+  images). Công tắc tổng, model, trần chi phí chỉ ở chung.
+* **Ảnh** (`ai_kb_images`, bytea ≤ 3 MB, JPG / PNG / WEBP / GIF soát byte đầu, trùng nội dung chặn): ảnh sản phẩm GẮN mục kiến thức → AI
+  được chọn khi trả lời bằng mục đó (`router.ts → offerImages / pickImages`: chỉ ảnh đã đưa, ảnh sản phẩm phải thuộc mục câu trả lời
+  DÙNG, tối đa N); ảnh phản hồi của khách theo luật page (never / when_doubt / always). Gửi: `pancake-client.sendImages` — tải từng ảnh
+  lên `POST public_api/v1/pages/{id}/upload_contents` (OFFICIAL, multipart) rồi MỘT tin `{action: "reply_inbox", content_ids}` (không
+  kèm message — API cấm), outbox `<lượt>#img`, lỗi ảnh không làm hỏng lượt. Tin chỉ-ảnh của chính module (id Pancake có thể khác) nhận
+  là `ai_self` — không tự đánh dấu "bot khác". Shadow ghi ảnh định gửi (`ai_bot_runs.image_ids`, Nhật ký AI hiện ảnh). Route `/images`.
+* **Kiến thức**: thêm loại **Hướng dẫn sử dụng** (`guide`), cho **nhập tay Sản phẩm** (giá chính thức vẫn từ POS — mục POS không sửa
+  được nội dung). `listKb` lọc `page_id` (riêng) / `inherit_page` (dùng chung).
+* **Sao chép từ page khác** (`admin-store.copyPage`): cài đặt + kiến thức riêng (đổi khoá `pancake_qr:` / `pancake_chat:` sang page mới)
+  + ảnh (gắn lại đúng mục vừa chép) + câu hỏi mẫu; bấm lại không nhân đôi.
+* **Bộ câu hỏi mẫu** (`ai_test_cases`, route `/tests`): chạy NỀN cả bộ (≤ 30 câu, mỗi câu như Chạy thử — `lib/ai-chatbot/sandbox-run.ts`),
+  lưu kết quả, đánh dấu câu trả lời khác lần trước. Chạy thử dùng cài đặt + ảnh riêng của page, luôn không gửi, bỏ qua giờ làm việc;
+  câu AI trả lời lượt trước là `ai_self` (thử hỏi nối được).
+* **Bỏ sổ luật POS** (user: "chỉ cần có dữ liệu là được"): migration tắt mọi luật (2 luật mặc định chặn tin ĐẦU + câu hỏi GIÁ), trang
+  không còn mục này. Còn lớp chống trùng: chờ `pos_grace_seconds` rồi đọc lại hội thoại.
+* Review độc lập (agent code-reviewer) → đã sửa: **câu báo chuyển Sale soát lại y như trước khi gửi câu trả lời** (đọc lại cài đặt +
+  page + chế độ gửi thật, lượt chưa có tin gửi, đọc lại hội thoại TƯƠI — khách nhắn thêm / Sale vừa trả lời / bị gán thì không báo);
+  sao chép page KHÔNG chép chế độ gửi thật / hội thoại thử; trạng thái page tính theo chế độ RIÊNG của page (page gửi thật chưa có token
+  page → nghỉ); "when_doubt" chặn bằng code (cụm nghi ngờ `talpha_rules.json → ai_chatbot.feedback_doubt_keywords`), không chỉ prompt;
+  tin chỉ-ảnh chỉ nhận là của mình khi sát giờ module gửi ảnh (±5 phút — `RouterStore.ownImageSendTimes`), xa hơn vẫn là bot khác;
+  ảnh mất mục gắn khi sao chép thì bỏ (không thành ảnh chung); `GET ?settings=` soát quyền xem page; ghi ảnh / câu hỏi mẫu chỉ người
+  đăng nhập (chặn cả chế độ công khai); chạy bộ câu hỏi mẫu giữ chỗ ngay (bấm đúp không chạy 2 lượt), 3 lượt / 30 phút / người, tự
+  dừng khi chi phí AI hôm nay chạm 50 % trần ngày; giờ làm việc bật mà không chọn ngày = tắt, bắt đầu = kết thúc → báo lỗi; mã ngôn
+  ngữ "fil" / "zh-TW" lấy phần trước "-". Tách `router-support.ts` (router.ts 621 → 398 dòng) + `admin-pages.ts` (admin-store 682 → 407).
+* Mọi ô chọn ở Cài đặt theo page + Cài đặt chung đổi sang ô gõ-để-tìm (`components/ui/searchable-select.tsx`) — quy ước mới ở CLAUDE.md.
+* Test: lõi 56 · router 67 (+17: giờ làm việc, chủ đề cấm + câu báo — soát lại trước khi gửi, chế độ riêng, giọng, ảnh 7 tình huống) ·
+  bộ chuyển đổi 21 (+ gửi ảnh) · Postgres 21 (chọn page, cài đặt riêng, ảnh, sao chép page).
+
 ## 29/11/2026 — nút "Tải lại page" ở Cài đặt AI
 
 * Thay nút "Đọc token ngay". Một lượt gọi Pancake cho mỗi tài khoản (`readAccountPages`: GET /pages?fields=activated{id,name,

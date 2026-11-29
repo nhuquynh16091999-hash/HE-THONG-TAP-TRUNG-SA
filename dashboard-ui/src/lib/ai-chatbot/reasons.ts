@@ -6,6 +6,7 @@
 export const REASON_LABELS: Record<string, string> = {
     answered: "AI đã trả lời",
     answered_partial: "AI trả lời một phần — phần còn lại chuyển Sale",
+    answered_images: "Khách xin xem ảnh — đã gửi ảnh sản phẩm của page",
     shadow_mode: "Chế độ thử (shadow) — chỉ ghi, không gửi",
     not_in_live_test_list: "Hội thoại ngoài danh sách thử — chỉ ghi, không gửi",
     already_handled: "Đã có người / luật tự động trả lời",
@@ -42,6 +43,22 @@ export const REASON_LABELS: Record<string, string> = {
     answered_recovered: "AI đã gửi (ghi bù nhật ký)",
     job_failed: "Xử lý hỏng sau nhiều lần thử — không gửi gì",
     other_bot_active: "Hội thoại đang có bot khác trả lời (vd bot AI Sale cũ) — AI né",
+    // Cài đặt riêng từng page (29/11/2026, page-settings.ts).
+    // AI lên đơn (29/11/2026 — order-flow.ts, order-step.ts).
+    order_collecting: "AI đang hỏi thông tin đơn (sản phẩm, tên, SĐT, địa chỉ)",
+    order_confirming: "AI đọc lại đơn — chờ khách xác nhận",
+    order_created: "AI đã lên đơn POS — Sale kiểm tra rồi xác nhận",
+    order_cancelled: "Khách huỷ đơn đang đặt",
+    order_failed: "POS từ chối tạo đơn — Sale lên đơn tay",
+    order_unknown: "Không rõ POS đã tạo đơn chưa — Sale kiểm tra POS (đừng tạo trùng)",
+    order_too_long: "Hỏi thông tin đơn quá nhiều lượt chưa xong — Sale tiếp nhận",
+    order_needs_sale: "Đơn cần Sale (hết hàng / chưa có giá / sản phẩm lạ)",
+    order_no_catalog: "Chưa có sản phẩm POS trong kiến thức — chưa lên đơn được",
+    order_create_in_progress: "Đơn đang được tạo ở lượt khác",
+    order_side_question: "Khách hỏi thêm lúc đang đặt hàng mà AI chưa có dữ liệu — Sale trả lời giúp (AI vẫn đang lên đơn)",
+    order_followup: "Khách nhắn đặt tiếp sau khi đã có đơn / Sale đã nhận — Sale xem (AI không mở đơn thứ hai)",
+    outside_hours: "Ngoài giờ AI làm việc của page — Sale trực",
+    forbidden_topic: "Khách hỏi chủ đề page không cho AI trả lời",
 };
 
 export function reasonLabel(reason: string | null | undefined): string {

@@ -103,6 +103,15 @@ export function normalizeMessages(raws: unknown[], ctx: SenderContext): ChatMess
 }
 
 /** Hội thoại thô → ConversationInfo. `tags` có thể là [{id,text}] (public API, phần tử có thể null) hoặc [id] (webhook). */
+/** Quảng cáo GẦN NHẤT của hội thoại: `ad_ids` (mảng id) hoặc `ads` (mảng object có ad_id / id). */
+function lastAdId(raw: Raw): string | null {
+    const ids = Array.isArray(raw.ad_ids) ? raw.ad_ids.filter(Boolean).map(str) : [];
+    if (ids.length) return ids[ids.length - 1];
+    const ads = Array.isArray(raw.ads) ? raw.ads.filter(isObj) : [];
+    const last = ads[ads.length - 1];
+    return last ? str(last.ad_id || last.id) || null : null;
+}
+
 export function normalizeConversation(raw: Raw, pageId: string, tagNames: Map<string, string> = new Map()): ConversationInfo {
     const tags: string[] = [];
     for (const t of Array.isArray(raw.tags) ? raw.tags : []) {
@@ -131,6 +140,8 @@ export function normalizeConversation(raw: Raw, pageId: string, tagNames: Map<st
         assigneeIds: [...assignees],
         customerName: str(from.name || customers[0]?.name) || null,
         insertedAt: parsePancakeTime(raw.inserted_at),
+        adId: lastAdId(raw),
+        postId: raw.post_id ? str(raw.post_id) : null,
     };
 }
 

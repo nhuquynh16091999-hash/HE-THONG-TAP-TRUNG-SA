@@ -2,7 +2,13 @@
 // AI Chatbot — cài đặt (THUẦN, có test). Giá trị gốc ở config/talpha_rules.json → ai_chatbot (luật nghiệp vụ không gõ
 // vào code); trang AI Settings lưu phần sửa vào bảng ai_bot_settings và PHỦ lên gốc. File này chỉ chuẩn hoá + kiểm:
 // giá trị lạ / thiếu → về mức AN TOÀN (AI tắt, chế độ shadow), số bị kẹp vào khoảng hợp lệ.
+// Cài đặt riêng từng page (giọng, giờ làm việc, câu báo chuyển Sale, chủ đề không trả lời, ảnh…) phủ lên đây: page-settings.ts.
 // ═══════════════════════════════════════════════════════════════════
+import {
+    DEFAULT_ACTIVE_HOURS, DEFAULT_IMAGES, DEFAULT_VOICE, parseActiveHours, parseImageRules, parseVoice,
+    type ActiveHours, type ImageRules, type Voice,
+} from "./page-settings";
+import { DEFAULT_ORDERS, parseOrderProducts, type CountryRule, type OrderSettings } from "./order-rules";
 
 export const PROVIDERS = ["deepseek", "openai", "gemini"] as const;
 export type ProviderName = (typeof PROVIDERS)[number];
@@ -40,9 +46,7 @@ export type AiSettings = {
     max_answer_chars: number;
     price_max_age_hours: number;
     allow_partial_answers: boolean;
-    /** Page ở chế độ tự động: tự chạy khi đủ điều kiện (đã gán nước, đọc được tin, không bị chặn, không có bot khác). */
-    pages_auto: boolean;
-    /** Thấy bot khác gửi trong chừng này giờ → AI né (hội thoại + page tự động). */
+    /** Thấy bot khác gửi trong chừng này giờ → AI né (hội thoại + page). */
     other_bot_quiet_hours: number;
     /** Page lỗi đọc Pancake → nghỉ chừng này phút rồi tự thử lại. */
     page_error_backoff_minutes: number;
@@ -53,6 +57,38 @@ export type AiSettings = {
     tag_needs_help: string;
     own_sender_names: string[];
     persona: string;
+    /** Giọng của page (xưng hô, ngôn ngữ chính, lời chào, câu kết, emoji) — sửa ở "Cài đặt theo page". */
+    voice: Voice;
+    /** Giờ AI làm việc (giờ VN) — ngoài giờ AI im. */
+    active_hours: ActiveHours;
+    /** Gửi câu CHỜ cho khách khi chuyển Sale (chỉ chế độ gửi thật) — câu như người của shop, không nhắc nhân viên khác / AI. */
+    handoff_enabled: boolean;
+    /** Câu chờ RIÊNG của page. Rỗng = lấy `handoff_messages` theo ngôn ngữ khách. */
+    handoff_message: string;
+    /** Câu chờ mặc định theo ngôn ngữ (mã 2 chữ: vi, en, zh, ja…) — talpha_rules.json. */
+    handoff_messages: Record<string, string>;
+    /** Câu chờ khi khách CHỐT ĐƠN (ý định order) — "đợi em lên đơn". Thiếu ngôn ngữ → dùng handoff_messages. */
+    handoff_messages_order: Record<string, string>;
+    /** Cụm lộ là AI / chuyển người — câu trả lời có cụm này bị loại (generator.checkAnswer → reveals_ai). */
+    reveal_phrases: string[];
+    /** Khách hỏi chạm cụm này → AI không trả lời, chuyển Sale (giá sỉ, đối thủ, cam kết chữa bệnh…). */
+    forbidden_topics: string[];
+    /** Luật gửi ảnh sản phẩm / ảnh phản hồi của khách. */
+    images: ImageRules;
+    /** Ảnh phản hồi chế độ "when_doubt": chỉ đưa cho AI khi câu khách có một trong các cụm này (so không dấu, nguyên từ). */
+    feedback_doubt_keywords: string[];
+    /** Khách XIN XEM ẢNH ("gửi ảnh", "pic po", "写真") → gửi ảnh sản phẩm của page (text.ts → keywordHit: cụm có dấu so chữ gốc). */
+    image_request_keywords: string[];
+    /** Câu ngắn gửi kèm ảnh khi khách xin ảnh mà kiến thức không có gì để nói thêm — theo ngôn ngữ khách. */
+    image_request_messages: Record<string, string>;
+    /** Chữ Hán không kèm kana ở page nước này coi là tiếng gì khi bộ phân loại không nói rõ (JP → ja). */
+    kanji_language: Record<string, string>;
+    /** AI lên đơn (order-flow.ts). `enabled` mặc định tắt — bật từng page. */
+    orders: OrderSettings;
+    /** Luật SĐT / địa chỉ từng nước (mã shop_label) cho lên đơn. */
+    order_countries: Record<string, CountryRule>;
+    /** Nguồn dữ liệu mã bưu chính từng nước (file chính thức của bưu điện) — postal-store.ts tự tải và làm mới. */
+    postal_sources: Record<string, { url: string; format: "jp_rome"; refresh_days: number; min_rows: number }>;
     telegram: { enabled: boolean; chat_id: string; notify_in_shadow: boolean };
     webhook_enabled: boolean;
     /** IP nguồn được nhận webhook (Pancake chính thức: 203.171.22.6). Rỗng = không soát IP (chỉ soát chìa). */
@@ -67,6 +103,9 @@ export type AiSettings = {
     chat_kb_min_conversations: number;
     /** true = mục học được BẬT ngay; false = tắt, chờ người xem ở tab Kiến thức rồi bật. */
     chat_kb_auto_enable: boolean;
+    /** Học ẢNH trong tin mẫu của page (tin chào hàng): tối đa chừng này ảnh / page (0 = không học ảnh), chỉ tải từ các máy chủ ảnh này. */
+    chat_kb_max_images: number;
+    chat_kb_image_hosts: string[];
     /** Link mở hội thoại trên Pancake trong tin Telegram — {page_id}, {conversation_id}. Dạng link CHƯA xác minh trong
      *  tài liệu chính thức → để trang sửa được. Rỗng = không gắn link Pancake. */
     pancake_url_template: string;
@@ -108,13 +147,14 @@ const NUMBERS: Record<string, NumSpec> = {
     chat_kb_hours: { min: 0, max: 720, fallback: 24, int: true },
     chat_kb_days: { min: 3, max: 180, fallback: 30, int: true },
     chat_kb_min_conversations: { min: 2, max: 100, fallback: 3, int: true },
+    chat_kb_max_images: { min: 0, max: 30, fallback: 10, int: true },
 };
 
 const BOOLS: Record<string, boolean> = {
     chat_kb_auto_enable: true,
+    handoff_enabled: true,
     enabled: false,
     allow_partial_answers: true,
-    pages_auto: true,
     respect_dashboard_assignment: true,
     respect_pancake_assignee: false,
     webhook_enabled: false,
@@ -124,6 +164,72 @@ const BOOLS: Record<string, boolean> = {
 const SAFE_MODEL: ModelChoice = { provider: "deepseek", model: "deepseek-chat" };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export function parseOrders(v: unknown, fb: OrderSettings): OrderSettings {
+    if (!isObj(v)) return fb;
+    const n = (k: keyof OrderSettings, min: number, max: number) => {
+        const x = Number(v[k]);
+        return Number.isFinite(x) && x >= min && x <= max ? x : (fb[k] as number);
+    };
+    return {
+        enabled: typeof v.enabled === "boolean" ? v.enabled : fb.enabled,
+        status: [0, 17, 1].includes(Number(v.status)) ? Number(v.status) : fb.status,
+        max_turns: Math.round(n("max_turns", 3, 50)),
+        shipping_fee: n("shipping_fee", 0, 1_000_000),
+        tag: typeof v.tag === "string" && v.tag.trim() ? v.tag.trim().slice(0, 60) : fb.tag,
+        note: typeof v.note === "string" ? v.note.trim().slice(0, 300) : fb.note,
+        draft_hours: Math.round(n("draft_hours", 1, 720)),
+        check_stock: typeof v.check_stock === "boolean" ? v.check_stock : fb.check_stock,
+        reorder_block_hours: n("reorder_block_hours", 0, 720),
+        min_combo_ratio: n("min_combo_ratio", 0, 1),
+        confirm_valid_minutes: Math.round(n("confirm_valid_minutes", 5, 10_080)),
+        created_messages: isObj(v.created_messages) ? langMessages(v.created_messages) : fb.created_messages,
+        products: Array.isArray(v.products) ? parseOrderProducts(v.products) : fb.products,
+    };
+}
+
+function parsePostalSources(v: unknown): AiSettings["postal_sources"] {
+    if (!isObj(v)) return {};
+    const out: AiSettings["postal_sources"] = {};
+    for (const [k, r] of Object.entries(v)) {
+        if (k.startsWith("_") || !isObj(r) || typeof r.url !== "string" || !/^https:\/\/[\w.-]+\//.test(r.url) || r.format !== "jp_rome") continue;
+        const days = Number(r.refresh_days), min = Number(r.min_rows);
+        out[k] = { url: r.url, format: "jp_rome", refresh_days: Number.isFinite(days) && days >= 1 && days <= 365 ? days : 30,
+            min_rows: Number.isInteger(min) && min > 0 ? min : 100_000 };
+    }
+    return out;
+}
+
+function parseCountries(v: unknown): Record<string, CountryRule> {
+    if (!isObj(v)) return {};
+    const out: Record<string, CountryRule> = {};
+    for (const [k, r] of Object.entries(v)) {
+        if (k.startsWith("_") || !isObj(r) || typeof r.phone_regex !== "string" || typeof r.country_code !== "string") continue;
+        try {
+            new RegExp(r.phone_regex);
+            if (typeof r.postal_regex === "string") new RegExp(r.postal_regex);
+            if (typeof r.mobile_regex === "string") new RegExp(r.mobile_regex);
+        } catch { continue; }
+        out[k] = {
+            country_code: r.country_code, trunk_zero: r.trunk_zero === true, phone_regex: r.phone_regex,
+            mobile_regex: typeof r.mobile_regex === "string" ? r.mobile_regex : undefined,
+            postal_regex: typeof r.postal_regex === "string" ? r.postal_regex : undefined,
+            required: (Array.isArray(r.required) ? r.required : []).map(String)
+                .filter((x): x is CountryRule["required"][number] => ["post_code", "province", "city", "district", "ward", "street", "building"].includes(x)),
+            geo: r.geo === true,
+            postal_lookup: r.postal_lookup === true,
+            money_decimals: Number.isInteger(r.money_decimals) && Number(r.money_decimals) >= 0 && Number(r.money_decimals) <= 3 ? Number(r.money_decimals) : 2,
+            address_help: typeof r.address_help === "string" ? r.address_help.slice(0, 600) : undefined,
+            labels: isObj(r.labels) ? Object.fromEntries(Object.entries(r.labels).filter(([, x]) => typeof x === "string").map(([k2, x]) => [k2, String(x).slice(0, 120)])) : undefined,
+        };
+    }
+    return out;
+}
+
+/** { "vi": "…", "en": "…" } — chỉ giữ mã 2 chữ + chuỗi có chữ. */
+const langMessages = (v: unknown): Record<string, string> => isObj(v)
+    ? Object.fromEntries(Object.entries(v).filter(([k, x]) => /^[a-z]{2}$/.test(k) && typeof x === "string" && x.trim())
+        .map(([k, x]) => [k, String(x).trim().slice(0, 500)]))
+    : {};
 const strList = (v: unknown, max = 200): string[] =>
     Array.isArray(v) ? [...new Set(v.map((x) => String(x ?? "").trim()).filter(Boolean))].slice(0, max) : [];
 
@@ -230,7 +336,6 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         max_answer_chars: num("max_answer_chars"),
         price_max_age_hours: num("price_max_age_hours"),
         allow_partial_answers: bool("allow_partial_answers"),
-        pages_auto: bool("pages_auto"),
         other_bot_quiet_hours: num("other_bot_quiet_hours"),
         page_error_backoff_minutes: num("page_error_backoff_minutes"),
         respect_dashboard_assignment: bool("respect_dashboard_assignment"),
@@ -240,6 +345,25 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         tag_needs_help: str("tag_needs_help", "Bot AI - Cần hỗ trợ", 60),
         own_sender_names: strList(pick("own_sender_names"), 20),
         persona: str("persona", "", 3000),
+        // Giá trị gốc ở talpha_rules.json; sửa theo TỪNG PAGE (page-settings.ts → applyPageSettings).
+        voice: parseVoice(pick("voice"), parseVoice(b.voice, DEFAULT_VOICE)),
+        active_hours: parseActiveHours(pick("active_hours"), parseActiveHours(b.active_hours, DEFAULT_ACTIVE_HOURS)),
+        handoff_enabled: bool("handoff_enabled"),
+        handoff_message: str("handoff_message", "", 500),
+        handoff_messages: langMessages(b.handoff_messages),
+        handoff_messages_order: langMessages(b.handoff_messages_order),
+        reveal_phrases: strList(b.reveal_phrases, 200),
+        forbidden_topics: strList(pick("forbidden_topics"), 100),
+        images: parseImageRules(pick("images"), parseImageRules(b.images, DEFAULT_IMAGES)),
+        feedback_doubt_keywords: strList(b.feedback_doubt_keywords, 200),
+        image_request_keywords: strList(b.image_request_keywords, 200),
+        image_request_messages: langMessages(b.image_request_messages),
+        kanji_language: isObj(b.kanji_language)
+            ? Object.fromEntries(Object.entries(b.kanji_language).filter(([k, v]) => !k.startsWith("_") && (v === "ja" || v === "zh")).map(([k, v]) => [k, String(v)]))
+            : {},
+        orders: parseOrders(pick("orders"), parseOrders(b.orders, DEFAULT_ORDERS)),
+        order_countries: parseCountries(b.order_countries),
+        postal_sources: parsePostalSources(b.postal_sources),
         telegram: {
             enabled: typeof tg.enabled === "boolean" ? tg.enabled : tgBase.enabled === true,
             chat_id: chatId,
@@ -253,6 +377,8 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         chat_kb_days: num("chat_kb_days"),
         chat_kb_min_conversations: num("chat_kb_min_conversations"),
         chat_kb_auto_enable: bool("chat_kb_auto_enable"),
+        chat_kb_max_images: num("chat_kb_max_images"),
+        chat_kb_image_hosts: strList(b.chat_kb_image_hosts, 10).filter((h) => /^[a-z0-9.-]+$/i.test(h)),
         pancake_url_template: (() => {
             const v = str("pancake_url_template", "", 300);
             if (v && !/^https:\/\/[\w.-]+\//.test(v)) { errors.push("pancake_url_template: phải bắt đầu bằng https://"); return ""; }
@@ -278,7 +404,7 @@ export const EDITABLE_KEYS = [
     "monthly_cost_limit_usd", "provider_rpm", "timeout_seconds", "max_retries", "debounce_seconds", "pos_grace_seconds",
     "sale_quiet_minutes", "max_turn_age_minutes", "escalation_pause_minutes", "max_replies_per_conversation_hour",
     "min_seconds_between_sends_page", "poll_interval_seconds", "max_attempts", "context_messages", "context_chars",
-    "max_answer_chars", "price_max_age_hours", "allow_partial_answers", "pages_auto", "other_bot_quiet_hours",
+    "max_answer_chars", "price_max_age_hours", "allow_partial_answers", "other_bot_quiet_hours",
     "page_error_backoff_minutes", "respect_dashboard_assignment",
     "respect_pancake_assignee", "pause_tags", "tag_answered", "tag_needs_help", "own_sender_names", "persona", "telegram",
     "webhook_enabled", "webhook_allowed_ips", "poll_enabled", "kb_sync_hours", "pancake_url_template",

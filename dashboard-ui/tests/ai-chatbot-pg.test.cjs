@@ -9,6 +9,7 @@ const { Pool } = require("pg");
 const { bindNamedParams } = require("../.test-build/lib/db.js");
 const SP = require("../.test-build/ai-chatbot/store-pg.js");
 const AD = require("../.test-build/ai-chatbot/admin-store.js");
+const AP = require("../.test-build/ai-chatbot/admin-pages.js");
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 8, options: "-c TimeZone=UTC" });
 const q = async (sql, params) => { const { text, values } = bindNamedParams(sql, params); return (await pool.query(text, values)).rows; };
@@ -20,7 +21,7 @@ const scopeFull = { full: true, codes: [], actor: "test" };
 const tests = [];
 const t = (n, f) => tests.push([n, f]);
 const { store, queue } = SP.createPgStore(q, { hasPageToken: () => true, hasAccountToken: () => true, kbCacheMs: 0,
-    policy: () => ({ pagesAuto: true, live: false, otherBotQuietMs: 24 * 3600e3, errorBackoffMs: 30 * 60e3 }) });
+    policy: () => ({ live: false, otherBotQuietMs: 24 * 3600e3, errorBackoffMs: 30 * 60e3 }) });
 
 t("một job CHỜ / hội thoại: enqueue lần 2 chỉ dời giờ", async () => {
     const a = await queue.enqueue(P, "C1", "poll", Date.now() + 60_000);
@@ -70,11 +71,20 @@ t("REVIEW: kết thúc / trả job chỉ khi còn giữ đúng mã khoá; gia h�
     assert.strictEqual(r.status, "done");
     assert.strictEqual(await queue.renewLease(j, 120), false);
 });
-t("TỰ ĐỘNG: page mới trong hộp thư tự chạy; lỗi page → tự nghỉ + báo 1 lần; bot khác → tự né; Tắt tay → tắt", async () => {
-    const PA = `${P}_AUTO`;
-    await q("INSERT INTO pancake_pages (page_id, name, market) VALUES (@PA, 'Page tự động', 'ZZ')", { PA });
-    assert.strictEqual((await store.getPage(PA)).enabled, true);                      // không bật tay gì cả
+t("CHỌN PAGE: page chưa chọn → AI bỏ qua + không hiện; chọn (mặc định TẮT) → bật → chạy; lỗi → tự nghỉ + báo 1 lần; bot khác → né; xoá → bỏ qua", async () => {
+    const PA = `${P}_SEL`;
+    await q("INSERT INTO pancake_pages (page_id, name, market) VALUES (@PA, 'Page chọn thử', 'ZZ')", { PA });
+    assert.strictEqual((await store.getPage(PA)).enabled, false);                     // chưa chọn
+    assert.ok((await AP.candidatePages(q, scopeFull, "chon thu")).some((c) => c.page_id === PA));  // tìm không dấu
+    assert.strictEqual(await AP.selectPage(q, scopeFull, PA), true);
+    assert.ok((await queue.selectedPages()).some((p) => p.pageId === PA));
+    assert.ok(!(await AP.candidatePages(q, scopeFull, "chon thu")).some((c) => c.page_id === PA));
+    assert.strictEqual((await store.getPage(PA)).enabled, false);                     // mới chọn = tắt
+    await AD.setPageMode(q, scopeFull, PA, "on");
+    assert.strictEqual((await store.getPage(PA)).enabled, true);
     assert.ok((await queue.enabledPages()).some((p) => p.pageId === PA));
+    await AP.selectPage(q, scopeFull, PA);                                            // chọn lại: giữ công tắc
+    assert.strictEqual((await store.getPage(PA)).enabled, true);
     assert.strictEqual(await queue.setPageHealth(PA, false, "122", "hết gói"), true);   // lần đầu lỗi → báo
     await queue.markAlerted(PA);
     assert.strictEqual(await queue.setPageHealth(PA, false, "122", "hết gói"), false);  // đã báo trong 24h → thôi
@@ -82,12 +92,105 @@ t("TỰ ĐỘNG: page mới trong hộp thư tự chạy; lỗi page → tự ng
     await queue.setPageHealth(PA, true, null, null);
     assert.strictEqual((await store.getPage(PA)).enabled, true);                      // page sống lại → tự chạy
     await store.markOtherBot(PA);
-    assert.strictEqual((await queue.allPages()).find((p) => p.pageId === PA).status, "other_bot");
+    assert.strictEqual((await queue.selectedPages()).find((p) => p.pageId === PA).status, "other_bot");
     await q("UPDATE ai_bot_pages SET other_bot_at = NULL WHERE page_id = @PA", { PA });
-    await AD.setPageMode(q, scopeFull, PA, "off");
+    assert.strictEqual(await AP.unselectPage(q, scopeFull, PA), true);
     assert.strictEqual((await store.getPage(PA)).enabled, false);
-    await q("DELETE FROM ai_bot_pages WHERE page_id = @PA", { PA });
-    await q("DELETE FROM pancake_pages WHERE page_id = @PA", { PA });
+    assert.ok(!(await queue.selectedPages()).some((p) => p.pageId === PA));
+    assert.strictEqual(await AP.unselectPage(q, scopeFull, PA), false);
+});
+t("CÀI ĐẶT RIÊNG: chỉ page đã chọn lưu được; router đọc qua getPage", async () => {
+    const PA = `${P}_SET`;
+    await q("INSERT INTO pancake_pages (page_id, name, market) VALUES (@PA, 'Page cài đặt', 'ZZ')", { PA });
+    assert.strictEqual(await AP.savePageSettings(q, scopeFull, PA, { mode: "shadow" }), false);
+    await AP.selectPage(q, scopeFull, PA);
+    assert.strictEqual(await AP.savePageSettings(q, scopeFull, PA, { mode: "shadow", forbidden_topics: ["giá sỉ"] }), true);
+    assert.deepStrictEqual(await AP.getPageSettings(q, PA), { mode: "shadow", forbidden_topics: ["giá sỉ"] });
+    assert.deepStrictEqual((await store.getPage(PA)).settings, { mode: "shadow", forbidden_topics: ["giá sỉ"] });
+});
+t("ẢNH: thêm, trùng nội dung bị chặn, chỉ ảnh bật vào danh sách gửi, file đúng thứ tự, xoá mềm", async () => {
+    const PA = `${P}_IMG`;
+    const b1 = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]), b2 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9]);
+    assert.strictEqual(AP.sniffImageMime(b1), "image/jpeg");
+    assert.strictEqual(AP.sniffImageMime(b2), "image/png");
+    assert.strictEqual(AP.sniffImageMime(Buffer.from("<svg onload=alert(1)>")), null);
+    const sha = (b) => require("crypto").createHash("sha256").update(b).digest("hex");
+    const i1 = await AP.createImage(q, scopeFull, { pageId: PA, kind: "product", title: "Ảnh 1", entryId: null, mime: "image/jpeg", bytes: b1, sha256: sha(b1) });
+    const i2 = await AP.createImage(q, scopeFull, { pageId: PA, kind: "feedback", title: "Ảnh 2", entryId: null, mime: "image/png", bytes: b2, sha256: sha(b2) });
+    assert.strictEqual(await AP.createImage(q, scopeFull, { pageId: PA, kind: "product", title: "lại", entryId: null, mime: "image/jpeg", bytes: b1, sha256: sha(b1) }), "duplicate");
+    assert.deepStrictEqual((await store.pageImages(PA)).map((x) => [x.id, x.kind]), [[i1, "product"], [i2, "feedback"]]);
+    const files = await store.imageFiles([i2, i1]);
+    assert.deepStrictEqual(files.map((f) => f.id), [i2, i1]);
+    assert.deepStrictEqual([...files[1].bytes], [...b1]);
+    await AP.updateImage(q, scopeFull, i2, { enabled: false });
+    assert.deepStrictEqual((await store.pageImages(PA)).map((x) => x.id), [i1]);
+    await AP.deleteImage(q, scopeFull, i1);
+    assert.deepStrictEqual((await store.pageImages(PA)).map((x) => x.id), []);
+    assert.strictEqual((await store.imageFiles([i1])).length, 0);
+});
+t("SAO CHÉP PAGE: cài đặt + kiến thức riêng (đổi khoá trả lời nhanh sang page mới) + ảnh gắn lại đúng mục + câu hỏi mẫu; bấm lại không nhân đôi", async () => {
+    const A = `${P}_CPA`, Bp = `${P}_CPB`;
+    await q("INSERT INTO pancake_pages (page_id, name, market) VALUES (@A, 'Page cũ', 'ZZ'), (@Bp, 'Page mới', 'ZZ')", { A, Bp });
+    await AP.selectPage(q, scopeFull, A); await AP.selectPage(q, scopeFull, Bp);
+    await AP.savePageSettings(q, scopeFull, A, { handoff_message: "Dạ em chuyển ạ", mode: "live", live_test_conversations: ["C9"] });
+    const e1 = await AD.createKb(q, scopeFull, AD.parseKbInput({ scope: "page", page_id: A, kind: "guide", title: "Cách đeo", content: "Đeo sau khi tắm." }).value);
+    const [qr] = await q(`INSERT INTO ai_kb_entries (scope, page_id, kind, source, source_ref, title, content) VALUES ('page', @A, 'faq', 'admin', @ref, 'Phí ship', 'Freeship') RETURNING id`,
+        { A, ref: `pancake_qr:${A}:abc` });
+    const img = Buffer.from([0xff, 0xd8, 0xff, 7]);
+    await AP.createImage(q, scopeFull, { pageId: A, kind: "product", title: "Ảnh", entryId: e1, mime: "image/jpeg", bytes: img, sha256: "sha-cp-1" });
+    await AP.addTestCase(q, scopeFull, A, "Ship mấy ngày?", null);
+    const r = await AP.copyPage(q, scopeFull, A, Bp, { settings: true, kb: true, images: true, tests: true });
+    assert.deepStrictEqual(r, { settings: true, kb: 2, images: 1, tests: 1 });
+    assert.deepStrictEqual(await AP.getPageSettings(q, Bp), { handoff_message: "Dạ em chuyển ạ" });
+    const kbB = await q("SELECT id, kind, title, source_ref FROM ai_kb_entries WHERE page_id = @Bp ORDER BY title", { Bp });
+    assert.deepStrictEqual(kbB.map((x) => x.source_ref), [null, `pancake_qr:${Bp}:abc`]);
+    const [imB] = await q("SELECT entry_id FROM ai_kb_images WHERE page_id = @Bp", { Bp });
+    assert.strictEqual(Number(imB.entry_id), Number(kbB.find((x) => x.title === "Cách đeo").id), "ảnh gắn mục VỪA CHÉP, không gắn mục của page cũ");
+    assert.deepStrictEqual(await AP.copyPage(q, scopeFull, A, Bp, { settings: false, kb: true, images: true, tests: true }), { settings: false, kb: 0, images: 0, tests: 0 });
+    assert.ok(Number(qr.id) > 0);
+});
+t("ĐƠN NHÁP: mỗi hội thoại một đơn đang làm; giữ chỗ tạo đơn POS đúng MỘT lần (5 lượt song song); đơn đang tạo không bị ghi đè; quá hạn thì bỏ", async () => {
+    const OR = require("../.test-build/ai-chatbot/order-rules.js");
+    const PO = `${P}_ORD`;
+    const d0 = { ...OR.newDraft(PO, "CO", "ZZ"), items: [{ variationId: "V1", quantity: 2 }], name: "Tanaka", phone: "09012345678", address: { post_code: "637-1556" }, issueRounds: 1 };
+    const id = await store.saveOrderDraft(d0);
+    const got = await store.getOrderDraft(PO, "CO");
+    assert.deepStrictEqual([got.id, got.status, got.items[0].quantity, got.phone, got.address.post_code, got.issueRounds], [id, "collecting", 2, "09012345678", "637-1556", 1]);
+    assert.ok(got.updatedAt > Date.now() - 60_000);
+    assert.strictEqual(await store.saveOrderDraft({ ...d0, name: "Khác" }), id, "lưu lần nữa không có id → vẫn một dòng (khoá hội thoại)");
+    assert.strictEqual(await store.claimOrderCreate(id), false, "chưa tới bước xác nhận → không giữ chỗ được");
+    const confirm = { messageId: "m_9", text: "Bạn xem đơn:\n• Set × 2", live: true, hash: "a1b2c3", at: 1795000000000 };
+    await store.saveOrderDraft({ ...got, status: "confirming", confirm, postalSource: "lookup", asked: ["fuzzy:6371556"] });
+    const saved = await store.getOrderDraft(PO, "CO");
+    assert.deepStrictEqual(saved.confirm, confirm, "bản đọc lại đã đưa khách (mã tin, chữ, gửi thật, dấu của đơn, lúc gửi) lưu nguyên");
+    assert.deepStrictEqual([saved.postalSource, saved.asked], ["lookup", ["fuzzy:6371556"]], "mã bưu chính máy tra + câu đã hỏi lại khách");
+    assert.deepStrictEqual([got.postalSource, got.asked], [null, []]);
+    const claims = await Promise.all([1, 2, 3, 4, 5].map(() => store.claimOrderCreate(id)));
+    assert.strictEqual(claims.filter(Boolean).length, 1);
+    await store.saveOrderDraft({ ...got, status: "collecting", name: "Đè" });         // lượt khác lưu trong lúc đang tạo
+    assert.strictEqual((await store.getOrderDraft(PO, "CO")).status, "creating");
+    // Đang tạo: lượt khác lưu KHÔNG làm mới mốc thời gian (để nhận ra đơn kẹt quá 5 phút); bản đọc lại đã đưa khách được giữ
+    await q("UPDATE ai_order_drafts SET updated_at = now() - interval '10 minutes' WHERE id = @id", { id });
+    await store.saveOrderDraft({ ...d0, name: "Đè lần nữa" });
+    const stuck = await store.getOrderDraft(PO, "CO", 72 * 3600e3);
+    assert.ok(Date.now() - stuck.updatedAt > 9 * 60e3, "đơn đang tạo giữ mốc thời gian cũ");
+    assert.strictEqual(await store.lastSettledOrder(PO, "CO", Date.now() - 3600e3), null, "đơn đang làm chưa tính là đã xong");
+    // Đơn kẹt "đang tạo" mà không lượt nào quay lại: worker quét → "không rõ" (đơn chưa quá hạn thì không đụng)
+    assert.deepStrictEqual((await store.recoverStuckOrders(30 * 60e3)).filter((o) => o.pageId === PO), []);
+    assert.deepStrictEqual((await store.recoverStuckOrders(5 * 60e3)).filter((o) => o.pageId === PO).map((o) => [o.id, o.conversationId]), [[id, "CO"]]);
+    assert.deepStrictEqual(await store.lastSettledOrder(PO, "CO", Date.now() - 3600e3).then((x) => x.status), "unknown");
+    await q("UPDATE ai_order_drafts SET status = 'creating' WHERE id = @id", { id });   // phép thử tiếp theo: POS trả kết quả
+    await store.finishOrder(id, "created", "POS1", null);
+    assert.strictEqual(await store.getOrderDraft(PO, "CO"), null);                      // xong → không còn đơn đang làm
+    // Hội thoại vừa có đơn đã lên → order-step chuyển Sale khi khách đặt tiếp (không mở đơn thứ hai); quá khoảng chặn thì thôi
+    assert.deepStrictEqual(await store.lastSettledOrder(PO, "CO", Date.now() - 3600e3).then((x) => [x.status, x.posOrderId]), ["created", "POS1"]);
+    assert.strictEqual(await store.lastSettledOrder(PO, "CO", Date.now() + 60e3), null);
+    assert.strictEqual(await store.lastSettledOrder(PO, "KHAC", Date.now() - 3600e3), null);
+    const id2 = await store.saveOrderDraft(d0);
+    assert.notStrictEqual(id2, id);
+    await q("UPDATE ai_order_drafts SET updated_at = now() - interval '5 days' WHERE id = @id2", { id2 });
+    assert.strictEqual(await store.getOrderDraft(PO, "CO", 72 * 3600e3), null, "đơn nháp bỏ dở 5 ngày → coi như không có");
+    assert.strictEqual(await store.saveOrderDraft(d0), id2, "lượt mới ghi đè đơn nháp cũ");
 });
 t("job treo quá hạn thuê → về chờ", async () => {
     await q("UPDATE ai_bot_jobs SET locked_until = now() - interval '1 minute' WHERE page_id = @P2 AND conversation_id = 'K0'", { P2 });
@@ -168,7 +271,10 @@ t("Knowledge Base: tạo, tìm không dấu, sửa có lịch sử, tắt, xoá 
     assert.ok(!(await store.knowledgeCandidates({ pageId: P, market: "ZZ" })).some((e) => e.id === id));
     assert.strictEqual(await AD.deleteKb(q, scopeZZ, id), "ok");
     assert.strictEqual(await AD.getKb(q, scopeZZ, id), null);
-    assert.strictEqual(AD.parseKbInput({ scope: "global", kind: "product", title: "abc", content: "abc" }).ok, false);
+    // 29/11/2026: sản phẩm / hướng dẫn sử dụng nhập tay được (giá chính thức vẫn từ POS); loại lạ bị chặn.
+    assert.strictEqual(AD.parseKbInput({ scope: "global", kind: "product", title: "abc", content: "abc" }).ok, true);
+    assert.strictEqual(AD.parseKbInput({ scope: "global", kind: "guide", title: "abc", content: "abc" }).ok, true);
+    assert.strictEqual(AD.parseKbInput({ scope: "global", kind: "pos_rule_x", title: "abc", content: "abc" }).ok, false);
 });
 t("duyệt câu hỏi → FAQ trong KB, nhóm chuyển 'approved'", async () => {
     const [qq] = await q("SELECT id FROM ai_learning_questions WHERE market = 'ZZ' ORDER BY id LIMIT 1");
@@ -197,15 +303,6 @@ t("số liệu Dashboard + nhật ký lọc theo nước", async () => {
     const one = await AD.getRun(q, scopeZZ, logs.rows[0].id);
     assert.strictEqual(one.reason, "no_knowledge");
 });
-t("luật POS: soát regex, lưu, đọc theo page", async () => {
-    assert.strictEqual(AD.parsePosRule({ kind: "regex", pattern: "(" }).ok, false);
-    const v = AD.parsePosRule({ kind: "keyword", pattern: "bảng giá", page_id: P });
-    const id = await AD.savePosRule(q, scopeFull, null, v.value);
-    const rules = await store.listPosRules(P);
-    assert.ok(rules.some((r) => r.id === id && r.kind === "keyword"));
-    assert.ok(!(await store.listPosRules(P2)).some((r) => r.id === id));
-    await q("DELETE FROM ai_bot_pos_rules WHERE id = @id", { id });
-});
 t("chi phí: ghi lượt gọi model → trần chi phí đọc được", async () => {
     const before = await store.costSince(Date.now() - 60_000);
     await queue.recordProviderCall({ purpose: "test", provider: "deepseek", model: "x", inputTokens: 10, outputTokens: 5, costUsd: 0.5, latencyMs: 10, ok: true, pageId: P });
@@ -217,6 +314,8 @@ t("Router + Postgres trọn luồng (Pancake / AI giả): trả lời → gửi 
     const S = require("../.test-build/ai-chatbot/settings.js");
     const PE = `${P}_E2E`;
     await q("INSERT INTO pancake_pages (page_id, name, market) VALUES (@PE, 'Page thử E2E', 'ZZ')", { PE });
+    await AP.selectPage(q, scopeFull, PE);
+    await AD.setPageMode(q, scopeFull, PE, "on");
     const kb = AD.parseKbInput({ scope: "page", page_id: PE, kind: "document", title: "Kem Hydra E2E", content: "Kem Hydra E2E: thoa 2 lần mỗi ngày sau khi rửa mặt." });
     const kbId = await AD.createKb(q, scopeFull, kb.value);
     const settings = S.normalizeSettings({ enabled: true, mode: "live", debounce_seconds: 0, pos_grace_seconds: 0, telegram: { enabled: true, chat_id: "-1001" },
@@ -282,6 +381,9 @@ t("Router + Postgres trọn luồng (Pancake / AI giả): trả lời → gửi 
     await q("DELETE FROM ai_bot_outbox WHERE page_id LIKE @like", { like });
     await q("DELETE FROM ai_bot_notifications WHERE dedup_key LIKE @k", { k: "esc:TESTAI\\_%" });
     await q("DELETE FROM ai_bot_pages WHERE page_id LIKE @like", { like });
+    await q("DELETE FROM ai_kb_images WHERE page_id LIKE @like", { like });
+    await q("DELETE FROM ai_order_drafts WHERE page_id LIKE @like", { like });
+    await q("DELETE FROM ai_test_cases WHERE page_id LIKE @like", { like });
     await q("DELETE FROM pancake_pages WHERE page_id LIKE @like", { like });
     await q("DELETE FROM ai_learning_questions WHERE page_id LIKE @like", { like });
     const pageKb = (await q("SELECT id FROM ai_kb_entries WHERE page_id LIKE @like", { like })).map((r) => r.id);

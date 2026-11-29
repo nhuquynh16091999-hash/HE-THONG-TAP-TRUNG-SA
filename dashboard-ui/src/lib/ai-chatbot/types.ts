@@ -35,6 +35,9 @@ export type ConversationInfo = {
     assigneeIds: string[];
     customerName?: string | null;
     insertedAt?: number | null;
+    /** Quảng cáo / bài viết khách bấm vào (Pancake `ad_ids` / `ads`, `post_id`) — AI lên đơn gắn vào đơn POS để gán marketer. */
+    adId?: string | null;
+    postId?: string | null;
 };
 
 /** Hội thoại đọc TƯƠI từ Pancake — tin xếp cũ → mới. `complete` = đọc được tới tin đầu tiên của hội thoại. */
@@ -51,7 +54,31 @@ export type PageConfig = {
     enabled: boolean;
     /** Có token page (admin dán) — chỉ khi có mới gửi / gắn tag được. */
     canSend: boolean;
+    /** Cài đặt RIÊNG của page (ai_bot_pages.settings, page-settings.ts) — router phủ lên cài đặt chung. */
+    settings?: unknown;
 };
+
+/** Ảnh của page (migration 0011): ảnh sản phẩm / ảnh phản hồi của khách. Gắn mục kiến thức (`entryId`) thì AI được gửi khi
+ *  trả lời bằng mục đó; ảnh phản hồi không gắn = ảnh chung của page. */
+import type { OrderAddress, OrderDraft, OrderStatus, PosOrderInput } from "./order-rules";
+import type { PostalAdvice } from "./postal";
+
+/** Cổng POS cho AI lên đơn (runtime: API POS chính thức của shop theo nước; chạy thử / test: giả). Tiền theo đơn vị HIỂN THỊ. */
+export interface PosPort {
+    /** `warning`: đơn đã tạo nhưng có điều Sale cần xem (POS tính tổng khác số đã báo khách, shop nhiều kho chưa chọn kho…). */
+    createOrder(market: string, order: PosOrderInput): Promise<{ ok: boolean; orderId?: string | null; error?: string; ambiguous?: boolean; warning?: string | null }>;
+    /** Tên tỉnh → mã tỉnh theo danh mục địa lý chính thức của POS (GET /geo/provinces?country_code — có cả Nhật, Đài…); nước khai
+     *  `geo` (VN) thì khớp thêm huyện / xã nếu được. Tỉnh không có trong danh mục → `problem` để AI hỏi lại khách. */
+    resolveGeo?(market: string, address: OrderAddress): Promise<{ ids: { province_id: string; district_id?: string; commune_id?: string } } | { problem: string }>;
+}
+
+/** Cổng tra mã bưu chính từ địa chỉ (postal-store.ts; test: giả). Chỉ đọc kho — không gọi mạng. */
+export interface PostalPort {
+    advise(market: string, address: OrderAddress): Promise<PostalAdvice>;
+}
+
+export type KbImage = { id: number; pageId: string; entryId: number | null; kind: "product" | "feedback"; title: string };
+export type ImageFile = { id: number; mime: string; bytes: Uint8Array; filename: string };
 
 export type PosRuleKind = "first_message" | "keyword" | "regex" | "intent";
 export type PosRule = {
@@ -64,7 +91,7 @@ export type PosRule = {
 };
 
 export type KbScope = "global" | "market" | "page";
-export type KbKind = "product" | "service" | "policy" | "faq" | "page_info" | "pos_rule" | "document";
+export type KbKind = "product" | "service" | "policy" | "guide" | "faq" | "page_info" | "pos_rule" | "document";
 export type KbSource = "pos_sync" | "admin" | "learning";
 
 export type KbEntry = {
@@ -116,6 +143,8 @@ export type GeneratedAnswer = {
     usedSourceIds: number[];
     confidence: number;
     unanswered: string[];
+    /** Ảnh AI chọn gửi kèm (chỉ trong danh sách ảnh được đưa cho nó — router soát lại). */
+    imageIds: number[];
 };
 
 export type Decision = "answered" | "shadow" | "escalated" | "skipped" | "error";
@@ -158,6 +187,8 @@ export type RunInput = {
     tagStatus: string | null;
     mode: string;
     trace: TraceStep[];
+    /** Ảnh đã gửi (live) / định gửi (shadow) ở lượt này. */
+    imageIds?: number[];
 };
 
 // ─── Cổng ra ngoài (router chỉ biết các interface này — Postgres / Pancake / AI thật hay giả đều được) ───
@@ -211,6 +242,8 @@ export interface ChatPort {
      */
     fetchConversation(pageId: string, conversationId: string, opts?: { fresh?: boolean; sinceMs?: number }): Promise<ConversationSnapshot>;
     sendText(pageId: string, conversationId: string, text: string): Promise<SendResult>;
+    /** Gửi ảnh (tải lên Pancake rồi gửi content_ids — MỘT tin, không kèm chữ: API cấm gửi chung). */
+    sendImages(pageId: string, conversationId: string, files: ImageFile[]): Promise<SendResult>;
     /** Gắn tag theo TÊN (tag phải có sẵn trên Pancake — public API không tạo tag). Không bao giờ tạo tag. Page chưa tạo tag
      *  → `skipped` (tag là TUỲ CHỌN — không phải lỗi, không cần cấu hình từng page). */
     addTag(pageId: string, conversationId: string, tagName: string): Promise<{ ok: boolean; error?: string; skipped?: boolean }>;
@@ -265,9 +298,26 @@ export interface RouterStore {
     costSince(sinceMs: number): Promise<number>;
     listPosRules(pageId: string): Promise<PosRule[]>;
     knowledgeCandidates(scope: { pageId: string; market: string | null }): Promise<KbEntry[]>;
+    /** Ảnh đang bật của page (không kèm file). */
+    pageImages(pageId: string): Promise<KbImage[]>;
+    /** File ảnh để gửi (null = đã xoá / tắt). */
+    imageFiles(ids: number[]): Promise<ImageFile[]>;
+    /** Đơn nháp ĐANG LÀM của hội thoại (collecting / confirming / creating) — null = chưa có. */
+    getOrderDraft(pageId: string, conversationId: string, maxAgeMs?: number): Promise<OrderDraft | null>;
+    /** Lưu đơn nháp (thêm mới / cập nhật theo id). Trả id. */
+    saveOrderDraft(d: OrderDraft): Promise<number>;
+    /** Đơn của hội thoại đã kết thúc gần đây (AI lên xong / không rõ / POS lỗi / Sale tiếp nhận) — khách đặt tiếp thì Sale xem. */
+    lastSettledOrder(pageId: string, conversationId: string, sinceMs: number): Promise<{ status: OrderStatus; posOrderId: string | null; at: number } | null>;
+    /** Đơn kẹt ở "đang tạo" quá `ms` → ghi "không rõ", trả danh sách để worker báo người vận hành. */
+    recoverStuckOrders(ms: number): Promise<{ id: number; pageId: string; conversationId: string }[]>;
+    /** Giữ chỗ tạo đơn POS: confirming → creating (MỘT lần — false = đã / đang tạo ở nơi khác). */
+    claimOrderCreate(id: number): Promise<boolean>;
+    finishOrder(id: number, status: OrderStatus, posOrderId: string | null, error: string | null): Promise<void>;
     ownSentMessageIds(pageId: string, conversationId: string): Promise<Set<string>>;
     /** Chữ các tin module đã gửi ở hội thoại (đã gọn khoảng trắng) — nhận ra tin của mình khi id Pancake khác id lúc gửi. */
     ownSentTexts(pageId: string, conversationId: string): Promise<Set<string>>;
+    /** Lúc (epoch ms) module gửi được tin ảnh ở hội thoại (outbox "<lượt>#img" đã gửi) — nhận ra tin chỉ-ảnh của mình. */
+    ownImageSendTimes(pageId: string, conversationId: string): Promise<number[]>;
     /** Ghi nhận page đang có bot khác trả lời (page ở chế độ tự động sẽ tự nghỉ). */
     markOtherBot(pageId: string): Promise<void>;
     /** Giữ chỗ gửi (UNIQUE theo lượt) — false = lượt này đã gửi / đang gửi ở nơi khác. */

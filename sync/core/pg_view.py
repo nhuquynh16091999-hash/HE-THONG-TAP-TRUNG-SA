@@ -33,7 +33,7 @@ PRIVATE_TABLES = ("app_documents", "market_overrides", "market_monthly_reports",
               "ai_bot_settings", "ai_bot_pages", "ai_kb_entries", "ai_kb_revisions", "ai_bot_pos_rules", "ai_bot_jobs",
               "ai_bot_locks", "ai_bot_conversation_state", "ai_bot_runs", "ai_bot_provider_calls", "ai_bot_outbox",
               "ai_bot_notifications", "ai_bot_webhook_log", "ai_learning_questions", "ai_learning_occurrences",
-              "ai_learning_history")
+              "ai_learning_history", "ai_kb_images", "ai_test_cases", "ai_order_drafts")
 
 
 def _rules() -> dict:

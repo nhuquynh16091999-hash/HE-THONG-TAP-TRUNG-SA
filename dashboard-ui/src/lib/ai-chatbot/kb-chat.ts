@@ -169,3 +169,11 @@ export function chatEntryRef(pageId: string, kind: string, title: string): strin
 
 export const CHAT_REF_PREFIX = "pancake_chat:";
 export const isChatEntryRef = (ref: string | null | undefined) => !!ref && ref.startsWith(CHAT_REF_PREFIX);
+
+/** URL ảnh mẫu được phép tải về (kb-chat-images.ts): https + đúng máy chủ ảnh trong danh sách — không tải từ máy chủ lạ. */
+export function allowedImageUrl(url: string, hosts: string[]): boolean {
+    try {
+        const u = new URL(url);
+        return u.protocol === "https:" && hosts.some((h) => u.hostname.toLowerCase() === h.toLowerCase());
+    } catch { return false; }
+}

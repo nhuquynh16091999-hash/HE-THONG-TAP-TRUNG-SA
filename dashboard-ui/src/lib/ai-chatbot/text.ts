@@ -121,7 +121,8 @@ const EN_WORDS = new Set(["the", "is", "are", "what", "how", "price", "much", "d
 
 /** Đoán ngôn ngữ tin nhắn: vi · en · tl (Tagalog) · id · zh · ja · ko · th · ar · unknown. Tiếng Việt không dấu vẫn nhận. */
 export function detectLanguage(text: string): string {
-    const s = String(text || "");
+    // Bỏ chỗ che "[sđt]" / "[email]" của chính máy — chữ "đ" trong đó từng làm "Maria Santos, [sđt]" bị đoán là tiếng Việt.
+    const s = String(text || "").replace(/\[(sđt|email)\]/g, " ");
     if (!s.trim()) return "unknown";
     if (/[぀-ヿ]/.test(s)) return "ja";
     if (/[가-힯]/.test(s)) return "ko";
@@ -151,6 +152,84 @@ export function sameLanguage(a: string | null | undefined, b: string | null | un
 const VI_STRONG = /[ăâđêôơưạảãầấậẩẫằắặẳẵẹẻẽềếệểễịỉĩọỏõồốộổỗờớợởỡụủũừứựửữỳỵỷỹ]/i;
 const NON_LATIN = new Set(["ja", "ko", "zh", "th", "ar"]);
 
+/**
+ * Câu có cụm nào trong danh sách không — trả cụm khớp đầu tiên. Cụm có DẤU / chữ không-Latin ("ảnh", "hình ảnh", "写真") so trên chữ
+ * GỐC hạ thường (chuỗi con) — "ảnh" không khớp "anh ơi"; cụm ASCII ("pic", "gui hinh") so không dấu, NGUYÊN TỪ.
+ */
+export function keywordHit(text: string, keywords: string[]): string | null {
+    const raw = String(text || "").toLowerCase().normalize("NFC");
+    const norm = ` ${normalizeText(text)} `;
+    for (const k of keywords) {
+        const kw = String(k || "").trim().toLowerCase().normalize("NFC");
+        if (!kw) continue;
+        if (/^[a-z0-9 ]+$/.test(kw) ? norm.includes(` ${kw} `) : raw.includes(kw)) return k;
+    }
+    return null;
+}
+
+/** Cụm chữ KHÔNG phải Latin: kana + Hán (kèm dấu câu Nhật / Trung), Hàn, Thái, Ả Rập, ký tự toàn chiều rộng. */
+const NON_LATIN_RUN = /[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0600-\u06ff\uff00-\uffef]+/g;
+
+/**
+ * Câu AI viết có đúng ngôn ngữ cần viết không. Cần viết bằng ngôn ngữ chữ Latin (en, tl, vi, id…) thì vài chữ Nhật / Hán / Ả Rập
+ * chen vào — tên địa danh "新宿区", địa chỉ khách gõ, "〒" — KHÔNG làm cả câu thành "tiếng Nhật": bỏ các cụm đó rồi mới đoán (đo
+ * 29/11/2026: câu tiếng Anh hỏi lại "is it 新宿区?" từng bị loại → chuyển Sale oan). Câu mà chữ không-Latin chiếm đa số thì vẫn đoán
+ * trên cả câu (AI trả lời hẳn bằng tiếng Nhật cho khách nói tiếng Anh = sai). Câu ngắn hơn `minChars` không xét.
+ */
+export function answerLanguageOk(text: string, expected: string | null | undefined, minChars = 25): boolean {
+    let s = String(text || "");
+    const exp = String(expected || "").toLowerCase().slice(0, 2);
+    if (exp && exp !== "un" && !NON_LATIN.has(exp)) {
+        const other = (s.match(NON_LATIN_RUN) || []).join("").length;
+        const latin = s.replace(NON_LATIN_RUN, " ");
+        if (other <= latin.replace(/[^\p{L}]/gu, "").length) s = latin;
+    }
+    if (s.trim().length < minChars) return true;
+    const det = detectLanguage(s);
+    return sameLanguage(NON_LATIN.has(det) ? det : latinAnswerLanguage(s), expected);
+}
+
+// Từ nối tiếng Anh hay gặp trong CÂU DÀI AI viết — không dùng cho tin ngắn của khách (nhiều từ trùng tiếng Việt không dấu: "to", "me", "an").
+const EN_ANSWER_WORDS = new Set(["a", "an", "of", "and", "to", "in", "for", "with", "your", "our", "we", "will", "be", "here", "that", "on", "or",
+    "not", "yes", "would", "like", "get", "from", "at", "if", "any", "all", "has", "there", "they", "us", "me", "s", "re", "ll", "sure", "set", "sets"]);
+
+/**
+ * Ngôn ngữ của một câu chữ Latin DO AI VIẾT. Khác `detectLanguage` (đoán tin ngắn của khách, nhận cả tiếng Việt không dấu): AI viết
+ * tiếng Việt luôn có dấu, nên câu KHÔNG dấu không thể là tiếng Việt — chỉ so tl / id / en. Đo 29/11/2026: "Sure po! Here's a photo of
+ * the … Set" bị đoán là tiếng Việt ("a" = "ạ", "the" = "thế") → câu trả lời đúng bị loại, chuyển Sale oan.
+ */
+function latinAnswerLanguage(s: string): string {
+    if (VI_DIACRITIC.test(s)) return "vi";
+    const words = normalizeText(s).split(" ").filter(Boolean);
+    const score = (set: Set<string>, extra?: Set<string>) => words.filter((w) => set.has(w) || !!extra?.has(w)).length;
+    const scores: [string, number][] = [["tl", score(TL_WORDS)], ["id", score(ID_WORDS)], ["en", score(EN_WORDS, EN_ANSWER_WORDS)]];
+    scores.sort((a, b) => b[1] - a[1]);
+    if (scores[0][1] === 0) return /^[\x00-\x7f]*$/.test(s) ? "en" : "unknown";
+    return scores[0][0];
+}
+
+/**
+ * Ngôn ngữ GIỮ NGUYÊN suốt một việc nhiều lượt (AI lên đơn): lượt sau khách chỉ gõ tên / SĐT / "ok" thì không đoán lại — chỉ đổi khi
+ * lượt đó rõ ràng là ngôn ngữ khác (chữ không Latin, hoặc tiếng Việt có dấu).
+ */
+export function stickyLanguage(prev: string | null | undefined, current: string, text: string, hanDefault?: string | null): string {
+    if (!prev) return current;
+    const clean = String(text || "").replace(/\[(sđt|email)\]/g, " ");
+    const det = detectLanguage(clean);
+    if (NON_LATIN.has(det)) return det === "zh" ? hanLanguage(current, hanDefault) : det;
+    if (VI_STRONG.test(clean)) return "vi";
+    return prev;
+}
+
+/**
+ * Chữ Hán KHÔNG kèm kana ("京都府京都市右京区嵯峨") là tiếng Nhật hay tiếng Trung thì máy không tự biết: tin bộ phân loại nếu nó nói
+ * ja / zh, không thì theo nước của page (`kanji_language` — page Nhật → "ja"), cuối cùng mới "zh".
+ */
+function hanLanguage(classified: string | null | undefined, hanDefault?: string | null): string {
+    const c = String(classified || "").trim().toLowerCase();
+    return c.startsWith("ja") ? "ja" : c.startsWith("zh") ? "zh" : hanDefault || "zh";
+}
+
 /** Ngôn ngữ chủ đạo của một loạt chữ (vd kiến thức riêng của page): cần ≥ minCount mẫu đoán được và ngôn ngữ đứng đầu chiếm
  *  ≥ minShare. Không đủ → null. Tiếng Anh + Tagalog gộp phiếu (Taglish) rồi trả bên nhiều phiếu hơn. */
 export function dominantLanguage(texts: string[], minCount = 3, minShare = 0.6): string | null {
@@ -178,10 +257,11 @@ export function dominantLanguage(texts: string[], minCount = 3, minShare = 0.6):
  *   • AI nói "vi" ở page KHÔNG nói tiếng Việt mà bộ đoán theo từ cũng không ra "vi" → theo bộ đoán / ngôn ngữ page.
  *   • Còn lại giữ kết quả AI.
  */
-export function resolveTurnLanguage(classified: string | null | undefined, text: string, shopLanguage: string | null): string {
+export function resolveTurnLanguage(classified: string | null | undefined, rawText: string, shopLanguage: string | null, hanDefault?: string | null): string {
+    const text = String(rawText || "").replace(/\[(sđt|email)\]/g, " ");
     const c = String(classified || "").trim().toLowerCase();
     const det = detectLanguage(text);
-    if (NON_LATIN.has(det)) return det;
+    if (NON_LATIN.has(det)) return det === "zh" ? hanLanguage(classified, hanDefault) : det;
     if (VI_STRONG.test(text)) return "vi";
     if (!c || c === "unknown") return shopLanguage || det;
     if (c.startsWith("vi") && shopLanguage && shopLanguage !== "vi" && det !== "vi") return det !== "unknown" ? det : shopLanguage;

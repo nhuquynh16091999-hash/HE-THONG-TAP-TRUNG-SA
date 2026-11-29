@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 
 // AI Chatbot → Knowledge Base.
 //   GET ?q&kind&source&scope&market&enabled&page&size  → danh sách (phân trang, tìm không dấu)
+//       &page_id=     → chỉ mục RIÊNG của page · &inherit_page= → mục page đó dùng chung (chung + nước của page)
 //   GET ?id=                                           → một mục + lịch sử cập nhật
 //   POST {…mục}                                        → thêm (mục admin bổ sung; sản phẩm chỉ đến từ đồng bộ POS)
 //   POST {action: "toggle", id, enabled}               → bật / tắt
@@ -41,10 +42,20 @@ export async function GET(req: NextRequest) {
             const r = await getKb(query, scope, id);
             return r ? ok(r) : bad("Không có mục này, hoặc không thuộc nước của bạn", 404);
         }
+        // Cài đặt theo page (29/11/2026): page_id = mục RIÊNG của page; inherit_page = mục page đó dùng chung (chung + nước của page).
+        const pageId = sp.get("page_id") || "";
+        const inheritPage = sp.get("inherit_page") || "";
+        if ((pageId && !/^[\w.:-]{1,80}$/.test(pageId)) || (inheritPage && !/^[\w.:-]{1,80}$/.test(inheritPage))) return bad("page không hợp lệ");
+        let inheritFor: { market: string | null } | undefined;
+        if (inheritPage) {
+            const [p] = await query<{ market: string | null }>(`SELECT market FROM pancake_pages WHERE page_id = @pageId`, { pageId: inheritPage });
+            inheritFor = { market: p?.market || null };
+        }
         const data = await listKb(query, scope, {
             q: (sp.get("q") || "").slice(0, 100) || undefined, kind: sp.get("kind") || undefined, source: sp.get("source") || undefined,
             scope: sp.get("scope") || undefined, market: (sp.get("market") || "").toUpperCase() || undefined,
             enabled: sp.get("enabled") || undefined, page: sp.get("page"), size: sp.get("size"),
+            pageId: pageId || undefined, inheritFor,
         });
         return ok({ ...data, sync_running: kbSyncRunning(), chat_sync_running: chatKbSyncRunning(), chat_last_run: scope.full ? chatKbLastRun() : null, can_write_global: scope.full });
     } catch (e) {

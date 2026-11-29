@@ -96,10 +96,10 @@ export const NAV_GROUPS: NavGroup[] = [
         id: "ai-chatbot", emoji: "🧠", label: "AI Chatbot",
         tabs: [
             { id: "ai-overview", label: "Tổng quan AI", slug: "ai-overview" },
-            { id: "ai-knowledge", label: "Kiến thức", slug: "ai-knowledge" },
+            { id: "ai-knowledge", label: "Cài đặt theo page", slug: "ai-knowledge" },
             { id: "ai-learning", label: "AI Learning", slug: "ai-learning" },
             { id: "ai-logs", label: "Nhật ký AI", slug: "ai-logs" },
-            { id: "ai-settings", label: "Cài đặt AI", slug: "ai-settings" },
+            { id: "ai-settings", label: "Cài đặt chung", slug: "ai-settings" },
         ],
     },
     // Chấm công (20/11/2026): ai đăng nhập cũng thấy (PERSONAL_TABS) — tự chấm vào / ra, lịch tháng; giám đốc xem cả công ty.

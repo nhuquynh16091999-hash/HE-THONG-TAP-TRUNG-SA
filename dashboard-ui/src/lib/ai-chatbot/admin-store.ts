@@ -8,7 +8,6 @@
 import type { QueryFn } from "./store-pg";
 import { mapKb, toMs } from "./store-pg";
 import { faqKeywords, canTransition, type LearningStatus } from "./learning";
-import { validRegex } from "./pos-detect";
 import type { KbKind, KbScope } from "./types";
 
 export type Scope = { full: boolean; codes: string[]; actor: string };
@@ -112,7 +111,7 @@ export async function getRun(q: QueryFn, scope: Scope, id: number) {
 
 // ─── Knowledge Base ────────────────────────────────────────────────
 
-export const KB_KINDS: KbKind[] = ["product", "service", "policy", "faq", "page_info", "pos_rule", "document"];
+export const KB_KINDS: KbKind[] = ["product", "service", "policy", "guide", "faq", "page_info", "pos_rule", "document"];
 export const KB_SCOPES: KbScope[] = ["global", "market", "page"];
 
 /** Mục KB người xem được (chung: ai cũng thấy; nước: nước của mình; page: page thuộc nước của mình). */
@@ -121,11 +120,16 @@ const kbVisible = `(@full OR e.scope = 'global' OR (e.scope = 'market' AND e.mar
 
 export async function listKb(q: QueryFn, scope: Scope, f: {
     q?: string; kind?: string; source?: string; scope?: string; market?: string; enabled?: string; page?: unknown; size?: unknown;
+    /** Chỉ mục RIÊNG của page này (scope = page). */
+    pageId?: string;
+    /** Mục page này DÙNG CHUNG: chung + theo nước của page (nước rỗng = chỉ mục chung). */
+    inheritFor?: { market: string | null };
 }) {
     const size = clampSize(f.size), page = clampPage(f.page);
     const p = {
         full: scope.full, codes: scope.codes, search: f.q ? `%${f.q}%` : null, kind: f.kind || null, source: f.source || null,
-        sc: f.scope || null, market: f.market || null,
+        sc: f.scope || null, market: f.market || null, pageId: f.pageId || null,
+        inherit: !!f.inheritFor, inheritMarket: f.inheritFor?.market || null,
         enabled: f.enabled === "1" ? true : f.enabled === "0" ? false : null, limit: size, offset: (page - 1) * size,
     };
     const where = `e.deleted_at IS NULL AND ${kbVisible} AND (@kind::text IS NULL OR e.kind = @kind)
@@ -133,6 +137,8 @@ export async function listKb(q: QueryFn, scope: Scope, f: {
              OR (@source NOT IN ('pancake_chat', 'pancake_qr') AND e.source = @source
                  AND COALESCE(e.source_ref, '') NOT LIKE 'pancake_chat:%' AND COALESCE(e.source_ref, '') NOT LIKE 'pancake_qr:%'))
         AND (@sc::text IS NULL OR e.scope = @sc)
+        AND (@pageId::text IS NULL OR (e.scope = 'page' AND e.page_id = @pageId))
+        AND (NOT @inherit OR e.scope = 'global' OR (e.scope = 'market' AND e.market = @inheritMarket::text))
         AND (@market::text IS NULL OR e.market = @market) AND (@enabled::boolean IS NULL OR e.enabled = @enabled)
         AND (@search::text IS NULL OR unaccent(e.title) ILIKE unaccent(@search) OR unaccent(e.content) ILIKE unaccent(@search)
              OR array_to_string(e.keywords, ' ') ILIKE @search)`;
@@ -172,7 +178,9 @@ export function parseKbInput(b: any): { ok: true; value: KbInput } | { ok: false
     const title = String(b?.title || "").trim();
     const content = String(b?.content || "").trim();
     if (!KB_SCOPES.includes(scopeV as KbScope)) errors.push("Phạm vi phải là chung / nước / page");
-    if (!KB_KINDS.includes(kind as KbKind) || kind === "product") errors.push("Loại không hợp lệ (sản phẩm chỉ đến từ đồng bộ POS)");
+    // Sản phẩm nhập tay (29/11/2026): công dụng, thành phần, cách dùng… do admin viết. Sản phẩm từ POS (giá, tồn kho) vẫn chỉ đến
+    // từ đồng bộ — mục đó không sửa được nội dung (updateKb → "official").
+    if (!KB_KINDS.includes(kind as KbKind)) errors.push("Loại kiến thức không hợp lệ");
     if (title.length < 3 || title.length > 300) errors.push("Tiêu đề 3–300 ký tự");
     if (content.length < 3 || content.length > 8000) errors.push("Nội dung 3–8000 ký tự");
     const market = scopeV === "market" ? String(b?.market || "").trim().toUpperCase() : null;
@@ -356,42 +364,16 @@ export async function listPages(q: QueryFn, scope: Scope) {
     return rows.map((r) => ({ ...r, last_poll_at: iso(r.last_poll_at) }));
 }
 
-/** Chế độ AI của page: auto (mặc định — tự chạy khi đủ điều kiện) / on (luôn bật) / off (tắt). Cột enabled giữ cho bản cũ. */
+/** Công tắc AI của page ĐÃ CHỌN: on / off ("auto" = page cũ trước 0011, coi như bật). Cột enabled giữ cho bản cũ. */
 export async function setPageMode(q: QueryFn, scope: Scope, pageId: string, mode: "auto" | "on" | "off", note?: string | null) {
     await q(`INSERT INTO ai_bot_pages (page_id, mode, enabled, note, updated_by) VALUES (@pageId, @mode, @mode = 'on', @note, @actor)
         ON CONFLICT (page_id) DO UPDATE SET mode = EXCLUDED.mode, enabled = EXCLUDED.enabled, note = COALESCE(EXCLUDED.note, ai_bot_pages.note),
         updated_at = now(), updated_by = EXCLUDED.updated_by`, { pageId, mode, note: note ?? null, actor: scope.actor });
 }
 
-export async function listPosRules(q: QueryFn) {
-    const rows = await q(`SELECT r.*, COALESCE(pp.name, r.page_id) AS page_name FROM ai_bot_pos_rules r
-        LEFT JOIN pancake_pages pp ON pp.page_id = r.page_id ORDER BY r.id`);
-    return rows.map((r) => ({ ...r, created_at: iso(r.created_at), updated_at: iso(r.updated_at) }));
-}
 
-export function parsePosRule(b: any): { ok: true; value: { page_id: string | null; kind: string; pattern: string; note: string | null; enabled: boolean } } | { ok: false; error: string } {
-    const kind = String(b?.kind || "");
-    const pattern = String(b?.pattern || "").trim();
-    if (!["first_message", "keyword", "regex", "intent"].includes(kind)) return { ok: false, error: "Loại luật không hợp lệ" };
-    if (kind !== "first_message" && !pattern) return { ok: false, error: "Nhập từ khoá / mẫu / ý định" };
-    if (kind === "regex" && !validRegex(pattern)) return { ok: false, error: "Biểu thức regex không hợp lệ (hoặc dài quá 300 ký tự)" };
-    if (pattern.length > 1000) return { ok: false, error: "Mẫu quá dài" };
-    const pageId = b?.page_id ? String(b.page_id).trim() : null;
-    if (pageId && !/^[\w.:-]{1,80}$/.test(pageId)) return { ok: false, error: "Page không hợp lệ" };
-    return { ok: true, value: { page_id: pageId, kind, pattern, note: b?.note ? String(b.note).slice(0, 300) : null, enabled: b?.enabled !== false } };
-}
-
-export async function savePosRule(q: QueryFn, scope: Scope, id: number | null, v: { page_id: string | null; kind: string; pattern: string; note: string | null; enabled: boolean }) {
-    if (id) {
-        const r = await q(`UPDATE ai_bot_pos_rules SET page_id = @pageId, kind = @kind, pattern = @pattern, note = @note, enabled = @enabled,
-            updated_at = now(), updated_by = @actor WHERE id = @id RETURNING id`, { id, pageId: v.page_id, kind: v.kind, pattern: v.pattern, note: v.note, enabled: v.enabled, actor: scope.actor });
-        return r.length ? id : null;
-    }
-    const [r] = await q(`INSERT INTO ai_bot_pos_rules (page_id, kind, pattern, note, enabled, created_by, updated_by)
-        VALUES (@pageId, @kind, @pattern, @note, @enabled, @actor, @actor) RETURNING id`,
-    { pageId: v.page_id, kind: v.kind, pattern: v.pattern, note: v.note, enabled: v.enabled, actor: scope.actor });
-    return Number(r.id);
-}
+// Sổ luật POS: bỏ khỏi trang 29/11/2026 (user — "chỉ cần có dữ liệu là được"); migration 0011 tắt mọi luật. Router vẫn đọc bảng
+// ai_bot_pos_rules (store-pg.listPosRules) — bật lại luật bằng SQL nếu cần.
 
 /** Tạm dừng / bật lại AI ở một hội thoại (Sale tiếp nhận thủ công). minutes = 0 → bật lại. */
 export async function pauseConversation(q: QueryFn, scope: Scope, pageId: string, conversationId: string, minutes: number) {

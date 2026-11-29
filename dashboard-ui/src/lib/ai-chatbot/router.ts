@@ -10,20 +10,27 @@
 // ═══════════════════════════════════════════════════════════════════
 import {
     AiError, HANDOFF_INTENTS,
-    type AiChatResult, type AiPort, type ChatMessage, type ChatPort, type Classification, type ConversationSnapshot,
-    type Decision, type EscalationPayload, type GeneratedAnswer, type KbEntry, type NotifierPort, type PageConfig,
-    type Question, type RetrievedItem, type RouterStore, type RunInput, type TraceStep,
+    type AiPort, type ChatPort, type Classification, type ConversationSnapshot, type Decision, type GeneratedAnswer, type KbEntry,
+    type NotifierPort, type PageConfig, type PosPort, PostalPort, type Question, type RouterStore, type RunInput, type SendResult, type TraceStep,
 } from "./types";
 import { canSendLive, type AiSettings } from "./settings";
-import { analyzeTurn, intentsCoveredByPos, matchPreRules, pauseTagHit, SENDER_LABEL, turnText, type TurnAnalysis } from "./pos-detect";
+import { applyPageSettings, forbiddenTopicHit, withinActiveHours } from "./page-settings";
+import { analyzeTurn, intentsCoveredByPos, matchPreRules, SENDER_LABEL, turnText, type TurnAnalysis } from "./pos-detect";
+import { runOrderStep } from "./order-step";
+import { runImageReply } from "./image-step";
 import { historyLines, turnLines } from "./context";
 import { buildClassifierPrompt, fallbackClassify, parseClassification } from "./classifier";
 import { inScope, rankKnowledge, renderKnowledge } from "./retrieval";
 import { buildGeneratorPrompt, checkAnswer, parseGenerated } from "./generator";
 import { evaluateConfidence } from "./confidence";
-import { LEARNABLE_REASONS, reasonLabel } from "./reasons";
-import { dominantLanguage, redactPii, resolveTurnLanguage, tokenize, truncate } from "./text";
-import { compactText } from "./pancake-parse";
+import { detectLanguage, dominantLanguage, keywordHit, redactPii, resolveTurnLanguage, truncate } from "./text";
+import {
+    callJson, doEscalate, errText, mergeRetrieved, MIN, notifySale, offerImages, pickImages, questionQueries, readSnapshot,
+    recordLearning, round3, saleGuards, saveState, sendTurnImages, type Usage,
+} from "./router-support";
+
+// Hàm thuần dùng ở test / trang khác — giữ đường import cũ.
+export { offerImages, pickImages, questionQueries };
 
 export type RouterJob = { jobId: number | null; pageId: string; conversationId: string; attempt: number; source: string };
 
@@ -45,9 +52,12 @@ export type RouterDeps = {
     refreshSettings?: () => Promise<AiSettings>;
     links: (pageId: string, conversationId: string) => { dashboardUrl: string | null; pancakeUrl: string | null };
     log?: (msg: string) => void;
+    /** POS cho AI lên đơn — không có thì page bật lên đơn cũng chuyển Sale. */
+    pos?: PosPort;
+    /** Tra mã bưu chính từ địa chỉ (nước khai `postal_lookup`) — thiếu thì luồng lên đơn hỏi mã của khách như cũ. */
+    postal?: PostalPort;
 };
 
-const MIN = 60_000;
 /** Dòng outbox "đang gửi" cũ hơn mức này = tiến trình chết giữa lúc gửi → không rõ đã gửi chưa. */
 const OUTBOX_STUCK_MS = 15 * MIN;
 const VN_OFFSET = 7 * 3600_000;
@@ -58,21 +68,21 @@ export function vnMonthStart(now: number): number {
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - VN_OFFSET;
 }
 
-type Usage = { provider: string | null; model: string | null; inputTokens: number; outputTokens: number; costUsd: number };
-
 export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<RouterOutcome> {
     const t0 = deps.now();
     const trace: TraceStep[] = [];
     const step = (s: string, ok: boolean, detail?: string) => { trace.push({ step: s, ok, detail }); };
-    const S = deps.settings();
+    const S0 = deps.settings();
     const usage: Usage = { provider: null, model: null, inputTokens: 0, outputTokens: 0, costUsd: 0 };
     const { pageId, conversationId } = job;
-    const lastAttempt = job.attempt >= S.max_attempts;
+    const lastAttempt = job.attempt >= S0.max_attempts;
 
-    if (!S.enabled) return { kind: "noop", reason: "ai_disabled", trace };
+    if (!S0.enabled) return { kind: "noop", reason: "ai_disabled", trace };
     const page = await deps.store.getPage(pageId);
     if (!page || !page.enabled) return { kind: "noop", reason: "page_disabled", trace };
-    step("page", true, `${page.name || pageId}${page.market ? ` · ${page.market}` : ""}`);
+    // Cài đặt RIÊNG của page (chế độ, giọng, giờ làm việc, câu chuyển Sale, chủ đề cấm, ảnh — page-settings.ts) phủ lên chung.
+    const S = applyPageSettings(S0, page.settings);
+    step("page", true, `${page.name || pageId}${page.market ? ` · ${page.market}` : ""}${S.mode !== S0.mode ? ` · chế độ riêng: ${S.mode}` : ""}`);
 
     // ── 1. Đọc hội thoại TƯƠI — nguồn sự thật (payload webhook chỉ là gợi ý) ──
     // Tìm hội thoại trong danh sách cập nhật từ mốc này (tin cũ hơn max_turn_age đằng nào cũng bỏ qua).
@@ -104,7 +114,7 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     let classification: Classification | null = null;
     let retrievedLog: RunInput["retrieved"] = [];
 
-    const finish = async (decision: Decision, reason: string, extra: Partial<RunInput> = {}): Promise<RouterOutcome> => {
+    const finish = async (decision: Decision, reason: string, extra: Partial<RunInput> = {}, displayAnswer?: string): Promise<RouterOutcome> => {
         const run: RunInput = {
             ...base,
             language: classification?.language ?? null,
@@ -129,7 +139,7 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
         };
         const runId = await deps.store.insertRun(run);
         deps.log?.(`[ai-chatbot] ${pageId}/${conversationId} → ${decision} (${reason})`);
-        return { kind: "done", decision, reason, runId, answer: run.answer, trace };
+        return { kind: "done", decision, reason, runId, answer: displayAnswer ?? run.answer, trace };
     };
 
     // ── 3. Đã có người / luật tự động trả lời sau lượt khách → không chen ──
@@ -139,6 +149,11 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
         return finish("skipped", `already_handled:${turn.handledBy}`);
     }
     if (now - (turn.lastCustomerAt || 0) > S.max_turn_age_minutes * MIN) return finish("skipped", "too_old");
+    // Giờ AI làm việc của page (giờ VN) — ngoài giờ AI im, Sale trực.
+    if (!withinActiveHours(S.active_hours, now)) {
+        step("active_hours", true, `ngoài giờ ${S.active_hours.start}–${S.active_hours.end}`);
+        return finish("skipped", "outside_hours");
+    }
 
     // ── 4. Chờ khách gõ xong (debounce) + chờ luật tự động của POS chạy (ân hạn) ──
     const waitMs = Math.max(S.debounce_seconds, S.pos_grace_seconds) * 1000;
@@ -147,8 +162,80 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     }
 
     // Ngữ cảnh dùng chung cho chuyển Sale
-    const escalate = (reason: string, opts: { questions?: Question[]; draft?: string | null; confidence?: number | null } = {}) =>
-        doEscalate(deps, S, page, snap, turn, base, reason, opts, trace, finish);
+    // Ngôn ngữ của câu chờ gửi khách: ngôn ngữ đã phân loại (nếu tới bước đó) → đoán từ câu khách → ngôn ngữ chính của page.
+    const turnLanguage = () => {
+        const det = detectLanguage(safeText);
+        return classification?.language || (det !== "unknown" ? det : "") || S.voice.language.split("-")[0];
+    };
+    const escalate = async (reason: string, opts: Parameters<typeof doEscalate>[7] = {}) => {
+        // Chuyển Sale = Sale tiếp nhận cả đơn đang hỏi dở: bỏ đơn nháp (kẻo lát khách "ok" AI lại lên đơn trùng với Sale).
+        if (S.orders.enabled) {
+            try {
+                // Có hạn tuổi: đơn nháp đã bỏ dở quá `draft_hours` không bị ghi "Sale tiếp nhận" (sẽ chặn lên đơn 24 giờ vô cớ).
+                const d = await deps.store.getOrderDraft(pageId, conversationId, S.orders.draft_hours * 3600_000);
+                if (d?.id && d.status !== "creating") await deps.store.finishOrder(d.id, "handed_off", null, truncate(reason, 200));
+            } catch (e) { step("order", false, errText(e)); }
+        }
+        return doEscalate(deps, S, page, snap, turn, base, reason, { language: turnLanguage(), ...opts }, trace, finish, sinceMs);
+    };
+
+    /**
+     * Đọc lại NGAY TRƯỚC KHI GỬI (câu trả lời / câu hỏi lên đơn): AI vừa bị tắt, khách nhắn thêm, page / Sale vừa trả lời, Sale vừa
+     * nhận hội thoại. `stop` = kết quả lượt (không gửi); không thì trả cài đặt + hội thoại mới nhất.
+     */
+    const preSend = async (draftAnswer: string, confidence: number | null, qs: Question[]): Promise<
+        { stop: RouterOutcome } | { S2: AiSettings; page2: PageConfig; snap2: ConversationSnapshot; turn2: TurnAnalysis }> => {
+        const kept = { answer: draftAnswer, confidence };
+        const S2raw = deps.refreshSettings ? await deps.refreshSettings() : deps.settings();
+        const page2 = await deps.store.getPage(pageId);
+        if (!S2raw.enabled || !page2?.enabled) return { stop: await finish("skipped", "ai_disabled_during_processing", kept) };
+        const S2 = applyPageSettings(S2raw, page2.settings);
+        let snap2: ConversationSnapshot;
+        try {
+            snap2 = await readSnapshot(deps, pageId, conversationId, true, sinceMs);
+        } catch (e) {
+            step("recheck", false, errText(e));
+            if (!lastAttempt) return { stop: { kind: "retry", reason: "recheck_failed", error: errText(e), trace } };
+            return { stop: await escalate("recheck_failed", { questions: qs, draft: draftAnswer }) };
+        }
+        if (!snap2.conversation) {
+            step("recheck", false, "không đọc được tag / người phụ trách");
+            if (!lastAttempt) return { stop: { kind: "retry", reason: "conversation_info_unavailable", error: "không thấy hội thoại khi đọc lại", trace } };
+            return { stop: await escalate("conversation_info_unavailable", { questions: qs, draft: draftAnswer }) };
+        }
+        const turn2 = analyzeTurn(snap2.messages);
+        if (turn2.turnMessageId !== turnId) {
+            step("recheck", true, "khách nhắn thêm — soạn lại cả lượt");
+            return { stop: { kind: "requeue", runAfter: deps.now() + S2.debounce_seconds * 1000, reason: "customer_sent_more", trace } };
+        }
+        if (turn2.handledBy) {
+            step("recheck", true, `${SENDER_LABEL[turn2.handledBy]} vừa trả lời`);
+            return { stop: await finish("skipped", `handled_during_processing:${turn2.handledBy}`, kept) };
+        }
+        const guard2 = await saleGuards(deps, S2, pageId, conversationId, snap2, turn2, deps.now());
+        if (guard2) { step("recheck", true, guard2); return { stop: await finish("skipped", guard2, kept) }; }
+        step("recheck", true, "không có gì mới");
+        return { S2, page2, snap2, turn2 };
+    };
+    /** Giãn cách gửi cùng page (Facebook chặn gửi dồn) — chưa tới lượt thì trả job về chờ. */
+    const pace = async (S2: AiSettings): Promise<RouterOutcome | null> => {
+        const lastSend = await deps.store.lastPageSendAt(pageId);
+        const gap = S2.min_seconds_between_sends_page * 1000;
+        return lastSend && deps.now() - lastSend < gap ? { kind: "requeue", runAfter: lastSend + gap, reason: "page_pacing", trace } : null;
+    };
+    /** Giữ chỗ outbox của lượt (không gửi trùng) rồi gửi. Gửi lỗi → chuyển Sale. */
+    const send = async (answer: string, qs: Question[], logAnswer = answer): Promise<{ stop: RouterOutcome } | { sent: SendResult }> => {
+        if (!(await deps.store.reserveOutbox(pageId, conversationId, turnId, answer))) return { stop: { kind: "noop", reason: "duplicate_send_prevented", trace } };
+        const sent = await deps.chat.sendText(pageId, conversationId, answer);
+        if (!sent.ok) {
+            await deps.store.finishOutbox(pageId, conversationId, turnId, sent.ambiguous ? "unknown" : "failed", null, sent.error || null);
+            step("send", false, sent.error || "lỗi");
+            return { stop: await escalate(sent.ambiguous ? "send_unknown" : `send_failed:${truncate(sent.error || "", 80)}`, { questions: qs, draft: logAnswer }) };
+        }
+        await deps.store.finishOutbox(pageId, conversationId, turnId, "sent", sent.messageId || null, null);
+        step("send", true, sent.messageId || "đã gửi");
+        return { sent };
+    };
 
     // Không đọc được tag / người phụ trách = không biết Sale đã nhận chưa → không gửi: thử lại, hết lượt thì chuyển Sale.
     if (!snap.conversation) {
@@ -161,7 +248,7 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     // Sale (không gửi lại, không tốn AI); đã gửi mà chưa kịp ghi nhật ký → ghi bù.
     const ob = await deps.store.getOutbox(pageId, conversationId, turnId);
     if (ob) {
-        if (ob.status === "sent") return finish("answered", "answered_recovered", { answer: ob.text });
+        if (ob.status === "sent") return finish("answered", "answered_recovered", { answer: redactPii(ob.text) });   // bản đọc lại đơn có SĐT
         if (ob.status === "sending" && now - ob.updatedAt < OUTBOX_STUCK_MS) return { kind: "noop", reason: "send_in_progress", trace };
         return escalate("send_unknown");
     }
@@ -176,6 +263,9 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     if (pre) { step("pos_rule", true, pre.label); return finish("skipped", `pos_rule:${pre.rule.id}`); }
     step("pos_rule", true, "không luật nào khớp");
     if (!text) return escalate("non_text");
+    // Chủ đề page không cho AI trả lời (giá sỉ, đối thủ, cam kết chữa bệnh…) → chuyển Sale, không tốn lượt AI.
+    const forbidden = forbiddenTopicHit(text, S.forbidden_topics);
+    if (forbidden) { step("forbidden_topic", true, forbidden); return escalate(`forbidden_topic:${forbidden}`); }
 
     // ── 7. Trần chi phí + số lượt trả lời ──
     const [costDay, costMonth] = await Promise.all([deps.store.costSince(vnDayStart(now)), deps.store.costSince(vnMonthStart(now))]);
@@ -184,7 +274,10 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
         return escalate("budget_exceeded");
     }
     const recentReplies = await deps.store.countAiRepliesSince(pageId, conversationId, now - 60 * MIN);
-    if (recentReplies >= S.max_replies_per_conversation_hour) return escalate("reply_limit");
+    // Đang lên đơn dở thì KHÔNG cắt vì trần số câu / giờ (khách vừa "ok" mà bị chuyển Sale, không có đơn) — đơn có trần riêng `orders.max_turns`.
+    const midOrder = S.orders.enabled && recentReplies >= S.max_replies_per_conversation_hour
+        && !!(await deps.store.getOrderDraft(pageId, conversationId, S.orders.draft_hours * 3600_000));
+    if (recentReplies >= S.max_replies_per_conversation_hour && !midOrder) return escalate("reply_limit");
 
     // ── 8. Phân loại (model nhẹ; lỗi → bộ dự phòng không cần AI) ──
     const state = await deps.store.getConversationState(pageId, conversationId);
@@ -192,7 +285,9 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     const candidates = candidatesAll.filter((e) => inScope(e, pageId, page.market, now));
     // Ngôn ngữ quen của page = ngôn ngữ chủ đạo của kiến thức RIÊNG page (trả lời nhanh Pancake, mục tự học) — để câu rất ngắn
     // như "cod ba?" không bị AI phân loại đoán thành tiếng Việt (28/11/2026).
-    const shopLanguage = dominantLanguage(candidates.filter((e) => e.scope === "page" && e.pageId === pageId).map((e) => `${e.title}\n${e.content}`));
+    // Page đặt ngôn ngữ chính (Cài đặt theo page → giọng) thì dùng luôn.
+    const shopLanguage = (S.voice.language ? S.voice.language.split("-")[0].toLowerCase() : "")
+        || dominantLanguage(candidates.filter((e) => e.scope === "page" && e.pageId === pageId).map((e) => `${e.title}\n${e.content}`));
     const recentProductTitles = (state?.lastProducts || [])
         .map((id) => candidates.find((e) => e.id === id)?.title).filter((x): x is string => !!x);
     const history = historyLines(turn.priorMessages, S.context_messages, S.context_chars);
@@ -207,15 +302,26 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
         step("classify", false, errText(e));
     }
     if (!classification) classification = fallbackClassify(safeText);
-    const language = resolveTurnLanguage(classification.language, safeText, shopLanguage);
+    const language = resolveTurnLanguage(classification.language, safeText, shopLanguage, S.kanji_language[page.market || ""]);
     if (language !== classification.language) {
         step("language", true, `${classification.language || "?"} → ${language} (ngôn ngữ quen của page: ${shopLanguage || "chưa rõ"})`);
         classification = { ...classification, language };
     }
 
+    const allQuestions = classification.questions.length ? classification.questions : [{ text: safeText, intent: classification.primaryIntent }];
+
+    // ── 8b. LÊN ĐƠN (page bật `orders.enabled`): khách chốt đơn / đang có đơn dở → AI hỏi thông tin, soát, khách xác nhận, tạo đơn POS ──
+    const orderRule = S.orders.enabled && deps.pos ? S.order_countries[page.market || ""] : undefined;
+    if (orderRule) {
+        const out = await runOrderStep({
+            deps, S, page, rule: orderRule, pageId, conversationId, turnId, turn, snap, state, candidates, classification, questions: allQuestions,
+            now, usage, trace, base, text, lastAttempt, finish, escalate, preSend, pace, send,
+        });
+        if (out) return out;
+    }
+
     // ── 9. Luật POS theo ý định (vd hỏi giá) + ý định phải chuyển Sale ──
     const covered = intentsCoveredByPos(rules);
-    const allQuestions = classification.questions.length ? classification.questions : [{ text: safeText, intent: classification.primaryIntent }];
     const posQs = allQuestions.filter((q) => covered.has(q.intent));
     const questions = allQuestions.filter((q) => !covered.has(q.intent));
     if (!questions.length) {
@@ -245,16 +351,29 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     const merged = mergeRetrieved(answerable.flatMap((x) => x.items), S.top_k);
     retrievedLog = merged.map((it) => ({ id: it.entry.id, title: it.entry.title, score: round3(it.score), stale: it.stalePrice }));
     step("retrieve", answerable.length > 0, `${candidates.length} mục trong phạm vi · ${answerable.length}/${real.length} câu có dữ liệu`);
-    if (!answerable.length) return escalate("no_knowledge", { questions: real });
+    // Khách xin xem ảnh ("gửi ảnh", "pic po") → ảnh sản phẩm của page được gửi, kể cả ảnh chưa gắn mục kiến thức.
+    const wantsImages = S.images.enabled && keywordHit(text, S.image_request_keywords) !== null;
+    if (!answerable.length) {
+        // Không có gì để trả lời bằng chữ nhưng page có ảnh → câu ngắn + ảnh (image-step.ts); không có ảnh → Sale.
+        const img = wantsImages ? await runImageReply({ deps, S, page, pageId, conversationId, turnId, state, classification, questions: real,
+            trace, base, finish, escalate, preSend, pace, send }) : null;
+        return img || escalate("no_knowledge", { questions: real });
+    }
     if (unanswerable.length && !S.allow_partial_answers) return escalate("no_knowledge_partial", { questions: unanswerable });
 
     // ── 11. Sinh câu trả lời + soát căn cứ ──
     const knowledge = renderKnowledge(merged, Math.max(1500, S.context_chars), now);
+    // Ảnh được đưa cho AI chọn: ảnh sản phẩm gắn mục kiến thức vừa truy xuất + (tuỳ luật) ảnh phản hồi của khách.
+    const doubt = forbiddenTopicHit(text, S.feedback_doubt_keywords) !== null;
+    const offeredImages = S.images.enabled ? offerImages(await deps.store.pageImages(pageId), merged, S.images.feedback, doubt, wantsImages) : [];
     let gen: GeneratedAnswer | null = null;
     try {
         const p = buildGeneratorPrompt({
             pageName: page.name, persona: S.persona, language: classification.language, maxChars: S.max_answer_chars,
             knowledge, history, turn: turnTextLines, questions: answerable.map((x) => x.q),
+            // Lời chào chỉ ở lần ĐẦU AI trả lời trong hội thoại (chưa có lượt AI nào — theo sổ hoặc theo tin trong hội thoại).
+            voice: S.voice, greet: !state?.lastAiReplyAt && !turn.priorMessages.some((m) => m.kind === "ai_self"),
+            images: offeredImages, maxImages: S.images.max_per_turn, feedbackImages: S.images.feedback,
         });
         gen = await callJson(deps, usage, "generate", p.system, p.user, S.max_tokens, S.temperature, parseGenerated);
     } catch (e) {
@@ -269,7 +388,9 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     const unansweredAll = [...unanswerable.map((q) => q.text), ...gen.unanswered];
     if (!gen.answer) return escalate("no_knowledge", { questions: real });
     const check = checkAnswer(gen, {
-        retrievedIds: merged.map((it) => it.entry.id), sourceText: knowledge, customerText: text,
+        // Lời chào / câu kết của page cũng là căn cứ (hotline, link trong câu kết).
+        retrievedIds: merged.map((it) => it.entry.id), sourceText: `${knowledge}\n${S.voice.greeting}\n${S.voice.closing}`, customerText: text,
+        revealPhrases: S.reveal_phrases,
         expectedLanguage: classification.language, maxChars: S.max_answer_chars,
     });
     step("check_answer", check.ok, check.problems.join(", ") || "đạt");
@@ -287,35 +408,15 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
         return escalate("no_knowledge_partial", { questions: unansweredAll.map((t) => ({ text: t, intent: "unknown" })), draft: gen.answer });
     }
 
+    // Ảnh AI chọn: chỉ ảnh đã đưa cho nó; ảnh sản phẩm phải thuộc mục kiến thức câu trả lời dùng; tối đa theo luật page.
+    const chosenImages = pickImages(gen, offeredImages, S.images.max_per_turn, wantsImages);
+    if (gen.imageIds.length || chosenImages.length) step("images", true, `chọn ${chosenImages.map((im) => `#${im.id}`).join(", ") || "—"}${gen.imageIds.length > chosenImages.length ? ` (bỏ ${gen.imageIds.length - chosenImages.length} ảnh ngoài danh sách / quá số)` : ""}`);
+    const imageIds = chosenImages.map((im) => im.id);
+
     // ── 12. Đọc lại NGAY TRƯỚC KHI GỬI: khách nhắn thêm / page vừa trả lời / sale vừa nhận / AI bị tắt ──
-    const S2 = deps.refreshSettings ? await deps.refreshSettings() : deps.settings();
-    const page2 = await deps.store.getPage(pageId);
-    if (!S2.enabled || !page2?.enabled) return finish("skipped", "ai_disabled_during_processing", { answer: gen.answer, confidence: conf.score });
-    let snap2: ConversationSnapshot;
-    try {
-        snap2 = await readSnapshot(deps, pageId, conversationId, true, sinceMs);
-    } catch (e) {
-        step("recheck", false, errText(e));
-        if (!lastAttempt) return { kind: "retry", reason: "recheck_failed", error: errText(e), trace };
-        return escalate("recheck_failed", { questions: real, draft: gen.answer });
-    }
-    if (!snap2.conversation) {
-        step("recheck", false, "không đọc được tag / người phụ trách");
-        if (!lastAttempt) return { kind: "retry", reason: "conversation_info_unavailable", error: "không thấy hội thoại khi đọc lại", trace };
-        return escalate("conversation_info_unavailable", { questions: real, draft: gen.answer });
-    }
-    const turn2 = analyzeTurn(snap2.messages);
-    if (turn2.turnMessageId !== turnId) {
-        step("recheck", true, "khách nhắn thêm — soạn lại cả lượt");
-        return { kind: "requeue", runAfter: deps.now() + S2.debounce_seconds * 1000, reason: "customer_sent_more", trace };
-    }
-    if (turn2.handledBy) {
-        step("recheck", true, `${SENDER_LABEL[turn2.handledBy]} vừa trả lời`);
-        return finish("skipped", `handled_during_processing:${turn2.handledBy}`, { answer: gen.answer, confidence: conf.score });
-    }
-    const guard2 = await saleGuards(deps, S2, pageId, conversationId, snap2, turn2, deps.now());
-    if (guard2) { step("recheck", true, guard2); return finish("skipped", guard2, { answer: gen.answer, confidence: conf.score }); }
-    step("recheck", true, "không có gì mới");
+    const checked = await preSend(gen.answer, conf.score, real);
+    if ("stop" in checked) return checked.stop;
+    const { S2, page2, snap2, turn2 } = checked;
 
     const partial = unansweredAll.length > 0;
     const usedProducts = gen.usedSourceIds.filter((id) => merged.find((it) => it.entry.id === id)?.entry.kind === "product");
@@ -324,25 +425,17 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     if (!canSendLive(S2, conversationId)) {
         if (partial) await recordLearning(deps, base, page, unansweredAll.map((t) => ({ text: t, intent: "unknown" })), classification, "answered_partial");
         await saveState(deps, pageId, conversationId, state, { language: classification.language, products: usedProducts, intent: classification.primaryIntent, replied: false });
-        return finish("shadow", S2.mode === "live" ? "not_in_live_test_list" : "shadow_mode", { answer: gen.answer, confidence: conf.score });
+        return finish("shadow", S2.mode === "live" ? "not_in_live_test_list" : "shadow_mode", { answer: gen.answer, confidence: conf.score, imageIds });
     }
     if (!page2.canSend) return escalate("no_page_token", { questions: real, draft: gen.answer });
-
-    const lastSend = await deps.store.lastPageSendAt(pageId);
-    const gap = S2.min_seconds_between_sends_page * 1000;
-    if (lastSend && deps.now() - lastSend < gap) {
-        return { kind: "requeue", runAfter: lastSend + gap, reason: "page_pacing", trace };
-    }
-    const reserved = await deps.store.reserveOutbox(pageId, conversationId, turnId, gen.answer);
-    if (!reserved) return { kind: "noop", reason: "duplicate_send_prevented", trace };
-    const sent = await deps.chat.sendText(pageId, conversationId, gen.answer);
-    if (!sent.ok) {
-        await deps.store.finishOutbox(pageId, conversationId, turnId, sent.ambiguous ? "unknown" : "failed", null, sent.error || null);
-        step("send", false, sent.error || "lỗi");
-        return escalate(sent.ambiguous ? "send_unknown" : `send_failed:${truncate(sent.error || "", 80)}`, { questions: real, draft: gen.answer });
-    }
-    await deps.store.finishOutbox(pageId, conversationId, turnId, "sent", sent.messageId || null, null);
-    step("send", true, sent.messageId || "đã gửi");
+    const paced = await pace(S2);
+    if (paced) return paced;
+    const delivered = await send(gen.answer, real);
+    if ("stop" in delivered) return delivered.stop;
+    const sent = delivered.sent;
+    // Ảnh: MỘT tin riêng sau câu chữ (API cấm gửi chung). Giữ chỗ outbox riêng "<lượt>#img" — không gửi trùng; ảnh lỗi không
+    // làm hỏng lượt (khách đã có câu trả lời).
+    const sentImageIds = chosenImages.length ? await sendTurnImages(deps, pageId, conversationId, turnId, imageIds, trace) : [];
 
     const tag: { ok: boolean; error?: string; skipped?: boolean } = await deps.chat.addTag(pageId, conversationId, S2.tag_answered)
         .catch((e) => ({ ok: false, error: errText(e) }));
@@ -357,172 +450,9 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
         await notifySale(deps, S2, page, snap2, turn2, base, "answered_partial", unansweredAll.join(" · "), trace);
     }
     return finish("answered", partial ? "answered_partial" : "answered", {
-        answer: gen.answer, confidence: conf.score, sentMessageId: sent.messageId || null,
+        answer: gen.answer, confidence: conf.score, sentMessageId: sent.messageId || null, imageIds: sentImageIds,
         tagStatus: tag.skipped ? "skipped: page chưa tạo tag" : tag.ok ? "ok" : `failed: ${truncate(tag.error || "", 120)}`,
     });
-}
-
-// ─── Phụ trợ ───────────────────────────────────────────────────────
-
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
-
-function errText(e: unknown): string {
-    return e instanceof Error ? e.message : String(e);
-}
-
-/** Đọc hội thoại + đánh dấu tin của chính module (id trong outbox) là ai_self. */
-async function readSnapshot(deps: RouterDeps, pageId: string, conversationId: string, fresh: boolean, sinceMs: number): Promise<ConversationSnapshot> {
-    const [snap, own, ownTexts] = await Promise.all([
-        deps.chat.fetchConversation(pageId, conversationId, { fresh, sinceMs }),
-        deps.store.ownSentMessageIds(pageId, conversationId),
-        deps.store.ownSentTexts(pageId, conversationId),
-    ]);
-    if (!own.size && !ownTexts.size) return snap;
-    const mine = (m: ChatMessage) => m.kind !== "customer" && (own.has(m.id) || (m.kind === "other_bot" && ownTexts.has(compactText(m.text))));
-    return { ...snap, messages: snap.messages.map((m): ChatMessage => (mine(m) ? { ...m, kind: "ai_self" } : m)) };
-}
-
-/** Sale đang xử lý / AI tạm dừng → mã lý do; không gì → null. */
-async function saleGuards(deps: RouterDeps, S: AiSettings, pageId: string, conversationId: string,
-    snap: ConversationSnapshot, turn: TurnAnalysis, now: number): Promise<string | null> {
-    const state = await deps.store.getConversationState(pageId, conversationId);
-    if (state?.pausedUntil && state.pausedUntil > now) return `paused:${state.pausedReason || "manual"}`;
-    if (S.respect_dashboard_assignment && await deps.store.isAssignedOnDashboard(pageId, conversationId)) return "sale_assigned_dashboard";
-    const tag = pauseTagHit(snap.conversation?.tags || [], S.pause_tags);
-    if (tag) return `pause_tag:${tag}`;
-    if (S.respect_pancake_assignee && (snap.conversation?.assigneeIds.length || 0) > 0) return "sale_assigned_pancake";
-    if (turn.lastHumanAt && now - turn.lastHumanAt < S.sale_quiet_minutes * MIN) return "sale_active";
-    // Bot KHÁC (gửi qua Public API — vd bot AI Sale cũ) đang trả lời hội thoại này → né, và đánh dấu page.
-    if (turn.lastOtherBotAt && now - turn.lastOtherBotAt < S.other_bot_quiet_hours * 3600_000) {
-        await deps.store.markOtherBot(pageId);
-        return "other_bot_active";
-    }
-    return null;
-}
-
-/** Gọi model, đọc JSON; JSON hỏng → gọi lại MỘT lần nhắc trả JSON đúng. Cộng token / tiền vào `usage`. */
-async function callJson<T>(deps: RouterDeps, usage: Usage, purpose: "classify" | "generate", system: string, user: string,
-    maxTokens: number, temperature: number, parse: (t: string) => T | null): Promise<T | null> {
-    const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: user }];
-    for (let i = 0; i < 2; i++) {
-        const r: AiChatResult = await deps.ai.chat({ purpose, system, messages, json: true, temperature, maxTokens });
-        usage.provider = r.provider;
-        usage.model = r.model;
-        usage.inputTokens += r.inputTokens;
-        usage.outputTokens += r.outputTokens;
-        usage.costUsd += r.costUsd;
-        const parsed = parse(r.text);
-        if (parsed) return parsed;
-        messages.push({ role: "assistant", content: truncate(r.text, 2000) });
-        messages.push({ role: "user", content: "That was not valid JSON for the required schema. Reply again with ONLY the JSON object." });
-    }
-    return null;
-}
-
-const PRODUCT_INTENTS = new Set(["product_info", "product_usage", "product_comparison", "warranty", "promotion"]);
-
-/**
- * Truy vấn tìm kiếm của MỘT câu hỏi: câu hỏi + truy vấn riêng model viết cho nó. Truy vấn / tên SP cấp lượt chỉ dùng khi
- * lượt có một câu hỏi, hoặc khi liên quan tới câu này — kẻo câu "có ship không?" mượn truy vấn về sản phẩm của câu bên
- * cạnh mà "khớp" kiến thức không trả lời nó.
- */
-export function questionQueries(q: Question, cls: Classification, questionCount: number): string[] {
-    const own = q.queries || [];
-    if (questionCount <= 1) return [q.text, ...own, ...cls.searchQueries, ...cls.productMentions];
-    const qTokens = new Set(tokenize(`${q.text} ${own.join(" ")}`));
-    const related = (s: string) => tokenize(s).some((t) => qTokens.has(t));
-    return [
-        q.text, ...own,
-        ...cls.searchQueries.filter(related),
-        ...(PRODUCT_INTENTS.has(q.intent) ? cls.productMentions : cls.productMentions.filter(related)),
-    ];
-}
-
-/** Gộp mục truy xuất của nhiều câu hỏi: giữ điểm cao nhất mỗi mục, top-k. */
-function mergeRetrieved(items: RetrievedItem[], topK: number): RetrievedItem[] {
-    const best = new Map<number, RetrievedItem>();
-    for (const it of items) {
-        const cur = best.get(it.entry.id);
-        if (!cur || it.score > cur.score) best.set(it.entry.id, it);
-    }
-    return [...best.values()].sort((a, b) => b.score - a.score).slice(0, topK);
-}
-
-async function saveState(deps: RouterDeps, pageId: string, conversationId: string,
-    prev: Awaited<ReturnType<RouterStore["getConversationState"]>>,
-    u: { language: string; products: number[]; intent: string; replied: boolean }) {
-    // Cột tạm dừng KHÔNG ghi ở đây (store bỏ qua) — tạm dừng đi qua store.pauseConversation.
-    await deps.store.saveConversationState({
-        pageId, conversationId,
-        pausedUntil: prev?.pausedUntil ?? null,
-        pausedReason: prev?.pausedReason ?? null,
-        language: u.language || prev?.language || null,
-        lastProducts: u.products.length ? u.products : prev?.lastProducts || [],
-        lastIntent: u.intent || prev?.lastIntent || null,
-        lastAiReplyAt: u.replied ? deps.now() : prev?.lastAiReplyAt ?? null,
-    });
-}
-
-async function recordLearning(deps: RouterDeps, base: { pageId: string; conversationId: string; turnMessageId: string; market: string | null; customerText: string },
-    page: PageConfig, questions: Question[], cls: Classification | null, reason: string): Promise<void> {
-    const qs = questions.length ? questions : [{ text: base.customerText, intent: cls?.primaryIntent || "unknown" } as Question];
-    for (const q of qs.slice(0, 5)) {
-        try {
-            await deps.store.recordUnanswered({
-                pageId: page.pageId, market: page.market, conversationId: base.conversationId, messageId: base.turnMessageId,
-                text: truncate(redactPii(q.text), 500), intent: q.intent, language: cls?.language || null, reason, runId: null,
-            });
-        } catch (e) { deps.log?.(`[ai-chatbot] ghi AI Learning lỗi: ${errText(e)}`); }
-    }
-}
-
-/** Telegram cho Sale — chống trùng theo lượt khách (bảng ai_bot_notifications). Lỗi Telegram không làm hỏng lượt. */
-async function notifySale(deps: RouterDeps, S: AiSettings, page: PageConfig, snap: ConversationSnapshot, turn: TurnAnalysis,
-    base: { pageId: string; conversationId: string; turnMessageId: string; customerText: string }, reason: string,
-    extra: string, trace: TraceStep[]): Promise<void> {
-    const live = canSendLive(S, base.conversationId);
-    if (!deps.notifier || !S.telegram.enabled || !S.telegram.chat_id || (!live && !S.telegram.notify_in_shadow)) return;
-    const key = `esc:${base.pageId}:${base.conversationId}:${base.turnMessageId}`;
-    try {
-        if (!(await deps.store.reserveNotification(key, { reason }))) { trace.push({ step: "telegram", ok: true, detail: "đã báo lượt này" }); return; }
-        const links = deps.links(base.pageId, base.conversationId);
-        const payload: EscalationPayload = {
-            pageId: base.pageId, pageName: page.name, market: page.market, conversationId: base.conversationId,
-            customerName: snap.conversation?.customerName || null,
-            question: truncate(base.customerText, 800),
-            context: historyLines(turn.priorMessages, 4, 900),
-            reason, reasonLabel: `${reasonLabel(reason)}${extra ? ` — ${truncate(extra, 300)}` : ""}`,
-            dashboardUrl: links.dashboardUrl, pancakeUrl: links.pancakeUrl, mode: S.mode,
-        };
-        const r = await deps.notifier.notify(payload);
-        await deps.store.finishNotification(key, r.ok, r.error || null);
-        trace.push({ step: "telegram", ok: r.ok, detail: r.error });
-    } catch (e) {
-        trace.push({ step: "telegram", ok: false, detail: errText(e) });
-    }
-}
-
-/** Chuyển Sale: (live) tag "Cần hỗ trợ" + AI Learning + Telegram + tạm dừng AI ở hội thoại một lúc. */
-async function doEscalate(
-    deps: RouterDeps, S: AiSettings, page: PageConfig, snap: ConversationSnapshot, turn: TurnAnalysis,
-    base: { jobId: number | null; pageId: string; conversationId: string; turnMessageId: string; market: string | null; customerText: string },
-    reason: string, opts: { questions?: Question[]; draft?: string | null; confidence?: number | null }, trace: TraceStep[],
-    finish: (d: Decision, r: string, extra?: Partial<RunInput>) => Promise<RouterOutcome>,
-): Promise<RouterOutcome> {
-    const key = reason.split(":")[0];
-    if (LEARNABLE_REASONS.has(key)) await recordLearning(deps, base, page, opts.questions || [], null, reason);
-    let tagStatus: string | null = null;
-    if (canSendLive(S, base.conversationId) && page.canSend) {
-        const t: { ok: boolean; error?: string; skipped?: boolean } = await deps.chat.addTag(base.pageId, base.conversationId, S.tag_needs_help)
-            .catch((e) => ({ ok: false, error: errText(e) }));
-        tagStatus = t.skipped ? "skipped: page chưa tạo tag" : t.ok ? "ok" : `failed: ${truncate(t.error || "", 120)}`;
-        trace.push({ step: "tag_needs_help", ok: t.ok, detail: t.ok ? S.tag_needs_help : t.error });
-    }
-    await notifySale(deps, S, page, snap, turn, base, reason, "", trace);
-    if (S.escalation_pause_minutes > 0 && key !== "budget_exceeded") {
-        await deps.store.pauseConversation(base.pageId, base.conversationId, deps.now() + S.escalation_pause_minutes * MIN, "escalated");
-    }
-    return finish("escalated", reason, { answer: opts.draft ?? null, confidence: opts.confidence ?? null, tagStatus });
 }
 
 /** Dùng ở trang "Chạy thử" và log: mục KB → dòng ngắn. */

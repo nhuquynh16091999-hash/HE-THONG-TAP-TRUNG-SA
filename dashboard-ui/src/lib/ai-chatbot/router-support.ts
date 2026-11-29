@@ -1,0 +1,305 @@
+// ═══════════════════════════════════════════════════════════════════
+// AI Chatbot — phụ trợ của Message Router (THUẦN như router.ts — chỉ nói chuyện qua các cổng). Tách khỏi router.ts 29/11/2026
+// (file > 500 dòng): đọc hội thoại + nhận tin của chính module, chốt Sale, gọi model đọc JSON, truy vấn theo câu hỏi, ảnh (đưa /
+// chọn / gửi), chuyển Sale (câu báo khách, tag, Learning, Telegram, tạm dừng).
+// ═══════════════════════════════════════════════════════════════════
+import type {
+    AiChatResult, ChatMessage, Classification, ConversationSnapshot, Decision, EscalationPayload, GeneratedAnswer, KbImage,
+    PageConfig, Question, RetrievedItem, RouterStore, RunInput, TraceStep,
+} from "./types";
+import type { RouterDeps, RouterOutcome } from "./router";
+import { canSendLive, type AiSettings } from "./settings";
+import { applyPageSettings, handoffText } from "./page-settings";
+import { analyzeTurn, pauseTagHit, type TurnAnalysis } from "./pos-detect";
+import { historyLines } from "./context";
+import { LEARNABLE_REASONS, reasonLabel } from "./reasons";
+import { redactPii, tokenize, truncate } from "./text";
+import { compactText } from "./pancake-parse";
+
+export const MIN = 60_000;
+
+export type Usage = { provider: string | null; model: string | null; inputTokens: number; outputTokens: number; costUsd: number };
+export type TurnBase = { jobId: number | null; pageId: string; conversationId: string; turnMessageId: string; market: string | null; customerText: string };
+
+export const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+export function errText(e: unknown): string {
+    return e instanceof Error ? e.message : String(e);
+}
+
+/** Tin chỉ-ảnh của module hiện trong Pancake cách lúc gửi tối đa chừng này (id Pancake trả lúc gửi có thể khác id trong hội thoại). */
+const OWN_IMAGE_WINDOW_MS = 5 * MIN;
+
+/**
+ * Đọc hội thoại + đánh dấu tin của chính module là ai_self: id có trong outbox; tin "bot khác" cùng chữ với tin module đã gửi;
+ * tin CHỈ ẢNH gửi qua Public API sát giờ module gửi ảnh (outbox "<lượt>#img") — ngoài khoảng đó vẫn là bot khác.
+ */
+export async function readSnapshot(deps: RouterDeps, pageId: string, conversationId: string, fresh: boolean, sinceMs: number): Promise<ConversationSnapshot> {
+    const [snap, own, ownTexts, imageTimes] = await Promise.all([
+        deps.chat.fetchConversation(pageId, conversationId, { fresh, sinceMs }),
+        deps.store.ownSentMessageIds(pageId, conversationId),
+        deps.store.ownSentTexts(pageId, conversationId),
+        deps.store.ownImageSendTimes(pageId, conversationId),
+    ]);
+    if (!own.size && !ownTexts.size && !imageTimes.length) return snap;
+    const ownImage = (m: ChatMessage) => !compactText(m.text) && !!m.hasAttachment && imageTimes.some((t) => Math.abs(m.at - t) <= OWN_IMAGE_WINDOW_MS);
+    const mine = (m: ChatMessage) => m.kind !== "customer" && (own.has(m.id)
+        || (m.kind === "other_bot" && (ownTexts.has(compactText(m.text)) || ownImage(m))));
+    return { ...snap, messages: snap.messages.map((m): ChatMessage => (mine(m) ? { ...m, kind: "ai_self" } : m)) };
+}
+
+/** Sale đang xử lý / AI tạm dừng → mã lý do; không gì → null. */
+export async function saleGuards(deps: RouterDeps, S: AiSettings, pageId: string, conversationId: string,
+    snap: ConversationSnapshot, turn: TurnAnalysis, now: number): Promise<string | null> {
+    const state = await deps.store.getConversationState(pageId, conversationId);
+    if (state?.pausedUntil && state.pausedUntil > now) return `paused:${state.pausedReason || "manual"}`;
+    if (S.respect_dashboard_assignment && await deps.store.isAssignedOnDashboard(pageId, conversationId)) return "sale_assigned_dashboard";
+    const tag = pauseTagHit(snap.conversation?.tags || [], S.pause_tags);
+    if (tag) return `pause_tag:${tag}`;
+    if (S.respect_pancake_assignee && (snap.conversation?.assigneeIds.length || 0) > 0) return "sale_assigned_pancake";
+    if (turn.lastHumanAt && now - turn.lastHumanAt < S.sale_quiet_minutes * MIN) return "sale_active";
+    // Bot KHÁC (gửi qua Public API — vd bot AI Sale cũ) đang trả lời hội thoại này → né, và đánh dấu page.
+    if (turn.lastOtherBotAt && now - turn.lastOtherBotAt < S.other_bot_quiet_hours * 3600_000) {
+        await deps.store.markOtherBot(pageId);
+        return "other_bot_active";
+    }
+    return null;
+}
+
+/** Gọi model, đọc JSON; JSON hỏng → gọi lại MỘT lần nhắc trả JSON đúng. Cộng token / tiền vào `usage`. */
+export async function callJson<T>(deps: RouterDeps, usage: Usage, purpose: "classify" | "generate", system: string, user: string,
+    maxTokens: number, temperature: number, parse: (t: string) => T | null): Promise<T | null> {
+    const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: user }];
+    for (let i = 0; i < 2; i++) {
+        const r: AiChatResult = await deps.ai.chat({ purpose, system, messages, json: true, temperature, maxTokens });
+        usage.provider = r.provider;
+        usage.model = r.model;
+        usage.inputTokens += r.inputTokens;
+        usage.outputTokens += r.outputTokens;
+        usage.costUsd += r.costUsd;
+        const parsed = parse(r.text);
+        if (parsed) return parsed;
+        messages.push({ role: "assistant", content: truncate(r.text, 2000) });
+        messages.push({ role: "user", content: "That was not valid JSON for the required schema. Reply again with ONLY the JSON object." });
+    }
+    return null;
+}
+
+const PRODUCT_INTENTS = new Set(["product_info", "product_usage", "product_comparison", "warranty", "promotion"]);
+
+/**
+ * Truy vấn tìm kiếm của MỘT câu hỏi: câu hỏi + truy vấn riêng model viết cho nó. Truy vấn / tên SP cấp lượt chỉ dùng khi
+ * lượt có một câu hỏi, hoặc khi liên quan tới câu này — kẻo câu "có ship không?" mượn truy vấn về sản phẩm của câu bên
+ * cạnh mà "khớp" kiến thức không trả lời nó.
+ */
+export function questionQueries(q: Question, cls: Classification, questionCount: number): string[] {
+    const own = q.queries || [];
+    if (questionCount <= 1) return [q.text, ...own, ...cls.searchQueries, ...cls.productMentions];
+    const qTokens = new Set(tokenize(`${q.text} ${own.join(" ")}`));
+    const related = (s: string) => tokenize(s).some((t) => qTokens.has(t));
+    return [
+        q.text, ...own,
+        ...cls.searchQueries.filter(related),
+        ...(PRODUCT_INTENTS.has(q.intent) ? cls.productMentions : cls.productMentions.filter(related)),
+    ];
+}
+
+/** Gộp mục truy xuất của nhiều câu hỏi: giữ điểm cao nhất mỗi mục, top-k. */
+export function mergeRetrieved(items: RetrievedItem[], topK: number): RetrievedItem[] {
+    const best = new Map<number, RetrievedItem>();
+    for (const it of items) {
+        const cur = best.get(it.entry.id);
+        if (!cur || it.score > cur.score) best.set(it.entry.id, it);
+    }
+    return [...best.values()].sort((a, b) => b.score - a.score).slice(0, topK);
+}
+
+// ─── Ảnh ───────────────────────────────────────────────────────────
+
+/**
+ * Ảnh đưa model chọn (thứ tự ưu tiên):
+ *   1. Ảnh sản phẩm GẮN mục kiến thức vừa truy xuất.
+ *   2. Khách XIN XEM ẢNH (`wantsImages` — cụm ở talpha_rules.json → image_request_keywords): mọi ảnh sản phẩm còn lại của page — ảnh
+ *      CHƯA gắn mục (ảnh chung của page, vd ảnh tự học từ tin chào hàng) trước, rồi ảnh gắn mục khác.
+ *   3. Ảnh phản hồi của khách (không gắn = ảnh chung của page) theo luật page — "when_doubt" chỉ khi câu khách có cụm nghi ngờ / hỏi
+ *      review (`doubt`, cụm ở feedback_doubt_keywords).
+ * Ảnh sản phẩm chưa gắn mục KHÔNG tự gửi theo ngữ cảnh (không biết ảnh nói về gì) — chỉ khi khách xin ảnh.
+ */
+export function offerImages(all: KbImage[], merged: RetrievedItem[], feedback: "never" | "when_doubt" | "always", doubt: boolean, wantsImages = false): KbImage[] {
+    const ids = new Set(merged.map((it) => it.entry.id));
+    const feedbackOk = feedback === "always" || (feedback === "when_doubt" && doubt);
+    const product = all.filter((im) => im.kind === "product");
+    const linked = product.filter((im) => im.entryId !== null && ids.has(im.entryId));
+    const general = wantsImages ? [...product.filter((im) => im.entryId === null), ...product.filter((im) => im.entryId !== null && !ids.has(im.entryId))] : [];
+    const fb = all.filter((im) => im.kind === "feedback" && feedbackOk && (im.entryId === null || ids.has(im.entryId)));
+    return [...linked, ...general, ...fb].slice(0, 24);
+}
+
+/**
+ * Ảnh model chọn → ảnh được gửi: chỉ trong danh sách đã đưa, tối đa `max`. Ảnh sản phẩm gắn mục phải thuộc mục câu trả lời DÙNG —
+ * trừ khi khách xin xem ảnh. Khách XIN ẢNH mà model không chọn ảnh sản phẩm nào → code tự lấy các ảnh sản phẩm đã đưa (gửi ảnh
+ * không phụ thuộc model có nhớ đính kèm hay không).
+ */
+export function pickImages(gen: Pick<GeneratedAnswer, "usedSourceIds" | "imageIds">, offered: KbImage[], max: number, wantsImages = false): KbImage[] {
+    const used = new Set(gen.usedSourceIds);
+    let picked = gen.imageIds
+        .map((id) => offered.find((o) => o.id === id))
+        .filter((im): im is KbImage => !!im && (im.kind === "feedback" || wantsImages || (im.entryId !== null && used.has(im.entryId))));
+    if (wantsImages && !picked.some((im) => im.kind === "product")) picked = [...offered.filter((im) => im.kind === "product"), ...picked];
+    return [...new Map(picked.map((im) => [im.id, im])).values()].slice(0, Math.max(0, max));
+}
+
+/** Gửi ảnh của lượt (giữ chỗ "<lượt>#img"). Trả id ảnh đã gửi được. */
+export async function sendTurnImages(deps: RouterDeps, pageId: string, conversationId: string, turnId: string, ids: number[], trace: TraceStep[]): Promise<number[]> {
+    const key = `${turnId}#img`;
+    try {
+        const files = await deps.store.imageFiles(ids);
+        if (!files.length) { trace.push({ step: "send_images", ok: false, detail: "ảnh đã bị xoá / tắt" }); return []; }
+        if (!(await deps.store.reserveOutbox(pageId, conversationId, key, `[ảnh ${files.map((f) => `#${f.id}`).join(", ")}]`))) return [];
+        const r = await deps.chat.sendImages(pageId, conversationId, files);
+        await deps.store.finishOutbox(pageId, conversationId, key, r.ok ? "sent" : r.ambiguous ? "unknown" : "failed", r.messageId || null, r.error || null);
+        trace.push({ step: "send_images", ok: r.ok, detail: r.ok ? `${files.length} ảnh` : r.error });
+        return r.ok ? files.map((f) => f.id) : [];
+    } catch (e) {
+        trace.push({ step: "send_images", ok: false, detail: errText(e) });
+        return [];
+    }
+}
+
+// ─── Trạng thái, Learning, Telegram ────────────────────────────────
+
+export async function saveState(deps: RouterDeps, pageId: string, conversationId: string,
+    prev: Awaited<ReturnType<RouterStore["getConversationState"]>>,
+    u: { language: string; products: number[]; intent: string; replied: boolean }) {
+    // Cột tạm dừng KHÔNG ghi ở đây (store bỏ qua) — tạm dừng đi qua store.pauseConversation.
+    await deps.store.saveConversationState({
+        pageId, conversationId,
+        pausedUntil: prev?.pausedUntil ?? null,
+        pausedReason: prev?.pausedReason ?? null,
+        language: u.language || prev?.language || null,
+        lastProducts: u.products.length ? u.products : prev?.lastProducts || [],
+        lastIntent: u.intent || prev?.lastIntent || null,
+        lastAiReplyAt: u.replied ? deps.now() : prev?.lastAiReplyAt ?? null,
+    });
+}
+
+export async function recordLearning(deps: RouterDeps, base: { pageId: string; conversationId: string; turnMessageId: string; market: string | null; customerText: string },
+    page: PageConfig, questions: Question[], cls: Classification | null, reason: string): Promise<void> {
+    const qs = questions.length ? questions : [{ text: base.customerText, intent: cls?.primaryIntent || "unknown" } as Question];
+    for (const q of qs.slice(0, 5)) {
+        try {
+            await deps.store.recordUnanswered({
+                pageId: page.pageId, market: page.market, conversationId: base.conversationId, messageId: base.turnMessageId,
+                text: truncate(redactPii(q.text), 500), intent: q.intent, language: cls?.language || null, reason, runId: null,
+            });
+        } catch (e) { deps.log?.(`[ai-chatbot] ghi AI Learning lỗi: ${errText(e)}`); }
+    }
+}
+
+/** Telegram cho Sale — chống trùng theo lượt khách (bảng ai_bot_notifications). Lỗi Telegram không làm hỏng lượt. */
+export async function notifySale(deps: RouterDeps, S: AiSettings, page: PageConfig, snap: ConversationSnapshot, turn: TurnAnalysis,
+    base: { pageId: string; conversationId: string; turnMessageId: string; customerText: string }, reason: string,
+    extra: string, trace: TraceStep[], kind = ""): Promise<void> {
+    const live = canSendLive(S, base.conversationId);
+    if (!deps.notifier || !S.telegram.enabled || !S.telegram.chat_id || (!live && !S.telegram.notify_in_shadow)) return;
+    // `kind` = loại báo riêng trong cùng lượt (vd "order": đơn đã lên) — không chiếm khoá chống trùng của báo chuyển Sale.
+    const key = `esc:${base.pageId}:${base.conversationId}:${base.turnMessageId}${kind ? `:${kind}` : ""}`;
+    try {
+        if (!(await deps.store.reserveNotification(key, { reason }))) { trace.push({ step: "telegram", ok: true, detail: "đã báo lượt này" }); return; }
+        const links = deps.links(base.pageId, base.conversationId);
+        const payload: EscalationPayload = {
+            pageId: base.pageId, pageName: page.name, market: page.market, conversationId: base.conversationId,
+            customerName: snap.conversation?.customerName || null,
+            question: truncate(base.customerText, 800),
+            context: historyLines(turn.priorMessages, 4, 900),
+            reason, reasonLabel: `${reasonLabel(reason)}${extra ? ` — ${truncate(extra, 300)}` : ""}`,
+            dashboardUrl: links.dashboardUrl, pancakeUrl: links.pancakeUrl, mode: S.mode,
+        };
+        const r = await deps.notifier.notify(payload);
+        await deps.store.finishNotification(key, r.ok, r.error || null);
+        trace.push({ step: "telegram", ok: r.ok, detail: r.error });
+    } catch (e) {
+        trace.push({ step: "telegram", ok: false, detail: errText(e) });
+    }
+}
+
+// ─── Chuyển Sale ───────────────────────────────────────────────────
+
+/** Lý do chuyển Sale được gửi câu báo khách (cài đặt page `handoff_message`) — lý do kỹ thuật (gửi lỗi, không đọc được hội
+ *  thoại, hết trần chi phí, quá số lượt) thì không. */
+const HANDOFF_MESSAGE_REASONS = new Set(["intent", "no_knowledge", "no_knowledge_partial", "low_confidence", "answer_rejected",
+    "forbidden_topic", "generation_invalid", "ai_error", "suspicious_input", "non_text",
+    // AI lên đơn không xong (POS lỗi / không rõ, hết hàng, quá nhiều lượt…) → khách nhận câu "đợi em lên đơn", Sale làm nốt.
+    "order_failed", "order_unknown", "order_too_long", "order_needs_sale", "order_no_catalog", "order_followup"]);
+
+/** Lý do chuyển Sale này có gửi câu chờ cho khách không (trang Chạy thử hiện trước câu khách sẽ nhận). */
+export const handoffApplies = (reason: string | null | undefined) => HANDOFF_MESSAGE_REASONS.has(String(reason || "").split(":")[0]);
+
+/**
+ * Câu báo khách là TIN GỬI KHÁCH → soát lại y như trước khi gửi câu trả lời (lúc chuyển Sale có thể đã 10–60 giây sau lần đọc
+ * đầu): đọc lại cài đặt (công tắc tổng, page còn chọn + bật, chế độ gửi thật của page), lượt này chưa có tin gửi, đọc lại hội thoại
+ * TƯƠI — khách chưa nhắn thêm, chưa ai trả lời, Sale chưa nhận / chưa nhắn. Không qua → chỉ tag + Telegram, không báo khách.
+ */
+async function handoffCheck(deps: RouterDeps, base: TurnBase, sinceMs: number, language: string | null | undefined, reason: string): Promise<{ ok: true; S: AiSettings; text: string } | { ok: false; why: string }> {
+    const raw = deps.refreshSettings ? await deps.refreshSettings() : deps.settings();
+    const page2 = await deps.store.getPage(base.pageId);
+    if (!raw.enabled || !page2?.enabled) return { ok: false, why: "AI / page vừa tắt" };
+    const S2 = applyPageSettings(raw, page2.settings);
+    if (!canSendLive(S2, base.conversationId) || !page2.canSend) return { ok: false, why: "page không ở chế độ gửi thật / chưa có token page" };
+    const text = handoffText(S2, language, reason);
+    if (!text) return { ok: false, why: "page tắt câu chờ / chưa có câu cho ngôn ngữ này" };
+    if (await deps.store.getOutbox(base.pageId, base.conversationId, base.turnMessageId)) return { ok: false, why: "lượt này đã có tin gửi" };
+    let snap2: ConversationSnapshot;
+    try { snap2 = await readSnapshot(deps, base.pageId, base.conversationId, true, sinceMs); }
+    catch (e) { return { ok: false, why: `không đọc lại được hội thoại: ${errText(e)}` }; }
+    if (!snap2.conversation) return { ok: false, why: "không đọc được tag / người phụ trách" };
+    const turn2 = analyzeTurn(snap2.messages);
+    if (turn2.turnMessageId !== base.turnMessageId) return { ok: false, why: "khách vừa nhắn thêm" };
+    if (turn2.handledBy) return { ok: false, why: "đã có người / luật tự động trả lời" };
+    const guard = await saleGuards(deps, S2, base.pageId, base.conversationId, snap2, turn2, deps.now());
+    if (guard) return { ok: false, why: guard };
+    return { ok: true, S: S2, text };
+}
+
+/** Chuyển Sale: (gửi thật) câu báo khách (đã soát lại) + tag "Cần hỗ trợ" + AI Learning + Telegram + tạm dừng AI ở hội thoại. */
+export async function doEscalate(
+    deps: RouterDeps, S: AiSettings, page: PageConfig, snap: ConversationSnapshot, turn: TurnAnalysis, base: TurnBase,
+    reason: string, opts: { questions?: Question[]; draft?: string | null; confidence?: number | null; language?: string | null }, trace: TraceStep[],
+    finish: (d: Decision, r: string, extra?: Partial<RunInput>) => Promise<RouterOutcome>, sinceMs: number,
+): Promise<RouterOutcome> {
+    const key = reason.split(":")[0];
+    if (LEARNABLE_REASONS.has(key)) await recordLearning(deps, base, page, opts.questions || [], null, reason);
+    let tagStatus: string | null = null;
+    let handoffSent: { id: string | null } | null = null;
+    if (canSendLive(S, base.conversationId) && page.canSend) {
+        if (handoffText(S, opts.language, reason) && HANDOFF_MESSAGE_REASONS.has(key)) {
+            try {
+                const chk = await handoffCheck(deps, base, sinceMs, opts.language, reason);
+                // `"why" in chk` thay vì `!chk.ok`: bản build test (tsc không strict) không thu hẹp union theo boolean.
+                if ("why" in chk) {
+                    trace.push({ step: "handoff_message", ok: true, detail: `không báo khách — ${chk.why}` });
+                } else {
+                    const hk = `${base.turnMessageId}#handoff`;
+                    if (await deps.store.reserveOutbox(base.pageId, base.conversationId, hk, chk.text)) {
+                        const r = await deps.chat.sendText(base.pageId, base.conversationId, chk.text);
+                        await deps.store.finishOutbox(base.pageId, base.conversationId, hk, r.ok ? "sent" : r.ambiguous ? "unknown" : "failed", r.messageId || null, r.error || null);
+                        trace.push({ step: "handoff_message", ok: r.ok, detail: r.ok ? "đã báo khách" : r.error });
+                        if (r.ok) handoffSent = { id: r.messageId || null };
+                    }
+                }
+            } catch (e) {
+                trace.push({ step: "handoff_message", ok: false, detail: errText(e) });
+            }
+        }
+        const t: { ok: boolean; error?: string; skipped?: boolean } = await deps.chat.addTag(base.pageId, base.conversationId, S.tag_needs_help)
+            .catch((e) => ({ ok: false, error: errText(e) }));
+        tagStatus = t.skipped ? "skipped: page chưa tạo tag" : t.ok ? "ok" : `failed: ${truncate(t.error || "", 120)}`;
+        trace.push({ step: "tag_needs_help", ok: t.ok, detail: t.ok ? S.tag_needs_help : t.error });
+    }
+    await notifySale(deps, S, page, snap, turn, base, reason, "", trace);
+    if (S.escalation_pause_minutes > 0 && key !== "budget_exceeded") {
+        await deps.store.pauseConversation(base.pageId, base.conversationId, deps.now() + S.escalation_pause_minutes * MIN, "escalated");
+    }
+    return finish("escalated", reason, { answer: opts.draft ?? null, confidence: opts.confidence ?? null, tagStatus,
+        sentMessageId: handoffSent?.id ?? null });
+}

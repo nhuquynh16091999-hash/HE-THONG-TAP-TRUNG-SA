@@ -204,6 +204,17 @@ t("buildKeywordPrompt / parseKeywordResult: từ khoá theo đúng thứ tự c�
     assert.strictEqual(Q.parseKeywordResult("hỏng", 2), null);
 });
 
+t("ảnh mẫu của page: chỉ tải từ máy chủ ảnh trong danh sách, phải https", () => {
+    const hosts = ["content.pancake.vn"];
+    assert.strictEqual(K.allowedImageUrl("https://content.pancake.vn/2-2611/2026/11/12/de0be1be.jpg", hosts), true);
+    assert.strictEqual(K.allowedImageUrl("http://content.pancake.vn/a.jpg", hosts), false);
+    assert.strictEqual(K.allowedImageUrl("https://content.pancake.vn.evil.io/a.jpg", hosts), false);
+    assert.strictEqual(K.allowedImageUrl("https://scontent.xx.fbcdn.net/v/t1/x.jpg", hosts), false);
+    assert.strictEqual(K.allowedImageUrl("https://127.0.0.1/a.jpg", hosts), false);
+    assert.strictEqual(K.allowedImageUrl("không phải url", hosts), false);
+    assert.strictEqual(K.allowedImageUrl("https://content.pancake.vn/a.jpg", []), false);
+});
+
 (async () => {
     console.log("── AI Chatbot: học kiến thức từ tin mẫu Pancake ──");
     let ok = 0;

@@ -131,7 +131,16 @@ function RunDetail({ id, onClose }: { id: number; onClose: () => void }) {
                         <section><h4 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Khách hỏi (đã che SĐT / email)</h4>
                             <p className="whitespace-pre-wrap rounded-lg bg-muted/50 p-2">{r.customer_text}</p></section>
                         <section><h4 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Câu trả lời {r.decision === "answered" ? "(đã gửi)" : "(nháp — không gửi)"}</h4>
-                            <p className="whitespace-pre-wrap rounded-lg bg-muted/50 p-2">{r.answer || "—"}</p></section>
+                            <p className="whitespace-pre-wrap rounded-lg bg-muted/50 p-2">{r.answer || "—"}</p>
+                            {Array.isArray(r.image_ids) && r.image_ids.length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                    {r.image_ids.map((id: number) => (
+                                        // eslint-disable-next-line @next/next/no-img-element -- ảnh riêng tư qua API có đăng nhập
+                                        <img key={id} src={`/api/talpha/ai-chatbot/images?id=${id}&raw=1`} alt={`Ảnh #${id}`} className="h-20 w-20 rounded-lg border border-border object-cover" />
+                                    ))}
+                                    <span className="self-end text-[11px] text-muted-foreground">{r.decision === "answered" ? "ảnh đã gửi" : "ảnh định gửi"}</span>
+                                </div>
+                            )}</section>
                         <section><h4 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Dữ liệu truy xuất</h4>
                             {(r.retrieved || []).length ? (
                                 <ul className="space-y-0.5 text-xs">{r.retrieved.map((x: any) => (

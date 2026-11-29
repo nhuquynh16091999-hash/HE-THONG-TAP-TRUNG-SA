@@ -7,10 +7,11 @@
 // Claim job: FOR UPDATE SKIP LOCKED; không claim job của hội thoại đang có job chạy. Khoá hội thoại: thuê có hạn.
 // ═══════════════════════════════════════════════════════════════════
 import type {
-    ConversationState, Decision, KbEntry, PageConfig, PosRule, RouterStore, RunInput, UnansweredInput,
+    ConversationState, Decision, ImageFile, KbEntry, KbImage, PageConfig, PosRule, RouterStore, RunInput, UnansweredInput,
 } from "./types";
 import { findSimilarQuestion, questionSignature } from "./learning";
 import { resolvePage, type PageFacts, type PageMode, type PagePolicy, type PageStatus } from "./page-policy";
+import { createOrderStore } from "./store-orders";
 
 export type QueryFn = <T = any>(sql: string, params?: Record<string, unknown>) => Promise<T[]>;
 
@@ -44,23 +45,27 @@ export type PgStoreOptions = {
     hasPageToken: (pageId: string) => boolean;
     /** Biến khoá token tài khoản Pancake (pancake_pages.token_var) đang có giá trị. Không truyền → coi như không. */
     hasAccountToken?: (tokenVar: string | null) => boolean;
-    /** Luật page tự động (cài đặt hiện tại). Không truyền → chỉ page "Luôn bật" chạy. */
+    /** Luật page (cài đặt hiện tại: live?, né bot khác, nghỉ khi lỗi). Không truyền → shadow, mặc định. */
     policy?: () => Omit<PagePolicy, "now">;
     kbCacheMs?: number;
     now?: () => number;
 };
 
 /** Dòng pancake_pages ⟕ ai_bot_pages → dữ kiện cho luật page. */
-const PAGE_SQL = `SELECT p.page_id, COALESCE(p.name, '') AS name, p.market, p.token_var, p.last_error_code,
+const PAGE_SQL = `SELECT p.page_id, COALESCE(p.name, '') AS name, p.market, p.platform, p.token_var, p.last_error_code,
+        COALESCE(a.selected, false) AS selected, a.selected_at, a.selected_by, COALESCE(a.settings, '{}'::jsonb) AS settings,
         COALESCE(a.mode, 'auto') AS mode, a.health, a.health_code, a.health_detail, a.health_at, a.other_bot_at, a.poll_cursor,
         a.last_poll_at, a.last_error, a.alerted_at, a.note
     FROM pancake_pages p LEFT JOIN ai_bot_pages a ON a.page_id = p.page_id`;
 
 export type PageRow = {
-    pageId: string; name: string; market: string | null; mode: PageMode; enabled: boolean; status: PageStatus;
+    pageId: string; name: string; market: string | null; platform: string | null; selected: boolean; selectedAt: number | null;
+    selectedBy: string | null; mode: PageMode; enabled: boolean; status: PageStatus;
     hasPageToken: boolean; hasAccountToken: boolean; health: string | null; healthCode: string | null; healthDetail: string | null;
     healthAt: number | null; otherBotAt: number | null; pollCursor: number | null; lastPollAt: number | null; alertedAt: number | null;
     inboxErrorCode: string | null; note: string | null;
+    /** Cài đặt riêng của page (ai_bot_pages.settings — page-settings.ts). */
+    settings: Record<string, unknown>;
 };
 
 export function createPgStore(q: QueryFn, o: PgStoreOptions) {
@@ -70,17 +75,24 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
 
     const toPageRow = (r: any): PageRow => {
         const facts: PageFacts = {
+            selected: r.selected === true,
             mode: (r.mode || "auto") as PageMode, market: r.market || null, inboxErrorCode: r.last_error_code || null,
             hasPageToken: o.hasPageToken(r.page_id), hasAccountToken: o.hasAccountToken ? o.hasAccountToken(r.token_var || null) : false,
             health: r.health || null, healthCode: r.health_code || null, healthAt: toMs(r.health_at), otherBotAt: toMs(r.other_bot_at),
         };
-        const pol = o.policy ? o.policy() : { pagesAuto: false, live: false, otherBotQuietMs: 24 * 3600_000, errorBackoffMs: 30 * 60_000 };
-        const res = resolvePage(facts, { ...pol, now: now() });
+        const pol = o.policy ? o.policy() : { live: false, otherBotQuietMs: 24 * 3600_000, errorBackoffMs: 30 * 60_000 };
+        // Page đặt chế độ riêng (Cài đặt theo page) thắng chế độ chung — vd chung "thử", page "gửi thật" mà chưa có token page
+        // thì phải nghỉ (no_token), không chạy rồi chuyển Sale mọi lượt.
+        const pageMode = r.settings && typeof r.settings === "object" ? r.settings.mode : undefined;
+        const live = pageMode === "live" ? true : pageMode === "shadow" ? false : pol.live;
+        const res = resolvePage(facts, { ...pol, live, now: now() });
         return {
-            pageId: r.page_id, name: r.name || r.page_id, market: facts.market, mode: facts.mode, enabled: res.enabled, status: res.status,
+            pageId: r.page_id, name: r.name || r.page_id, market: facts.market, platform: r.platform || null, selected: facts.selected,
+            selectedAt: toMs(r.selected_at), selectedBy: r.selected_by || null, mode: facts.mode, enabled: res.enabled, status: res.status,
             hasPageToken: facts.hasPageToken, hasAccountToken: facts.hasAccountToken, health: facts.health, healthCode: facts.healthCode,
             healthDetail: r.health_detail || null, healthAt: facts.healthAt, otherBotAt: facts.otherBotAt, pollCursor: toMs(r.poll_cursor),
             lastPollAt: toMs(r.last_poll_at), alertedAt: toMs(r.alerted_at), inboxErrorCode: facts.inboxErrorCode, note: r.note || null,
+            settings: r.settings && typeof r.settings === "object" ? r.settings : {},
         };
     };
 
@@ -90,7 +102,7 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
             const [r] = await q(`${PAGE_SQL} WHERE p.page_id = @pageId`, { pageId });
             if (!r) return null;
             const p = toPageRow(r);
-            return { pageId: p.pageId, name: p.name, market: p.market, enabled: p.enabled, canSend: p.hasPageToken };
+            return { pageId: p.pageId, name: p.name, market: p.market, enabled: p.enabled, canSend: p.hasPageToken, settings: p.settings };
         },
 
         async getRunForTurn(pageId: string, conversationId: string, turnMessageId: string) {
@@ -102,10 +114,10 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
         async insertRun(run: RunInput): Promise<number | null> {
             const [r] = await q(`INSERT INTO ai_bot_runs (job_id, page_id, conversation_id, turn_message_id, market, customer_text,
                     language, intent, classification, retrieved, answer, decision, reason, provider, model, input_tokens,
-                    output_tokens, cost_usd, confidence, duration_ms, sent_message_id, tag_status, mode, trace)
+                    output_tokens, cost_usd, confidence, duration_ms, sent_message_id, tag_status, mode, trace, image_ids)
                 VALUES (@jobId, @pageId, @conversationId, @turnMessageId, @market, @customerText, @language, @intent,
                     @classification::jsonb, @retrieved::jsonb, @answer, @decision, @reason, @provider, @model, @inputTokens,
-                    @outputTokens, @costUsd, @confidence, @durationMs, @sentMessageId, @tagStatus, @mode, @trace::jsonb)
+                    @outputTokens, @costUsd, @confidence, @durationMs, @sentMessageId, @tagStatus, @mode, @trace::jsonb, @imageIds::bigint[])
                 ON CONFLICT (page_id, conversation_id, turn_message_id) DO NOTHING RETURNING id`, {
                 jobId: run.jobId, pageId: run.pageId, conversationId: run.conversationId, turnMessageId: run.turnMessageId,
                 market: run.market, customerText: run.customerText, language: run.language, intent: run.intent,
@@ -113,9 +125,31 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
                 decision: run.decision, reason: run.reason.slice(0, 300), provider: run.provider, model: run.model,
                 inputTokens: Math.round(run.inputTokens), outputTokens: Math.round(run.outputTokens), costUsd: run.costUsd,
                 confidence: run.confidence, durationMs: Math.round(run.durationMs), sentMessageId: run.sentMessageId,
-                tagStatus: run.tagStatus, mode: run.mode, trace: json(run.trace),
+                tagStatus: run.tagStatus, mode: run.mode, trace: json(run.trace), imageIds: run.imageIds?.length ? run.imageIds : null,
             });
             return r ? Number(r.id) : null;
+        },
+
+        /** Ảnh đang bật của page (không kèm file). */
+        async pageImages(pageId: string): Promise<KbImage[]> {
+            const rows = await q(`SELECT id, page_id, entry_id, kind, title FROM ai_kb_images
+                WHERE page_id = @pageId AND enabled AND deleted_at IS NULL ORDER BY id`, { pageId });
+            return rows.map((r) => ({ id: Number(r.id), pageId: r.page_id, entryId: r.entry_id === null ? null : Number(r.entry_id),
+                kind: r.kind === "feedback" ? "feedback" : "product", title: r.title || "" }));
+        },
+
+        // Đơn nháp AI lên đơn (ai_order_drafts) — store-orders.ts.
+        ...createOrderStore(q, now),
+
+        /** File ảnh để gửi — giữ thứ tự `ids`; ảnh đã xoá / tắt bị bỏ. */
+        async imageFiles(ids: number[]): Promise<ImageFile[]> {
+            if (!ids.length) return [];
+            const rows = await q(`SELECT id, mime, bytes FROM ai_kb_images WHERE id = ANY(@ids::bigint[]) AND enabled AND deleted_at IS NULL`, { ids });
+            const ext: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+            const byId = new Map(rows.map((r) => [Number(r.id), r]));
+            return ids.map((id) => byId.get(id)).filter(Boolean).map((r) => ({
+                id: Number(r.id), mime: r.mime, bytes: new Uint8Array(r.bytes), filename: `anh-${r.id}.${ext[r.mime] || "jpg"}`,
+            }));
         },
 
         async getConversationState(pageId: string, conversationId: string): Promise<ConversationState | null> {
@@ -205,6 +239,12 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
             const rows = await q(`SELECT text FROM ai_bot_outbox WHERE page_id = @pageId AND conversation_id = @conversationId AND status = 'sent'`,
                 { pageId, conversationId });
             return new Set(rows.map((r) => String(r.text || "").replace(/\s+/g, " ").trim()));
+        },
+
+        async ownImageSendTimes(pageId: string, conversationId: string) {
+            const rows = await q(`SELECT updated_at FROM ai_bot_outbox WHERE page_id = @pageId AND conversation_id = @conversationId
+                AND status = 'sent' AND turn_message_id LIKE '%#img'`, { pageId, conversationId });
+            return rows.map((r) => toMs(r.updated_at)).filter((t): t is number => t !== null);
         },
 
         async markOtherBot(pageId: string) {
@@ -386,14 +426,19 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
             });
         },
 
-        /** Mọi page trong hộp thư + trạng thái theo luật page tự động. */
+        /** Mọi page trong hộp thư + trạng thái (kể cả page chưa chọn). */
         async allPages(): Promise<PageRow[]> {
             return (await q(`${PAGE_SQL} ORDER BY p.page_id`)).map(toPageRow);
         },
 
-        /** Page được quét (đang chạy theo luật page tự động). */
+        /** Page đã chọn ở "Cài đặt theo page" (bật + tắt). */
+        async selectedPages(): Promise<PageRow[]> {
+            return (await q(`${PAGE_SQL} WHERE a.selected ORDER BY p.name, p.page_id`)).map(toPageRow);
+        },
+
+        /** Page được quét: đã chọn + đang bật + không lỗi (page-policy.ts). */
         async enabledPages(): Promise<PageRow[]> {
-            return (await queue.allPages()).filter((p) => p.enabled);
+            return (await queue.selectedPages()).filter((p) => p.enabled);
         },
 
         async savePoll(pageId: string, cursorMs: number | null, error: string | null) {

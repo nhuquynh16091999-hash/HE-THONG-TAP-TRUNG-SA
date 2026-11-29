@@ -17,6 +17,7 @@ import { buildExtractPrompt, chatEntryRef, CHAT_REF_PREFIX, parseExtracted, pick
 import { aiPort, loadSettings, providerKey, runtime } from "./runtime";
 import { PROVIDER_LABELS } from "./providers";
 import { truncate } from "./text";
+import { learnPageImages } from "./kb-chat-images";
 
 /** Tên "người" ghi mục học từ tin nhắn — để biết mục nào máy được phép cập nhật lại. */
 export const CHAT_ACTOR = "tự học tin nhắn Pancake";
@@ -26,6 +27,8 @@ const PENDING_REASON = "chờ duyệt (học từ tin nhắn Pancake)";
 export type ChatKbPageResult = {
     page_id: string; page: string; market: string | null; messages: number; scripts: number;
     inserted: number; updated: number; unchanged: number; kept: number; dropped: number;
+    /** Ảnh trong tin mẫu của page (tin chào hàng): số ảnh mẫu thấy · số ảnh vừa thêm vào tab Ảnh (kb-chat-images.ts). */
+    images_found: number; images_added: number;
     skipped: string | null; error: string | null;
 };
 
@@ -57,24 +60,32 @@ async function doSync(actor: string, opts: { pageIds?: string[]; force?: boolean
     if (!providerKey(S.generator.provider)) {
         throw new Error(`Chưa có khoá ${PROVIDER_LABELS[S.generator.provider]} (model trả lời) — nhập ở Quản trị → Khoá kết nối → AI Chatbot`);
     }
+    // Chỉ page ĐÃ CHỌN ở "Cài đặt theo page" (29/11/2026, migration 0011) — kể cả page đang tắt AI: nhập kiến thức trước rồi mới bật.
     const pages = await query<PageRow>(
         `SELECT pp.page_id, pp.name, pp.market FROM pancake_pages pp
-         LEFT JOIN ai_bot_pages bp ON bp.page_id = pp.page_id
-         WHERE COALESCE(bp.mode, 'auto') <> 'off' AND (pp.market IS NOT NULL OR bp.mode = 'on')
-           AND (@pageIds::text[] IS NULL OR pp.page_id = ANY(@pageIds::text[]))
+         JOIN ai_bot_pages bp ON bp.page_id = pp.page_id AND bp.selected
+         WHERE (@pageIds::text[] IS NULL OR pp.page_id = ANY(@pageIds::text[]))
          ORDER BY pp.name`,
         { pageIds: opts.pageIds?.length ? opts.pageIds : null });
     const results: ChatKbPageResult[] = [];
     for (const page of pages) {
         const res: ChatKbPageResult = {
             page_id: page.page_id, page: page.name || page.page_id, market: page.market, messages: 0, scripts: 0,
-            inserted: 0, updated: 0, unchanged: 0, kept: 0, dropped: 0, skipped: null, error: null,
+            inserted: 0, updated: 0, unchanged: 0, kept: 0, dropped: 0, images_found: 0, images_added: 0, skipped: null, error: null,
         };
         results.push(res);
+        // Ảnh trong tin chào hàng — không gọi AI, chạy cả khi phần chữ bị bỏ qua (tin mẫu không đổi) hay lỗi.
+        try {
+            const im = await learnPageImages(page, S, actor);
+            res.images_found = im.found; res.images_added = im.added;
+            if (im.error) res.error = im.error;
+        } catch (e) {
+            res.error = truncate(`học ảnh lỗi: ${e instanceof Error ? e.message : String(e)}`, 300);
+        }
         try {
             await learnPage(page, res, S, actor, !!opts.force);
         } catch (e) {
-            res.error = truncate(e instanceof Error ? e.message : String(e), 300);
+            res.error = truncate([res.error, e instanceof Error ? e.message : String(e)].filter(Boolean).join(" · "), 300);
             // Chạm trần chi phí → các page sau cũng sẽ bị chặn: dừng cả lượt.
             if (e instanceof AiError && e.code === "budget") break;
         }
@@ -82,6 +93,7 @@ async function doSync(actor: string, opts: { pageIds?: string[]; force?: boolean
     const changed = results.reduce((n, r) => n + r.inserted + r.updated, 0);
     if (changed) runtime().pg.invalidateKb();
     console.log(`[ai-chatbot] học tin nhắn Pancake (${actor}): ${results.filter((r) => r.inserted || r.updated).map((r) => `${r.page} +${r.inserted} ~${r.updated}`).join(" · ") || "không mục mới"}`
+        + `${results.some((r) => r.images_added) ? ` · ảnh: ${results.filter((r) => r.images_added).map((r) => `${r.page} +${r.images_added}`).join(" · ")}` : ""}`
         + `${results.some((r) => r.error) ? ` · lỗi: ${results.filter((r) => r.error).map((r) => `${r.page}: ${r.error}`).join("; ")}` : ""}`);
     return results;
 }

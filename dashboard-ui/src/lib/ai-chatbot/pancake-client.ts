@@ -64,10 +64,12 @@ export function createPancakeClient(o: PancakeClientOptions) {
         const qs = new URLSearchParams(query).toString();
         let res: Response;
         try {
+            // FormData (tải ảnh lên) — để fetch tự đặt Content-Type kèm boundary.
+            const form = typeof FormData !== "undefined" && body instanceof FormData;
             res = await o.fetch(`${url}?${qs}`, {
                 method,
-                headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-                body: body !== undefined ? JSON.stringify(body) : undefined,
+                headers: body !== undefined && !form ? { "Content-Type": "application/json" } : undefined,
+                body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body),
                 signal: AbortSignal.timeout(o.timeoutMs),
                 cache: "no-store",
             } as RequestInit);
@@ -206,6 +208,38 @@ export function createPancakeClient(o: PancakeClientOptions) {
             try {
                 const j = await call(pageId, "POST", `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/conversations/${encodeURIComponent(conversationId)}/messages`,
                     { page_access_token: a.pageToken }, { action: "reply_inbox", message: text });
+                return { ok: true, messageId: j.id ? String(j.id) : j.message_id ? String(j.message_id) : null };
+            } catch (e) {
+                const pe = e instanceof PancakeError ? e : new PancakeError(String(e), { ambiguous: true });
+                return { ok: false, error: pe.message, ambiguous: pe.ambiguous };
+            }
+        },
+
+        /**
+         * Gửi ảnh: tải từng ảnh lên page (OFFICIAL: POST public_api/v1/pages/{id}/upload_contents, multipart "file" →
+         * {id, attachment_type}) rồi gửi MỘT tin {action: "reply_inbox", content_ids} — KHÔNG kèm "message" (API: gửi cả hai = 500).
+         * Tải lên lỗi = chưa gửi gì cho khách (không mơ hồ); lỗi / hết giờ lúc gửi tin = mơ hồ như gửi chữ.
+         */
+        async sendImages(pageId, conversationId, files): Promise<SendResult> {
+            const a = await o.auth(pageId);
+            if (!a.pageToken) return { ok: false, error: "Page chưa có token page" };
+            if (!files.length) return { ok: false, error: "Không có ảnh để gửi" };
+            const contentIds: string[] = [];
+            try {
+                for (const f of files) {
+                    const fd = new FormData();
+                    fd.append("file", new Blob([new Uint8Array(f.bytes)], { type: f.mime }), f.filename);
+                    const j = await call(pageId, "POST", `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/upload_contents`,
+                        { page_access_token: a.pageToken }, fd);
+                    if (!j.id) throw new PancakeError("Pancake không trả id ảnh vừa tải lên", {});
+                    contentIds.push(String(j.id));
+                }
+            } catch (e) {
+                return { ok: false, error: `Tải ảnh lên Pancake lỗi: ${e instanceof Error ? e.message : String(e)}`, ambiguous: false };
+            }
+            try {
+                const j = await call(pageId, "POST", `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/conversations/${encodeURIComponent(conversationId)}/messages`,
+                    { page_access_token: a.pageToken }, { action: "reply_inbox", content_ids: contentIds });
                 return { ok: true, messageId: j.id ? String(j.id) : j.message_id ? String(j.message_id) : null };
             } catch (e) {
                 const pe = e instanceof PancakeError ? e : new PancakeError(String(e), { ambiguous: true });

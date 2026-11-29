@@ -12,7 +12,9 @@ import { createPgStore, type PgStore } from "./store-pg";
 import { createPancakeClient, readAccountPages, type PancakeClient } from "./pancake-client";
 import { callModel, PROVIDER_KEY_VARS, RateLimiter } from "./providers";
 import { formatEscalation, sendTelegram, TELEGRAM_TOKEN_VAR } from "./telegram";
-import { AiError, type AiChatRequest, type AiChatResult, type AiPort, type NotifierPort } from "./types";
+import { AiError, type AiChatRequest, type AiChatResult, type AiPort, type NotifierPort, type PosPort, type PostalPort } from "./types";
+import { createPosPort } from "./pos-orders";
+import { createPostalPort } from "./postal-store";
 import { vnDayStart, vnMonthStart, type RouterDeps } from "./router";
 
 /** Khối gốc ở talpha_rules.json → ai_chatbot. */
@@ -79,10 +81,10 @@ export function runtime(): Runtime {
     const pg = createPgStore(query, {
         hasPageToken: (pageId) => !!getCredential(pageTokenVar(pageId)),
         hasAccountToken: (v) => !!v && PANCAKE_TOKEN_VARS.includes(v) && !!getCredential(v),
-        // Luật page TỰ ĐỘNG (page-policy.ts) theo cài đặt hiện tại.
+        // Luật page (page-policy.ts) theo cài đặt hiện tại.
         policy: () => {
             const S = cachedSettings();
-            return { pagesAuto: S.pages_auto, live: S.mode === "live", otherBotQuietMs: S.other_bot_quiet_hours * 3600_000,
+            return { live: S.mode === "live", otherBotQuietMs: S.other_bot_quiet_hours * 3600_000,
                 errorBackoffMs: S.page_error_backoff_minutes * 60_000 };
         },
     });
@@ -282,5 +284,21 @@ export function routerDeps(pageId: string | null = null): RouterDeps {
         refreshSettings: () => loadSettings(true),
         links: (p, c) => conversationLinks(cachedSettings(), p, c),
         log: (m) => console.log(m),
+        pos: posPort(),
+        postal: postalPort(),
     };
+}
+
+let postalPortCache: PostalPort | null = null;
+/** Cổng tra mã bưu chính từ địa chỉ (kho postal_codes) — một bản cho cả tiến trình (giữ bộ đệm theo tỉnh). */
+export function postalPort(): PostalPort {
+    if (!postalPortCache) postalPortCache = createPostalPort(() => cachedSettings().order_countries);
+    return postalPortCache;
+}
+
+let posPortCache: PosPort | null = null;
+/** Cổng POS cho AI lên đơn (tạo đơn + danh mục địa lý) — một bản cho cả tiến trình (giữ bộ đệm kho / tỉnh). */
+export function posPort(): PosPort {
+    if (!posPortCache) posPortCache = createPosPort(() => cachedSettings().order_countries);
+    return posPortCache;
 }

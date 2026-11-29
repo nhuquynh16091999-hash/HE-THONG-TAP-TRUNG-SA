@@ -16,6 +16,10 @@ const L = require(B + "learning.js");
 const TG = require(B + "telegram.js");
 const RS = require(B + "reasons.js");
 const PP = require(B + "page-policy.js");
+const PS = require(B + "page-settings.js");
+const OR = require(B + "order-rules.js");
+const OF = require(B + "order-flow.js");
+const PO = require(B + "postal.js");
 
 let ok = 0;
 const t = (name, fn) => { try { fn(); ok++; console.log("  ✓", name); } catch (e) { console.error("  ✗", name); throw e; } };
@@ -295,6 +299,21 @@ t("đọc kết quả sinh câu trả lời", () => {
     assert.strictEqual(g.answer, "Dạ");
     assert.strictEqual(G.parseGenerated("{\"answer\": 1}"), null);
 });
+t("ẢNH: đọc image_ids (tuỳ chọn), lộ mã ảnh [img:3] trong câu trả lời → chặn", () => {
+    const g = G.parseGenerated(JSON.stringify({ answer: "Dạ", used_source_ids: [1], confidence: 0.8, image_ids: [3, 3, 4.5, 7] }));
+    assert.deepStrictEqual(g.imageIds, [3, 7]);
+    assert.deepStrictEqual(G.parseGenerated(JSON.stringify({ answer: "Dạ", used_source_ids: [1], confidence: 0.8 })).imageIds, []);
+    assert.ok(chk(gen("Dạ bạn xem ảnh [img:3] nhé, thoa 2 lần mỗi ngày ạ")).problems.includes("leak"));
+});
+t("ẢNH + GIỌNG trong prompt: chỉ có khối <images> khi có ảnh; lời chào chỉ lượt đầu", () => {
+    const base = { pageName: "Shop", persona: "", language: "vi", maxChars: 600, knowledge: "[#1] X", history: [], turn: ["khách: hỏi"], questions: [{ text: "hỏi", intent: "general" }] };
+    assert.ok(!G.buildGeneratorPrompt(base).user.includes("<images>"));
+    const voice = { address: "em – chị", language: "vi", greeting: "Dạ em chào chị", closing: "", emoji: true };
+    const p = G.buildGeneratorPrompt({ ...base, voice, greet: false, images: [{ id: 5, pageId: "P", entryId: 1, kind: "product", title: "Ảnh kem" }], maxImages: 2, feedbackImages: "when_doubt" });
+    assert.ok(p.user.includes("[img:5] product photo") && p.user.includes("(for [#1])"));
+    assert.ok(p.system.includes("image_ids") && p.system.includes("up to 2 photos") && !p.system.includes("Dạ em chào chị"));
+    assert.ok(G.buildGeneratorPrompt({ ...base, voice, greet: true }).system.includes("Dạ em chào chị"));
+});
 
 console.log("── Độ tin cậy ──");
 const cls = { language: "vi", primaryIntent: "product_usage", questions: [], productMentions: [], searchQueries: [], isFollowUp: false, topicChanged: false, needsHuman: false, injectionSuspected: false, confidence: 0.9, source: "model" };
@@ -321,20 +340,23 @@ t("chuyển trạng thái + từ khoá FAQ", () => {
     assert.ok(L.faqKeywords(["kem ba bau", "ba bau dung kem"]).includes("bau"));
 });
 
-console.log("── Page tự động ──");
-const facts = (o = {}) => ({ mode: "auto", market: "TW", inboxErrorCode: null, hasPageToken: true, hasAccountToken: true, health: null, healthCode: null, healthAt: null, otherBotAt: null, ...o });
-const pol = (o = {}) => ({ pagesAuto: true, live: false, now: NOW, otherBotQuietMs: 24 * 3600e3, errorBackoffMs: 30 * 60e3, ...o });
-t("page mới: tự chạy khi đủ điều kiện, không cần bật tay", () => {
-    assert.deepStrictEqual(PP.resolvePage(facts(), pol()), { enabled: true, status: "running" });
-    assert.deepStrictEqual(PP.resolvePage(facts({ hasPageToken: false }), pol()), { enabled: true, status: "running_read_only" });
+console.log("── Page đã chọn (29/11/2026) ──");
+const facts = (o = {}) => ({ selected: true, mode: "on", market: "TW", inboxErrorCode: null, hasPageToken: true, hasAccountToken: true, health: null, healthCode: null, healthAt: null, otherBotAt: null, ...o });
+const pol = (o = {}) => ({ live: false, now: NOW, otherBotQuietMs: 24 * 3600e3, errorBackoffMs: 30 * 60e3, ...o });
+t("page CHƯA chọn → AI bỏ qua (kể cả đủ điều kiện)", () => {
+    assert.deepStrictEqual(PP.resolvePage(facts({ selected: false }), pol()), { enabled: false, status: "not_selected" });
 });
-t("page tự nghỉ: chưa gán nước / hết gói / mất quyền / bot khác / tắt tự bật / tắt tay", () => {
-    assert.strictEqual(PP.resolvePage(facts({ market: null }), pol()).status, "no_market");
+t("page đã chọn + bật → chạy; không cần gán nước; chưa có token page → chạy thử (chỉ đọc)", () => {
+    assert.deepStrictEqual(PP.resolvePage(facts(), pol()), { enabled: true, status: "running" });
+    assert.deepStrictEqual(PP.resolvePage(facts({ market: null }), pol()), { enabled: true, status: "running" });
+    assert.deepStrictEqual(PP.resolvePage(facts({ hasPageToken: false }), pol()), { enabled: true, status: "running_read_only" });
+    assert.strictEqual(PP.resolvePage(facts({ mode: "auto" }), pol()).enabled, true, "page cũ (auto, trước 0011) = bật");
+});
+t("page đã chọn tự nghỉ: tắt / hết gói / mất quyền / bot khác / không token / live mà chưa có token page", () => {
+    assert.strictEqual(PP.resolvePage(facts({ mode: "off" }), pol()).status, "off");
     assert.strictEqual(PP.resolvePage(facts({ inboxErrorCode: "121" }), pol()).status, "no_plan");
     assert.strictEqual(PP.resolvePage(facts({ inboxErrorCode: "105" }), pol()).status, "no_permission");
     assert.strictEqual(PP.resolvePage(facts({ otherBotAt: NOW - 3600e3 }), pol()).status, "other_bot");
-    assert.strictEqual(PP.resolvePage(facts(), pol({ pagesAuto: false })).status, "auto_off");
-    assert.strictEqual(PP.resolvePage(facts({ mode: "off" }), pol()).status, "off");
     assert.strictEqual(PP.resolvePage(facts({ hasPageToken: false, hasAccountToken: false }), pol()).status, "no_token");
     assert.strictEqual(PP.resolvePage(facts({ hasPageToken: false }), pol({ live: true })).status, "no_token");
 });
@@ -344,9 +366,455 @@ t("page lỗi: nghỉ trong khoảng, hết khoảng tự thử lại (page số
     assert.strictEqual(PP.resolvePage(facts({ health: "error", healthCode: "page", healthAt: NOW - 60e3 }), pol()).status, "error");
     assert.strictEqual(PP.resolvePage(facts({ otherBotAt: NOW - 48 * 3600e3 }), pol()).enabled, true);
 });
-t("Luôn bật: chạy cả khi chưa gán nước / có bot khác; vẫn nghỉ khi hết gói", () => {
-    assert.strictEqual(PP.resolvePage(facts({ mode: "on", market: null, otherBotAt: NOW }), pol({ pagesAuto: false })).enabled, true);
-    assert.strictEqual(PP.resolvePage(facts({ mode: "on", inboxErrorCode: "121" }), pol()).enabled, false);
+
+console.log("── AI lên đơn: luật (order-rules.ts) ──");
+const JP = { country_code: "81", trunk_zero: true, phone_regex: "^0(?![5789]0)\\d{9}$|^0[5789]0\\d{8}$", mobile_regex: "^0[5789]0\\d{8}$", postal_regex: "^\\d{3}-?\\d{4}$", required: ["post_code", "province", "city", "street"] };
+const SG = { country_code: "65", trunk_zero: false, phone_regex: "^[3689]\\d{7}$", postal_regex: "^\\d{6}$", required: ["post_code", "street"] };
+const TWR = { country_code: "886", trunk_zero: true, phone_regex: "^09\\d{8}$", required: ["province", "district", "street"] };
+const ORD = { enabled: true, status: 0, max_turns: 12, shipping_fee: 0, tag: "AI lên đơn", note: "x", draft_hours: 72, check_stock: false, reorder_block_hours: 24, min_combo_ratio: 0.3, products: [] };
+const prodEntry = (o = {}) => ({ id: 1, scope: "market", market: "JP", pageId: null, kind: "product", source: "pos_sync", isOfficial: true, title: "Set 18K Gold Heart",
+    content: "Dây chuyền + bông tai", keywords: [], metadata: { currency: "JPY", product_id: "PROD1", variants: [{ id: "VAR1", name: "Mặc định", price: 8999, stock: 50 }] },
+    syncedAt: NOW - 3600e3, validUntil: null, ...o });
+const catalog = OR.orderCatalog([prodEntry()], NOW, 24 * 3600e3);
+const draftOf = (o = {}) => ({ ...OR.newDraft("P1", "C1", "JP"), items: [{ variationId: "VAR1", quantity: 2 }], name: "Tanaka Yuki", phone: "09012345678",
+    address: { post_code: "637-1556", province: "奈良県", city: "吉野郡十津川村", street: "桑畑223" }, ...o });
+t("SĐT theo nước: +81 / 090- / thiếu số 0 đầu → dạng trong nước; SG bỏ 65; sai → null", () => {
+    assert.strictEqual(OR.normalizePhone("+81 90-1234-5678", JP), "09012345678");
+    assert.strictEqual(OR.normalizePhone("090-1234-5678", JP), "09012345678");
+    assert.strictEqual(OR.normalizePhone("9012345678", JP), "09012345678");
+    assert.strictEqual(OR.normalizePhone("+65 9123 4567", SG), "91234567");
+    assert.strictEqual(OR.normalizePhone("0912-345-678", TWR), "0912345678");
+    assert.strictEqual(OR.normalizePhone("12345", JP), null);
+    assert.strictEqual(OR.normalizePhone("637-1556", JP), null);
+    // Nhật: số bàn 10 số, di động 11 số — "090…" mà chỉ 10 số là gõ thiếu, không phải số bàn
+    assert.strictEqual(OR.normalizePhone("03-1234-5678", JP), "0312345678");
+    assert.strictEqual(OR.normalizePhone("090-1234-567", JP), null);
+});
+t("lấy SĐT từ chữ khách: tin mới trước, số hợp lệ cuối; mã bưu chính không bị coi là SĐT sai", () => {
+    assert.strictEqual(OR.phoneFromTexts(["〒637-1556 奈良県… 090-1111-2222", "cũ 080-9999-8888"], JP), "09011112222");
+    assert.strictEqual(OR.phoneFromTexts(["chưa có số"], JP), null);
+    assert.strictEqual(OR.looksLikeBadPhone(["〒637-1556"], JP), false);
+    assert.strictEqual(OR.looksLikeBadPhone(["sđt 1234 5678"], JP), true);
+    // mã bưu chính đứng sát SĐT / số nhà: không ghép nhầm thành SĐT
+    assert.strictEqual(OR.phoneFromTexts(["637-1556 090-1234-5678"], JP), "09012345678");
+    assert.strictEqual(OR.phoneFromTexts(["〒637-1556 223"], JP), null);
+    assert.strictEqual(OR.looksLikeBadPhone(["〒637-1556 223"], JP), false);
+    assert.strictEqual(OR.phoneFromTexts(["+81 90 1234 5678"], JP), "09012345678");
+    assert.strictEqual(OR.phoneFromTexts(["S238801 9123 4567"], SG), "91234567");
+    assert.strictEqual(OR.phoneFromTexts(["680123 45"], SG), null);
+    // Đài: mã bưu chính 3 số là số nhà / số hẻm thường gặp — không được nuốt mất SĐT đứng sau
+    const TWP = { ...TWR, postal_regex: "^\\d{3}(\\d{2,3})?$" };
+    assert.strictEqual(OR.phoneFromTexts(["台北市信義路 100 0912 345 678"], TWP), "0912345678");
+    assert.strictEqual(OR.phoneFromTexts(["110 台北市 0912-345-678"], TWP), "0912345678");
+    // số ở hai DÒNG khác nhau không ghép thành một SĐT
+    assert.strictEqual(OR.phoneFromTexts(["090-1234\n5678"], JP), null);
+});
+t("che SĐT trước khi đưa AI: SĐT viết liền / có dấu / nằm dòng riêng đều bị che; số nhà, mã bưu chính giữ nguyên", () => {
+    assert.strictEqual(OR.maskPhones("〒637-1556 桑畑223\n090-1234-5678\nTanaka", JP), "〒637-1556 桑畑223\n[sđt]\nTanaka");
+    assert.strictEqual(OR.maskPhones("tel:09012345678, a@b.co", JP), "tel:[sđt], [email]");
+    assert.strictEqual(OR.maskPhones("+81 90 1234 5678 và 080-1111-2222", JP), "[sđt] và [sđt]");
+    assert.strictEqual(OR.maskPhones("2-15-10 1203号", JP), "2-15-10 1203号");
+});
+t("danh mục lên đơn: chỉ sản phẩm POS có mã biến thể; giá cũ quá hạn → không có giá", () => {
+    assert.deepStrictEqual(catalog.map((c) => [c.variationId, c.unitPrice, c.currency]), [["VAR1", 8999, "JPY"]]);
+    assert.strictEqual(OR.orderCatalog([prodEntry({ syncedAt: NOW - 48 * 3600e3 })], NOW, 24 * 3600e3)[0].unitPrice, null);
+    assert.strictEqual(OR.orderCatalog([prodEntry({ source: "admin" })], NOW, 24 * 3600e3).length, 0);
+    assert.strictEqual(OR.orderCatalog([prodEntry({ metadata: { currency: "JPY", product_id: "P", variants: [{ name: "x", price: 1 }] } })], NOW, 24 * 3600e3).length, 0);
+});
+t("sản phẩm của page: chỉ sản phẩm được chọn + TÊN GỌI VỚI KHÁCH (tên POS là mã '093'); một biến thể thì không nhắc tên biến thể", () => {
+    const pos = [prodEntry({ id: 76, title: "093", metadata: { currency: "JPY", product_id: "P93", variants: [{ id: "V93", name: "1", price: 8999, stock: -18 }] } }),
+        prodEntry({ id: 75, title: "094", metadata: { currency: "JPY", product_id: "P94", variants: [{ id: "V94a", name: "S", price: 20999, stock: 1 }, { id: "V94b", name: "M", price: 20999, stock: 1 }] } })];
+    const one = OR.orderCatalog(pos, NOW, 24 * 3600e3, [{ id: 76, name: "Set 18K Saudi Gold Heart", tiers: [] }]);
+    assert.deepStrictEqual(one.map((c) => [c.variationId, c.productName, OR.itemLabel(c)]), [["V93", "093", "Set 18K Saudi Gold Heart"]]);
+    const all = OR.orderCatalog(pos, NOW, 24 * 3600e3);
+    assert.deepStrictEqual(all.map(OR.itemLabel), ["093", "094 (S)", "094 (M)"]);
+    const d = { ...OR.newDraft("P1", "C1", "JP"), items: [{ variationId: "V93", quantity: 2 }], name: "A B", phone: "09012345678", address: { post_code: "637-1556", province: "奈良県", city: "x", street: "y" } };
+    const c = OR.checkOrder(d, one, JP, ORD);
+    assert.ok(OR.orderFacts(d, c, one).includes("- Set 18K Saudi Gold Heart × 2 — 8999 JPY each"));
+    assert.strictEqual(OR.buildPosOrder(d, c, one, JP, ORD).items[0].name, "093 (1)", "gửi POS giữ tên POS");
+});
+t("gộp thông tin khách đưa: sản phẩm lạ / số lượng sai bị bỏ, null giữ giá trị cũ", () => {
+    const ex = { items: [{ variation_id: "LA", quantity: 1 }, { variation_id: "VAR1", quantity: 3 }, { variation_id: "VAR1", quantity: 500 }], name: null,
+        address: { street: " 桑畑 225 " }, address_issues: [], confirm: "none", cancel: false, wants_human: false };
+    const d = OR.mergeOrder(draftOf(), ex, catalog, null);
+    assert.deepStrictEqual(d.items, [{ variationId: "VAR1", quantity: 3 }]);
+    assert.strictEqual(d.name, "Tanaka Yuki");
+    assert.strictEqual(d.address.street, "桑畑 225");
+    assert.strictEqual(d.address.post_code, "637-1556");
+});
+t("soát đơn: thiếu phần bắt buộc theo nước, mã bưu chính sai, hết hàng", () => {
+    const c = OR.checkOrder(draftOf({ name: null, phone: null, address: { post_code: "12", province: "奈良県" } }), catalog, JP, ORD);
+    assert.deepStrictEqual(c.missing, ["name", "phone", "address.city", "address.street"]);
+    assert.deepStrictEqual(c.invalid, ["post_code_format"]);
+    assert.strictEqual(c.complete, false);
+    // Tồn kho: mặc định KHÔNG chặn (shop không theo dõi kho — tồn âm vẫn bán); bật check_stock mới chặn
+    const neg = OR.orderCatalog([prodEntry({ metadata: { currency: "JPY", product_id: "PROD1", variants: [{ id: "VAR1", name: "1", price: 8999, stock: -18 }] } })], NOW, 24 * 3600e3);
+    assert.strictEqual(OR.checkOrder(draftOf(), neg, JP, ORD).complete, true);
+    assert.ok(OR.checkOrder(draftOf(), neg, JP, { ...ORD, check_stock: true }).invalid[0].startsWith("out_of_stock"));
+    assert.deepStrictEqual(OR.checkOrder(draftOf({ address: { post_code: "238801", street: "1 Orchard Rd" } }), catalog, SG, ORD).missing, []);
+});
+t("tính tiền: giá POS × số lượng; giá combo CHỈ theo bảng giá theo số lượng của sản phẩm — số lượng không có trong bảng → Sale", () => {
+    const tiered = OR.orderCatalog([prodEntry()], NOW, 24 * 3600e3, [{ id: 1, name: "", tiers: [{ qty: 2, total: 15999 }] }]);
+    const ok = OR.checkOrder(draftOf(), tiered, JP, ORD);
+    assert.deepStrictEqual([ok.pricing.subtotal, ok.pricing.discount, ok.pricing.total, ok.complete], [17998, 1999, 15999, true]);
+    // 1 cái (không có dòng) → giá lẻ; 3 cái (không có dòng) → KHÔNG tự suy, Sale lo
+    assert.strictEqual(OR.checkOrder(draftOf({ items: [{ variationId: "VAR1", quantity: 1 }] }), tiered, JP, ORD).pricing.total, 8999);
+    const three = OR.checkOrder(draftOf({ items: [{ variationId: "VAR1", quantity: 3 }] }), tiered, JP, ORD);
+    assert.deepStrictEqual([three.invalid, three.pricing, three.complete], [["combo_unknown:Set 18K Gold Heart × 3"], null, false]);
+    // giá combo cao hơn giá lẻ / thấp bất thường (gõ thiếu số 0) → không dùng, Sale lo
+    for (const total of [20000, 1599]) {
+        const bad = OR.checkOrder(draftOf(), OR.orderCatalog([prodEntry()], NOW, 24 * 3600e3, [{ id: 1, name: "", tiers: [{ qty: 2, total }] }]), JP, ORD);
+        assert.deepStrictEqual([bad.invalid, bad.pricing], [["combo_invalid:Set 18K Gold Heart × 2"], null], String(total));
+    }
+    // không khai bảng giá → giá lẻ × số lượng; phí ship cộng vào tổng
+    assert.strictEqual(OR.checkOrder(draftOf({ items: [{ variationId: "VAR1", quantity: 3 }] }), catalog, JP, ORD).pricing.total, 26997);
+    assert.strictEqual(OR.checkOrder(draftOf(), catalog, JP, { ...ORD, shipping_fee: 500 }).pricing.total, 18498);
+    // nhiều biến thể của CÙNG sản phẩm cộng số lượng lại rồi mới tra bảng
+    const two = OR.orderCatalog([prodEntry({ metadata: { currency: "JPY", product_id: "PROD1", variants: [{ id: "A", name: "S", price: 8999 }, { id: "B", name: "M", price: 8999 }] } })],
+        NOW, 24 * 3600e3, [{ id: 1, name: "", tiers: [{ qty: 2, total: 15999 }] }]);
+    assert.strictEqual(OR.checkOrder(draftOf({ items: [{ variationId: "A", quantity: 1 }, { variationId: "B", quantity: 1 }] }), two, JP, ORD).pricing.total, 15999);
+});
+t("bảng giá theo số lượng người dùng nhập: dòng sai bị bỏ + báo lỗi, trùng số lượng lấy dòng sau, xếp theo số lượng", () => {
+    const errors = [];
+    const out = OR.parseOrderProducts([{ id: 76, name: " Set A ", tiers: [{ qty: 3, total: 22999 }, { qty: 2, total: 1 }, { qty: 2, total: 15999 }, { qty: 0, total: 5 }, { qty: 2.5, total: 5 }, { qty: 4, total: -1 }] },
+        { id: 76, name: "trùng" }, { id: "x" }, { id: 75, name: 5 }], errors);
+    assert.deepStrictEqual(out, [{ id: 76, name: "Set A", tiers: [{ qty: 2, total: 15999 }, { qty: 3, total: 22999 }] }, { id: 75, name: "", tiers: [] }]);
+    assert.strictEqual(errors.length, 3);
+    assert.deepStrictEqual(OR.parseOrderProducts("x"), []);
+});
+t("khối đơn đọc lại cho khách do CODE dựng: món, ship, tổng COD, tên, SĐT thật, địa chỉ — đúng số sẽ gửi POS", () => {
+    const tiered = OR.orderCatalog([prodEntry()], NOW, 24 * 3600e3, [{ id: 1, name: "Set tim vàng 18K", tiers: [{ qty: 2, total: 15999 }] }]);
+    const d = draftOf();
+    const c = OR.checkOrder(d, tiered, JP, { ...ORD, shipping_fee: 500 });
+    assert.strictEqual(OR.orderSummary(d, c), ["• Set tim vàng 18K × 2", "Shipping: 500 JPY", "Total to pay on delivery (COD): 16,499 JPY", "Recipient: Tanaka Yuki",
+        "Phone: 09012345678", "Address: 〒637-1556 奈良県 吉野郡十津川村 桑畑223"].join("\n"));
+    const plain = OR.checkOrder(d, catalog, JP, ORD);
+    const vi = OR.orderSummary(d, plain, { total: "Tổng thanh toán khi nhận hàng", shipping: "Phí ship", free: "miễn phí", name: "Người nhận", phone: "SĐT", address: "Địa chỉ" });
+    assert.ok(vi.startsWith("• Set 18K Gold Heart × 2 — 17,998 JPY\nPhí ship: miễn phí\nTổng thanh toán khi nhận hàng: 17,998 JPY"));
+    assert.strictEqual(OR.buildPosOrder(d, c, tiered, JP, { ...ORD, shipping_fee: 500 }).expected_total, 16499);
+    assert.strictEqual(OR.money(39.9), "39.90");
+});
+t("dấu của đơn (orderHash): đổi món / số lượng / giá POS / giảm combo / phí ship / tên / SĐT / địa chỉ là đổi dấu; câu chữ AI không ảnh hưởng", () => {
+    const d = draftOf();
+    const h = (dd, cat = catalog, ord = ORD) => OR.orderHash(dd, OR.checkOrder(dd, cat, JP, ord));
+    const base = h(d);
+    assert.strictEqual(h(draftOf({ issues: ["x"], turns: 9, language: "ja" })), base, "phần không thuộc đơn không đổi dấu");
+    assert.notStrictEqual(h(draftOf({ items: [{ variationId: "VAR1", quantity: 3 }] })), base);
+    assert.notStrictEqual(h(draftOf({ name: "Tanaka Yuko" })), base);
+    assert.notStrictEqual(h(draftOf({ phone: "09012345679" })), base);
+    assert.notStrictEqual(h(draftOf({ address: { ...d.address, street: "桑畑224" } })), base);
+    assert.notStrictEqual(h(d, catalog, { ...ORD, shipping_fee: 500 }), base, "phí ship đổi giữa chừng");
+    const dearer = OR.orderCatalog([prodEntry({ metadata: { currency: "JPY", product_id: "PROD1", variants: [{ id: "VAR1", name: "Mặc định", price: 9999, stock: 50 }] } })], NOW, 24 * 3600e3);
+    assert.notStrictEqual(h(d, dearer), base, "giá POS đổi giữa chừng");
+    assert.notStrictEqual(h(d, OR.orderCatalog([prodEntry()], NOW, 24 * 3600e3, [{ id: 1, name: "", tiers: [{ qty: 2, total: 15999 }] }])), base, "bảng giá combo đổi giữa chừng");
+});
+t("số POS trả về so với đơn khách đã xác nhận: thu hộ / tiền hàng lệch hoặc POS không trả số nào → cảnh báo cho Sale", () => {
+    const d = draftOf();
+    const o = OR.buildPosOrder(d, OR.checkOrder(d, catalog, JP, ORD), catalog, JP, ORD);
+    assert.deepStrictEqual(OR.moneyWarnings({ cod: 17998, total_price: 17998 }, o, 1), []);
+    assert.deepStrictEqual(OR.moneyWarnings({ cod: 1799800, money_to_collect: 1799800 }, o, 100), [], "shop lưu tiền × 100");
+    assert.ok(OR.moneyWarnings({ cod: 19998, total_price: 17998 }, o, 1)[0].includes("19998"));
+    assert.ok(OR.moneyWarnings({ cod: 0, total_price: 17998 }, o, 1)[0].includes("thu hộ 0"), "POS ghi thu hộ 0 đồng cũng là lệch");
+    assert.ok(OR.moneyWarnings({ cod: 17998, total_price: 19998 }, o, 1)[0].includes("tiền hàng"));
+    assert.strictEqual(OR.moneyWarnings({ id: 5 }, o, 1).length, 1);
+});
+t("dữ kiện đơn cho AI: KHÔNG có SĐT thật (chỗ giữ {PHONE}); địa chỉ Nhật theo thứ tự 〒 → tỉnh → …", () => {
+    const d = draftOf();
+    const c = OR.checkOrder(d, catalog, JP, ORD);
+    const facts = OR.orderFacts(d, c, catalog);
+    assert.ok(!facts.includes("09012345678") && facts.includes("PHONE: {PHONE}"));
+    assert.ok(facts.includes("〒637-1556 奈良県 吉野郡十津川村 桑畑223") && facts.includes("TOTAL TO PAY ON DELIVERY (COD): 17998 JPY"));
+});
+t("đơn gửi POS: trạng thái theo cài đặt, tổng báo khách, mã tỉnh khi có; đơn chưa đủ → null", () => {
+    const d = draftOf({ geo: { province_id: "81_R029" } });
+    const c = OR.checkOrder(d, catalog, JP, ORD);
+    const o = OR.buildPosOrder(d, c, catalog, JP, ORD);
+    assert.strictEqual(o.status, 0);
+    assert.deepStrictEqual(o.items, [{ variation_id: "VAR1", product_id: "PROD1", quantity: 2, name: "Set 18K Gold Heart (Mặc định)", unit_price: 8999 }]);
+    assert.strictEqual(o.expected_total, 17998);
+    assert.deepStrictEqual([o.shipping_address.country_code, o.shipping_address.province_id, o.shipping_address.post_code], ["81", "81_R029", "637-1556"]);
+    assert.strictEqual(OR.buildPosOrder(draftOf({ phone: null }), OR.checkOrder(draftOf({ phone: null }), catalog, JP, ORD), catalog, JP, ORD), null);
+});
+t("câu AI viết về đơn: số ngoài dữ kiện / lộ là AI / link lạ bị chặn; {PHONE} không tính là số", () => {
+    const facts = "TOTAL: 15999 JPY\nADDRESS: 〒637-1556";
+    assert.deepStrictEqual(OF.checkOrderMessage("Tổng 15,999 yên, SĐT {PHONE}, 〒637-1556 ạ", facts, "2 set", []), []);
+    assert.ok(OF.checkOrderMessage("Tổng 12,000 yên ạ", facts, "", [])[0].startsWith("ungrounded_number"));
+    assert.ok(OF.checkOrderMessage("Nhân viên sẽ gọi bạn ạ", facts, "", ["nhan vien se"])[0].startsWith("reveals_ai"));
+    assert.ok(OF.checkOrderMessage("Xem https://x.io nhé", facts, "", []).includes("ungrounded_link"));
+});
+t("bản đọc lại: AI chỉ viết câu mở / kết + dịch nhãn — có chữ số / link / lộ AI là bỏ; nhãn mang số hay dấu ':' giữ bản tiếng Anh", () => {
+    const w = OF.parseConfirmWrap(JSON.stringify({ intro: "Chị xem lại đơn giúp em nhé", outro: "Đúng thì chị nhắn OK ạ",
+        labels: { total: "Tổng tiền", shipping: "Phí ship 500", free: "miễn phí", name: "Tên: x", phone: "SĐT", address: "Địa chỉ" } }));
+    assert.deepStrictEqual([w.labels.total, w.labels.shipping, w.labels.name, w.labels.phone], ["Tổng tiền", "Shipping", "Recipient", "SĐT"]);
+    assert.strictEqual(OF.parseConfirmWrap(JSON.stringify({ intro: "", outro: "x" })), null);
+    assert.deepStrictEqual(OF.checkConfirmWrap("Chị xem lại đơn giúp em nhé\nĐúng thì chị nhắn OK ạ", ["nhan vien se"]), []);
+    assert.deepStrictEqual(OF.checkConfirmWrap("Tổng 15999 nhé", []), ["digits_in_wrap"]);
+    assert.ok(OF.checkConfirmWrap("Nhân viên sẽ gọi chị", ["nhan vien se"])[0].startsWith("reveals_ai"));
+    assert.ok(OF.checkConfirmWrap("xem https://x.io", []).includes("ungrounded_link"));
+});
+t("khách 'ok' chỉ tính khi tin page NGAY TRƯỚC là đúng bản đọc lại đã đưa (theo mã tin hoặc đúng chữ) và là tin của AI", () => {
+    const c = { messageId: "m9", text: "Chị xem đơn:\n• Set × 2\nTổng: 15,999 JPY", live: true, hash: "h" };
+    assert.strictEqual(OF.readbackStillLast(c, { id: "m9", kind: "ai_self", text: "(Pancake đổi chữ)", at: 1 }), true);
+    assert.strictEqual(OF.readbackStillLast(c, { id: "zz", kind: "ai_self", text: "Chị xem đơn:\n• Set × 2\nTổng:  15,999 JPY ", at: 1 }), true);
+    assert.strictEqual(OF.readbackStillLast(c, { id: "zz", kind: "ai_self", text: "Dạ ship 3–5 ngày ạ", at: 1 }), false, "AI đã trả lời câu khác sau bản đọc lại");
+    assert.strictEqual(OF.readbackStillLast(c, { id: "m9", kind: "human", text: c.text, at: 1 }), false, "Sale nhắn — không phải bản đọc lại của AI");
+    assert.strictEqual(OF.readbackStillLast(null, { id: "m9", kind: "ai_self", text: "x", at: 1 }), false);
+    assert.strictEqual(OF.readbackStillLast(c, null), false);
+});
+t("dòng hội thoại cho AI đọc đơn: chỉ che SĐT HỢP LỆ, giữ số nhà / mã bưu chính", () => {
+    const lines = OF.orderLines([{ id: "1", kind: "customer", at: 1, text: "〒637-1556 奈良県 2-15-10 1203号 tel 090-1234-5678 a@b.co" }], JP, 10);
+    assert.strictEqual(lines[0], "Customer: 〒637-1556 奈良県 2-15-10 1203号 tel [sđt] [email]");
+});
+t("cụm từ khách xin ảnh: cụm có dấu so chữ GỐC ('ảnh' không khớp 'anh ơi'), cụm ASCII so không dấu nguyên từ, chữ Nhật / Hán so chuỗi con", () => {
+    const kw = ["ảnh", "hình ảnh", "gui hinh", "pic", "photo", "写真"];
+    assert.strictEqual(T.keywordHit("cho mình xem ảnh thật với", kw), "ảnh");
+    assert.strictEqual(T.keywordHit("Ảnh sản phẩm đâu shop", kw), "ảnh");
+    assert.strictEqual(T.keywordHit("anh ơi tư vấn giúp em", kw), null);
+    assert.strictEqual(T.keywordHit("gửi hình cho e", kw), "gui hinh");
+    assert.strictEqual(T.keywordHit("pic po", kw), "pic");
+    assert.strictEqual(T.keywordHit("picture please", kw), null, "nguyên từ: 'pic' không khớp 'picture'");
+    assert.strictEqual(T.keywordHit("写真を見せてください", kw), "写真");
+    assert.strictEqual(T.keywordHit("", kw), null);
+});
+console.log("── Mã bưu chính tra từ địa chỉ (postal.ts) ──");
+const ROW = (code, prefJa, cityJa, townJa, prefEn, cityEn, townEn) => ({ code, prefJa, cityJa, townJa, prefEn, cityEn, townEn });
+const NARA = [
+    ROW("6371500", "奈良県", "吉野郡　十津川村", "以下に掲載がない場合", "NARA KEN", "YOSHINO GUN TOTSUKAWA MURA", "IKANIKEISAIGANAIBAAI"),
+    ROW("6371556", "奈良県", "吉野郡　十津川村", "桑畑", "NARA KEN", "YOSHINO GUN TOTSUKAWA MURA", "KUWAHATA"),
+    ROW("6371554", "奈良県", "吉野郡　十津川村", "平谷", "NARA KEN", "YOSHINO GUN TOTSUKAWA MURA", "HIRATANI"),
+    ROW("6300001", "奈良県", "奈良市", "北之庄町", "NARA KEN", "NARA SHI", "KITANOSHOUCHOU"),
+];
+const TOKYO = [
+    ROW("1600000", "東京都", "新宿区", "以下に掲載がない場合", "TOKYO TO", "SHINJUKU KU", "IKANIKEISAIGANAIBAAI"),
+    ROW("1600022", "東京都", "新宿区", "新宿", "TOKYO TO", "SHINJUKU KU", "SHINJUKU"),
+    ROW("1600023", "東京都", "新宿区", "西新宿（次のビルを除く）", "TOKYO TO", "SHINJUKU KU", "NISHISHINJUKU (TSUGINOBIRUONOZOKU)"),
+    ROW("1310045", "東京都", "墨田区", "押上", "TOKYO TO", "SUMIDA KU", "OSHIAGE"),
+];
+const SAPPORO = [
+    ROW("0600042", "北海道", "札幌市　中央区", "大通西（１～１９丁目）", "HOKKAIDO", "SAPPORO SHI CHUUOU KU", "OODOORINISHI(1-19-CHOUME)"),
+    ROW("0640820", "北海道", "札幌市　中央区", "大通西（２０～２８丁目）", "HOKKAIDO", "SAPPORO SHI CHUUOU KU", "OODOORINISHI(20-28-CHOUME)"),
+];
+t("đọc file bưu điện: giải nén zip một tệp (deflate), đọc dòng CSV, bỏ dòng sai dạng; file không phải zip bị từ chối", () => {
+    const zlib = require("zlib");
+    const csv = Buffer.from('"6371556","奈良県","吉野郡　十津川村","桑畑","NARA KEN","YOSHINO GUN TOTSUKAWA MURA","KUWAHATA"\r\n"abc","x"\r\n"1600022","東京都","新宿区","新宿","TOKYO TO","SHINJUKU KU","SHINJUKU"\r\n', "utf8");
+    const comp = zlib.deflateRawSync(csv), name = Buffer.from("A.CSV");
+    const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(comp.length, 18); local.writeUInt32LE(csv.length, 22); local.writeUInt16LE(name.length, 26);
+    const cd = Buffer.alloc(46); cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(8, 10); cd.writeUInt32LE(comp.length, 20); cd.writeUInt32LE(csv.length, 24); cd.writeUInt16LE(name.length, 28); cd.writeUInt32LE(0, 42);
+    const cdAt = 30 + name.length + comp.length;
+    const eocd = Buffer.alloc(22); eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(1, 8); eocd.writeUInt16LE(1, 10); eocd.writeUInt32LE(46 + name.length, 12); eocd.writeUInt32LE(cdAt, 16);
+    const zip = Buffer.concat([local, name, comp, cd, name, eocd]);
+    const rows = PO.parseJpRome(Buffer.from(PO.unzipFirst(zip)).toString("utf8"));
+    assert.deepStrictEqual(rows.map((r) => [r.code, r.townJa, r.townEn]), [["6371556", "桑畑", "KUWAHATA"], ["1600022", "新宿", "SHINJUKU"]]);
+    assert.throws(() => PO.unzipFirst(Buffer.from("<html>404 Page not found</html>")), /zip/);
+});
+t("chuẩn hoá chữ Latin kiểu Nhật: nguyên âm dài gộp, m trước b/p/m = n; khoá tỉnh bỏ ken / fu / to / prefecture", () => {
+    assert.strictEqual(PO.romajiFold("SAPPORO SHI CHUUOU KU"), PO.romajiFold("Sapporo-shi Chūō-ku"));
+    assert.strictEqual(PO.romajiFold("OODOORINISHI"), "odorinishi");
+    assert.deepStrictEqual(["NARA KEN", "Nara Prefecture", "nara-ken", "TOKYO TO", "Tokyo", "KYOTO FU", "HOKKAIDO", "GUMMA KEN", "Gunma"].map(PO.prefKey),
+        ["nara", "nara", "nara", "tokyo", "tokyo", "kyoto", "hokkaido", "gunma", "gunma"]);
+    assert.strictEqual(PO.formatPostCode("6371556"), "637-1556");
+});
+t("tra mã từ địa chỉ: khớp đúng khu → mã; gõ sai nhẹ → đề xuất tên đúng + hỏi; không thấy khu → hỏi tên khu (không bắt nhớ mã)", () => {
+    const ok = PO.advisePostal({ province: "Nara", province_en: "Nara", city: "Totsukawa", district: "Yoshino District", street: "223 Kuwahata" }, NARA, null);
+    assert.deepStrictEqual(ok, { available: true, code: "637-1556" });
+    const typo = PO.advisePostal({ province: "Nara", province_en: "Nara", city: "Totsukawa", street: "223 Kuwabata" }, NARA, null);
+    assert.deepStrictEqual([typo.code, typo.question.key], ["637-1556", "fuzzy:6371556"]);
+    assert.ok(typo.question.text.includes('"kuwabata"') && typo.question.text.includes("Kuwahata (吉野郡十津川村桑畑)") && typo.question.text.includes("637-1556"));
+    const noTown = PO.advisePostal({ province: "Nara", province_en: "Nara", city: "Totsukawa", ward: "Hatenashi village" }, NARA, null);
+    assert.deepStrictEqual([noTown.code, noTown.question.key], [undefined, "no_town:nara:yoshino gun totsukawa mura"]);
+    assert.ok(noTown.question.text.includes("town / area name") && noTown.question.text.includes("吉野郡十津川村"));
+    assert.strictEqual(PO.advisePostal({ province: "Nara", province_en: "Nara", city: "Osaka-shi", street: "1-2" }, NARA, null).question.key, "no_city:nara");
+    // chữ Nhật: có / không có 郡, tỉnh không cần chữ Latin
+    assert.strictEqual(PO.advisePostal({ province: "奈良県", city: "吉野郡十津川村", street: "桑畑223" }, NARA, null).code, "637-1556");
+    assert.strictEqual(PO.advisePostal({ province: "奈良県", city: "十津川村", street: "桑畑223" }, NARA, null).code, "637-1556");
+    // chưa có tỉnh / chưa có địa chỉ → không hỏi gì thêm (các phần bắt buộc khác tự hỏi)
+    assert.deepStrictEqual(PO.advisePostal({}, [], null), { available: true });
+});
+t("một từ không dùng hai lần: 'Shinjuku 1-2-3' (không nói khu) không tự thành khu Shinjuku → hỏi, CHƯA điền mã; nói đủ thì điền; tên khu dài thắng", () => {
+    const vague = PO.advisePostal({ province: "Tokio", province_en: "Tokyo", city: "Shinjuku", street: "1-2-3" }, TOKYO, null);
+    assert.deepStrictEqual([vague.code, vague.question.key], [undefined, "confirm:1600022"]);
+    assert.strictEqual(PO.advisePostal({ province: "Tokyo", province_en: "Tokyo", city: "Shinjuku-ku", ward: "Shinjuku", street: "1-2-3" }, TOKYO, null).code, "160-0022");
+    assert.strictEqual(PO.advisePostal({ province: "Tokyo", province_en: "Tokyo", city: "Shinjukuku", ward: "Nishi-Shinjuku", street: "2-8-1" }, TOKYO, null).code, "160-0023");
+    assert.strictEqual(PO.advisePostal({ province: "東京都", province_en: "Tokyo", city: "新宿区", ward: "西新宿", street: "2-8-1" }, TOKYO, null).code, "160-0023");
+    assert.strictEqual(PO.advisePostal({ province: "Tokyo", province_en: "Tokyo", city: "Sumida", ward: "Oshiage", street: "1 Chome-1-2" }, TOKYO, null).code, "131-0045");
+    // cùng tên khu, hai mã theo số chome → liệt kê cho khách chọn
+    const two = PO.advisePostal({ province: "Hokkaido", province_en: "Hokkaido", city: "Sapporo", ward: "Chuo-ku", street: "Odori Nishi 3-chome" }, SAPPORO, null);
+    assert.strictEqual(two.question.key, "ambiguous:0600042,0640820");
+    assert.ok(two.question.text.includes("060-0042") && two.question.text.includes("064-0820") && two.code === undefined);
+});
+t("khách ĐƯA mã: mã không có → hỏi lại (kèm mã tra từ địa chỉ); mã lệch tỉnh / thành phố → hỏi cái nào đúng; chỉ có mã → điền tỉnh / thành phố / khu", () => {
+    const unknown = PO.advisePostal({ post_code: "999-9999", province: "Tokyo", province_en: "Tokyo", city: "Sumida", ward: "Oshiage" }, TOKYO, []);
+    assert.strictEqual(unknown.question.key, "code_unknown:9999999");
+    assert.ok(unknown.question.text.includes("131-0045"));
+    const mismatch = PO.advisePostal({ post_code: "160-0022", province: "Nara", province_en: "Nara", city: "Totsukawa" }, NARA, [TOKYO[1]]);
+    assert.strictEqual(mismatch.question.key, "code_mismatch:1600022");
+    assert.ok(mismatch.question.text.includes("Tokyo") && mismatch.question.text.includes("新宿区新宿"));
+    assert.strictEqual(PO.advisePostal({ post_code: "160-0022", province: "Tokyo", province_en: "Tokyo", city: "Sumida-ku", ward: "Oshiage" }, TOKYO, [TOKYO[1]]).question.key, "code_mismatch:1600022");
+    assert.deepStrictEqual(PO.advisePostal({ post_code: "637-1556", province: "Nara", province_en: "Nara", city: "Totsukawa", street: "223 Kuwahata" }, NARA, [NARA[1]]), { available: true });
+    assert.deepStrictEqual(PO.advisePostal({ post_code: "160-0022", street: "1-2-3" }, [], [TOKYO[1]]).fill, { province: "Tokyo", province_en: "Tokyo", city: "Shinjuku Ku", ward: "Shinjuku" });
+    assert.deepStrictEqual(PO.advisePostal({ post_code: "1600022", street: "新宿1-2-3" }, [], [TOKYO[1]]).fill, { province: "東京都", province_en: "Tokyo", city: "新宿区", ward: "新宿" });
+});
+t("soát đơn: mã bưu chính không đòi khách khi máy tự tra (optional); tiền lẻ hơn đơn vị nước đó → Sale; biến thể khác giá thì không áp bảng combo", () => {
+    const noPost = draftOf({ address: { province: "奈良県", city: "吉野郡十津川村", street: "桑畑223" } });
+    assert.deepStrictEqual(OR.checkOrder(noPost, catalog, JP, ORD).missing, ["address.post_code"]);
+    assert.deepStrictEqual([OR.checkOrder(noPost, catalog, JP, ORD, ["post_code"]).missing, OR.checkOrder(noPost, catalog, JP, ORD, ["post_code"]).complete], [[], true]);
+    const yen = { ...JP, money_decimals: 0 };
+    const half = OR.checkOrder(draftOf(), OR.orderCatalog([prodEntry()], NOW, 24 * 3600e3, [{ id: 1, name: "", tiers: [{ qty: 2, total: 15999.5 }] }]), yen, ORD);
+    assert.deepStrictEqual([half.invalid, half.pricing], [["amount_precision"], null]);
+    assert.strictEqual(OR.checkOrder(draftOf(), catalog, yen, { ...ORD, shipping_fee: 0.5 }).invalid[0], "amount_precision");
+    assert.strictEqual(OR.checkOrder(draftOf(), catalog, { ...JP, money_decimals: 2 }, { ...ORD, shipping_fee: 0.5 }).complete, true);
+    const sl = OR.orderCatalog([prodEntry({ metadata: { currency: "JPY", product_id: "PROD1", variants: [{ id: "S", name: "S", price: 1000 }, { id: "L", name: "L", price: 1500 }] } })],
+        NOW, 24 * 3600e3, [{ id: 1, name: "Áo", tiers: [{ qty: 2, total: 1800 }] }]);
+    const big = OR.checkOrder(draftOf({ items: [{ variationId: "L", quantity: 2 }] }), sl, JP, ORD);
+    assert.ok(big.invalid[0].startsWith("combo_invalid:Áo") && big.pricing === null, "bảng 2 cái = 1800 (tính cho S) không được áp cho L × 2 = 3000");
+});
+t("dấu của đơn không đổi khi AI trả cùng món khác THỨ TỰ; nhiều món có giảm combo → khối đơn có dòng giảm, cộng ra đúng tổng", () => {
+    const two = OR.orderCatalog([prodEntry(), prodEntry({ id: 2, title: "Vòng tay", metadata: { currency: "JPY", product_id: "PROD2", variants: [{ id: "VAR2", name: "1", price: 5000 }] } })],
+        NOW, 24 * 3600e3, [{ id: 1, name: "", tiers: [{ qty: 2, total: 15999 }] }, { id: 2, name: "", tiers: [] }]);
+    const a = draftOf({ items: [{ variationId: "VAR1", quantity: 2 }, { variationId: "VAR2", quantity: 1 }] });
+    const b = draftOf({ items: [{ variationId: "VAR2", quantity: 1 }, { variationId: "VAR1", quantity: 2 }] });
+    assert.strictEqual(OR.orderHash(a, OR.checkOrder(a, two, JP, ORD)), OR.orderHash(b, OR.checkOrder(b, two, JP, ORD)));
+    const block = OR.orderSummary(a, OR.checkOrder(a, two, JP, ORD));
+    assert.ok(block.startsWith("• Set 18K Gold Heart × 2 — 17,998 JPY\n• Vòng tay × 1 — 5,000 JPY\nCombo discount: −1,999 JPY\nShipping: free\nTotal to pay on delivery (COD): 20,999 JPY"), block);
+});
+t("đơn gửi POS: `address` = cả địa chỉ khách đã xác nhận trừ mã bưu chính và phần đã gửi bằng MÃ (tỉnh có mã → không lặp tên tỉnh)", () => {
+    const d = draftOf({ geo: { province_id: "81_R029" }, address: { post_code: "637-1556", province: "奈良県", city: "吉野郡十津川村", ward: "桑畑", street: "223", building: "A棟101" } });
+    const o = OR.buildPosOrder(d, OR.checkOrder(d, catalog, JP, ORD), catalog, JP, ORD);
+    assert.strictEqual(o.shipping_address.address, "吉野郡十津川村 桑畑 223 A棟101");
+    assert.strictEqual(o.shipping_address.full_address, "〒637-1556 奈良県 吉野郡十津川村 桑畑 223 A棟101");
+    const noGeo = draftOf({ geo: null });
+    assert.strictEqual(OR.buildPosOrder(noGeo, OR.checkOrder(noGeo, catalog, JP, ORD), catalog, JP, ORD).shipping_address.address, "奈良県 吉野郡十津川村 桑畑223");
+});
+t("che số trước khi đưa AI (loose): SĐT gõ thiếu số / SĐT nước khác cũng che; số nhà nhiều cụm ngắn, mã bưu chính giữ nguyên", () => {
+    assert.strictEqual(OR.maskPhones("sdt 090-1234-567 nhé", JP, true), "sdt [sđt] nhé");
+    assert.strictEqual(OR.maskPhones("+84 912 345 678, 〒637-1556 2-15-10 1203号", JP, true), "[sđt], 〒637-1556 2-15-10 1203号");
+    assert.strictEqual(OR.maskPhones("84912345678", JP, true), "[sđt]");
+    assert.strictEqual(OR.maskPhones("+84 912 345 678", JP), "+84 912 345 678", "không loose: chỉ che SĐT hợp lệ của nước đó");
+    assert.strictEqual(OF.orderLines([{ id: "1", kind: "customer", at: 1, text: "Tanaka\n090-1234\n5678" }], JP, 10)[0], "Customer: Tanaka [sđt]", "SĐT bị ngắt dòng: che sau khi gộp dòng");
+});
+t("câu mở bản đọc lại: số có trong tên sản phẩm / kiến thức ('18K', '7–10 days') được; nói tiền, số trùng khoản của đơn, số lạ → bỏ", () => {
+    const grounded = "18K Saudi Gold Heart Set\nDELIVERY TAKES 7–10 DAYS";
+    assert.deepStrictEqual(OF.checkConfirmWrap("Yes po, it's real 18K gold and delivery takes 7-10 days. Please check your order below.", [], grounded, [8999, 15999]), []);
+    assert.deepStrictEqual(OF.checkConfirmWrap("2 sets are ¥15,999 po, please check below", [], grounded, [8999, 15999]), ["digits_in_wrap"]);
+    assert.deepStrictEqual(OF.checkConfirmWrap("it is 15999 in total, please check below", [], `${grounded} 15999`, [8999, 15999]), ["digits_in_wrap"], "trùng một khoản của đơn");
+    assert.deepStrictEqual(OF.checkConfirmWrap("warranty 24 months, check below", [], grounded, []), ["digits_in_wrap"], "số không có căn cứ");
+    assert.deepStrictEqual(OF.checkConfirmWrap("Please check your order below", [], "", []), []);
+});
+t("soát ngôn ngữ câu AI viết: vài chữ Nhật / Hán chen trong câu tiếng Anh (địa danh, 〒) KHÔNG phải sai ngôn ngữ; trả lời hẳn bằng tiếng Nhật thì sai", () => {
+    assert.strictEqual(T.answerLanguageOk("Thanks Maria! Just to check the address: is it 新宿区 (Shinjuku-ku), and what is the town name after it?", "en"), true);
+    assert.strictEqual(T.answerLanguageOk("Salamat po! Ang 〒160-0022 東京都新宿区 ba ang tamang address ninyo?", "tl"), true);
+    assert.strictEqual(T.answerLanguageOk("ご注文ありがとうございます。お届け先のお名前とお電話番号を教えてください。", "en"), false);
+    assert.strictEqual(T.answerLanguageOk("Dạ chị cho em xin tên người nhận và số điện thoại nhé ạ", "en"), false);
+    assert.strictEqual(T.answerLanguageOk("Thank you for your order! Could you share the recipient name please?", "ja"), false);
+    assert.strictEqual(T.answerLanguageOk("ご注文ありがとうございます。お名前とお電話番号を教えてください。", "ja"), true);
+    assert.strictEqual(T.answerLanguageOk("OK!", "ja"), true, "câu quá ngắn không xét");
+    // Câu tiếng Anh có "a" / "the" (trùng "ạ" / "thế" không dấu) không bị coi là tiếng Việt — AI viết tiếng Việt luôn có dấu
+    assert.strictEqual(T.answerLanguageOk("Sure po! Here's a photo of the 18K Saudi Gold Heart Jewelry Set — heart necklace with matching heart earrings 💛", "en"), true);
+    assert.strictEqual(T.answerLanguageOk("Sure po! Here's a photo of the 18K Saudi Gold Heart Jewelry Set", "vi"), false);
+    assert.strictEqual(T.answerLanguageOk("Baik kak, ini foto produknya ya, harga dan ongkir ada di bawah", "en"), false);
+    assert.strictEqual(T.answerLanguageOk("Baik kak, ini foto produknya ya, harga dan ongkir ada di bawah", "id"), true);
+    assert.strictEqual(T.answerLanguageOk("Thank you for your order, we will ship it soon!", null), true);
+});
+t("câu AI viết khi lên đơn: thiếu cờ side_answered = CHƯA trả lời được câu hỏi kèm", () => {
+    assert.deepStrictEqual(OF.parseCompose('{"message": " Dạ được ạ ", "side_answered": true}'), { message: "Dạ được ạ", sideAnswered: true });
+    assert.deepStrictEqual(OF.parseCompose('{"message": "Dạ được ạ"}'), { message: "Dạ được ạ", sideAnswered: false });
+    assert.strictEqual(OF.parseCompose('{"message": "  "}'), null);
+});
+t("ngôn ngữ: chỗ che [sđt] không làm câu thành tiếng Việt; một ngôn ngữ suốt đơn, chỉ đổi khi lượt đó rõ là ngôn ngữ khác", () => {
+    assert.notStrictEqual(T.detectLanguage("Maria Santos, [sđt]"), "vi");
+    assert.strictEqual(T.resolveTurnLanguage("vi", "Maria Santos, [sđt]", "en"), "en");
+    assert.strictEqual(T.stickyLanguage(null, "en", "2 set"), "en");
+    assert.strictEqual(T.stickyLanguage("en", "vi", "Maria Santos, [sđt]"), "en");
+    assert.strictEqual(T.stickyLanguage("en", "en", "ok"), "en");
+    assert.strictEqual(T.stickyLanguage("en", "vi", "địa chỉ của tôi là 223 Kuwahata"), "vi");
+    assert.strictEqual(T.stickyLanguage("en", "ja", "住所は奈良県です"), "ja");
+    // Chữ Hán không kèm kana: tin bộ phân loại (ja / zh), không thì theo nước của page, cuối cùng mới zh
+    assert.strictEqual(T.resolveTurnLanguage("ja", "京都府京都市右京区嵯峨", "en"), "ja");
+    assert.strictEqual(T.resolveTurnLanguage("en", "京都府京都市右京区嵯峨", "en", "ja"), "ja");
+    assert.strictEqual(T.resolveTurnLanguage("en", "台北市信義區忠孝東路", "en"), "zh");
+    assert.strictEqual(T.stickyLanguage("en", "en", "Ana Reyes, [sđt], 京都府京都市右京区嵯峨", "ja"), "ja");
+    assert.strictEqual(T.stickyLanguage("en", "zh", "台北市信義區", "ja"), "zh");
+});
+t("đọc kết quả AI trích đơn: JSON thiếu khoá vẫn nhận, xác nhận lạ → none", () => {
+    const ex = OF.parseExtraction(JSON.stringify({ items: [{ variation_id: "VAR1", quantity: 2 }], name: null, address: { province: "奈良県", province_en: "Nara" }, confirm: "maybe" }));
+    assert.deepStrictEqual(ex.items, [{ variation_id: "VAR1", quantity: 2 }]);
+    assert.strictEqual(ex.confirm, "none");
+    assert.strictEqual(ex.address.province_en, "Nara");
+    assert.strictEqual(OF.parseExtraction("không phải json"), null);
+});
+
+console.log("── Cài đặt riêng từng page ──");
+const baseS = S.normalizeSettings({ enabled: true, mode: "live", tag_answered: "Bot AI", tag_needs_help: "Bot AI - Cần hỗ trợ" }).settings;
+t("normalizePageSettings: giữ khoá hợp lệ, báo lỗi tiếng Việt, rỗng = theo chung", () => {
+    const ok = PS.normalizePageSettings({ mode: "shadow", persona: "  Shop vàng  ", voice: { address: "em – chị", language: "zh-TW", emoji: false },
+        active_hours: { enabled: true, start: "08:00", end: "22:00", days: [1, 2, 9] }, forbidden_topics: ["giá sỉ", "", "giá sỉ"], images: { max_per_turn: 2, feedback: "never" }, rác: 1 });
+    assert.deepStrictEqual(ok.errors, []);
+    assert.strictEqual(ok.value.mode, "shadow");
+    assert.strictEqual(ok.value.persona, "Shop vàng");
+    assert.strictEqual(ok.value.voice.language, "zh-TW");
+    assert.deepStrictEqual(ok.value.active_hours.days, [1, 2]);
+    assert.deepStrictEqual(ok.value.forbidden_topics, ["giá sỉ"]);
+    assert.ok(!("rác" in ok.value));
+    assert.deepStrictEqual(PS.normalizePageSettings({ mode: "", tag_answered: "" }).value, {});
+    const bad = PS.normalizePageSettings({ mode: "abc", voice: { language: "tieng viet" }, active_hours: { start: "25:00" }, images: { max_per_turn: 99 },
+        tag_answered: "X", tag_needs_help: "X" });
+    assert.strictEqual(bad.errors.length, 5, bad.errors.join(" | "));
+});
+t("applyPageSettings: page phủ lên chung; công tắc tổng / model không phủ được; tag trùng thì về chung", () => {
+    const S2 = PS.applyPageSettings(baseS, { mode: "shadow", enabled: false, generator: { provider: "openai", model: "x" }, handoff_message: "Dạ em chuyển ạ",
+        voice: { address: "em" }, tag_answered: "T", tag_needs_help: "T" });
+    assert.strictEqual(S2.mode, "shadow");
+    assert.strictEqual(S2.enabled, true);
+    assert.deepStrictEqual(S2.generator, baseS.generator);
+    assert.strictEqual(S2.handoff_message, "Dạ em chuyển ạ");
+    assert.strictEqual(S2.voice.address, "em");
+    assert.strictEqual(S2.tag_answered, "Bot AI");
+    assert.deepStrictEqual(PS.applyPageSettings(baseS, null), baseS);
+    assert.deepStrictEqual(PS.applyPageSettings(baseS, { mode: "rác" }).mode, "live");
+});
+t("withinActiveHours: giờ VN, ngày trong tuần, qua đêm", () => {
+    const at = (iso) => Date.parse(iso);                     // 2026-11-25 là thứ Tư (3)
+    const h = { enabled: true, start: "08:00", end: "17:00", days: [1, 2, 3, 4, 5] };
+    assert.strictEqual(PS.withinActiveHours(h, at("2026-11-25T02:00:00Z")), true);   // 09:00 VN thứ Tư
+    assert.strictEqual(PS.withinActiveHours(h, at("2026-11-25T12:00:00Z")), false);  // 19:00 VN
+    assert.strictEqual(PS.withinActiveHours(h, at("2026-11-29T02:00:00Z")), false);  // 09:00 VN Chủ nhật
+    const night = { enabled: true, start: "20:00", end: "08:00", days: [3] };         // tối thứ Tư → sáng thứ Năm
+    assert.strictEqual(PS.withinActiveHours(night, at("2026-11-25T15:00:00Z")), true); // 22:00 thứ Tư
+    assert.strictEqual(PS.withinActiveHours(night, at("2026-11-25T22:00:00Z")), true); // 05:00 thứ Năm (phần sáng của đêm thứ Tư)
+    assert.strictEqual(PS.withinActiveHours(night, at("2026-11-26T15:00:00Z")), false); // 22:00 thứ Năm
+    assert.strictEqual(PS.withinActiveHours({ ...h, enabled: false }, at("2026-11-29T12:00:00Z")), true);
+    // REVIEW: bật mà không chọn ngày → coi như tắt (không im mãi); bắt đầu = kết thúc → báo lỗi, coi là cả ngày
+    assert.strictEqual(PS.parseActiveHours({ enabled: true, days: [] }).enabled, false);
+    const errs = [];
+    PS.parseActiveHours({ enabled: true, start: "09:00", end: "09:00", days: [3] }, undefined, errs);
+    assert.ok(errs.some((e) => e.includes("khác giờ kết thúc")));
+    assert.strictEqual(PS.withinActiveHours({ enabled: true, start: "09:00", end: "09:00", days: [3] }, at("2026-11-25T12:00:00Z")), true);
+});
+t("handoffText: câu riêng của page → câu theo ngôn ngữ khách → ngôn ngữ chính của page → tiếng Anh; tắt → rỗng", () => {
+    const base = { handoff_enabled: true, handoff_message: "", handoff_messages: { vi: "Đợi em xíu", en: "One moment", zh: "請稍等" }, voice: { language: "zh-TW" } };
+    assert.strictEqual(PS.handoffText(base, "vi"), "Đợi em xíu");
+    assert.strictEqual(PS.handoffText(base, "zh-TW"), "請稍等");
+    assert.strictEqual(PS.handoffText(base, "ja"), "請稍等");                 // không có câu tiếng Nhật → ngôn ngữ chính của page
+    assert.strictEqual(PS.handoffText({ ...base, voice: { language: "" } }, "ja"), "One moment");
+    assert.strictEqual(PS.handoffText({ ...base, handoff_message: "Câu riêng" }, "en"), "Câu riêng");
+    assert.strictEqual(PS.handoffText({ ...base, handoff_enabled: false }, "vi"), "");
+    // Khách CHỐT ĐƠN → câu "đợi em lên đơn"; ngôn ngữ chưa có câu chốt đơn → câu chờ thường
+    const withOrder = { ...base, handoff_messages_order: { vi: "Đợi em lên đơn" } };
+    assert.strictEqual(PS.handoffText(withOrder, "vi", "intent:order"), "Đợi em lên đơn");
+    assert.strictEqual(PS.handoffText(withOrder, "vi", "low_confidence"), "Đợi em xíu");
+    assert.strictEqual(PS.handoffText(withOrder, "zh", "intent:order"), "請稍等");
+});
+t("checkAnswer: câu lộ là AI / chuyển người → reveals_ai; 'nhân viên giao hàng sẽ gọi' không bị chặn nhầm", () => {
+    const phrases = ["nhan vien se", "i am an ai", "staff member"];
+    assert.ok(chk(gen("Dạ nhân viên sẽ kiểm tra giúp bạn, thoa 2 lần mỗi ngày ạ"), { revealPhrases: phrases }).problems.some((p) => p.startsWith("reveals_ai")));
+    assert.ok(chk(gen("Dạ bạn thoa 2 lần mỗi ngày, nhân viên giao hàng gọi trước khi giao ạ"), { revealPhrases: phrases }).ok);
+});
+t("forbiddenTopicHit: không dấu, nguyên từ (Latin), chuỗi con (Hán / Nhật)", () => {
+    assert.strictEqual(PS.forbiddenTopicHit("Cho hỏi GIÁ SỈ ạ", ["giá sỉ"]), "giá sỉ");
+    assert.strictEqual(PS.forbiddenTopicHit("cho hoi gia si", ["giá sỉ"]), "giá sỉ");
+    assert.strictEqual(PS.forbiddenTopicHit("gia sim nay", ["giá sỉ"]), null);
+    assert.strictEqual(PS.forbiddenTopicHit("請問批發價多少", ["批發"]), "批發");
+    assert.strictEqual(PS.forbiddenTopicHit("anything", []), null);
 });
 t("mã lỗi page từ lỗi Pancake (lỗi mạng tạm thời không tính)", () => {
     assert.strictEqual(PP.pageErrorCode("Pancake từ chối: hết gói (mã 122)", "122"), "122");

@@ -26,6 +26,8 @@ const POLL_MAX_PAGES = 10;
 const POLL_PARALLEL = 4;
 /** Tự đọc token page (page mới nối Pancake / token đổi) mỗi chừng này. */
 const TOKEN_SYNC_MS = 30 * 60_000;
+/** Đơn AI ở "đang tạo" quá chừng này mà router chưa tự xử lý (hạn của router: 5 phút — order-step.ts) → worker ghi "không rõ". */
+const ORDER_SWEEP_MS = 10 * 60_000;
 const SLOT = Symbol.for("talpha.aiChatbotWorker");
 // Mã worker giữ trên globalThis: Next nạp module này ở nhiều bundle (instrumentation, route) — mỗi bản tự sinh mã là
 // khoá thuê do bản này lấy, bản kia không nhả được.
@@ -37,6 +39,8 @@ type State = {
     started: boolean; stopping: boolean; lastRecover: number; lastCleanup: number; lastKbSync: number; lastTokenSync?: number; lastKbFirstCheck?: number;
     /** Lần học kiến thức từ tin nhắn Pancake gần nhất (kb-chat-sync.ts) + lúc worker khởi động (học lần đầu sau 10 phút). */
     lastChatKb?: number; startedAt?: number;
+    /** Lần quét đơn AI kẹt ở bước tạo · lần kiểm dữ liệu mã bưu chính gần nhất. */
+    lastOrderSweep?: number; lastPostalCheck?: number;
     lastPoll: Map<string, number>; active: number; lastTickAt: number; lastError: string | null; processed: number;
 };
 const g = globalThis as unknown as { [SLOT]?: State };
@@ -113,6 +117,24 @@ async function housekeeping(S: AiSettings, st: State) {
         st.lastChatKb = now;
         void import("./kb-chat-sync").then((m) => m.syncChatKnowledge("lịch học tin nhắn"))
             .catch((e) => console.error("[ai-chatbot] học tin nhắn Pancake lỗi:", errText(e)));
+    }
+    // Đơn AI kẹt ở bước tạo mà không lượt nào quay lại xử lý (khách không nhắn nữa, lượt chạy lại bị bỏ vì ngoài giờ / tag Sale) →
+    // ghi "không rõ" + báo người vận hành: POS có thể ĐÃ có đơn — tìm theo SĐT trước khi tạo tay.
+    if (now - (st.lastOrderSweep || 0) > 60_000) {
+        st.lastOrderSweep = now;
+        const stuck = await rt.pg.store.recoverStuckOrders(ORDER_SWEEP_MS).catch((e) => { console.error("[ai-chatbot] quét đơn kẹt lỗi:", errText(e)); return []; });
+        if (stuck.length) {
+            console.log(`[ai-chatbot] ${stuck.length} đơn AI kẹt ở bước tạo → ghi "không rõ"`);
+            void sendOpsAlert(`⚠️ <b>AI lên đơn</b>: ${stuck.length} đơn kẹt ở bước tạo đơn POS (tiến trình dừng giữa chừng) — <b>không rõ POS đã tạo chưa</b>. `
+                + `Tìm đơn theo SĐT trên POS trước khi tạo tay.\n${stuck.slice(0, 5).map((o) => `• page ${escapeHtml(o.pageId)} · hội thoại ${escapeHtml(o.conversationId)}`).join("\n")}`);
+        }
+    }
+    // Mã bưu chính (AI lên đơn tự tra từ địa chỉ): chưa có dữ liệu / đã cũ → tự tải file của bưu điện (chạy nền, mỗi giờ kiểm một lần).
+    if (Object.keys(S.postal_sources).length && now - (st.lastPostalCheck || 0) > 3600_000) {
+        st.lastPostalCheck = now;
+        void import("./postal-store").then(async (m) => {
+            for (const country of await m.postalDue(S.postal_sources)) await m.loadPostalCodes(country, S.postal_sources[country], "lịch tự nạp").catch(() => {});
+        }).catch((e) => console.error("[ai-chatbot] kiểm mã bưu chính lỗi:", errText(e)));
     }
     // Token page: page mới nối Pancake / token đổi → tự đọc (không cần bấm, không cấu hình từng page).
     if (now - (st.lastTokenSync || 0) > TOKEN_SYNC_MS) {
