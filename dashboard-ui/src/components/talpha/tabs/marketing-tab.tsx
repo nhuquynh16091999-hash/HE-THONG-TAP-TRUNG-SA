@@ -151,7 +151,7 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                         {teamScoped
                             ? <>Chỉ số trong team: tiền ads theo campaign của nước team, đơn theo shop nước đó (số tính từ kho số — có thể lệch Sheet vài đơn,
                                 vì tab từng người trong Sheet gộp mọi nước nên không dùng được). DS giao TC là phần đã giao xong.</>
-                            : <>Tab của từng người trong file TỔNG TEAM — cùng số với tab Tổng quan và bot Zalo. Doanh số là đơn đã chốt;
+                            : <>Tab của từng người trong file TỔNG TEAM — cùng số với tab Tổng quan và bot Telegram. Doanh số là đơn đã chốt;
                                 DS giao TC là phần đã giao xong.</>}
                     </p>
                     {sheetError && <p className="mb-2 text-xs text-rose-600 dark:text-rose-400">Không đọc được {teamScoped ? "số từng người" : "file TỔNG TEAM"}: {sheetError}</p>}

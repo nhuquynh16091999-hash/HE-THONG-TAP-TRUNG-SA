@@ -1,6 +1,6 @@
 // Tin ADS gộp mọi nước theo file TỔNG TEAM (tách từ daily_report.js 16/11/2026): tin ads duyệt mẫu
 // 26/09, tin gộp, tin TỔNG TEAM, đề xuất việc. Hàm thuần.
-const { B, I } = require("./zalo_text");
+const { B, I } = require("./tg_text");
 const { DISPLAY, MARKET_FLAGS, shortCampaignName } = require("./rules");
 const {
     fmt, pct, p1, ddmm, compactMoney, FORMER_MARKETERS, UNASSIGNED_TAB, marketerOf, tabMarketer, trendArrow,

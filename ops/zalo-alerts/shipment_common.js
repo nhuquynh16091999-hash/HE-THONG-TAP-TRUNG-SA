@@ -1,7 +1,7 @@
 // Phần dùng chung của tin VẬN ĐƠN (tách từ shipment_alerts.js 16/11/2026): định dạng số / ngày,
 // dòng cảnh báo nguồn trạng thái (17TRACK / WeShip / bảng đối tác), lý do giao hỏng, sự kiện
 // trong một ngày. Hàm thuần — không gọi mạng, không đụng Zalo.
-const { B } = require("./zalo_text");
+const { B } = require("./tg_text");
 
 const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
 const ddmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;

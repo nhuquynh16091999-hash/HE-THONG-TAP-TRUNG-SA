@@ -1,5 +1,5 @@
 // Tin ADS MỘT NƯỚC + /canhbao một nước (tách từ daily_report.js 16/11/2026).
-const { B, I } = require("./zalo_text");
+const { B, I, C, F, medal } = require("./tg_text");
 const { DISPLAY, MARKETS, isTestCampaign, campaignMarket } = require("./rules");
 const {
     fmt, p1, ddmm, compactMoney, closeRateText, FORMER_MARKETERS, UNASSIGNED_TAB, marketerOf,
@@ -81,8 +81,9 @@ async function buildMarketReport(cfg, dateStr, opts = {}) {
     const staleWarning = buildStaleWarning(opts.stale, dateStr, opts.intraday);
     opts = { ...opts, canhBao: staleWarning, label, khongDon: n.sapChay, camNuoc: true };
 
+    // opts.khongCamp: thẻ ngày chỉ cần số của HÔM QUA, không cần hỏi Meta + POS live lại cho ngày đó.
     let camps = [], campaignError = "";
-    try {
+    if (!opts.khongCamp) try {
         const data = opts.layRealtime ? await opts.layRealtime(dateStr) : await fetchRealtime(cfg, dateStr, f);
         camps = (data.campaigns || []).filter((c) => (c.spend_vnd || 0) > 0 && !isTestCampaign(c.campaign_name)
             && campaignMarket(c.campaign_name).market === n.key);
@@ -110,6 +111,9 @@ async function buildMarketReport(cfg, dateStr, opts = {}) {
 
     return {
         dateStr, label, nuoc: n.ma, nguoi: rows.map((r) => r.mk),
+        // Số có cấu trúc — thẻ ngày (daily_card.js) tự trình bày, không cắt chữ từ tin đã dựng.
+        team: numbers.team, rows, khongGan: numbers.khongGan, coXepHang: numbers.nguoi !== null, camps, loiCamp: campaignError,
+        canhBaoSo: staleWarning, chuaCoSoHomNay: sheetMissingToday(numbers.team, opts, dateStr),
         tinGop: renderMessage(camps),
         teamMessage: renderMessage(null),
         tinNguoi: (marketer) => {
@@ -117,18 +121,32 @@ async function buildMarketReport(cfg, dateStr, opts = {}) {
             const ownCamps = camps.filter((c) => marketerOf(c.campaign_name, true) === marketer);
             if (!r && !ownCamps.length) return `ℹ️ ${marketer} chưa có số ở ${n.flag} ${n.ten} ${opts.intraday ? "hôm nay" : "ngày " + ddmm(dateStr)}.`;
             const x = r || withRates(emptyNumbers());
-            const lines = [B(`📊 ADS ${n.flag} ${n.ten.toUpperCase()} · ${label} — ${marketer}`)];
+            const lines = [B(`👤 ${marketer} · ${n.flag} ADS ${n.ten.toUpperCase()} · ${label}`), ""];
             if (staleWarning) lines.unshift(staleWarning.replace(/\n+$/, ""), "");
-            lines.push(n.sapChay
-                ? `💰 Ads ${B(fmt(Math.round(x.ads)) + "đ")} · ${fmt(x.mess)} mess${x.mess > 0 ? ` · ${compactMoney(x.ads / x.mess)}/mess` : ""}`
-                : `💰 Ads ${B(fmt(Math.round(x.ads)) + "đ")} · DS ${B(fmt(Math.round(x.doanh_so)) + "đ")} · %ads ${B(x.doanh_so > 0 ? p1(x.phan_tram_ads) + "%" : "—")}\n`
-                  + `🛒 ${fmt(x.don)} đơn · ${fmt(x.mess)} mess · chốt ${closeRateText(x.don, x.mess)}`);
+            lines.push(...headlineFields(n, x, () => "", closeRateText(x.don, x.mess)));
             if (!r && numbers.nguoi === null) lines.push(I("(số theo người chưa có — đang đọc tab nước của file TỔNG TEAM)"));
             return appendCampaignDetails(lines, { camps: ownCamps, cfg, canhBaoCamp: campaignError, opts });
         },
         chuaDu: staleWarning !== "",
         so: { ads: Math.round(numbers.team.ads), don: numbers.team.don, mess: numbers.team.mess, doanh_so: Math.round(numbers.team.doanh_so) },
     };
+}
+
+// Số đầu tin — khuôn "một dòng một ý" (Telegram, 30/11/2026): nhãn đậm, số ngay sau, ▲▼ đứng cạnh số của nó.
+// mt(khoá, làTiền) → chữ ▲▼ (rỗng khi không so). Nước chưa nối shop POS: chỉ tiền ads + tin nhắn + giá mỗi tin.
+function headlineFields(n, T, mt, closeText) {
+    if (n.sapChay) {
+        return [
+            F("💰", "Tiền ads", `${fmt(Math.round(T.ads))}đ${mt("ads", true)}`),
+            F("💬", "Mess", `${fmt(T.mess)}${mt("mess")}${T.mess > 0 ? ` · ${compactMoney(T.ads / T.mess)}/mess` : ""}`),
+        ];
+    }
+    return [
+        F("💰", "Tiền ads", `${fmt(Math.round(T.ads))}đ${mt("ads", true)}`),
+        F("🛍", "Doanh số", `${fmt(Math.round(T.doanh_so))}đ${mt("doanh_so", true)}`),
+        F("📈", "% Ads", T.doanh_so > 0 ? `${p1(T.phan_tram_ads)}%` : "—"),
+        `${F("🛒", "Đơn", `${fmt(T.don)}${mt("don")}`)}  ·  ${F("💬", "Mess", `${fmt(T.mess)}${mt("mess")}`)}  ·  ${F("🎯", "Chốt", closeText)}`,
+    ];
 }
 
 // camps null → chỉ phần đầu tin (lệnh /baocao team), không kèm chi tiết camp.
@@ -141,7 +159,7 @@ function buildMarketMessage({ n, dateStr, so: numbers, rows, truoc: previous, ca
     if (bq) lines.push(bq, "");
     const health = systemHealthNotes(opts.stale, n.ma);
     if (health) lines.push(health, "");
-    lines.push(B(opts.tieuDe || `📊 ADS ${n.flag} ${n.ten.toUpperCase()} · ${opts.label || ddmm(dateStr)}`));
+    lines.push(B(opts.tieuDe || `📊 ${n.flag} ADS ${n.ten.toUpperCase()} · ${opts.label || ddmm(dateStr)}`));
     if (opts.nguon) lines.push(I(opts.nguon));
     lines.push("");
     const finish = () => (camps ? appendCampaignDetails(lines, { camps, cfg, canhBaoCamp: campaignError, opts }) : lines.join("\n"));
@@ -152,25 +170,22 @@ function buildMarketMessage({ n, dateStr, so: numbers, rows, truoc: previous, ca
         if (spendTotal > 0) lines.push(`Ads theo Meta (trực tiếp): ${B(fmt(Math.round(spendTotal)) + "đ")} — từng camp ở dưới`);
         return finish();
     }
-    if (n.sapChay) {
-        lines.push(`💰 Ads ${B(fmt(Math.round(T.ads)) + "đ")}${mt("ads", true)} · ${fmt(T.mess)} mess${mt("mess")}`
-            + (T.mess > 0 ? ` · ${compactMoney(T.ads / T.mess)}/mess` : ""));
-        lines.push(I(`🛒 ${n.ten} chưa nối shop POS — chưa có đơn, doanh số.`));
-    } else {
-        lines.push(`💰 Ads ${B(fmt(Math.round(T.ads)) + "đ")}${mt("ads", true)} · DS ${B(fmt(Math.round(T.doanh_so)) + "đ")}${mt("doanh_so", true)}`
-            + ` · %ads ${B(T.doanh_so > 0 ? p1(T.phan_tram_ads) + "%" : "—")}`);
-        lines.push(`🛒 ${fmt(T.don)} đơn${mt("don")} · ${fmt(T.mess)} mess${mt("mess")} · chốt ${p1(T.ty_le_chot)}%`);
-    }
+    lines.push(...headlineFields(n, T, mt, `${p1(T.ty_le_chot)}%`));
+    if (n.sapChay) lines.push(I(`🛒 ${n.ten} chưa nối shop POS — chưa có đơn, doanh số.`));
+    if (opts.intraday && Tc) lines.push(I(`▲▼ so với ${(previous && previous.nhan) || "cả ngày hôm qua"}`));
+
+    // Xếp hạng người TRONG nước: 🥇🥈🥉 rồi số thứ tự.
+    const un = numbers.khongGan;
+    const unassigned = un && (un.doanh_so > 0 || un.don > 0) ? `📍 ${B("Chưa gán cho ai:")} ${compactMoney(un.doanh_so)} · ${fmt(un.don)} đơn` : "";
+    if (rows.length || unassigned) lines.push("", B(n.sapChay ? "🏆 XẾP HẠNG THEO TIỀN ADS" : "🏆 XẾP HẠNG THEO DOANH SỐ"));
     rows.forEach((r, i) => {
-        const head = `${i === 0 ? "🏆 " : "    "}${B(r.mk)} `;
+        const head = `${medal(i)} ${B(r.mk)} — `;
         lines.push(n.sapChay
             ? `${head}ads ${compactMoney(r.ads)} · ${fmt(r.mess)} mess`
             : `${head}${compactMoney(r.doanh_so)} · ${fmt(r.don)} đơn · ads ${compactMoney(r.ads)} · %ads ${r.doanh_so > 0 ? Math.round(r.phan_tram_ads) + "%" : "—"}`);
     });
-    if (numbers.nguoi === null) lines.push(I("(chưa có xếp hạng theo người — đang đọc tab nước của file TỔNG TEAM)"));
-    const un = numbers.khongGan;
-    if (un && (un.doanh_so > 0 || un.don > 0)) lines.push(`📍 Chưa gán cho ai: ${compactMoney(un.doanh_so)} · ${fmt(un.don)} đơn`);
-    if (opts.intraday && Tc) lines.push(I(`▲▼ so với ${(previous && previous.nhan) || "cả ngày hôm qua"}`));
+    if (unassigned) lines.push(unassigned);
+    if (numbers.nguoi === null) lines.push("", I("(chưa có xếp hạng theo người — đang đọc tab nước của file TỔNG TEAM)"));
     return finish();
 }
 
@@ -181,13 +196,14 @@ function buildMarketAlert(todayCamps, cfg, marketCode, dateStr) {
     const total = camps.reduce((s, c) => s + (c.spend_vnd || 0), 0);
     const threshold = cfg.adsWasteSpend || 300000;
     const burning = camps.filter((c) => c.spend_vnd >= threshold && !(c.messages > 0)).sort((a, b) => b.spend_vnd - a.spend_vnd);
-    const head = `${I(`${n.flag} ${n.ten} · hôm nay ${ddmm(dateStr)} · Meta trực tiếp`)}\nChi tiêu: ${fmt(Math.round(total))}đ · ${camps.length} camp\n`;
+    const head = `${I(`${n.flag} ${n.ten} · hôm nay ${ddmm(dateStr)} · Meta trực tiếp`)}\n\n${F("💰", "Chi tiêu", `${fmt(Math.round(total))}đ · ${camps.length} camp`)}\n`;
     if (!burning.length) {
-        return `✅ ${B("ADS — chưa thấy gì bất thường")}\n${head}Không camp nào tiêu từ ${fmt(threshold)}đ mà 0 tin nhắn.`;
+        return `✅ ${B("ADS — chưa thấy gì bất thường")}\n${head}${F("🔎", "Kết quả", `không camp nào tiêu từ ${fmt(threshold)}đ mà 0 tin nhắn.`)}`;
     }
-    return `🔥 ${B(`Camp ĐỐT TIỀN KHÔNG RA TIN NHẮN (${burning.length})`)}\n${head}`
-        + burning.slice(0, 12).map((c) => `\n• ${fmt(Math.round(c.spend_vnd))}đ · 0 tin nhắn${marketerOf(c.campaign_name, true) ? " · " + marketerOf(c.campaign_name, true) : ""}\n   ${String(c.campaign_name || "").trim()}`).join("")
+    // Tên camp chạm là chép — dán vào Ads Manager là ra đúng camp cần tắt.
+    return `🔥 ${B(`CAMP ĐỐT TIỀN KHÔNG RA TIN NHẮN · ${burning.length} camp`)}\n${head}`
+        + burning.slice(0, 12).map((c, i) => `\n${B(`${i + 1}.`)} ${C(String(c.campaign_name || "").trim())}\n     ${fmt(Math.round(c.spend_vnd))}đ · 0 tin nhắn${marketerOf(c.campaign_name, true) ? " · " + marketerOf(c.campaign_name, true) : ""}`).join("")
         + (burning.length > 12 ? `\n…và ${burning.length - 12} camp khác.` : "");
 }
 
-module.exports = { fetchMarketNumbers, buildMarketReport, buildMarketMessage, buildMarketAlert };
+module.exports = { fetchMarketNumbers, buildMarketReport, buildMarketMessage, buildMarketAlert, headlineFields };

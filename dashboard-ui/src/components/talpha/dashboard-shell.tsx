@@ -14,7 +14,7 @@ import PwaInstallPrompt from "./pwa-install-prompt";
 import { useUpdateUrlParams } from "./url-state";
 import RefreshStatusButton from "./refresh-status";
 import { NAV_GROUPS, TAB_INFO, TAB_BY_SLUG, type NavGroup } from "./nav-config";
-import ZaloBotBanner from "./zalo-bot-banner";
+import TelegramBotBanner from "./telegram-bot-banner";
 
 import TALPHACeoOverviewTab from "./tabs/ceo-overview-tab";
 import TALPHAAdsCommandTab from "./tabs/ads-command-tab";
@@ -317,7 +317,7 @@ export default function TALPHADashboardShell() {
                 </header>
 
                 <div className="space-y-4 p-3 md:space-y-6 md:p-6">
-                    {me?.full && <ZaloBotBanner />}
+                    {me?.full && <TelegramBotBanner />}
                     {/* Hàng pill chọn tab con — chỉ hiện khi mục có nhiều hơn một tab.
                         Điện thoại: một hàng cuộn ngang, không gãy chữ "P&L theo SP" thành ba dòng. */}
                     {group.tabs.length > 1 && (

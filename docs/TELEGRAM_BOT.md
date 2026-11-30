@@ -1,0 +1,308 @@
+# Bot báo cáo Telegram — logic gửi tin
+
+**Gửi qua Telegram từ 30/11/2026** (trước đó: nhóm Zalo bằng nick phụ + zca-js; file này tên cũ `ZALO_BOT.md`). Thư mục
+`ops/zalo-alerts/`, tiến trình pm2 `talpha-zalo-alerts`, bảng `zalo_*`, đường dẫn `/api/talpha/zalo*` GIỮ tên cũ — chỉ đường
+gửi và khuôn tin đổi. Cách dựng lần đầu, lệnh chạy tay chi tiết: `ops/zalo-alerts/README.md`. File này trả lời: bot gửi
+**gì**, **khi nào**, số lấy **từ đâu**, và xử lý thế nào khi số chưa đủ hay Telegram từ chối.
+
+## 1. Tổng quan
+
+Bot là một tiến trình Node (`ops/zalo-alerts/bot.js`) gửi tin ads + vận đơn vào nhóm Telegram của từng nước và trả lời lệnh
+gõ / nút bấm trong nhóm. **Bot không tự tính số** — mọi con số đều hỏi API của dashboard.
+
+`bot.js` chỉ là điểm chạy: nạp luật phủ thị trường (`market_config.js → primeMarketOverrides()`) rồi gọi `bot_main.js`. Thân
+bot chia theo việc: `bot_config.js` (hằng, cờ dòng lệnh, trạng thái, nút bấm), `bot_store.js` (Bot Token, nhóm, trạng thái
+trong database), `bot_sources.js` (hỏi dashboard), `bot_session.js` (kết nối Telegram, hàng gửi, nhóm, nhận lệnh + nút bấm),
+`telegram.js` (gọi Bot API), `tg_text.js` (định dạng + chia tin), `bot_reports.js` (dựng + gửi từng loại tin),
+`bot_commands.js` (lệnh), `bot_slots.js` (vòng rà mốc), `bot_control.js` (việc bấm trên trang). Tin ads ở `daily_report.js` +
+`daily_report_*.js`, tin vận đơn ở `shipment_alerts.js` + `shipment_*.js`.
+
+```
+            mỗi 5'                       HTTP + header x-talpha-token
+ bot.js ── vòng rà ──► dựng tin ───────────────────────────────► dashboard (Next.js)
+   │                     │                                          │
+   │                     │  market-report · sheet-report            ├─ Postgres: market_monthly_reports,
+   │                     │  realtime · pancake-messages             │            monthly_report_tabs, sync_health…
+   │                     │  tracking · sync-health                  └─ gọi thẳng Meta / POS / Pancake /
+   │                     ▼                                             17TRACK / WeShip
+   └── Bot API (HTTPS) ─► nhóm Telegram của từng nước   ◄── getUpdates (lệnh gõ, nút bấm, bot được thêm vào nhóm)
+   database (qua dashboard): Bot Token, nhóm từng nước, nhóm bot đã gặp, mốc đã gửi, số đã báo, lịch đính chính, sổ nhắc khách
+```
+
+| Thành phần | Chi tiết |
+|---|---|
+| Gửi bằng | **Telegram Bot API chính thức** (`telegram.js`, `fetch` thẳng tới `api.telegram.org` — không gói ngoài). Không có phiên đăng nhập để mất, không trái điều khoản |
+| Khoá | **Bot Token** của @BotFather — khoá `TALPHA_TELEGRAM_BOT_TOKEN` ở `/admin` → Khoá kết nối → Telegram (bảng `api_credentials`, mã hoá). Bot đọc qua `GET /api/talpha/zalo/bot?store=1`; không in ra log. KHÁC token bot báo Sale của AI Chatbot (`AI_TELEGRAM_BOT_TOKEN`) — bot này còn nghe lệnh, mỗi token chỉ một nơi được nghe |
+| Gọi dashboard | `TALPHA_DASHBOARD_URL` (mặc định `http://localhost:3000`; Docker `http://dashboard:3000`). `config.js` bọc `fetch` toàn cục: mọi lượt gọi tới dashboard tự gắn `x-talpha-token`, chìa đọc từ `data/.internal_token` mỗi lượt |
+| Chạy ở đâu | VPS: pm2 `talpha-zalo-alerts` (`ops/pm2/ecosystem.vps.config.js`). Docker: `docker compose --profile zalo up -d` |
+| Nhịp | Vòng rà **5 phút** (mốc đến hạn + đính chính) · nghe lệnh **liên tục** (long polling) · soát token **mỗi giờ** · nhặt việc từ trang **3 giây** · nhịp tim **30 giây** · so "vân tay" thị trường **mỗi 60 giây** |
+| Bộ nhớ | Bảng `zalo_bot_state` + `zalo_market_groups` (migration 0003) — bot đọc / ghi qua dashboard (`bot_store.js`) |
+
+Dùng vòng rà thay cho hẹn giờ vì pm2 restart lúc 08:29 là mất sạch hẹn giờ. Mọi lần gửi xếp chung
+**một hàng** (`bot_session.js → enqueue`): lệnh gõ trúng lúc tin 08:30 đang đi thì đợi, không xen vào giữa.
+
+**Khuôn tin** (`tg_text.js`): bản tin dựng bằng chữ trơn + cờ — `B()` đậm · `I()` nghiêng · `C()` chạm-là-chép (SĐT, mã lấy
+hàng, tên camp, câu nhắn khách) · `X()` khối thu gọn (chi tiết camp, bản dịch) · `M(tên, mã)` nhắc tên thật · `F(biểu tượng,
+nhãn, giá trị)` một dòng một ý. Tới lúc gửi `toHtml()` mới đổi thành thẻ HTML của Telegram (luôn cân thẻ, thoát `< > &`);
+Telegram chê HTML thì gửi lại chữ trơn. Giới hạn 4096 ký tự + 100 thẻ định dạng mỗi tin → `splitMessage()`.
+
+## 2. Nhóm Telegram
+
+Mỗi nước một nhóm (chốt 08/10/2026; VIETNAM 11/11/2026; UAE LDP 27/11/2026). Tin ads và tin vận đơn của nước đó chung một
+nhóm; nhóm nào chỉ thấy số nước mình.
+
+* **Telegram không cho bot hỏi "tôi ở nhóm nào"**: bot ghi lại nhóm mỗi khi được thêm vào nhóm / có tin tới tay nó
+  (`zalo_bot_state → tgNhom`, `bot_session.js → rememberChat`). `listGroups()` soát lại từng nhóm với Telegram (`getChat`);
+  nhóm bot không còn vào được thì quên. Danh sách tự về trang trong ~30 giây (nhịp tim của `bot_control.js`).
+* **Chọn nhóm cho từng nước trên trang** (`/admin` → Khoá kết nối → Telegram) → bảng `zalo_market_groups` (mã nhóm Telegram
+  là số âm). Nhóm chọn trên trang = "nhóm do trang quản lý" (cờ `nhomTuTrang`): bot KHÔNG tự nhận nhóm theo tên, KHÔNG tự
+  nhắn giới thiệu. Chưa từng chọn trên trang (máy mới) thì bot tự nhận nhóm đúng mẫu tên `ADS + VẬN ĐƠN <nước>`
+  (`rules.js → marketFromGroupName`; một nước khớp ≥ 2 nhóm thì không đoán) và gửi một tin hướng dẫn.
+* **Chỉ nghe nhóm đã chọn cho một nước.** Bot bị thêm vào nhóm khác — gõ lệnh ở đó bot im (trừ `/start`, `/id`).
+* Nhóm được Telegram nâng thành "siêu nhóm" (mã đổi) → `migrateGroup()` chuyển nhóm đã chọn sang mã mới.
+* Nước `disabled` (đã tắt) bị lọc khỏi mọi lịch gửi dù `config.json` còn ghi tên.
+
+## 3. Mỗi ngày một thẻ (30/11/2026)
+
+Sỹ Anh yêu cầu 30/11/2026: gộp vận đơn vào báo cáo ads, các tin trong một ngày thành MỘT tin, có nút cập nhật mới nhất.
+Trước đó mỗi nhóm nhận 6 tin một ngày (ads 08:30 · 13:00 · 18:00 · 22:00 + vận đơn 08:30 · 22:00), nhóm Nhật thêm 14 tin mỗi giờ.
+
+| Giờ (VN) | Việc | Nước | Trễ tối đa |
+|---|---|---|---|
+| 08:30 | **Gửi thẻ ngày** (tin duy nhất, có chuông): ads hôm qua đã chốt + ads hôm nay + vận đơn | mọi nước có nhóm | 210' (tới 12:00) |
+| 13:00 · 18:00 · 22:00 | **Sửa thẻ tại chỗ** + chụp số tại mốc (▲▼: trưa / chiều so cùng mốc hôm qua, tối so cả ngày hôm qua) | mọi nước | 60' |
+| HH:05, 07:05 → 23:05, trừ giờ đã có mốc | Sửa thẻ tại chỗ (không chụp) | nước có `moiGio` (JP) | 40' |
+| mỗi vòng rà 5' | Thẻ đang mang "SỐ CHƯA ĐỦ" thì dựng lại — sync xong là thẻ tự sạch cảnh báo | — | — |
+
+Mọi mốc gọi `bot_card.js → sendDayCard(m, {mode: "auto"})`: hôm nay CHƯA có thẻ thì gửi (nên bot tắt lúc 08:30 thì mốc kế tiếp
+gửi thẻ), có rồi thì `editMessageText`. Bốn cách đụng thẻ:
+
+| mode | Khi nào | Làm gì |
+|---|---|---|
+| `auto` | mốc tự gửi, `node bot.js --the` | chưa có thẻ hôm nay → gửi mới; có → sửa tại chỗ, GIỮ mục đang mở |
+| `refresh` | bấm **🔄 Cập nhật mới nhất** | lấy số mới, sửa tại chỗ, giữ mục; bấm dồn trong 20 giây thì bỏ |
+| `view` | bấm nút mục (📊 📋 📞 📅 🔥 ⏰) / lật trang ◀ ▶ | CHÍNH tin đó đổi sang mục / trang ấy, dùng số vừa lấy (≤ 90 giây) |
+| `move` | gõ `/baocao` | gửi thẻ mới xuống cuối nhóm rồi xoá thẻ cũ — vẫn một thẻ mỗi ngày, về mục Tổng quan |
+
+**Một tin, nhiều mục** (Sỹ Anh 30/11/2026: "làm thành 1 tin đi, nó vẫn đang là 2 tin" — bản đầu nút 📞 / 📋 gửi tin riêng):
+nút dưới thẻ mang dữ liệu `the:capnhat` · `the:xem:<mục>` · `the:trang:<số>` (`bot_config.js → cardButtons`), `bot_session.js →
+handleCallback` chuyển cho `bot_card.js → requestCardAction`, không đi qua bộ lệnh nên **không bao giờ sinh tin thứ hai**. Mục:
+`tong` (Tổng quan) · `camp` · `khach` (chỉ nước có vận đơn) · `homqua` · `dottien` · `page` (chỉ nước có `moiGio`). Mục dài hơn
+một tin thì `splitMessage` chia trang. Thẻ là của cả nhóm (ai đổi mục thì mọi người thấy mục đó) — cần danh sách đứng yên thì gõ
+`/vandon`. Bấm trên thẻ ngày cũ → gửi thẻ hôm nay.
+
+Luật của mỗi mốc (`schedule.js → slotAction`, `bot_slots.js → runSlot`):
+
+1. **Chưa tới giờ, hoặc hôm nay đã chạy** → bỏ qua. Mốc đã chạy ghi ở `zalo_bot_state → moc` (`the:TW:sang`, `the:TW:13:00`,
+   `the:JP:gio:09:05`). Khoá của bản 6 tin một ngày (`ads:…`, `vandon:…`, `gio:…`) không còn ai đọc.
+2. **Quá cửa sổ trễ** → đánh dấu xong, không làm.
+3. **Dựng thẻ lỗi** (không lấy được số hôm nay LẪN hôm qua, Telegram chập chờn lúc sửa) → chưa đánh dấu, 5' sau thử lại.
+   Một nguồn hỏng (chỉ hôm nay, chỉ hôm qua, chỉ vận đơn) thì thẻ VẪN đi, phần hỏng ghi rõ "chưa lấy được… bấm Cập nhật".
+4. **Giờ yên 23:00–07:00**: mốc 08:30 · 13:00 · 18:00 · 22:00 vốn nằm ngoài; mốc mỗi giờ 23:05 chỉ sửa tin (không chuông) nên vẫn chạy.
+5. Nước này hỏng không kéo nước kia.
+
+**Thẻ nhớ ở đâu**: `zalo_bot_state → the[<nước>] = { ngay, id (mã tin Telegram), chat, luc, chuaDu, moc: {"13:00": {so, truoc, nhan}}, xem (mục đang mở), trang }`.
+Số ▲▼ của mốc trưa / chiều là số **bot đã chụp** cùng mốc hôm qua (`soMoc["TW|13:00"]`) — chỉ mốc tự chạy đúng giờ và số đã đủ
+mới được nhớ. Thẻ bị xoá tay (`message to edit not found`) → lần cập nhật sau gửi thẻ mới. Sang ngày mới: thẻ hôm qua ở lại,
+bị gỡ nút. Thẻ đầu ngày lưu khách cần gọi / nhắn vào `vanDonSang` để chiều tối chấm.
+
+**Thẻ gồm gì** (`daily_card.js → buildDayCard`, luôn vừa MỘT tin — quá khung thì bỏ dần danh sách khách gấp, rồi xếp hạng còn 3):
+đầu thẻ (giờ cập nhật, cảnh báo) · ADS HÔM NAY đang chạy (một dòng một ý, xếp hạng người, không ▲▼) · các dòng mốc đã chụp ·
+HÔM QUA đã chốt (gọn; buổi sáng đứng trên) · VẬN ĐƠN tóm tắt (`shipment_card.js`: số hôm qua / hôm nay, tồn, số khách phải gọi /
+nhắn / nhắc lại / báo trước, tối đa 6 khách gấp nhất, dòng chấm việc buổi sáng). Đó là mục **Tổng quan**; các mục khác
+(`bot_card.js → renderView`) dùng khuôn tin ở mục 4, chi tiết camp mở sẵn (`tg_text.js → unfold`). Tin RỜI chỉ còn khi có người
+GÕ lệnh (`/vandon`, `/baocao homqua`…) — tin đó mang một nút "📊 Thẻ hôm nay ⬇️" (= `/baocao`).
+
+## 4. Nội dung từng loại tin và nguồn số
+
+| Tin | Nội dung | Nguồn số |
+|---|---|---|
+| Ads (thẻ ngày; tin rời `/baocao chitiet` · `/baocao homqua`) | Tiền ads · doanh số · %ads · đơn · mess · tỷ lệ chốt; xếp hạng người **trong nước**; dòng "chưa gán cho ai"; ▲▼ | `/api/talpha/market-report?month=` → bảng `market_monthly_reports` (`format_all.py` ghi mỗi giờ, cùng bộ ô với TỔNG TEAM) |
+| Ads — khi bảng trên thiếu, hoặc cũ hơn vòng OK gần nhất quá 45' | Cùng số đầu tin, **không có xếp hạng người** (tin ghi rõ) | `/api/talpha/sheet-report?date=` → bảng `monthly_report_tabs`, tab nước của TỔNG TEAM |
+| Ads — chi tiết camp | Mọi camp của nước đó, tên đầy đủ, theo marketer, tiêu nhiều trước. Lỗi thì tin vẫn đi, thiếu phần camp | `/api/talpha/realtime` (Meta + POS gọi thẳng). Một lượt dùng chung cho mọi nước trong 3', lọc nước theo tên camp |
+| Ads Nhật — số mess | Thay số mess của Meta (Meta không báo tin nhắn ở Nhật) | `/api/talpha/pancake-messages` |
+| Tin mỗi giờ (JP) | Ads · tin nhắn · bình luận mới · SĐT · đơn · doanh số **theo page**, "(+N)" so giờ trước | `realtime` + `pancake-messages`; tổng giờ trước ở `zalo_bot_state → gioTruoc` |
+| Vận đơn sáng | Hôm qua (đã lấy, mới tới, bắt đầu hoàn); @Thương; khách phải gọi / nhắn (tên, SĐT, cửa hàng, mã lấy hàng, hạn, **câu nhắn soạn sẵn**); nhắc lại khách chưa lấy; sắp giao; nên huỷ; hỏi đối tác; đơn lệch | `/api/talpha/tracking?market=&from=<60 ngày trước>&to=<hôm nay>` — **cùng route màn Theo dõi vận đơn**, cùng luật cảnh báo `buildAlerts` |
+| Vận đơn tối | Khách phải gọi sáng nay: đã lấy (cứu bao nhiêu tiền) / chưa lấy / bị trả về; khách mới tới đã lấy chưa; số cả ngày | `tracking` + danh sách sáng ở `zalo_bot_state → vanDonSang` |
+| `/canhbao` | Camp của nước tiêu ≥ 300.000đ mà 0 tin nhắn (tối đa 12 camp) | `/api/talpha/realtime` |
+| Dòng "⚠️ SỐ CHƯA ĐỦ" | Sync đứng bao lâu, TKQC / shop nào đọc lỗi | `/api/talpha/sync-health` → bảng `sync_health` (`daily_guarded.sh` ghi mỗi vòng :20) |
+| Dòng ⚠️ cảnh báo hệ thống (12/11/2026, tin ads của nhóm nước) | Bộ soát từng TKQC/shop không chạy quá `health_check_stale_minutes` (chỉ khi sync vẫn chạy); TKQC / shop mất sạch hoặc tụt dòng (shop chỉ báo vào nhóm nước đó); **shop đứng im** — ads nước đó tiêu ≥ `stalled_shop_min_ads_vnd` trong `stalled_shop_days` ngày mà shop POS không có đơn mới | `/api/talpha/sync-health` → `accounts` (bảng `sync_health_accounts`), `stalled_shops` (`lib/talpha/stalled-shops.ts`); ngưỡng ở `talpha_rules.json → thresholds`; chữ ở `daily_report_stale.js → systemHealthNotes` |
+
+Vận đơn theo nước:
+
+* **Đài Loan** (lấy ở cửa hàng): gọi khách sắp bị trả về, nhắn khách mới tới, **nhắc lại mỗi sáng** khách đã
+  nhắn mà chưa lấy (sổ nhắc `zalo_bot_state → vanDonNhac`, chỉ ghi sau khi gửi thật). Câu nhắn tiếng Trung.
+* **Singapore, Nhật** (giao tận nhà): gọi đơn giao hỏng / hẹn giao lại, báo trước đơn sắp giao. Câu nhắn
+  tiếng Anh + bản dịch. Nhật: 17TRACK hãng Japan Post.
+* **Việt Nam** (giao tận nhà, J&T, mở 11/11/2026): trạng thái J&T đọc thẳng từ đơn POS (`provider: "pos"`,
+  `lib/talpha/pos-jt.ts`) — không qua 17TRACK, không quota, nên đầu tin không có dòng cảnh báo nguồn. Câu nhắn khách
+  **tiếng Việt** (xưng em – anh/chị), một dòng, không bản dịch; báo trước chỉ khi J&T đang đi giao.
+* **UAE**: trạng thái tra ở **trang WeShip**, không qua 17TRACK; câu nhắn theo lý do (từ chối, không nghe
+  máy, hẹn lại). Từ chối ≥ 3 lần → rút khỏi danh sách gọi, gom một dòng "nên huỷ".
+* In đủ chi tiết tối đa 15 khách phải gọi, 20 khách mới tới; còn lại trỏ về dashboard.
+* 17TRACK lỗi / sắp hết quota (< 200 mã) / từ chối đăng ký mã → đầu tin tự có dòng cảnh báo, để sale
+  không gọi nhầm khách đã lấy hàng.
+
+Tin dài quá khung Telegram (3.900 ký tự hoặc 90 thẻ định dạng) tự chia thành nhiều tin, cách nhau 1,5 giây (`tg_text.js → splitMessage`); nút bấm gắn ở tin cuối.
+
+## 5. Số chưa đủ → gửi tạm rồi tự đính chính
+
+> **Thẻ ngày (30/11/2026) không gửi tin đính chính riêng**: thẻ gửi / sửa khi sync đứng mang dòng "SỐ CHƯA ĐỦ" + cờ `the[m].chuaDu`;
+> vòng rà 5 phút dựng lại thẻ tới khi sync đủ số thì cảnh báo tự hết (sửa tại chỗ, không chuông). Luật "khi nào bị coi là chưa
+> đủ" dưới đây vẫn dùng nguyên. Tin `🔄 ĐÍNH CHÍNH` chỉ còn cho lệnh chạy tay `node bot.js --report` / `--dinh-chinh`.
+
+Luật chốt 22/09/2026: **sync đứng thì vẫn gửi đúng khung giờ** (có nhãn "SỐ CHƯA ĐỦ"), **sync đủ số thì
+tự gửi thêm một tin đính chính**.
+
+**Khi nào tin bị coi là "chưa đủ"** (`daily_report_stale.js → buildStaleWarning`). "Vòng OK" = dòng `sync_health`
+có `ok` (sync_rc 0 **và** format_rc 0 — đã ghi được báo cáo):
+
+| Loại tin | Chưa đủ khi |
+|---|---|
+| Tin về ngày đã qua (08:30, `--report`) | Chưa có vòng OK nào chạy **sau 00:00 của ngày kế tiếp** (không dùng ngưỡng tuổi: sync 23:22 thì 8h sáng "cũ 490'" nhưng số gần đủ) |
+| Tin giữa ngày (13:00 / 18:00 / 22:00) | Vòng OK gần nhất cũ hơn `staleWarnMinutes` (120') |
+
+**Vòng đời một lịch đính chính:**
+
+1. Gửi tin tạm. Thấy cờ `chuaDu` → ghi `zalo_bot_state → dinhChinh[khoá]` = `{ngay, nuoc, intraday, label, luc, so, hanTs}`.
+   Ghi ra file nên pm2 restart / máy chủ reboot giữa lúc chờ không mất lịch.
+2. Mỗi vòng 5', `checkCorrections` (`bot_reports.js`) hỏi `sync-health` rồi `correctionAction` (`schedule.js`):
+   * tin ngày đã qua: **gửi** khi có vòng OK sau khi hết ngày đó;
+   * tin giữa ngày: **gửi** khi có vòng OK chạy sau lúc gửi tin tạm.
+3. Tin `🔄 ĐÍNH CHÍNH — <nhãn>` liệt kê chỗ lệch (Tiền ads · Đơn · Doanh số · Mess: cũ → mới) rồi đính kèm
+   bản báo cáo đủ số. **Không lệch gì** → chỉ mấy dòng đầu "✅ Số không đổi".
+4. **Hạn chờ**: tin ngày đã qua 24 giờ (`dinhChinhHanGio`); tin giữa ngày chỉ tới **hết ngày đó** (qua đêm
+   thì tin 08:30 đã là số cả ngày). Quá hạn mà vẫn chưa đủ → bỏ chờ, có log.
+5. Giờ yên 23h–7h thì đợi. Riêng `node bot.js --dinh-chinh` gửi luôn, bỏ qua giờ yên.
+
+Thêm:
+
+* Mốc giữa ngày mới đã gửi → lịch đính chính của mốc giữa ngày **trước đó cùng ngày, cùng nước** bị xoá
+  (tin mới nhất đã mang số mới hơn).
+* Lệnh `/baocao` gõ trong nhóm **không** xếp lịch đính chính (gõ 10 lần ≠ 10 tin đính chính).
+* **Sheet chưa có số hôm nay** (tin giữa ngày, mọi số = 0, vòng OK gần nhất trước 00:00): tin không in
+  "Ads 0đ · 0 đơn" mà ghi "Sheet chưa có số hôm nay" kèm tiền ads Meta trực tiếp.
+* **TKQC chết bị bỏ qua** (`fetch_errors.bo_qua`): vòng vẫn OK nên **không** phải "SỐ CHƯA ĐỦ" — chỉ thêm
+  dòng ℹ️ nêu tên TK để cấp lại quyền hoặc gỡ.
+* `sync-health` lỗi → bot coi như "không biết tuổi số": tin vẫn đi, không kèm cảnh báo (thà thiếu cảnh
+  báo còn hơn chặn mất báo cáo).
+
+## 6. Chống gửi trùng, gửi lẫn
+
+| Cơ chế | Chặn cái gì |
+|---|---|
+| `zalo_bot_state → moc` theo mốc × nước × ngày | Bắn lại cùng mốc sau restart |
+| `markState`: đọc lại file ngay trước khi ghi một thay đổi nhỏ | Vòng này ghi đè mất khoá vòng kia vừa ghi |
+| Cờ `scanning` (`bot_main.js`) | Hai vòng rà chồng nhau khi một vòng gửi lâu |
+| Hàng gửi chung `enqueue` | Tin của hai loạt (lệnh + mốc tự gửi) xen vào nhau |
+| Gửi được một phần rồi hỏng → coi như đã gửi | Gửi lại cả loạt; không chen tin báo lỗi vào giữa |
+| Cùng lệnh, cùng nhóm, trong 60 giây → bỏ | Bấm gửi hai lần, hai người bấm cùng một nút |
+| Lệnh tới tay muộn hơn 2 phút → bỏ | Bot vừa bật lại trả lời loạt lệnh gõ lúc nó tắt |
+| Hết giờ chờ Telegram thì KHÔNG gửi lại | Telegram đã nhận mà bot tưởng chưa → trùng tin |
+| `gioiThieu` theo id nhóm | Tin hướng dẫn lặp mỗi lần restart |
+
+## 7. Lệnh gõ trong nhóm (`commands.js`)
+
+Mọi lệnh chỉ trả số của **nước của nhóm** (gõ `/vandon sg` trong nhóm UAE vẫn ra UAE). Có dấu / không
+dấu, hoa / thường đều được. Chữ không bắt đầu bằng `/` bot bỏ qua.
+
+| Gõ | Bot trả |
+|---|---|
+| `/baocao` · `/bc` | Số đang chạy hôm nay, một tin |
+| `/baocao homqua` · `/baocao 14/09` | Số hôm qua · số một ngày |
+| `/baocao Lộc` · `/baocao homqua Lộc` | Số + camp của một người ở nước của nhóm |
+| `/baocao team` | Chỉ phần số đầu tin, không kèm camp |
+| `/canhbao` · `/cb` | Camp tiêu ≥ 300k mà 0 tin nhắn (Meta trực tiếp) |
+| `/vandon` · `/vd` | Vận đơn mới nhất (khuôn tin sáng, đề giờ lúc gõ) |
+| `/gio` | Tin mỗi giờ ngay lúc gõ — chỉ nước bật `moiGio` (JP); không ghi mốc "(+N)" |
+| `/phutrach` · `/phutrach bo` | Người gõ nhận / thôi nhận nhắc tên (@) trong tin vận đơn của nhóm (bot lưu mã người dùng Telegram — `zalo_bot_state → phuTrach`) |
+| `/bot` · `/lenh` · `/help` | Cách dùng |
+
+**Nút bấm dưới mỗi tin** (🔄 Cập nhật · 📅 Hôm qua · 📦 Vận đơn · 🔥 Camp đốt tiền; `bot_config.js → buttonsFor`) chạy đúng các lệnh trên — `bot_session.js → handleCallback`. Nhóm CHƯA chọn cho nước nào chỉ được trả lời `/start`, `/id` (tên + mã nhóm, không kèm con số).
+
+Lệnh lỗi → bot trả một dòng `⚠️ Chưa lấy được số lúc này (…)` / `⚠️ Sheet chưa có số ngày …`.
+
+## 8. Vận hành
+
+**Cấu hình trên trang**: `/admin` → Khoá kết nối → tab **Telegram (bot)** — giám đốc làm hết, không gõ lệnh:
+
+1. Bật bot trên máy chủ (pm2: `talpha-zalo-alerts`; Docker: `docker compose --profile zalo up -d zalo`). Trang báo
+   "Bot báo cáo đang chạy" khi thấy nhịp tim (30 giây/lần).
+2. **Dán Bot Token** (tạo ở @BotFather → `/newbot`). Máy gọi thử `getMe` rồi mới lưu; bot nhận ra token mới ở lượt nhặt
+   việc kế tiếp (≤ 3 giây — trang gửi kèm dấu vân tay của token) và tự kết nối lại.
+3. **Thêm bot vào nhóm của từng nước** (bot ở sẵn trong nhóm thì gõ `/start` trong nhóm) → ~30 giây sau nhóm hiện trên trang.
+4. **Nhóm nhận tin từng nước**: chọn trong danh sách; chọn "chưa có nhóm" là nước đó thôi nhận. Nhóm đã chọn nhận báo cáo
+   THEO LỊCH từ mốc kế tiếp.
+5. **Gửi thử** từng nước — một tin "TIN THỬ" vào nhóm đã chọn; kết quả hiện ở "Việc gần đây".
+
+Bên dưới: trang ghi yêu cầu vào bảng `zalo_requests` (`pair` = kết nối lại · `refresh_groups` · `set_group` · `send_test`),
+bot (`bot_control.js`) nhặt qua `/api/talpha/zalo/bot` (chìa nội bộ), làm rồi ghi kết quả + trạng thái vào `zalo_bot_status`
+(migration 0002). Bot không chạy thì trang không nhận yêu cầu (để dồn lại là lúc bot bật lên nó gửi / đổi nhóm bất ngờ).
+
+**Kết nối Telegram**
+
+* Kết nối **lười**: chỉ khi có tin cần gửi / lúc khởi động dịch vụ. "Đã kết nối" = token đang giữ gọi `getMe` được.
+* Chưa có token / token hỏng lúc khởi động → **không thoát** (để pm2 không restart liên tục che lỗi thật), đứng chờ, 10' thử
+  lại; nhập token / chọn nhóm trên trang, hay bot được thêm vào nhóm, thì thử lại ngay.
+* Soát token mỗi giờ (`keepSessionAlive`); token bị thu hồi (401) lúc gửi / lúc nghe → bỏ kết nối, tắt bộ nghe.
+* **Mất kết nối hiện trên dashboard**: bot ghi `zalo_bot_status.logged_in = false` + `last_error` ("Bot Telegram chưa kết nối
+  được từ …", kèm "cần nhập lại Bot Token" khi token hỏng, "bot đang tự thử lại" khi chỉ rớt mạng —
+  `bot_session.js → getLoginProblem`). Giám đốc thấy băng đỏ đầu dashboard (`components/talpha/telegram-bot-banner.tsx`) với
+  nút sang tab Telegram; quá 90 giây không có nhịp tim thì băng vàng "Bot báo cáo Telegram không chạy".
+* Mỗi token chỉ MỘT nơi được nghe (`getUpdates`): tiến trình thứ hai cùng token → Telegram trả 409, log báo rõ, thử lại
+  sau 30 giây. Lệnh chạy tay chỉ gửi nên không giành với dịch vụ.
+
+**Thị trường đổi** (`/admin` → Thị trường): mỗi 60 giây bot so vân tay `market_overrides`
+(`market_config.js`, qua `/api/talpha/market-config?overrides=1`). Khác lúc khởi động và **không** đang gửi →
+`process.exit(0)` để pm2 / Docker dựng lại bot với luật mới.
+
+**Chạy tay** (thêm `--dry-run` để chỉ in, không kết nối, không gửi; `--html` in cả HTML gửi Telegram):
+
+```bash
+node bot.js --report [YYYY-MM-DD] [--nuoc TW]   # báo cáo một ngày (mặc định hôm qua) — có xếp lịch đính chính
+node bot.js --moc 18:00 [--nuoc AE]             # tin một mốc giữa ngày (không ghi đè số đã nhớ)
+node bot.js --vandon [sang|toi] [--nuoc SG]     # tin vận đơn
+node bot.js --gio [--nuoc JP]                   # tin mỗi giờ
+node bot.js --dinh-chinh [--nuoc SG]            # gửi ngay đính chính đang chờ, kể cả 23h–7h
+node bot.js --lenh "/baocao homqua" --nuoc TW   # như có người gõ lệnh đó trong nhóm
+```
+
+**Kho của bot trong database** (migration 0003):
+
+| Bảng | Giữ gì |
+|---|---|
+| `api_credentials` → `TALPHA_TELEGRAM_BOT_TOKEN` | Bot Token, MÃ HOÁ như mọi khoá kết nối |
+| `zalo_market_groups` | Nhóm Telegram nhận tin của từng nước (`market`, `group_id`, `group_name`, cách chọn) |
+| `zalo_bot_state` | Mỗi dòng một mục `(section, item)`: `moc`, `soMoc`, `dinhChinh`, `vanDonSang`, `vanDonNhac`, `gioTruoc`, `gioiThieu`, `nhomTuTrang`, `tgNhom` (nhóm bot đã gặp), `phuTrach` (người được nhắc tên) |
+| `zalo_session` | Phiên của bản Zalo — **không còn ai đọc** (giữ bảng để khỏi đổi cấu trúc kho) |
+
+Bot KHÔNG nối thẳng Postgres: `bot_store.js` đọc cả kho qua `GET /api/talpha/zalo/bot?store=1` (chìa nội bộ) lúc
+khởi động và đầu mỗi vòng rà, giữ trong bộ nhớ. Ghi = sửa bộ nhớ + xếp hàng `POST {store_ops}` — chỉ mục đổi, nên bot dịch
+vụ và lệnh chạy tay sửa hai mục khác nhau không đè nhau; dashboard không trả lời thì giữ hàng và thử lại. Dashboard chưa
+lên lúc bot khởi động → bot ĐỢI chứ không đoán (đoán sai mốc nào đã gửi là bắn lặp tin).
+
+**Chuyển từ bản Zalo (30/11/2026)**: deploy xong bot khởi động lại không có token → băng đỏ trên dashboard → làm 5 bước ở
+trên. Lần đầu kết nối, nhóm Zalo còn trong `zalo_market_groups` bị bỏ (Telegram trả "chat not found"); mốc đã gửi, số đã
+báo, lịch đính chính, sổ nhắc khách giữ nguyên. Tới khi chọn xong nhóm Telegram cho một nước thì nước đó KHÔNG nhận tin.
+
+**Bot im lặng thì soát** `pm2 logs talpha-zalo-alerts` (Docker: `docker compose logs zalo`):
+`Kết nối Telegram lỗi` / `Bot Token Telegram không dùng được` → nhập lại token; `Nơi khác đang nghe bằng cùng Bot Token` →
+có tiến trình khác dùng chung token; `Mốc … lỗi — vòng sau thử lại` → dashboard hoặc báo cáo chưa có số; gõ `/baocao` mà
+không thấy dòng `Lệnh "/baocao" từ …` → nhóm chưa được chọn cho nước nào, hoặc nhóm nhiều bot (gõ `/baocao@ten_bot`).
+
+**Tinh chỉnh**: `ops/zalo-alerts/config.json` (giờ mốc, cửa sổ trễ, giờ yên, ngưỡng camp đốt tiền, số khách in đủ,
+khung 3900 ký tự) — bảng nghĩa từng khoá ở README của bot.
+
+## 9. Lưu ý khi sửa
+
+* **Danh sách nước của bot đang gõ cứng trong `config.json`**: `nhomNuoc.markets`, `vanDon.markets`, `moiGio.markets`,
+  `nhomNuoc.messPancake` (JP). Thêm nước mới ở `/admin` → Thị trường thì bot **chưa** gửi gì cho nước đó — phải thêm mã vào
+  các danh sách này (nước `disabled` thì tự lọc).
+* Hàm dựng tin là hàm thuần, có test: `cd ops/zalo-alerts && npm test` (12 bộ, không gọi mạng, không cần Bot Token).
+  `telegram.test.js` dùng `fetch` giả đóng vai máy chủ Telegram; `bot_session.test.js` thay `telegram.js` + kho bằng bản giả.
+* **Đừng viết thẳng `<b>…</b>` hay markdown trong bản tin** — dùng `B()` `I()` `C()` `X()` `F()` của `tg_text.js`: tên khách /
+  tên camp có `<`, `&`, `_`, `*` là hỏng tin. Trong `C()` không lồng được định dạng khác; khối `X()` không lồng khối.
+* Sửa khuôn tin thì nhớ hai giới hạn của Telegram: 4096 ký tự và **100 thẻ định dạng mỗi tin** (thẻ thứ 101 trở đi mất định
+  dạng mà không báo lỗi) — mỗi `B()` / `C()` / `X()` là một thẻ; `splitMessage()` chia hộ nhưng tin nhiều thẻ sẽ thành nhiều tin.
+* Giờ VN phải dùng `hourCycle: "h23"` — `hour12: false` trả "24" lúc nửa đêm (bot cũ từng bắn tin 8h lúc 0h05).
+* Chạy thử với máy chủ Telegram giả / Bot API server riêng: biến môi trường `TELEGRAM_API_BASE` (`telegram.js`).

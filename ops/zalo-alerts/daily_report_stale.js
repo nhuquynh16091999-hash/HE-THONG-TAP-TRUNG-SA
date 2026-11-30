@@ -1,6 +1,6 @@
 // "SỐ CHƯA ĐỦ" của tin ADS (tách từ daily_report.js 16/11/2026): tuổi số trong Sheet, TKQC / shop
 // đọc lỗi, Sheet chưa có số hôm nay. Hàm thuần.
-const { B, I } = require("./zalo_text");
+const { B, I } = require("./tg_text");
 const { isDayIncomplete } = require("./schedule");   // "ngày đó xong chưa" — có test riêng
 const { ddmm, fmt } = require("./daily_report_common");
 

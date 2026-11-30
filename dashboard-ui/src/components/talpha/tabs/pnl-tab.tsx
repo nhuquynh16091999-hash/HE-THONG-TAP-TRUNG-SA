@@ -338,7 +338,7 @@ export default function TALPHAPnLTab({ dateRange }: Props) {
                     </>
                 }
                 notes={[
-                    <>Doanh số, tiền ads, số đơn: file TỔNG TEAM, cùng số với tab Tổng quan và bot Zalo.</>,
+                    <>Doanh số, tiền ads, số đơn: file TỔNG TEAM, cùng số với tab Tổng quan và bot Telegram.</>,
                     ...Object.entries(rates).filter(([, v]) => v.r != null).map(([code, v]) => (
                         <>Tỉ lệ giao {marketName(code)}: {(v.r! * 100).toFixed(1)}% theo tiền COD — {v.giao} kiện giao, {v.hoan} kiện hoàn
                             {v.tu && v.den ? ` (lên đơn ${formatDmy(v.tu)} → ${formatDmy(v.den)})` : ""}{v.tam ? " · mẫu ít, số còn trôi" : ""}.</>

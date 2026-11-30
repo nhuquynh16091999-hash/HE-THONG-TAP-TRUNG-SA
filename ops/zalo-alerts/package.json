@@ -2,16 +2,13 @@
   "name": "talpha-zalo-alerts",
   "version": "1.0.0",
   "private": true,
-  "description": "Bot gửi báo cáo và cảnh báo ads TALPHA vào nhóm Zalo (tài khoản Zalo phụ, đăng nhập bằng QR)",
+  "description": "Bot gửi báo cáo ads + vận đơn TALPHA vào nhóm Telegram từng nước (Telegram Bot API; thư mục giữ tên cũ zalo-alerts)",
   "main": "bot.js",
   "scripts": {
     "start": "node bot.js",
-    "test": "export TALPHA_MARKET_OVERRIDES_FILE=./_no_market_overrides.json; node schedule.test.js && node zalo_text.test.js && node commands.test.js && node daily_report.test.js && node shipment_alerts.test.js && node market_groups.test.js && node hourly_digest.test.js && node market_config.test.js && node bot_control.test.js && node bot_store.test.js"
+    "test": "export TALPHA_MARKET_OVERRIDES_FILE=./_no_market_overrides.json; node schedule.test.js && node tg_text.test.js && node telegram.test.js && node commands.test.js && node daily_report.test.js && node shipment_alerts.test.js && node market_groups.test.js && node hourly_digest.test.js && node market_config.test.js && node bot_control.test.js && node bot_store.test.js && node bot_session.test.js && node daily_card.test.js && node bot_card.test.js"
   },
   "engines": {
     "node": ">=18"
-  },
-  "dependencies": {
-    "zca-js": "2.2.0"
   }
 }

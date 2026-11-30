@@ -4,14 +4,13 @@ const assert = require("assert");
 const { buildMarketReport, buildMarketAlert } = require("./daily_report");
 const { marketFromGroupName, pickGroupsByName, MARKETS } = require("./rules");
 const { marketHelpMessage } = require("./commands");
-const { toZalo } = require("./zalo_text");
+const { plainText, toHtml } = require("./tg_text");
 
 let ok = 0;
 const t = async (name, fn) => {
     try { await fn(); ok++; }
     catch (e) { console.error(`✗ ${name}`); throw e; }
 };
-const plainText = (s) => toZalo(s).msg;
 
 const CFG = { realtimeUrl: "http://dash/api/talpha/realtime", sheetReportUrl: "http://dash/api/talpha/sheet-report", recWasteSpend: 300000 };
 const DATE = "2026-10-07";
@@ -67,13 +66,20 @@ const noNetworkFetch = async (url) => { throw new Error(`không được gọi m
     });
 
     await t("tin Đài: chỉ số + camp của Đài, xếp hạng người trong nước, ô không gán để riêng", async () => {
-        const r = await buildMarketReport(CFG, DATE, { nuoc: "TW", docBan: () => MARKET_REPORT, layRealtime: rt, fetch: noNetworkFetch, tieuDe: "☀️ ADS 🇹🇼 ĐÀI LOAN · SÁNG 08/10 · KẾT QUẢ 07/10" });
+        const r = await buildMarketReport(CFG, DATE, { nuoc: "TW", docBan: () => MARKET_REPORT, layRealtime: rt, fetch: noNetworkFetch, tieuDe: "☀️ 🇹🇼 ADS ĐÀI LOAN · SÁNG 08/10" });
         const c = plainText(r.tinGop);
-        assert.ok(c.includes("💰 Ads 2.400.000đ · DS 8.000.000đ · %ads 30,0%"), c);
-        assert.ok(c.includes("🛒 12 đơn · 90 mess · chốt 13,3%"), "không tính ô (không gán) vào số đầu tin");
-        assert.ok(c.includes("🏆 Thương 6tr · 9 đơn · ads 1,5tr · %ads 25%"));
-        assert.ok(c.includes("    Lộc 2tr · 3 đơn · ads 900k · %ads 45%"));
+        assert.strictEqual(c.split("\n")[0], "☀️ 🇹🇼 ADS ĐÀI LOAN · SÁNG 08/10");
+        // Khuôn Telegram (30/11/2026): một dòng một ý, nhãn đậm; xếp hạng 🥇🥈🥉.
+        assert.ok(c.includes("💰 Tiền ads: 2.400.000đ\n🛍 Doanh số: 8.000.000đ\n📈 % Ads: 30,0%"), c);
+        assert.ok(c.includes("🛒 Đơn: 12  ·  💬 Mess: 90  ·  🎯 Chốt: 13,3%"), "không tính ô (không gán) vào số đầu tin");
+        assert.ok(c.includes("🏆 XẾP HẠNG THEO DOANH SỐ\n🥇 Thương — 6tr · 9 đơn · ads 1,5tr · %ads 25%\n🥈 Lộc — 2tr · 3 đơn · ads 900k · %ads 45%"), c);
         assert.ok(c.includes("📍 Chưa gán cho ai: 640k · 1 đơn"));
+        // Chi tiết camp nằm trong MỘT khối thu gọn; tên camp là chữ chạm-là-chép.
+        const html = toHtml(r.tinGop);
+        assert.ok(/<b>📋 CHI TIẾT CAMP<\/b> · 2 camp .*\n<blockquote expandable><b>👤 /.test(html), html);
+        assert.strictEqual((html.match(/<blockquote/g) || []).length, 1, "cả phần chi tiết camp là một khối");
+        assert.ok(html.includes("<code>TW/THƯƠNG/PHI/057 - SET12/Golden Fortune Energy Necklace TW/4-10</code>"), html);
+        assert.ok(html.includes("<b>Tiền ads:</b> 2.400.000đ"));
         assert.ok(c.includes("TW/THƯƠNG/PHI/057 - SET12/Golden Fortune Energy Necklace TW/4-10"));
         assert.ok(!c.includes("SGP/THÁI") && !c.includes("JP/THANG"), "camp nước khác không được lọt vào nhóm Đài");
         assert.ok(!c.includes("Thái"), "người chỉ chạy nước khác không có trong bảng Đài");
@@ -89,10 +95,10 @@ const noNetworkFetch = async (url) => { throw new Error(`không được gọi m
         try { r = await buildMarketReport(CFG, DATE, { nuoc: "JP", docBan: () => MARKET_REPORT, layRealtime: rt, fetch: noNetworkFetch }); }
         finally { MARKETS.JP.sapChay = savedValue; }
         const c = plainText(r.tinGop);
-        assert.ok(c.includes("📊 ADS 🇯🇵 NHẬT BẢN"));
-        assert.ok(c.includes("💰 Ads 500.000đ · 16 mess · 31k/mess"), c);
+        assert.ok(c.includes("📊 🇯🇵 ADS NHẬT BẢN"));
+        assert.ok(c.includes("💰 Tiền ads: 500.000đ\n💬 Mess: 16 · 31k/mess"), c);
         assert.ok(c.includes("Nhật Bản chưa nối shop POS — chưa có đơn, doanh số."));
-        assert.ok(c.includes("🏆 Thắng ads 300k · 12 mess"));
+        assert.ok(c.includes("🏆 XẾP HẠNG THEO TIỀN ADS\n🥇 Thắng — ads 300k · 12 mess"), c);
         assert.ok(c.includes("JP/THANG/PHI/002-ATTL/Lucky Charm JP/08-10") && c.includes("JP/THƯƠNG/PHI/011/Lucky Silver JP/08-10"));
         assert.ok(!c.includes("🔴") && !c.includes("%ads"), "Nhật chưa có đơn — không gắn đốt tiền, không %ads");
         assert.ok(!c.includes("TW/"), "camp Đài không lọt vào nhóm Nhật");
@@ -103,16 +109,16 @@ const noNetworkFetch = async (url) => { throw new Error(`không được gọi m
         const report = JSON.parse(JSON.stringify(MARKET_REPORT));
         report.nuoc.Japan[DATE].Thang = { ads: 300000, mess: 12, don: 1, doanh_so: 1439840, ds_giao_tc: 0 };
         const c = plainText((await buildMarketReport(CFG, DATE, { nuoc: "JP", docBan: () => report, layRealtime: rt, fetch: noNetworkFetch })).tinGop);
-        assert.ok(c.includes("💰 Ads 500.000đ · DS 1.439.840đ · %ads 34,7%"), c);
-        assert.ok(c.includes("🏆 Thắng 1,4tr · 1 đơn · ads 300k"));
+        assert.ok(c.includes("💰 Tiền ads: 500.000đ\n🛍 Doanh số: 1.439.840đ\n📈 % Ads: 34,7%"), c);
+        assert.ok(c.includes("🥇 Thắng — 1,4tr · 1 đơn · ads 300k"));
         assert.ok(!c.includes("chưa nối shop POS"));
     });
 
     await t("tối: ▲▼ so cả ngày hôm qua CỦA CHÍNH NƯỚC ĐÓ", async () => {
         const r = await buildMarketReport(CFG, DATE, { nuoc: "TW", docBan: () => MARKET_REPORT, layRealtime: rt, fetch: noNetworkFetch, intraday: true });
         const c = plainText(r.tinGop);
-        assert.ok(c.includes("💰 Ads 2.400.000đ ▲140% · DS 8.000.000đ ▲167%"), c);
-        assert.ok(c.includes("🛒 12 đơn ▲7 · 90 mess ▲50"));
+        assert.ok(c.includes("💰 Tiền ads: 2.400.000đ ▲140%\n🛍 Doanh số: 8.000.000đ ▲167%"), c);
+        assert.ok(c.includes("🛒 Đơn: 12 ▲7  ·  💬 Mess: 90 ▲50"));
         assert.ok(c.includes("▲▼ so với cả ngày hôm qua"));
     });
 
@@ -120,7 +126,7 @@ const noNetworkFetch = async (url) => { throw new Error(`không được gọi m
         const r = await buildMarketReport(CFG, DATE, { nuoc: "SG", docBan: () => MARKET_REPORT, layRealtime: rt, fetch: noNetworkFetch, intraday: true,
             khongSoCaNgay: true, soCungGio: { so: { ads: 2000000, don: 1, mess: 100, doanh_so: 1800000 }, nhan: "13:00 hôm qua" } });
         const c = plainText(r.tinGop);
-        assert.ok(c.includes("💰 Ads 4.000.000đ ▲100%"), c);
+        assert.ok(c.includes("💰 Tiền ads: 4.000.000đ ▲100%"), c);
         assert.ok(c.includes("▲▼ so với 13:00 hôm qua"));
     });
 
@@ -135,7 +141,7 @@ const noNetworkFetch = async (url) => { throw new Error(`không được gọi m
         const r = await buildMarketReport(CFG, DATE, { nuoc: "TW", docBan: () => null, layRealtime: rt, fetch: f });
         const c = plainText(r.tinGop);
         assert.ok(calls[0].startsWith(CFG.sheetReportUrl));
-        assert.ok(c.includes("💰 Ads 2.400.000đ · DS 8.000.000đ"));
+        assert.ok(c.includes("💰 Tiền ads: 2.400.000đ\n🛍 Doanh số: 8.000.000đ"));
         assert.ok(c.includes("(chưa có xếp hạng theo người — đang đọc tab nước của file TỔNG TEAM)"));
     });
 
@@ -163,7 +169,9 @@ const noNetworkFetch = async (url) => { throw new Error(`không được gọi m
         const camps = [...CAMPS, { campaign_name: "SGP/THÁI/PHI/SET 05/Master Jewelry Gold/05-10", spend_vnd: 450000, messages: 0 }];
         assert.ok(plainText(buildMarketAlert(camps, CFG, "TW", DATE)).startsWith("✅ ADS — chưa thấy gì bất thường"));
         const sg = plainText(buildMarketAlert(camps, CFG, "SG", DATE));
-        assert.ok(sg.includes("450.000đ · 0 tin nhắn · Thái") && sg.includes("SGP/THÁI/PHI/SET 05/Master Jewelry Gold/05-10"), sg);
+        assert.ok(sg.startsWith("🔥 CAMP ĐỐT TIỀN KHÔNG RA TIN NHẮN · 1 camp"), sg);
+        assert.ok(sg.includes("1. SGP/THÁI/PHI/SET 05/Master Jewelry Gold/05-10\n     450.000đ · 0 tin nhắn · Thái"), sg);
+        assert.ok(toHtml(buildMarketAlert(camps, CFG, "SG", DATE)).includes("<code>SGP/THÁI/PHI/SET 05/Master Jewelry Gold/05-10</code>"), "tên camp chạm là chép");
     });
 
     await t("tin hướng dẫn: nhóm Nhật nói rõ chưa có vận đơn", () => {

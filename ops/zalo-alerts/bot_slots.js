@@ -1,13 +1,11 @@
 // Mốc tự gửi của bot.js (tách 16/11/2026): vòng rà 5' xem mốc nào tới hạn, mốc nào đã gửi.
-const { dayBefore } = require("./commands");
 const { slotAction } = require("./schedule");
 const {
-    DR, SHIPMENT_CFG, HOURLY_CFG, MARKET_CODES, SHIPMENT_MARKETS, HOURLY_MARKETS, log,
-    loadState, markState, vnDateStr, vnHHMM, inQuietHours,
-    DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, INTRADAY_SLOTS, slotLabel, slotKind, hourlySlots,
+    DR, HOURLY_CFG, MARKET_CODES, HOURLY_MARKETS, log,
+    loadState, markState, vnDateStr, vnHHMM, inQuietHours, DAILY_AT, INTRADAY_SLOTS, hourlySlots,
 } = require("./bot_config");
 const { getMarketGroups } = require("./bot_session");
-const { sendReport, sendHourly, sendShipmentDigest } = require("./bot_reports");
+const { sendDayCard, cardNeedsHeal } = require("./bot_card");
 
 // ─── Mốc tự gửi ───
 // Rà theo vòng 5' chứ không hẹn giờ: pm2 restart lúc 08:29 là mất sạch timer. Đổi lại vòng
@@ -32,35 +30,34 @@ async function runSlot(entryKey, slotTime, windowMin, job, { quaGioYen: ignoreQu
     }
 }
 
-// Một mốc chạy lần lượt mọi nước (ads trước); 08:30 và 22:00 xong ads mới tới vận đơn — trong
-// một nhóm, tin ads luôn đứng trước tin vận đơn cùng mốc.
+// MỘT THẺ MỖI NGÀY (30/11/2026 — Sỹ Anh: gộp vận đơn vào báo cáo ads, các tin trong ngày thành một tin). Mọi mốc đều gọi
+// sendDayCard(mode "auto"): hôm nay chưa có thẻ thì GỬI (lần duy nhất trong ngày nhóm nghe chuông — thường là 08:30), có
+// rồi thì SỬA TẠI CHỖ, không ai bị báo. Trước đó mỗi nhóm nhận 6 tin một ngày, nhóm Nhật thêm 14 tin mỗi giờ.
+//   08:30                     thẻ đầu ngày: ads hôm qua (đã chốt) + ads hôm nay + vận đơn (khách cần gọi / nhắn)
+//   13:00 · 18:00 · 22:00     sửa thẻ + CHỤP số tại mốc để in ▲▼ (trưa / chiều so cùng mốc hôm qua, tối so cả ngày hôm qua)
+//   mỗi giờ (nước có moiGio)  sửa thẻ, không chụp — kể cả 23:05 (sửa tin không đánh thức ai nên giờ yên không chặn)
+// Khoá mốc mới "the:<nước>:<mốc>" — khoá cũ (ads:…, vandon:…, gio:…) của bản 6 tin một ngày không còn ai đọc.
+// Thẻ đang mang cờ "số chưa đủ" thì mỗi vòng rà dựng lại: sync chạy xong là thẻ tự sạch cảnh báo, không gửi tin đính chính.
 async function checkSlots() {
-    const yesterday = dayBefore(vnDateStr());
     const marketsWithGroup = MARKET_CODES.filter((m) => getMarketGroups()[m]);
     for (const m of marketsWithGroup) {
-        await runSlot(`ads:${m}:sang`, DAILY_AT, Number(DR.atCatchUpMinutes || 210),
-            () => sendReport(m, yesterday, { theoDoi: `sang:${m}:${yesterday}`, kieu: "sang" }));
-    }
-    // Vận đơn: dashboard lỗi thì vòng 5' sau thử lại, quá catchUpMinutes thì bỏ hôm đó. Khoá
-    // "vandon:<nước>" giữ như trước 08/10/2026 — hôm đổi nhóm không gửi lại tin đã gửi sáng nay.
-    for (const m of SHIPMENT_MARKETS.filter((x) => getMarketGroups()[x])) {
-        if (SHIPMENT_AT) await runSlot(`vandon:${m}`, SHIPMENT_AT, Number(SHIPMENT_CFG.catchUpMinutes || 180), () => sendShipmentDigest(m, "sang"));
+        await runSlot(`the:${m}:sang`, DAILY_AT, Number(DR.atCatchUpMinutes || 210), () => sendDayCard(m, { mode: "auto" }));
     }
     for (const slot of INTRADAY_SLOTS) {
-        const todayStr = vnDateStr();
         for (const m of marketsWithGroup) {
-            await runSlot(`ads:${m}:${slot}`, slot, Number(DR.intradayCatchUpMinutes || 60),
-                () => sendReport(m, todayStr, { homNay: true, label: slotLabel(slot), theoDoi: `${slot}:${m}:${todayStr}`, kieu: slotKind(slot), moc: slot }));
+            await runSlot(`the:${m}:${slot}`, slot, Number(DR.intradayCatchUpMinutes || 60), () => sendDayCard(m, { mode: "auto", slot }));
         }
     }
-    for (const m of SHIPMENT_MARKETS.filter((x) => getMarketGroups()[x])) {
-        if (SHIPMENT_EVENING_AT) await runSlot(`vandon_toi:${m}`, SHIPMENT_EVENING_AT, Number(SHIPMENT_CFG.toiCatchUpMinutes || 60), () => sendShipmentDigest(m, "toi"));
-    }
-    // Tin mỗi giờ: trễ quá catchUpMinutes thì bỏ giờ đó (bot vừa bật lại lúc 15:20 không bắn
-    // lại 7 giờ đã qua — slotAction trả "skip" cho các giờ cũ). Mốc 23:05 rơi vào giờ yên
-    // (23h–7h) nên đêm 09/10 và 10/10/2026 đều bị chặn tới quá cửa sổ rồi bỏ → quaGioYen.
     for (const m of HOURLY_MARKETS.filter((x) => getMarketGroups()[x])) {
-        for (const slotTime of hourlySlots()) await runSlot(`gio:${m}:${slotTime}`, slotTime, Number(HOURLY_CFG.catchUpMinutes || 40), () => sendHourly(m), { quaGioYen: true });
+        for (const slotTime of hourlySlots()) {
+            await runSlot(`the:${m}:gio:${slotTime}`, slotTime, Number(HOURLY_CFG.catchUpMinutes || 40), () => sendDayCard(m, { mode: "auto" }), { quaGioYen: true });
+        }
+    }
+    for (const m of marketsWithGroup.filter(cardNeedsHeal)) {
+        try {
+            const r = await sendDayCard(m, { mode: "auto" });
+            if (!r.chuaDu) log(`Thẻ ngày ${m}: sync đã đủ số — thẻ hết cảnh báo "số chưa đủ".`);
+        } catch (e) { log(`Dựng lại thẻ ${m} (số chưa đủ) lỗi — vòng sau thử lại:`, e.message); }
     }
 }
 

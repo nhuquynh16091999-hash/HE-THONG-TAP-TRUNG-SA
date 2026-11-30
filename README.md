@@ -10,7 +10,7 @@ một shop POS Poscake, một team riêng; tài khoản quảng cáo Meta tự �
 | [DASHBOARD_MAP.md](DASHBOARD_MAP.md) | Bản đồ nghiệp vụ: tiền đi đường nào, số trên màn hình từ đâu |
 | [docs/TALPHA_METRIC_RULES.md](docs/TALPHA_METRIC_RULES.md) | Công thức chỉ số (source of truth) |
 | [docs/POSTGRES.md](docs/POSTGRES.md) | Kho số Postgres, docker compose, bảng dịch SQL BigQuery → Postgres |
-| [docs/](docs/) | Đối soát COD, quy ước tên campaign, bot Zalo, dựng máy chủ |
+| [docs/](docs/) | Đối soát COD, quy ước tên campaign, bot báo cáo Telegram, dựng máy chủ |
 
 > **Bản Postgres** (`main` từ 16/11/2026): máy dev chạy bằng `docker compose`; **máy chủ VPS `139.180.131.21` chạy bản
 > này từ tối 16/11/2026** (Postgres có sẵn của máy + pm2 + systemd — `docs/DEPLOY_VPS.md`). Bản BigQuery cuối: nhánh
@@ -56,7 +56,7 @@ Facebook Ads ─► khách nhắn tin (Pancake / Botcake) ─► sale chốt đ�
 | **Tức thời** | Meta API + POS gọi thẳng | Ads Command Center, Sản phẩm & Kho |
 | **File tải lên / nhập tay** | Sao kê 3PL, sao kê thẻ, chi phí vận hành, kỳ J&T Việt Nam → bảng `app_documents` | Tiền COD về, Thanh toán quảng cáo, Lãi lỗ |
 
-"TỔNG TEAM" là **một nguồn chung** cho dashboard, file Sheet và bot Zalo, nên ba nơi luôn cùng số.
+"TỔNG TEAM" là **một nguồn chung** cho dashboard, file Sheet và bot báo cáo (Telegram), nên ba nơi luôn cùng số.
 
 ---
 
@@ -68,7 +68,7 @@ Facebook Ads ─► khách nhắn tin (Pancake / Botcake) ─► sale chốt đ�
 | Kho số | Postgres (`DATABASE_URL`): bảng ở `db/migrations/`, view ở `db/views/` |
 | Kéo số | `sync/talpha/talpha_sync.py` + `sync/core/` — đơn POS + chi tiêu Meta mỗi giờ |
 | Báo cáo tháng | `ops/talpha_reports/format_all.py` → bảng `monthly_report_tabs` (+ file Google Sheet nếu có khoá Google) |
-| Bot Zalo | `ops/zalo-alerts/` — mỗi nước một nhóm, tin ads + vận đơn; ghép nick, chọn nhóm ở `/admin` → Khoá kết nối → Zalo |
+| Bot báo cáo (Telegram, 30/11/2026 — trước là Zalo) | `ops/zalo-alerts/` (thư mục giữ tên cũ) — mỗi nước một nhóm Telegram, tin ads + vận đơn, nút bấm dưới tin; dán Bot Token, chọn nhóm ở `/admin` → Khoá kết nối → Telegram |
 | Luật nghiệp vụ | `config/talpha_rules.json` — tỷ giá, số chia tiền POS, marketer, phí 3PL, giá vốn, phân quyền |
 | Việc nền | Docker: service `scheduler` (`ops/docker/scheduler.py`). Production: systemd timer trên VPS |
 
@@ -92,7 +92,7 @@ khoá rồi mới lưu (mã hoá trong Postgres); việc nền tự kéo số t�
 
 ```bash
 cd dashboard-ui && npm test && npx tsc --noEmit      # logic đối soát, vận đơn, sổ đơn + kiểm kiểu
-cd ops/zalo-alerts && npm test                       # bot Zalo
+cd ops/zalo-alerts && npm test                       # bot báo cáo (Telegram)
 DATABASE_URL=postgresql://talpha:talpha@127.0.0.1:5433/talpha \
   TALPHA_RULES="$PWD/config/talpha_rules.json" python3 -m pytest tests/   # rule nghiệp vụ + cách ghi số
 ```
@@ -107,7 +107,7 @@ Từ máy Mac, nhánh `main` — xem [CLAUDE.md](CLAUDE.md) mục *Deploy* và
 
 ### Canh máy chủ từ máy Mac
 
-Bot Zalo nằm cùng máy chủ nên máy chủ đứng là không ai được báo. Máy Mac gọi trang đăng nhập 5 phút một
+Bot báo cáo nằm cùng máy chủ nên máy chủ đứng là không ai được báo. Máy Mac gọi trang đăng nhập 5 phút một
 lần (launchd `vn.antalo.watch-server`); hỏng 2 lượt liền thì bật hộp thoại + thông báo, lên lại thì báo lần
 nữa. Mac tắt / ngủ thì không canh.
 
@@ -131,7 +131,7 @@ nữa. Mac tắt / ngủ thì không canh.
 | 💬 Tin nhắn | Tin nhắn (leader + giám đốc) | Khách đang nhắn gì — hộp thư Pancake, chỉ xem, cập nhật 5 phút/lần |
 | 🤖 Hỏi AI | Hỏi AI (chỉ giám đốc) | Hỏi số bằng câu thường |
 
-Ngoài ra `/admin`: người dùng, TKQC, thị trường, khoá kết nối (cả bot Zalo). Mỗi tab một địa chỉ
+Ngoài ra `/admin`: người dùng, TKQC, thị trường, khoá kết nối (cả bot Telegram). Mỗi tab một địa chỉ
 `/talpha/<slug>`; phân quyền theo team chặn ở máy chủ (`dashboard-ui/src/proxy.ts`) — mỗi người chỉ thấy
 nước của team mình, giám đốc thấy hết. Chi tiết từng tab và số lấy từ đâu: [DASHBOARD_MAP.md](DASHBOARD_MAP.md) mục 4.
 
@@ -149,7 +149,7 @@ db/views/             view phân tích — luật đúc vào lúc dựng (sync/c
 sync/                 engine kéo số POS + Meta → Postgres (bản DUY NHẤT)
 ops/docker/           lịch việc nền khi chạy bằng docker compose
 ops/talpha_reports/   vòng báo cáo tháng + Google Sheets
-ops/zalo-alerts/      bot Zalo
+ops/zalo-alerts/      bot báo cáo Telegram (tên thư mục cũ)
 ops/jt_vn/            nạp kỳ đối soát J&T Việt Nam
 ops/mac-watch/        canh máy chủ từ máy Mac
 ops/deploy/ · ops/pm2/  dựng và cập nhật máy chủ VPS (production)

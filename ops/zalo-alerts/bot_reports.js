@@ -8,38 +8,38 @@ const { MARKETS } = require("./rules");
 const { buildHourlyDigest, messFromPancake } = require("./hourly_digest");
 const {
     DRY, DR, SHIPMENT_CFG, CORRECTION_DEADLINE_HOURS, log, ddmm, MESS_PANCAKE,
-    loadState, markState, vnDateStr, vnHHMM, inQuietHours, formatHHMM, slotLabel, slotNumbersKey,
+    loadState, markState, vnDateStr, vnHHMM, inQuietHours, formatHHMM, slotLabel, slotNumbersKey, buttonsFor, ownerOf,
 } = require("./bot_config");
 const { fetchStale, readMonthlyReport, getRealtime, fetchPancakeMarket } = require("./bot_sources");
 const { enqueue, sendBatch, groupOf } = require("./bot_session");
 
 // kieu: "sang" (08:30, kết quả hôm qua) · "trua" / "chieu" (13:00 / 18:00) · "toi" (22:00,
 //       kết quả hôm nay) · "" (gõ tay / đính chính).
-async function buildReport(m, date, isToday, label, knownStale, kind = "", slotTime = "") {
+// extraOpts: tuỳ chọn thêm cho buildMarketReport (thẻ ngày truyền khongCamp cho số hôm qua).
+async function buildReport(m, date, isToday, label, knownStale, kind = "", slotTime = "", extraOpts = {}) {
     const n = MARKETS[m];
     const stale = knownStale === undefined ? await fetchStale() : knownStale;
     const nowTime = vnHHMM(), today = vnDateStr();
-    const marketTitle = `${n.flag} ${n.ten.toUpperCase()}`;
+    const marketTitle = `${n.flag} ADS ${n.ten.toUpperCase()}`;
     let title, sourceLine, extra = {};
     if (kind === "sang") {
-        title = `☀️ ADS ${marketTitle} · SÁNG ${ddmm(today)} · KẾT QUẢ ${ddmm(date)}`;
-        sourceLine = "Số chốt từ vòng ghi file TỔNG TEAM" + (stale && stale.lastOkTs ? ` · sync ${formatHHMM(stale.lastOkTs)} ✓` : "");
+        title = `☀️ ${marketTitle} · SÁNG ${ddmm(today)}`;
+        sourceLine = `Kết quả ngày ${ddmm(date)} · số đã chốt` + (stale && stale.lastOkTs ? ` · sync ${formatHHMM(stale.lastOkTs)} ✓` : "");
     } else if (kind === "trua" || kind === "chieu") {
-        title = `${kind === "trua" ? "🌤 ADS" : "🌇 ADS"} ${marketTitle} · ${kind === "trua" ? "TRƯA" : "CHIỀU"} ${ddmm(date)} · KẾT QUẢ TỚI ${slotTime || nowTime}`;
-        sourceLine = "Số đang chạy" + (stale && stale.lastOkTs ? ` · sync ${formatHHMM(stale.lastOkTs)} ✓` : "")
-            + " · ngày chưa chốt, còn lên tiếp";
+        title = `${kind === "trua" ? "🌤" : "🌇"} ${marketTitle} · ${kind === "trua" ? "TRƯA" : "CHIỀU"} ${ddmm(date)}`;
+        sourceLine = `Số tới ${slotTime || nowTime} · đang chạy, còn lên tiếp` + (stale && stale.lastOkTs ? ` · sync ${formatHHMM(stale.lastOkTs)} ✓` : "");
         // So với CÙNG MỐC hôm qua (số bot đã báo lúc đó, trạng thái bot → soMoc). Chưa có thì
         // không ▲▼ — so 13:00 với cả ngày hôm qua thì chữ nào cũng ▼ nửa, báo động giả.
         const previous = (loadState().soMoc || {})[slotNumbersKey(m, slotTime)];
         extra = { khongSoCaNgay: true, soCungGio: previous && previous.ngay === dayBefore(date) ? { so: previous.so, nhan: `${slotTime} hôm qua` } : null };
     } else if (kind === "toi") {
-        title = `🌙 ADS ${marketTitle} · TỐI ${ddmm(date)} · KẾT QUẢ HÔM NAY`;
-        sourceLine = `Số tới ${nowTime} · ngày chưa chốt, còn lên nhẹ`;
+        title = `🌙 ${marketTitle} · TỐI ${ddmm(date)}`;
+        sourceLine = `Kết quả hôm nay tới ${nowTime} · ngày chưa chốt, còn lên nhẹ`;
     } else if (isToday) {
-        title = `📊 ADS ${marketTitle} · HÔM NAY ${ddmm(date)} · ${nowTime}`;
+        title = `📊 ${marketTitle} · HÔM NAY ${ddmm(date)} · ${nowTime}`;
         sourceLine = "Số đang chạy, chưa chốt ngày";
     } else {
-        title = `📊 ADS ${marketTitle} · ${ddmm(date)}`;
+        title = `📊 ${marketTitle} · NGÀY ${ddmm(date)}`;
         sourceLine = "Số từ vòng ghi file TỔNG TEAM";
     }
     // Nhật: Meta không báo tin nhắn → số mess lấy từ Pancake. Lỗi thì giữ số Meta và nói rõ.
@@ -53,7 +53,7 @@ async function buildReport(m, date, isToday, label, knownStale, kind = "", slotT
     }
     return buildMarketReport(DR, date, {
         nuoc: m, docBan: readMonthlyReport, layRealtime: getRealtime, intraday: isToday, label: label || (isToday ? slotLabel(nowTime) : undefined),
-        stale, log, tieuDe: title, nguon: sourceLine, ...extra,
+        stale, log, tieuDe: title, nguon: sourceLine, ...extra, ...extraOpts,
     });
 }
 
@@ -64,10 +64,10 @@ async function buildReport(m, date, isToday, label, knownStale, kind = "", slotT
 // thành "số 13:00 hôm qua" của ngày mai).
 function sendReport(m, date, { homNay: isToday = false, label, theoDoi: trackKey, kieu: kind = "", moc: slotTime = "", nho: remember = true } = {}) {
     const group = groupOf(m);
-    if (!group) return Promise.reject(new Error(`chưa có nhóm ADS + VẬN ĐƠN ${m} — chạy \`node pair.js --tu-nhan\``));
+    if (!group) return Promise.reject(new Error(`chưa có nhóm Telegram cho ${m} — chọn ở /admin → Khoá kết nối → Telegram`));
     return enqueue(async () => {
         const r = await buildReport(m, date, isToday, label, undefined, kind, slotTime);
-        const n = await sendBatch([r.tinGop], group);
+        const n = await sendBatch([r.tinGop], group, { buttons: buttonsFor("ads", m) });
         if (slotTime && isToday && remember && !DRY) {
             // Mốc giữa ngày mới đã ra thì đính chính của mốc giữa ngày TRƯỚC cùng ngày, CÙNG NƯỚC,
             // thành thừa: tin mới nhất (vừa gửi) mới là tin người ta đang đọc.
@@ -99,10 +99,10 @@ async function buildHourly(m) {
 
 function sendHourly(m, remember = true) {
     const group = groupOf(m);
-    if (!group) return Promise.reject(new Error(`chưa có nhóm ADS + VẬN ĐƠN ${m}`));
+    if (!group) return Promise.reject(new Error(`chưa có nhóm Telegram cho ${m}`));
     return enqueue(async () => {
         const r = await buildHourly(m);
-        const n = await sendBatch([r.text], group);
+        const n = await sendBatch([r.text], group, { buttons: buttonsFor("gio", m) });
         if (remember && !DRY) markState((s) => { (s.gioTruoc = s.gioTruoc || {})[m] = { ngay: vnDateStr(), tong: r.tong }; });
         return { n, ghiChu: `tin mỗi giờ ${m} (${r.tong.mess} mess, ${r.tong.don} đơn)` };
     });
@@ -118,23 +118,23 @@ function sendHourly(m, remember = true) {
 async function buildShipmentDigest(m, kind) {
     const today = vnDateStr();
     const d = await fetchShipments(SHIPMENT_CFG, today, fetch, m);
-    const base = { today, maxGoi: SHIPMENT_CFG.maxGap, maxMoiToi: SHIPMENT_CFG.maxMoiToi, quotaWarn: SHIPMENT_CFG.quotaWarn, phuTrach: SHIPMENT_CFG.phuTrach,
+    const base = { today, maxGoi: SHIPMENT_CFG.maxGap, maxMoiToi: SHIPMENT_CFG.maxMoiToi, quotaWarn: SHIPMENT_CFG.quotaWarn, phuTrach: ownerOf(m),
         // Sổ nhắc: khách Đài đã được nhắn những ngày nào — để nhắc lại khách chưa lấy (30/09/2026).
         soNhac: (loadState().vanDonNhac || {})[m] || {} };
     if (kind === "toi") {
         const morningState = (loadState().vanDonSang || {})[m];
         return { text: buildShipmentEvening(d, { ...base, sangNay: morningState && morningState.ngay === today ? morningState : null }) };
     }
-    const title = kind === "sang" ? undefined : `📦 VẬN ĐƠN ${MARKETS[m].ten.toUpperCase()} · ${vnHHMM()} ${ddmm(today)}`;
+    const title = kind === "sang" ? undefined : `📦 ${MARKETS[m].flag} VẬN ĐƠN ${MARKETS[m].ten.toUpperCase()} · ${vnHHMM()} ${ddmm(today)}`;
     return buildShipmentMorning(d, { ...base, tieuDe: title });
 }
 
 function sendShipmentDigest(m, kind = "sang") {
     const group = groupOf(m);
-    if (!group) return Promise.reject(new Error(`chưa có nhóm ADS + VẬN ĐƠN ${m} — chạy \`node pair.js --tu-nhan\``));
+    if (!group) return Promise.reject(new Error(`chưa có nhóm Telegram cho ${m} — chọn ở /admin → Khoá kết nối → Telegram`));
     return enqueue(async () => {
         const r = await buildShipmentDigest(m, kind);
-        const n = await sendBatch([r.text], group);
+        const n = await sendBatch([r.text], group, { buttons: buttonsFor("vandon", m) });
         if (kind === "sang" && !DRY) {
             const todayStr = vnDateStr();
             markState((s) => {
@@ -144,6 +144,26 @@ function sendShipmentDigest(m, kind = "sang") {
             });
         }
         return { n, ghiChu: `tin vận đơn ${m} ${kind || "gõ tay"} (${n} tin)` };
+    });
+}
+
+// Danh sách khách cần gọi / nhắn THEO YÊU CẦU (nút "📞 Khách cần gọi" dưới thẻ ngày, lệnh /vandon — 30/11/2026: thẻ
+// ngày chỉ mang phần tóm tắt, danh sách đủ + câu nhắn soạn sẵn dài hơn một tin). Lần ĐẦU trong ngày danh sách được gửi
+// thì ghi sổ nhắc (khách có câu soạn sẵn = đã được nhắn thêm một lần) — không ai lấy danh sách thì không ghi.
+function sendShipmentList(m, { buttons } = {}) {
+    const group = groupOf(m);
+    if (!group) return Promise.reject(new Error(`chưa có nhóm Telegram cho ${m}`));
+    return enqueue(async () => {
+        const r = await buildShipmentDigest(m, "");
+        const n = await sendBatch([r.text], group, { buttons });
+        const todayStr = vnDateStr();
+        if (!DRY && (loadState().vanDonDaGui || {})[m] !== todayStr) {
+            markState((s) => {
+                (s.vanDonDaGui = s.vanDonDaGui || {})[m] = todayStr;
+                (s.vanDonNhac = s.vanDonNhac || {})[m] = recordNudges(s.vanDonNhac[m], r.daNhan, todayStr);
+            });
+        }
+        return { n, ghiChu: `danh sách vận đơn ${m} (${n} tin)` };
     });
 }
 
@@ -181,7 +201,7 @@ async function checkCorrections({ goiTay: manual = false, chiNuoc: onlyMarket = 
                 const r = await buildReport(p.nuoc, p.ngay, p.intraday, p.label, stale);
                 await sendBatch([buildCorrectionMessage({
                     tin: r.tinGop, soCu: p.so, soMoi: r.so, label: `${MARKETS[p.nuoc].flag} ${p.label}`, luc: p.luc, intraday: p.intraday,
-                })], group);
+                })], group, { buttons: buttonsFor("ads", p.nuoc) });
             });
             dropPending();
             log(`${DRY ? "In thử" : "Đã gửi"} đính chính ${p.nuoc} "${p.label}".`);
@@ -192,4 +212,4 @@ async function checkCorrections({ goiTay: manual = false, chiNuoc: onlyMarket = 
     }
 }
 
-module.exports = { buildReport, sendReport, buildHourly, sendHourly, buildShipmentDigest, sendShipmentDigest, queueCorrection, checkCorrections };
+module.exports = { buildReport, sendReport, buildHourly, sendHourly, buildShipmentDigest, sendShipmentDigest, sendShipmentList, queueCorrection, checkCorrections };

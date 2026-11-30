@@ -5,7 +5,7 @@
 //   vào (số của route, state cũ, config) → ra (tin cần gửi hoặc null, state mới).
 // Bản WhatsApp ghi state TRƯỚC khi gửi — gửi hỏng là cảnh báo đó mất hẳn. Ở đây bên gọi
 // chỉ lưu state mới SAU khi gửi được.
-const { B, I, clean } = require("./zalo_text");
+const { B, I, clean } = require("./tg_text");
 const { campaignOwner, DISPLAY } = require("./rules");
 
 const vnd = (n) => Number(n || 0).toLocaleString("vi-VN");

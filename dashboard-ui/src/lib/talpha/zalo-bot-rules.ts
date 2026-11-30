@@ -1,9 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════
-// Bot Zalo điều khiển từ trang (/admin → Khoá kết nối → Zalo, 16/11/2026) — phần THUẦN: soát yêu cầu bấm trên
+// Bot báo cáo điều khiển từ trang (/admin → Khoá kết nối → Telegram; bản Zalo 16/11/2026, chuyển Telegram 30/11/2026 —
+// tên file / kiểu giữ chữ "zalo" để khỏi đổi tên hàng loạt) — phần THUẦN: soát yêu cầu bấm trên
 // trang, bot còn chạy không. Phần đụng kho: zalo-bot.ts. Bot nhặt yêu cầu ở ops/zalo-alerts/bot_control.js.
 // ═══════════════════════════════════════════════════════════════════
 
-export const ZALO_ACTIONS = ["pair", "refresh_groups", "set_group", "send_test", "unpair"] as const;
+// pair = kết nối lại bằng Bot Token đang lưu. "unpair" của bản Zalo đã bỏ: muốn ngắt thì bỏ Bot Token ở cùng tab.
+export const ZALO_ACTIONS = ["pair", "refresh_groups", "set_group", "send_test"] as const;
 export type ZaloAction = (typeof ZALO_ACTIONS)[number];
 export type ZaloRequestInput = { action: ZaloAction; payload: Record<string, string> };
 
@@ -36,7 +38,7 @@ export function parseZaloRequest(body: unknown, markets: string[]): ZaloRequestI
     if (action === "set_group") {
         // group_id rỗng = bỏ nhóm của nước đó (nước đó thôi nhận tin).
         const groupId = String(raw.group_id || "").trim();
-        if (groupId && !/^\d{1,30}$/.test(groupId)) return { error: "Mã nhóm Zalo không hợp lệ" };
+        if (groupId && !GROUP_ID_RE.test(groupId)) return { error: "Mã nhóm Telegram không hợp lệ" };
         return { action, payload: { market, group_id: groupId } };
     }
     if (action === "send_test") return { action, payload: { market } };
@@ -65,7 +67,8 @@ const MAX_VALUE_CHARS = 1_000_000;        // một mục trạng thái (vd vanDo
 const MAX_SESSION_CHARS = 64_000;
 const SECTION_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const MARKET_RE = /^[A-Z]{2,3}$/;
-const GROUP_ID_RE = /^\d{1,30}$/;
+// Mã nhóm Telegram là số ÂM (nhóm -4…, siêu nhóm -100…); mã nhóm Zalo cũ là số dương — nhận cả hai, bot tự bỏ mã cũ.
+const GROUP_ID_RE = /^-?\d{1,30}$/;
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:?\d{2})$/;
 
 const jsonSize = (v: unknown) => { try { return JSON.stringify(v ?? null).length; } catch { return Infinity; } };

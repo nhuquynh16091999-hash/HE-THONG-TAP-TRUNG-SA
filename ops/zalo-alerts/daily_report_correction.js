@@ -1,5 +1,5 @@
 // Tin ĐÍNH CHÍNH của tin ADS (tách từ daily_report.js 16/11/2026). Hàm thuần.
-const { B, I } = require("./zalo_text");
+const { B, I } = require("./tg_text");
 const { fmt } = require("./daily_report_common");
 const { formatVnTime } = require("./daily_report_stale");
 
@@ -24,11 +24,11 @@ function diffLines(oldNumbers, newNumbers) {
 
 function buildCorrectionMessage({ tin: originalMessage, soCu: oldNumbers, soMoi: newNumbers, label, luc: sentAt, intraday }) {
     const diffs = diffLines(oldNumbers, newNumbers);
-    let m = `🔄 ${B(`ĐÍNH CHÍNH — ${label}`)}\n`;
+    let m = `🔄 ${B(`ĐÍNH CHÍNH · ${label}`)}\n`;
     m += `${I(`Tin lúc ${formatVnTime(sentAt)} gửi khi sync còn đứng nên số chưa đủ. Vòng sync vừa chạy xong`
         + `${intraday ? " — số dưới đây đủ tới lúc này." : " — dưới đây là số cả ngày."}`)}\n`;
     if (!diffs.length) return m + `\n✅ ${B("Số không đổi")} — tin cũ đã đúng, không phải xem lại.`;
-    return m + `\n${B("Lệch so với tin cũ:")}\n` + diffs.map((x) => "• " + x).join("\n") + `\n\n` + originalMessage;
+    return m + `\n${B("📝 LỆCH SO VỚI TIN CŨ")}\n` + diffs.map((x) => "• " + x).join("\n") + `\n\n` + originalMessage;
 }
 
 module.exports = { diffLines, buildCorrectionMessage };

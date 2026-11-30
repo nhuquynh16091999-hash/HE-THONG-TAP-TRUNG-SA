@@ -6,13 +6,17 @@
 // Bot không nối thẳng Postgres: đọc / ghi qua dashboard (GET ?store=1, POST {store_ops}, /api/talpha/zalo/bot).
 //
 // Code cũ đọc ĐỒNG BỘ khắp nơi (loadState(), readMarketGroup()) nên kho nằm trong BỘ NHỚ: nạp một lần lúc khởi
-// động (prime), đọc lại mỗi vòng rà (refresh — lệnh chạy tay `node bot.js --report`, `node pair.js` có thể vừa
+// động (prime), đọc lại mỗi vòng rà (refresh — lệnh chạy tay `node bot.js --report`, trang /admin có thể vừa
 // ghi). Ghi = sửa bộ nhớ ngay + xếp hàng gửi lên dashboard; hỏng thì GIỮ hàng, thử lại. flush() đợi hàng trống:
 // trang bấm ghép nick / chọn nhóm thì đợi ghi xong mới báo "xong"; thoát tiến trình cũng đợi.
 //
 // Lần đầu chạy bản này mà file cũ còn trên máy: chép vào kho (chỉ chỗ kho còn trống), đọc lại soát khớp từng
 // thứ, khớp mới xoá file — phiên đăng nhập không còn nằm trần trên đĩa.
 // createStore() nhận phụ thuộc từ ngoài để thử được không cần dashboard — bot_store.test.js.
+//
+// 30/11/2026 — bot chuyển sang Telegram: kho trả thêm `telegram_token` (Bot Token nhập ở /admin → Khoá kết nối →
+// Telegram, bảng api_credentials) — getToken() / refreshToken(). Phần "phiên" (zalo_session) là của bản Zalo, không
+// còn ai gọi; nhóm từng nước và trạng thái bot dùng tiếp như cũ (mã nhóm nay là mã nhóm Telegram).
 // ═══════════════════════════════════════════════════════════════════
 const fs = require("fs");
 const path = require("path");
@@ -79,7 +83,7 @@ function diffState(before, after) {
 const sessionCore = (s) => (s ? canon({ cookie: s.cookie, imei: s.imei, userAgent: s.userAgent, language: s.language, name: s.name }) : "");
 
 function createStore({ http, log = () => {}, dir = __dirname, readOnly = false, retryMs = 5000, now = () => new Date() }) {
-    let state = {}, groups = {}, session = null, loaded = false;
+    let state = {}, groups = {}, session = null, token = "", loaded = false;
     const queue = [];
     let flushing = null;
 
@@ -144,6 +148,7 @@ function createStore({ http, log = () => {}, dir = __dirname, readOnly = false, 
         state = rowsToState(d.state_rows);
         groups = Object.fromEntries(Object.entries(d.market_groups || {}).map(([m, g]) => [m, { ...g }]));
         session = d.session && d.session.cookie ? d.session : null;
+        token = typeof d.telegram_token === "string" ? d.telegram_token : "";
         replayPending();
         loaded = true;
     }
@@ -239,6 +244,16 @@ function createStore({ http, log = () => {}, dir = __dirname, readOnly = false, 
             delete groups[market];
             enqueue([{ type: "group_del", market }]);
         },
+        /** Bot Token Telegram đang lưu trên trang ("" = chưa nhập). Là KHOÁ — không in ra log. */
+        getToken: () => token,
+        /** Đọc lại token trước khi kết nối (trang có thể vừa đổi). Dashboard không trả lời thì dùng bản đang có. */
+        async refreshToken() {
+            try {
+                const d = await fetchStore();
+                token = typeof d.telegram_token === "string" ? d.telegram_token : "";
+            } catch (e) { log("Không đọc lại được Bot Token từ dashboard — dùng bản đang có:", e.message); }
+            return token;
+        },
         getSession: () => clone(session),
         setSession(s) {
             if (sessionCore(s) === sessionCore(session)) { session = clone(s); return; }   // như cũ: không ghi lại
@@ -277,7 +292,7 @@ function dashboardHttp() {
     };
 }
 
-// Một kho cho cả tiến trình (bot_config, zalo, bot_session, pair.js dùng chung). --dry-run: chỉ đọc, không ghi gì.
+// Một kho cho cả tiến trình (bot_config, bot_session, bot_control dùng chung). --dry-run: chỉ đọc, không ghi gì.
 let shared = null;
 function getStore() {
     if (!shared) {

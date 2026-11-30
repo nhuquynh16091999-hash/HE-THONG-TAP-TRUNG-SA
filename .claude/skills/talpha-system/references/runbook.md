@@ -75,11 +75,11 @@ cd ~/talpha_reports && GOOGLE_APPLICATION_CREDENTIALS=runtime/bigquery_key.json 
 - **Đừng rsync tay**: rsync từng file KHÔNG xoá file đã bỏ khỏi repo, nên máy chủ giữ
   lại file chết (đã dính `daily.sh`, `ecosystem.config.js`).
 
-## 6. Bot Zalo (bot WhatsApp đã xoá 30/10/2026)
+## 6. Bot báo cáo — gửi qua Telegram từ 30/11/2026 (trước: bot Zalo; bot WhatsApp đã xoá 30/10/2026)
 
-- Vận hành, ghép nick, đổi nhóm: `ops/zalo-alerts/README.md`. Lịch gửi, nguồn số từng tin: `docs/ZALO_BOT.md`.
-- Production: pm2 `talpha-zalo-alerts`. Nhánh `kho-postgres`: `docker compose --profile zalo run --rm zalo node pair.js`
-  để ghép nick, rồi `docker compose --profile zalo up -d zalo`.
+- Dựng lần đầu, đổi nhóm (dán Bot Token + chọn nhóm ở `/admin` → Khoá kết nối → Telegram — không gõ lệnh trên máy chủ):
+  `ops/zalo-alerts/README.md`. Lịch gửi, khuôn tin, nguồn số từng tin: `docs/TELEGRAM_BOT.md`.
+- Production: pm2 `talpha-zalo-alerts` (tên giữ cũ). Docker: `docker compose --profile zalo up -d zalo`.
 - Base URL dashboard: env `TALPHA_DASHBOARD_URL` (production mặc định `http://localhost:3000`), ĐỪNG sửa
   `config.json` rồi commit.
 

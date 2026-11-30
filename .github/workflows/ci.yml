@@ -42,7 +42,7 @@ jobs:
   # ═══════════════════════════════════════════════════════
   # Đợt tái cấu trúc 16/11/2026 đã tách mọi file vượt ngưỡng (talpha_sync.py 786 dòng,
   # cod-recon-tab.tsx 2.087…) — nay mọi file đều trong ngưỡng, nên kiểm tra này chặn thật
-  # để file không phình lại. Bot Zalo (ops/zalo-alerts/*.js) cũng ≤ 500 dòng.
+  # để file không phình lại. Bot báo cáo (ops/zalo-alerts/*.js) cũng ≤ 500 dòng.
   file-length:
     name: "📏 Độ dài file"
     runs-on: ubuntu-latest
@@ -55,7 +55,7 @@ jobs:
         run: python scripts/hooks/check_file_length.py $(git ls-files 'sync/**/*.py' 'ops/**/*.py' 'scripts/**/*.py')
       - name: TypeScript (ngưỡng 500 dòng)
         run: python scripts/hooks/check_file_length.py $(git ls-files 'dashboard-ui/src/**/*.ts' 'dashboard-ui/src/**/*.tsx')
-      - name: Bot Zalo (ngưỡng 500 dòng)
+      - name: Bot báo cáo (ngưỡng 500 dòng)
         run: python scripts/hooks/check_file_length.py $(git ls-files 'ops/zalo-alerts/*.js' ':!ops/zalo-alerts/*.test.js')
 
   # ═══════════════════════════════════════════════════════
@@ -149,10 +149,10 @@ jobs:
         run: npm test
 
   # ═══════════════════════════════════════════════════════
-  # Bot Zalo — dựng tin, chữ đậm, lệnh trong nhóm, mốc giờ (không gọi mạng, không cần zca-js)
+  # Bot báo cáo (Telegram) — dựng tin, định dạng, gửi / nghe, lệnh + nút bấm, mốc giờ (không gọi mạng, không gói ngoài)
   # ═══════════════════════════════════════════════════════
   zalo-bot-tests:
-    name: "💬 Bot Zalo"
+    name: "💬 Bot báo cáo (Telegram)"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

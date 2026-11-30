@@ -1,7 +1,7 @@
 // node commands.test.js   (không gọi mạng, không cần cài zca-js)
 const assert = require("assert");
 const { parseCommand, adsHelpMessage, dayBefore } = require("./commands");
-const { toZalo } = require("./zalo_text");
+const { plainText } = require("./tg_text");
 
 const MARKETER_LIST = [
     { key: "Loc", ten: "Lộc" }, { key: "SAnh", ten: "Sỹ Anh" }, { key: "Thai", ten: "Thái" },
@@ -58,7 +58,14 @@ t("/bot", parse("/bot"), { lenh: "trogiup" });
 
 t("hôm qua của ngày đầu tháng", dayBefore("2026-10-01"), "2026-09-30");
 
-const helpText = toZalo(adsHelpMessage({ at: "08:30", toi: "22:00", nguoi: MARKETER_LIST })).msg;
+// 30/11/2026 — thẻ ngày: /baocao trần là thẻ hôm nay; "chitiet" (nút 📋 Chi tiết camp) là bản đủ kèm camp.
+t("/baocao chitiet", parse("/baocao chitiet"), { lenh: "baocao", ngay: TODAY, homNay: true, loc: "chitiet" });
+t("/baocao Chi Tiết", parse("/baocao Chi Tiết").loc, "chitiet");
+t("/bc camp", parse("/bc camp").loc, "chitiet");
+t("/baocao homqua chitiet", parse("/baocao homqua chitiet"), { lenh: "baocao", ngay: dayBefore(TODAY), homNay: false, loc: "chitiet" });
+t("/baocao trần = thẻ hôm nay", parse("/baocao").loc, null);
+
+const helpText = plainText(adsHelpMessage({ at: "08:30", toi: "22:00", nguoi: MARKETER_LIST }));
 assert.ok(helpText.includes("Tự gửi 08:30 (kết quả hôm qua) và 22:00 (kết quả hôm nay)") && helpText.includes("/baocao homqua Lộc") && helpText.includes("/canhbao"), helpText);
 ok++;
 

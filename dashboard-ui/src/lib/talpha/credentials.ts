@@ -109,7 +109,12 @@ export function envWithCredentials(): Record<string, string | undefined> {
 
 // ─── Danh sách khoá ─────────────────────────────────────────────────
 
-export type CredentialKind = "meta" | "pos" | "pancake" | "track17" | "gemini" | "ai_chatbot";
+export type CredentialKind = "meta" | "pos" | "pancake" | "track17" | "gemini" | "ai_chatbot" | "telegram";
+
+/** Bot Token của bot Telegram gửi báo cáo ads + vận đơn vào nhóm từng nước (ops/zalo-alerts, 30/11/2026 — thay nick Zalo
+ *  phụ). KHÁC bot báo Sale của AI Chatbot (AI_TELEGRAM_BOT_TOKEN): bot này còn NGHE lệnh gõ trong nhóm, mà mỗi token chỉ
+ *  một nơi được nghe — dùng chung là hai bên giành nhau. Bot đọc khoá qua /api/talpha/zalo/bot?store=1 (chìa nội bộ). */
+export const TELEGRAM_REPORT_TOKEN_VAR = "TALPHA_TELEGRAM_BOT_TOKEN";
 export type CredentialDef = {
     ten: string;
     nhan: string;
@@ -192,6 +197,13 @@ export function listCredentials(): CredentialDef[] {
         nhan: "Khoá Gemini (AI)",
         dung_cho: "Ô “Hỏi dashboard” ở Báo cáo → Tổng quan (chỉ giám đốc thấy). Lấy miễn phí ở aistudio.google.com/apikey",
         loai: "gemini",
+    });
+    // Bot Telegram báo cáo ads + vận đơn (30/11/2026) — thay bước ghép nick Zalo bằng mã QR.
+    out.push({
+        ten: TELEGRAM_REPORT_TOKEN_VAR,
+        nhan: "Bot Token — bot báo cáo ads + vận đơn",
+        dung_cho: "Tạo bot ở @BotFather trên Telegram (/newbot), dán token vào đây, thêm bot vào nhóm của từng nước rồi chọn nhóm ở dưới. Đừng dùng chung token với bot báo Sale của AI Chatbot",
+        loai: "telegram",
     });
     // Khoá AI Chatbot (28/11/2026) — trước nhập ở AI Chatbot → Cài đặt AI và trang đó hiện khoá đã che; Sỹ Anh muốn khoá
     // không lộ ra ngoài trang Quản trị (chỉ giám đốc) nên gom về đây. Tên khoá giữ nguyên → khoá đã lưu vẫn chạy.
@@ -379,6 +391,16 @@ async function verifyTrack17(key: string): Promise<VerifyResult> {
 }
 
 /** Khoá AI Chatbot: liệt kê model (miễn phí, không tốn token) / getMe của bot Telegram. */
+async function verifyTelegramReport(value: string): Promise<VerifyResult> {
+    const me = await telegramGetMe((u, i) => fetch(u, i), value, TIMEOUT_MS);
+    if (!me.ok) throw new Error(me.detail);
+    const sale = getCredential(TELEGRAM_TOKEN_VAR);
+    return {
+        ok: true, chi_tiet: `${me.detail} — thêm bot vào nhóm của từng nước rồi chọn nhóm ở dưới`,
+        ...(sale && sale === value ? { canh_bao: "Token này trùng bot báo Sale của AI Chatbot — nên tạo bot riêng cho báo cáo (bot báo cáo còn nghe lệnh gõ trong nhóm)" } : {}),
+    };
+}
+
 async function verifyAiChatbot(d: CredentialDef, value: string): Promise<VerifyResult> {
     if (d.ai === "telegram") {
         const me = await telegramGetMe((u, i) => fetch(u, i), value, TIMEOUT_MS);
@@ -399,6 +421,7 @@ export async function verifyCredential(d: CredentialDef, value: string): Promise
         if (d.loai === "pancake") return await verifyPancake(value);
         if (d.loai === "gemini") return await verifyGemini(value);
         if (d.loai === "ai_chatbot") return await verifyAiChatbot(d, value);
+        if (d.loai === "telegram") return await verifyTelegramReport(value);
         return await verifyTrack17(value);
     } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

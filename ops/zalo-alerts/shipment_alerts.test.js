@@ -2,14 +2,13 @@
 // Số liệu dưới đây là số DỰNG cho test, không phải đơn thật.
 const assert = require("assert");
 const { buildShipmentMorning, buildShipmentEvening, fetchShipments, recordNudges, priorNudges, pickupCode, dayEvents, twCustomerMessage } = require("./shipment_alerts");
-const { toZalo, splitMessage } = require("./zalo_text");
+const { plainText, toHtml, splitMessage } = require("./tg_text");
 
 let ok = 0;
 const t = async (name, fn) => {
     try { await fn(); ok++; }
     catch (e) { console.error(`✗ ${name}`); throw e; }
 };
-const plainText = (s) => toZalo(s).msg;
 
 const NOW = Date.parse("2026-09-26T01:30:00Z");          // 08:30 giờ VN
 const TODAY = "2026-09-26";
@@ -48,11 +47,10 @@ const morning = (d, o = {}) => buildShipmentMorning(d, { today: TODAY, nowTs: NO
         ];
         const m = plainText(morning(DATA({ shipments })).text);
         const lines = m.split("\n");
-        assert.strictEqual(lines[0], "☀️ VẬN ĐƠN ĐÀI LOAN · SÁNG 26/09");
+        assert.strictEqual(lines[0], "☀️ 🇹🇼 VẬN ĐƠN ĐÀI LOAN · SÁNG 26/09");
         assert.strictEqual(lines[1], "17TRACK 06:05 ✓ · quota còn 215/600");
-        assert.ok(m.includes("📊 HÔM QUA 25/09\n✅ Khách đã lấy 2 đơn · 1.999 NT$"), m);
-        assert.ok(m.includes("🏪 Mới tới cửa hàng 1 · ↩️ Bắt đầu hoàn 1 · 799 NT$"), m);
-        assert.ok(m.includes("📦 Đang nằm cửa hàng 49 đơn · 49.711 NT$"));
+        // Khuôn Telegram (30/11/2026): một dòng một ý, nhãn đậm.
+        assert.ok(m.includes("📊 HÔM QUA 25/09\n✅ Khách đã lấy: 2 đơn · 1.999 NT$\n🏪 Mới tới cửa hàng: 1 đơn\n↩️ Bắt đầu hoàn: 1 đơn · 799 NT$\n📦 Đang nằm cửa hàng: 49 đơn · 49.711 NT$"), m);
     });
 
     await t("khách phải gọi: đủ mã · tiền · hạn, tên SĐT, cửa hàng + mã lấy hàng, tin tiếng Trung soạn sẵn", () => {
@@ -81,10 +79,10 @@ const morning = (d, o = {}) => buildShipmentMorning(d, { today: TODAY, nowTs: NO
     });
 
     await t("@Thương là NHẮC TÊN thật: điện thoại Thương báo", () => {
-        const z = toZalo(morning(DATA({ alerts: [alert("sap_bi_tra_ve", { days_left: 1 })] })).text);
-        const m = z.mentions.find((x) => z.msg.slice(x.pos, x.pos + x.len) === "@Thương");
-        assert.ok(m, "phải có mention @Thương");
-        assert.strictEqual(m.uid, "3346668495041864321");
+        const html = toHtml(morning(DATA({ alerts: [alert("sap_bi_tra_ve", { days_left: 1 })] }), { phuTrach: { ten: "Thương", uid: "5551234567" } }).text);
+        assert.ok(html.includes('<a href="tg://user?id=5551234567">@Thương</a>'), html.slice(0, 600));
+        const plain = toHtml(morning(DATA({ alerts: [alert("sap_bi_tra_ve", { days_left: 1 })] }), { phuTrach: { ten: "Thương" } }).text);
+        assert.ok(plain.includes("@Thương") && !plain.includes("tg://user"), "chưa ai gõ /phutrach (chỉ có tên ở config) → chữ thường, không nhắc tên thật");
     });
 
     await t("khách MỚI TỚI: hàng tới hôm qua/hôm nay, câu nhẹ nhàng nói tới mấy ngày; tới trước đó → NHẮC LẠI", () => {
@@ -142,10 +140,14 @@ const morning = (d, o = {}) => buildShipmentMorning(d, { today: TODAY, nowTs: NO
         assert.strictEqual(m.split("\n")[0], "📦 VẬN ĐƠN ĐÀI LOAN · 14:05 26/09");
     });
 
-    await t("ngày đông khách: tin tự chia, mỗi phần ≤ 1800 ký tự Zalo", () => {
+    await t("ngày đông khách: tin tự chia vừa khung Telegram (≤ 3900 ký tự, ≤ 100 thẻ định dạng mỗi tin), thẻ luôn cân", () => {
         const alerts = Array.from({ length: 15 }, (_, i) => alert("sap_bi_tra_ve", { days_left: 1 }, { order_id: `X${i}`, tracking: `K${i}` }));
-        const parts = splitMessage(toZalo(morning(DATA({ alerts })).text), 1800);
-        assert.ok(parts.length >= 2 && parts.every((p) => p.msg.length <= 1800));
+        const parts = splitMessage(morning(DATA({ alerts })).text);
+        assert.ok(parts.length >= 2, `phải chia nhiều tin, đang ${parts.length}`);
+        for (const html of parts.map(toHtml)) {     // thẻ cân + chia đúng: tg_text.test.js
+            assert.ok(html.length <= 4096 && (html.match(/<(b|i|code|blockquote|a)[ >]/g) || []).length <= 100, "quá 100 thẻ thì Telegram bỏ định dạng phần sau");
+            assert.strictEqual((html.match(/<blockquote/g) || []).length, (html.match(/<\/blockquote>/g) || []).length);
+        }
     });
 
     // ── SÁNG · Singapore ──
@@ -153,9 +155,9 @@ const morning = (d, o = {}) => buildShipmentMorning(d, { today: TODAY, nowTs: NO
         counts: { InTransit: 30, InfoReceived: 7, OutForDelivery: 1 }, totals: { at_store_value: 0 }, ...o });
     await t("SG: tiêu đề nước, hôm qua giao thành công, đang đi giao / trên đường", () => {
         const m = plainText(morning(SG({ shipments: [shipment({ status: "Delivered", status_since: vnIso("2026-09-25"), cod_local: 99 })] })).text);
-        assert.ok(m.startsWith("☀️ VẬN ĐƠN SINGAPORE · SÁNG 26/09"), m);
-        assert.ok(m.includes("✅ Giao thành công 1 đơn · 99 SGD"), m);
-        assert.ok(m.includes("🚚 Đang đi giao 1 đơn · 📦 Đang trên đường 37 đơn"), m);
+        assert.ok(m.startsWith("☀️ 🇸🇬 VẬN ĐƠN SINGAPORE · SÁNG 26/09"), m);
+        assert.ok(m.includes("✅ Giao thành công: 1 đơn · 99 SGD"), m);
+        assert.ok(m.includes("🚚 Đang đi giao: 1 đơn\n📦 Đang trên đường: 37 đơn"), m);
         assert.ok(!m.includes("cửa hàng"));
     });
     await t("SG: gọi = giao hỏng / hẹn lại, kèm khu vực, ghi chú đối tác, tin tiếng Anh", () => {
@@ -238,7 +240,7 @@ const morning = (d, o = {}) => buildShipmentMorning(d, { today: TODAY, nowTs: NO
             failedAlert({ order_id: "J1001", tracking: "256500726322", track17_code: "256500726322", customer: "Kaye", fail_count: 2 }),
         ] }), { soNhac: { 256500726322: { lan: 1, dau: "2026-09-25", cuoi: "2026-09-25" } } });
         const m = plainText(r.text);
-        assert.ok(m.startsWith("☀️ VẬN ĐƠN NHẬT BẢN · SÁNG 26/09"), m);
+        assert.ok(m.startsWith("☀️ 🇯🇵 VẬN ĐƠN NHẬT BẢN · SÁNG 26/09"), m);
         assert.ok(m.includes("1. J1000 · 8.999 JPY · giao hỏng\n👤 Sato · 08033162030\n"
             + "💬 Hi Sato, Japan Post tried to deliver your parcel (256500702942) but you weren't home. Please check your mailbox for the missed-delivery notice (不在連絡票)"), m);
         assert.ok(m.includes("🇻🇳 Dịch: Chào Sato, Japan Post đã tới giao hàng (256500702942) nhưng bạn không có nhà."), m);
@@ -282,7 +284,7 @@ const morning = (d, o = {}) => buildShipmentMorning(d, { today: TODAY, nowTs: NO
     await t("UAE: nguồn ghi WeShip (không quota), tiêu đề nước", () => {
         const m = plainText(morning(AE()).text);
         const lines = m.split("\n");
-        assert.strictEqual(lines[0], "☀️ VẬN ĐƠN UAE · SÁNG 26/09");
+        assert.strictEqual(lines[0], "☀️ 🇦🇪 VẬN ĐƠN UAE · SÁNG 26/09");
         assert.strictEqual(lines[1], "WeShip 06:03 ✓");
         assert.ok(!m.includes("17TRACK"), m);
     });
@@ -379,12 +381,12 @@ const morning = (d, o = {}) => buildShipmentMorning(d, { today: TODAY, nowTs: NO
         const m = evening(DATA({ shipments, alerts, last_sync: { at: "2026-09-26T14:30:00Z", ok: true } }),
             { sangNay: { ngay: TODAY, goi: ["K1", "K2", "K3"], moiToi: ["M1", "M2"] } });
         const lines = m.split("\n");
-        assert.strictEqual(lines[0], "🌙 VẬN ĐƠN ĐÀI LOAN · TỐI 26/09 · HÔM NAY LÀM ĐƯỢC GÌ");
-        assert.strictEqual(lines[1], "17TRACK cập nhật 21:30 ✓");
+        assert.strictEqual(lines[0], "🌙 🇹🇼 VẬN ĐƠN ĐÀI LOAN · TỐI 26/09");
+
+        assert.strictEqual(lines[1], "Hôm nay làm được gì · 17TRACK cập nhật 21:30 ✓");
         assert.ok(m.includes("☎️ 3 KHÁCH PHẢI GỌI SÁNG NAY\n✅ 1 đã lấy · cứu 1.399 NT$\n⏳ 1 chưa lấy, MAI HẾT HẠN: T2\n❌ 1 bị trả về: T3 · 799 NT$"), m);
         assert.ok(m.includes("📬 2 KHÁCH HÀNG MỚI TỚI → 1 đã lấy · 1 còn chờ"), m);
-        assert.ok(m.includes("📊 CẢ NGÀY 26/09\n✅ Khách đã lấy 2 đơn · 2.398 NT$"), m);
-        assert.ok(m.includes("🏪 Mới tới cửa hàng 0 · ↩️ Bắt đầu hoàn 1 · 799 NT$"), m);
+        assert.ok(m.includes("📊 CẢ NGÀY 26/09\n✅ Khách đã lấy: 2 đơn · 2.398 NT$\n🏪 Mới tới cửa hàng: 0 đơn\n↩️ Bắt đầu hoàn: 1 đơn · 799 NT$\n📦 Còn nằm cửa hàng: "), m);
         assert.ok(m.includes("Sáng mai 08:30: 1 khách còn treo ở trên đứng đầu danh sách gọi."));
     });
     await t("tối: không có danh sách sáng (bot vừa bật lại) → chỉ báo số cả ngày", () => {
@@ -395,9 +397,9 @@ const morning = (d, o = {}) => buildShipmentMorning(d, { today: TODAY, nowTs: NO
     await t("tối SG: 'đã giao' thay cho 'đã lấy'", () => {
         const m = evening(SG({ shipments: [shipment({ tracking: "J1", order_id: "S1", status: "Delivered", status_since: vnIso(TODAY, "16:00"), cod_local: 69 })] }),
             { sangNay: { ngay: TODAY, goi: ["J1"], moiToi: [] } });
-        assert.ok(m.startsWith("🌙 VẬN ĐƠN SINGAPORE · TỐI 26/09"), m);
+        assert.ok(m.startsWith("🌙 🇸🇬 VẬN ĐƠN SINGAPORE · TỐI 26/09"), m);
         assert.ok(m.includes("☎️ 1 KHÁCH GIAO HỎNG / HẸN LẠI SÁNG NAY\n✅ 1 đã giao · cứu 69 SGD"), m);
-        assert.ok(m.includes("✅ Giao thành công 1 đơn · 69 SGD"));
+        assert.ok(m.includes("✅ Giao thành công: 1 đơn · 69 SGD"));
     });
 
     await t("suKienNgay tính theo NGÀY VIỆT NAM (23:30 VN vẫn là hôm đó)", () => {
@@ -483,7 +485,9 @@ const morning = (d, o = {}) => buildShipmentMorning(d, { today: TODAY, nowTs: NO
         assert.strictEqual(failReason(s), "không nghe máy");
         const lines = bilingualLines((lang) => vnCustomerMessage(s, {}, lang));
         assert.strictEqual(lines.length, 1);
-        assert.ok(lines[0].startsWith("💬 Dạ em chào anh/chị Lan") && lines[0].includes("shipper J&T"), lines[0]);
+        assert.ok(plainText(lines[0]).startsWith("💬 Dạ em chào anh/chị Lan") && lines[0].includes("shipper J&T"), lines[0]);
+        // Câu gửi khách là chữ chạm-là-chép trên Telegram: cả câu nằm trong MỘT thẻ <code>, & trong "J&T" được thoát.
+        assert.ok(/^💬 <code>Dạ em chào anh\/chị Lan, shipper J&amp;T [^<]+<\/code>$/.test(toHtml(lines[0])), toHtml(lines[0]));
         const refused = vnCustomerMessage({ ...s, raw_status: "Giao hàng không thành công — Từ chối-Không đặt hàng" }, {});
         assert.ok(refused.includes("bị từ chối nhận"), refused);
         assert.strictEqual(upcomingDeliveryMessage(s, "HomNay", "VN", "vi"), null);

@@ -468,7 +468,7 @@ ops/docker/              lịch việc nền khi chạy bằng docker compose (s
 ops/deploy/              5 script dựng và cập nhật máy chủ
 ops/pm2/                 ecosystem.vps.config.js — file pm2 DUY NHẤT
 ops/talpha_reports/      đường ống báo cáo Google Sheets
-ops/zalo-alerts/         bot báo cáo ads vào nhóm Zalo
+ops/zalo-alerts/         bot báo cáo ads + vận đơn vào nhóm TELEGRAM từng nước (30/11/2026; thư mục giữ tên cũ — docs/TELEGRAM_BOT.md)
 ads-reconciliation-cli/  bản dòng lệnh của Thanh toán quảng cáo (engine dùng chung src/lib/talpha/ads-recon/)
 db/migrations/           bảng (chạy theo thứ tự, như Laravel)
 db/views/                16 view (13 phân tích + 3 lọc TKQC vào báo cáo) — luật đúc vào lúc dựng

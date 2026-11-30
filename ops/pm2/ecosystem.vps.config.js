@@ -64,13 +64,13 @@ module.exports = {
         },
 
         // ─────────────────────────────────────────────────────────────
-        // Bot báo cáo ads vào nhóm Zalo (nick Zalo phụ, zca-js) — 15/09/2026.
+        // Bot báo cáo ads + vận đơn vào nhóm TELEGRAM từng nước (30/11/2026 — trước là nhóm Zalo bằng nick phụ,
+        // 15/09/2026). Tên tiến trình + thư mục giữ "zalo" để deploy / log / lệnh quen tay không đổi.
         //
-        // Bật lần đầu phải ghép nick bằng QR — xem ops/zalo-alerts/README.md:
-        //     cd /opt/talpha/ops/zalo-alerts && npm ci
-        //     node pair.js && node pair.js --chon <id nhóm>
+        // Bật lần đầu — xem ops/zalo-alerts/README.md:
         //     pm2 start /opt/talpha/ops/pm2/ecosystem.vps.config.js --only talpha-zalo-alerts
         //     pm2 save
+        // rồi vào /admin → Khoá kết nối → Telegram: dán Bot Token, chọn nhóm từng nước (không gõ lệnh nào trên máy chủ).
         // Sau đó mỗi lần from-mac.sh, vps-setup.sh tự restart bot nếu nó đang chạy.
         // ─────────────────────────────────────────────────────────────
         {
@@ -82,7 +82,7 @@ module.exports = {
             exec_mode: 'fork',
             instances: 1,
 
-            // Chưa ghép / phiên chết thì bot KHÔNG thoát mà đứng chờ, tự thử lại mỗi 10' —
+            // Chưa có Bot Token / token hỏng thì bot KHÔNG thoát mà đứng chờ, tự thử lại mỗi 10' —
             // nên pm2 chỉ restart khi bot chết thật.
             autorestart: true,
             max_restarts: 10,

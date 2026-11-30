@@ -1,6 +1,6 @@
-// Lệnh gõ trong nhóm Zalo. Sỹ Anh chốt 15/09/2026: tự động CHỈ gửi mốc 8h30, còn lại
+// Lệnh gõ trong nhóm (Telegram từ 30/11/2026 — bấm nút dưới tin cũng chạy đúng các lệnh này). Sỹ Anh chốt 15/09/2026: tự động CHỈ gửi mốc 8h30, còn lại
 // gửi "khi có ai đó yêu cầu". Hàm thuần — chữ người gõ → việc bot phải làm — không đụng
-// mạng, không đụng Zalo, để test được.
+// mạng, không đụng Telegram, để test được.
 //
 //   /baocao               số ĐANG CHẠY hôm nay, gộp trong MỘT tin
 //   /baocao homqua        số hôm qua          /baocao 14/09   số ngày đó
@@ -13,7 +13,7 @@
 //   /bot                  cách dùng
 // Có dấu hay không dấu, hoa hay thường đều được. Không bắt đầu bằng "/" → không phải lệnh,
 // bot im — tin báo cáo của chính bot cũng đi qua đây nên điều này là bắt buộc.
-const { B, I } = require("./zalo_text");
+const { B, I, F } = require("./tg_text");
 const { RULES } = require("./rules");
 
 const stripAccents = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "")
@@ -54,7 +54,7 @@ function dayBefore(today) {
  * @param today  "YYYY-MM-DD" giờ VN
  * @param nguoi  [{ key: "Loc", ten: "Lộc" }, …] — marketer đang khai trong rules
  * @returns null (không phải lệnh) · { lenh: "canhbao" | "trogiup" }
- *        · { lenh: "baocao", ngay, homNay, loc: null | "team" | tên hiển thị } · { loi }
+ *        · { lenh: "baocao", ngay, homNay, loc: null | "team" | "chitiet" | tên hiển thị } · { loi }
  */
 function parseCommand(text, { today, nguoi: marketers = [] }) {
     const s = String(text || "").trim();
@@ -96,6 +96,8 @@ function parseCommand(text, { today, nguoi: marketers = [] }) {
     let scope = null;
     if (scopeText) {
         if (["team", "tong", "tongteam"].includes(compact(scopeText))) scope = "team";
+        // /baocao chitiet: bản đủ kèm chi tiết từng camp (nút "📋 Chi tiết camp" dưới thẻ ngày, 30/11/2026).
+        else if (["chitiet", "camp", "chitietcamp", "day du", "daydu"].map(compact).includes(compact(scopeText))) scope = "chitiet";
         else {
             const match = marketers.find((n) => compact(n.ten) === compact(scopeText) || compact(n.key) === compact(scopeText));
             if (!match) return { loi: `Không hiểu "${original}". Gõ /bot xem cách dùng.` };
@@ -138,28 +140,31 @@ function marketHelpMessage({ nuoc: market, at, mocAds: adsSlots, vanDon: shipmen
     const example = marketers[0] ? marketers[0].ten : "Lộc";
     const marketTitle = market ? `${market.flag} ${market.ten}` : "";
     const lines = [
-        `🤖 ${B(`Bot TALPHA — ADS + VẬN ĐƠN ${marketTitle}`)}`,
-        `Nhóm này chỉ nhận số của ${marketTitle} (mỗi nước một nhóm từ 08/10/2026).`,
+        `🤖 ${B(`BOT BÁO CÁO · ${marketTitle}`)}`,
+        I(`Nhóm này chỉ nhận số của ${marketTitle} — mỗi nước một nhóm.`),
         "",
-        `📊 ${B("Ads")} tự gửi ${at || "08:30"} (kết quả hôm qua)${adsSlots ? ` và ${adsSlots} (số đang chạy hôm nay)` : ""}: `
-            + `số tổng${market && market.sapChay ? "" : ", xếp hạng từng người"} và chi tiết từng camp của ${marketTitle}.`,
+        B("🗓 MỖI NGÀY MỘT THẺ"),
+        `Một tin duy nhất gộp ${B("ads + vận đơn")} của ${marketTitle}: gửi ${at || "08:30"} (lần duy nhất trong ngày nhóm nghe chuông)`
+            + `${adsSlots ? `, tới ${adsSlots} bot ${B("sửa tại chỗ")}` : ""}${hourlySlots && hourlySlots.length ? " và mỗi giờ" : ""} — không bắn thêm tin.`,
+        F("📊", "Ads", `số hôm nay đang chạy${market && market.sapChay ? "" : ", xếp hạng từng người"}, ▲▼ tại từng mốc, kết quả hôm qua.`),
     ];
     if (market && market.sapChay) lines.push(I(`${market.ten} chưa nối shop POS — tin chỉ có tiền ads và tin nhắn, chưa có đơn/doanh số.`));
-    if (hourlySlots && hourlySlots.length) {
-        lines.push(`⏰ ${B("Mỗi giờ")} (${hourlySlots[0]} → ${hourlySlots[hourlySlots.length - 1]}, trừ giờ đã có bản tin ads): tiền ads, tin nhắn đếm từ Pancake, giá mỗi tin, đơn, doanh số — theo từng page.`);
-    }
     lines.push(shipmentCfg
-        ? `📦 ${B("Vận đơn")} tự gửi ${shipmentCfg.at || "08:30"}${shipmentCfg.toi ? ` và ${shipmentCfg.toi}` : ""}: khách phải gọi, nhắn (đủ tên, SĐT, tin soạn sẵn); `
-            + `trạng thái lấy từ ${shipmentCfg.nguon || "bảng đối tác + 17TRACK"}.`
+        ? F("📦", "Vận đơn", `số hôm qua · hôm nay, bao nhiêu khách phải gọi / nhắn, khách gấp nhất; trạng thái lấy từ ${shipmentCfg.nguon || "bảng đối tác + 17TRACK"}.`)
         : `📦 ${I(`Vận đơn ${market ? market.ten : "nước này"} chưa theo dõi — làm khi có đơn và biết hãng giao.`)}`);
-    lines.push("", B("Gõ trong nhóm:"),
-        "• /baocao — số đang chạy hôm nay · /baocao homqua · /baocao 14/09",
-        `• /baocao ${example} — chi tiết campaign của một người ở nước này`,
-        "• /baocao team — chỉ số tổng, không kèm camp",
-        "• /canhbao — camp đốt tiền không ra tin nhắn");
-    if (hourlySlots && hourlySlots.length) lines.push("• /gio — số mỗi giờ (ads + tin nhắn + đơn theo page) ngay lúc gõ");
-    if (shipmentCfg) lines.push("• /vandon — danh sách vận đơn mới nhất");
-    lines.push(I("Có dấu hay không dấu đều được."));
+    lines.push("", B("🔘 NÚT DƯỚI THẺ — bấm là CHÍNH thẻ đó đổi nội dung, không sinh tin mới"),
+        "• 🔄 Cập nhật mới nhất — lấy số ngay lúc bấm",
+        "• 📊 Tổng quan · 📋 Camp (chi tiết từng camp) · 📅 Hôm qua · 🔥 Đốt tiền");
+    if (shipmentCfg) lines.push("• 📞 Khách — danh sách đủ tên, SĐT, câu nhắn soạn sẵn; dài thì lật trang ◀ ▶");
+    if (hourlySlots && hourlySlots.length) lines.push("• ⏰ Page — ads, tin nhắn Pancake, đơn theo từng page");
+    lines.push("", B("⌨️ GÕ TRONG NHÓM — lệnh gõ (trừ /baocao) trả lời bằng một tin riêng"),
+        "• /baocao — đưa thẻ hôm nay xuống cuối nhóm (thẻ cũ tự xoá)",
+        "• /baocao 14/09 — số một ngày đã qua",
+        `• /baocao ${example} — chi tiết campaign của một người ở nước này · /baocao team — chỉ số tổng`);
+    if (shipmentCfg) lines.push("• /vandon — danh sách khách thành tin riêng (đứng yên, không đổi khi người khác bấm nút thẻ)",
+        "• /phutrach — thẻ nhắc tên (@) người gõ lệnh này ở phần vận đơn");
+    // Telegram chỉ coi chữ không dấu sau "/" là lệnh (và chỉ chuyển lệnh cho bot) — tên lệnh gõ không dấu; phần sau lệnh thì tuỳ.
+    lines.push("", I("Số điện thoại, mã vận đơn, tên camp, câu nhắn khách: chạm vào là chép. Tên lệnh gõ không dấu (gõ / là hiện danh sách); phần sau lệnh có dấu hay không đều được."));
     return lines.join("\n");
 }
 

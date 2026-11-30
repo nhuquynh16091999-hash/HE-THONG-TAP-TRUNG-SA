@@ -4,7 +4,7 @@
 // số chưa chốt — cùng một con số mà không ghi rõ mốc thì người đọc tưởng ngày tụt doanh thu.
 //
 // Gốc chép từ daily_report.js của bot WhatsApp cũ (đã xoá 30/10/2026), sửa bốn chỗ:
-//   1. chữ đậm/nghiêng đi bằng B()/I() (zalo_text.js) — Zalo không đọc *…* và _…_;
+//   1. chữ đậm/nghiêng đi bằng B()/I() (tg_text.js, trước là zalo_text.js) — không dùng *…* và _…_;
 //   2. thứ tự tin riêng theo khối marketers trong talpha_rules.json, không gõ tay tên;
 //   3. tên sản phẩm theo chuẩn tên campaign mới, có cờ nước cho Singapore, UAE; chủ
 //      campaign theo luật của Sheet chứ không quét cả tên (rules.js → chuCamp);
@@ -25,7 +25,7 @@
 //   daily_report_team.js       — tin ads / tin gộp / tin TỔNG TEAM / đề xuất
 //   daily_report_market.js     — tin ads một nước, /canhbao một nước
 //   daily_report_correction.js — tin đính chính
-const { B, I } = require("./zalo_text");
+const { B, I } = require("./tg_text");
 const { DISPLAY, MARKETER_ORDER, isTestCampaign, shortCampaignName } = require("./rules");
 const {
     fmt, pct, p1, ddmm, closeRateText, FORMER_MARKETERS, UNASSIGNED_TAB, marketerOf,

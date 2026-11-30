@@ -6,11 +6,12 @@ import { parseZaloRequest } from "@/lib/talpha/zalo-bot-rules";
 
 export const dynamic = "force-dynamic";
 
-// Bot Zalo điều khiển từ trang (16/11/2026) — /admin → Khoá kết nối → Zalo. Chỉ giám đốc (API_RULES full).
+// Bot báo cáo điều khiển từ trang — /admin → Khoá kết nối → Telegram (bản Zalo 16/11/2026; Telegram 30/11/2026, đường
+// dẫn giữ tên cũ). Chỉ giám đốc (API_RULES full).
 //
-//   GET   → trạng thái bot (đăng nhập chưa, nick nào, nhóm từng nước, mã QR đang chờ quét) + yêu cầu gần đây
-//   POST  {action, payload} → ghi yêu cầu cho bot: pair · refresh_groups · set_group {market, group_id} ·
-//         send_test {market} · unpair. Bot (ops/zalo-alerts/bot_control.js) nhặt trong vài giây.
+//   GET   → trạng thái bot (kết nối chưa, bot nào, nhóm bot đang ở, nhóm từng nước) + yêu cầu gần đây
+//   POST  {action, payload} → ghi yêu cầu cho bot: pair (kết nối lại bằng token đang lưu) · refresh_groups ·
+//         set_group {market, group_id} · send_test {market}. Bot (ops/zalo-alerts/bot_control.js) nhặt trong vài giây.
 
 export async function GET() {
     return NextResponse.json(await getZaloOverview(), { headers: { "Cache-Control": "no-store" } });
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
     // Bot không chạy thì KHÔNG xếp yêu cầu: để dồn lại là lúc bot bật lên nó gửi tin thử / đổi nhóm bất ngờ.
     if (!overview.online) {
         return NextResponse.json({
-            error: "Bot Zalo chưa chạy trên máy chủ — bật bot rồi bấm lại (Docker: docker compose --profile zalo up -d zalo).",
+            error: "Bot báo cáo chưa chạy trên máy chủ — bật bot rồi bấm lại (pm2: talpha-zalo-alerts · Docker: docker compose --profile zalo up -d zalo).",
             ...overview,
         }, { status: 409 });
     }

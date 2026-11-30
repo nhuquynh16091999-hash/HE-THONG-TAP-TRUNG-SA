@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { MaskedCredential } from "./key-reveal";
 import { useUrlParam } from "@/components/talpha/url-state";
 import GeminiModelPicker from "./gemini-model-picker";
-import ZaloBotPanel from "./zalo-bot-panel";
+import TelegramBotPanel from "./telegram-bot-panel";
 
 // Khoá kết nối (04/11/2026) — giám đốc dán khoá mới khi token Meta, Pancake, key POS chết.
 // Máy chủ gọi thử khoá với dịch vụ thật rồi mới lưu; khoá thật không bao giờ về trình duyệt.
@@ -37,7 +37,8 @@ const CREDENTIAL_GROUPS: { id: string; nhan: string; giai: string }[] = [
     { id: "gemini", nhan: "Gemini (AI)", giai: "Ô “Hỏi dashboard” ở Báo cáo → Tổng quan, chỉ giám đốc thấy. Câu hỏi và kết quả truy vấn được gửi sang Google để trả lời." },
     // 28/11/2026: khoá AI Chatbot chuyển từ AI Chatbot → Cài đặt AI về đây — trang đó không còn ô nhập hay hiện khoá.
     { id: "ai_chatbot", nhan: "AI Chatbot", giai: "Khoá hãng AI để AI Chatbot đọc hiểu tin khách và soạn trả lời, cộng bot Telegram báo Sale. Chỉ cần khoá của hãng đang chọn ở AI Chatbot → Cài đặt AI → Model AI; chọn Gemini mà không nhập khoá riêng thì dùng khoá ở tab Gemini (AI)." },
-    { id: "zalo", nhan: "Zalo (bot)", giai: "Bot gửi báo cáo ads + vận đơn vào nhóm Zalo từng nước bằng một nick PHỤ (đăng nhập kiểu Zalo Web). Ghép nick bằng mã QR, chọn nhóm, gửi thử ngay ở đây — phiên đăng nhập nằm ở máy chạy bot, không lưu trên trang." },
+    // 30/11/2026: bot báo cáo chuyển từ Zalo (nick phụ, quét QR) sang Telegram (Bot Token của @BotFather).
+    { id: "telegram", nhan: "Telegram (bot)", giai: "Bot gửi báo cáo ads + vận đơn vào nhóm Telegram từng nước và trả lời lệnh gõ / nút bấm trong nhóm. Dán Bot Token (tạo ở @BotFather), thêm bot vào nhóm, chọn nhóm cho từng nước, gửi thử — tất cả ở đây." },
 ];
 
 const SOURCE_LABEL: Record<Credential["nguon"], string> = {
@@ -54,7 +55,9 @@ function expiryInfo(iso: string): { chu: string; gap: boolean } {
 
 export default function CredentialsTab() {
     const [tabUrl, setTab] = useUrlParam("tab");
-    const tab = CREDENTIAL_GROUPS.some((n) => n.id === tabUrl) ? tabUrl! : CREDENTIAL_GROUPS[0].id;
+    // Link cũ ?tab=zalo (băng cảnh báo, tài liệu trước 30/11/2026) mở tab Telegram.
+    const tabWanted = tabUrl === "zalo" ? "telegram" : tabUrl;
+    const tab = CREDENTIAL_GROUPS.some((n) => n.id === tabWanted) ? tabWanted! : CREDENTIAL_GROUPS[0].id;
     const [credentials, setCredentials] = useState<Credential[]>([]);
     const [checks, setChecks] = useState<Record<string, KeyCheck>>({});
     const [loading, setLoading] = useState(true);
@@ -187,7 +190,7 @@ export default function CredentialsTab() {
                                 tab === n.id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
                             )}>
                             {n.nhan}
-                            {n.id !== "zalo" && <span className="text-xs text-muted-foreground">{groupKeys.length}</span>}
+                            <span className="text-xs text-muted-foreground">{groupKeys.length}</span>
                             {(hasFailed || missing) && (
                                 <span className={cn("h-1.5 w-1.5 rounded-full", hasFailed ? "bg-rose-500" : "bg-amber-500")}
                                     title={hasFailed ? "Có khoá gọi thử bị từ chối" : "Còn thiếu khoá"} />
@@ -319,7 +322,10 @@ export default function CredentialsTab() {
                 const g = credentials.find((k) => k.ten === "GEMINI_API_KEY");
                 return <GeminiModelPicker phienKhoa={`${g?.nguon}|${g?.che}|${g?.cap_nhat}`} />;
             })()}
-            {tab === "zalo" && <ZaloBotPanel />}
+            {tab === "telegram" && (() => {
+                const k = credentials.find((x) => x.loai === "telegram");
+                return <TelegramBotPanel hasToken={!!k && k.nguon !== "thieu"} tokenVersion={`${k?.nguon}|${k?.che}|${k?.cap_nhat}`} />;
+            })()}
         </div>
     );
 }

@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════
-// Thân bot Zalo (runService, main) — bot.js nạp luật phủ thị trường xong mới require file này.
+// Thân bot (runService, main) — bot.js nạp luật phủ thị trường xong mới require file này. Gửi qua Telegram (30/11/2026).
 // Cách chạy, cờ dòng lệnh: xem đầu bot.js.
 // ═══════════════════════════════════════════════════════════════════
 const CFG = require("./config");
@@ -11,7 +11,7 @@ const {
     DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, INTRADAY_SLOTS, slotLabel, slotKind,
 } = require("./bot_config");
 const {
-    enableServiceMode, loadZalo, isLoggedIn, getMarketGroups,
+    enableServiceMode, isLoggedIn, getMarketGroups,
     connect, groupOf, keepSessionAlive, introduceNewGroups, loadGroups, autoAssignGroups, waitOrWake, pruneStaleGroups,
 } = require("./bot_session");
 const { startControl } = require("./bot_control");
@@ -19,6 +19,7 @@ const { getStore } = require("./bot_store");
 const { sendReport, sendHourly, sendShipmentDigest, checkCorrections } = require("./bot_reports");
 const { runCommand } = require("./bot_commands");
 const { checkSlots } = require("./bot_slots");
+const { sendDayCard, requestCardAction } = require("./bot_card");
 
 /** Thoát sau khi ghi xong hàng đợi lên kho (mốc đã gửi mà chưa ghi là lần chạy sau gửi lặp). */
 async function exitAfterFlush(code) {
@@ -28,26 +29,25 @@ async function exitAfterFlush(code) {
 }
 
 async function runService() {
-    enableServiceMode(runCommand);   // từ đây mỗi lần đăng nhập đều bật lại bộ nhận lệnh
+    enableServiceMode(runCommand, requestCardAction);    // từ đây mỗi lần kết nối đều bật bộ nhận lệnh + nút của thẻ ngày
     log(`Dashboard base: ${CFG.dashboardBaseUrl}${process.env.TALPHA_DASHBOARD_URL ? " (env TALPHA_DASHBOARD_URL)" : ""}`);
-    // Phiên đăng nhập, nhóm từng nước, trạng thái nằm trong database (bot_store.js, 16/11/2026) — nạp TRƯỚC mọi
+    // Bot Token, nhóm từng nước, trạng thái nằm trong database (bot_store.js, 16/11/2026) — nạp TRƯỚC mọi
     // việc và ĐỢI tới khi dashboard trả lời: đoán state (mốc nào đã gửi) mà sai là bắn lặp tin vào nhóm.
     await getStore().prime({ retryForever: true });
     for (const sig of ["SIGTERM", "SIGINT"]) process.once(sig, () => { exitAfterFlush(0); });
-    loadZalo();
     // Nạp nhóm từng nước TRƯỚC khi ghi trạng thái lên trang — không thì lượt ghi đầu báo "chưa có nhóm" tới nhịp tim sau.
     loadGroups();
-    // Trang /admin → Khoá kết nối → Zalo điều khiển bot (ghép nick bằng QR, chọn nhóm, gửi thử) — bật NGAY, kể cả
-    // khi chưa ghép: đó chính là lúc cần ghép từ trang (bot_control.js, 16/11/2026).
+    // Trang /admin → Khoá kết nối → Telegram điều khiển bot (nhập Bot Token, chọn nhóm, gửi thử) — bật NGAY, kể cả
+    // khi chưa có token: đó chính là lúc cần nhập từ trang (bot_control.js).
     startControl();
-    // Đăng nhập hỏng / chưa ghép: KHÔNG thoát — pm2 sẽ khởi động lại liên tục và che mất lỗi
-    // thật. Đứng chờ, 10' thử lại một lần — ghép nick / chọn nhóm trên trang thì thử lại ngay.
+    // Chưa có token / token hỏng: KHÔNG thoát — pm2 sẽ khởi động lại liên tục và che mất lỗi thật. Đứng chờ, 10'
+    // thử lại một lần — nhập token / chọn nhóm trên trang, hay bot được thêm vào nhóm, thì thử lại ngay.
     for (;;) {
         loadGroups();
         try { await connect(); await pruneStaleGroups(); await autoAssignGroups(); }
-        catch (e) { log("Đăng nhập Zalo lỗi:", e.message); }
+        catch (e) { log("Kết nối Telegram lỗi:", e.message); }
         if (isLoggedIn() && Object.keys(getMarketGroups()).length) break;
-        if (isLoggedIn()) log("Chưa có nhóm nước nào — thêm nick phụ vào nhóm \"ADS + VẬN ĐƠN <nước>\", hoặc chọn nhóm ở /admin → Khoá kết nối → Zalo.");
+        if (isLoggedIn()) log("Chưa có nhóm nước nào — thêm bot vào nhóm của từng nước rồi chọn nhóm ở /admin → Khoá kết nối → Telegram.");
         await waitOrWake(10 * 60 * 1000);
     }
     for (const m of MARKET_CODES) {
@@ -65,9 +65,9 @@ async function runService() {
         if (scanning) return;
         scanning = true;
         try {
-            // Đọc lại kho: lệnh chạy tay (node bot.js --report, node pair.js) có thể vừa ghi mốc / chọn nhóm.
+            // Đọc lại kho: lệnh chạy tay (node bot.js --report …) có thể vừa ghi mốc; trang có thể vừa chọn nhóm.
             await getStore().refresh().then(loadGroups, (e) => log("Đọc lại kho bot lỗi — dùng bản đang giữ:", e.message));
-            // Nhóm nào còn thiếu thì mỗi vòng thử tự nhận lại — Sỹ Anh thêm nick vào nhóm là vòng sau tự gửi.
+            // Nhóm nào còn thiếu thì mỗi vòng thử tự nhận lại (khi nhóm không do trang quản lý).
             if (MARKET_CODES.some((m) => !getMarketGroups()[m])) { await autoAssignGroups(); await introduceNewGroups(); }
             await checkSlots(); await checkCorrections();
         }
@@ -92,12 +92,21 @@ async function runService() {
 
 async function main() {
     const command = argAfter("--lenh");
-    if (command || ["--report", "--vandon", "--moc", "--gio", "--dinh-chinh"].some((a) => ARGS.includes(a))) {
+    if (command || ["--the", "--report", "--vandon", "--moc", "--gio", "--dinh-chinh"].some((a) => ARGS.includes(a))) {
         await getStore().prime();          // chạy tay: dashboard không trả lời ~75 giây thì báo lỗi, không đoán state
-        if (!DRY) { loadZalo(); loadGroups(); }
+        if (!DRY) loadGroups();
         const markets = argAfter("--nuoc") ? [argAfter("--nuoc").toUpperCase()] : null;
         if (markets && !MARKETS[markets[0]]) throw new Error(`--nuoc lạ: ${markets[0]} (có: ${MARKET_CODES.join(", ")})`);
-        if (ARGS.includes("--dinh-chinh")) {
+        if (ARGS.includes("--the")) {
+            // --the [--nuoc TW] [--xem khach]: gửi / sửa ngay THẺ NGÀY (hôm nay chưa có thì gửi mới, có rồi thì sửa tại chỗ).
+            // --xem <mục> (tong · camp · khach · homqua · dottien · page): mở mục đó — dùng với --dry-run để in thử từng mục.
+            const view = argAfter("--xem");
+            for (const m of (markets || MARKET_CODES)) {
+                if (!groupOf(m)) { log(`Bỏ ${m}: chưa có nhóm.`); continue; }
+                const r = await sendDayCard(m, view ? { mode: "view", view } : { mode: "auto" });
+                log(`${DRY ? "In thử" : "Xong"} ${r.ghiChu}.`);
+            }
+        } else if (ARGS.includes("--dinh-chinh")) {
             // --dinh-chinh [--nuoc SG]: gửi ngay các tin đính chính đang chờ (trạng thái bot), bỏ qua giờ yên.
             await checkCorrections({ goiTay: true, chiNuoc: markets ? markets[0] : null });
         } else if (ARGS.includes("--gio")) {

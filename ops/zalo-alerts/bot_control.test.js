@@ -1,8 +1,9 @@
-// node bot_control.test.js   (không gọi mạng, không cần cài zca-js)
-// Điều khiển bot từ trang /admin → Khoá kết nối → Zalo (16/11/2026): bot nhặt yêu cầu, làm, ghi kết quả + trạng thái.
-// Phiên Zalo, zca-js và dashboard đều là bản giả — kiểm luồng, không đăng nhập thật.
+// node bot_control.test.js   (không gọi mạng)
+// Điều khiển bot từ trang /admin → Khoá kết nối → Telegram: bot nhặt yêu cầu, làm, ghi kết quả + trạng thái.
+// Kết nối Telegram, kho và dashboard đều là bản giả — kiểm luồng, không gọi Telegram thật.
 const assert = require("assert");
 const { createControl, testMessage, CONTROL_PATH } = require("./bot_control");
+const { plainText, toHtml } = require("./tg_text");
 
 let ok = 0;
 const t = async (name, fn) => {
@@ -10,16 +11,30 @@ const t = async (name, fn) => {
     catch (e) { console.error(`✗ ${name}`); throw e; }
 };
 
-function harness({ requests = [], groups = [{ id: "111", name: "ADS + VẬN ĐƠN TAIWAN" }, { id: "222", name: "TEST BOT" }], paired = true, store } = {}) {
+const GROUPS = [{ id: "-1001111", name: "ADS + VẬN ĐƠN TAIWAN", members: 6 }, { id: "-1002222", name: "TEST BOT", members: 2 }];
+
+function harness({ requests = [], groups = GROUPS, token = "tok-A", pageToken = "tok-A", badToken = false, flushOk = true, chosen = {} } = {}) {
     const queue = [...requests];
     const posts = [], sent = [], saved = [], removed = [], introduced = [];
-    const state = { marketGroups: {}, loggedIn: paired, account: paired ? "Nick phụ" : null, reset: 0, logout: 0, woke: 0, pageManaged: false };
+    const state = { marketGroups: { ...chosen }, connected: !badToken && !!token, token, pageToken, reset: 0, woke: 0, pageManaged: false, problem: null };
+    const fp = (x) => (x ? `fp:${x}` : "");
     const session = {
-        isLoggedIn: () => state.loggedIn,
+        isLoggedIn: () => state.connected,
+        botName: () => (state.connected ? "@talpha_report_bot" : null),
         getMarketGroups: () => state.marketGroups,
-        connect: async () => { if (!state.account) throw new Error("chưa ghép nick Zalo"); state.loggedIn = true; return {}; },
+        getLoginProblem: () => state.problem,
+        tokenFingerprint: () => fp(state.token),
+        connect: async () => {
+            state.token = state.pageToken;                       // connect() đọc lại token đang lưu trên trang
+            if (!state.token) { state.connected = false; throw new Error("chưa có Bot Token Telegram"); }
+            if (badToken) { state.connected = false; throw new Error("Telegram từ chối getMe: Unauthorized"); }
+            state.connected = true;
+            return {};
+        },
+        listGroups: async () => { if (!state.connected) throw new Error("chưa kết nối"); return groups; },
         loadGroups: () => {
-            state.marketGroups = Object.fromEntries(saved.filter((x) => !removed.includes(x.market)).map((x) => [x.market, x.group]));
+            for (const x of saved) if (!removed.includes(x.market)) state.marketGroups[x.market] = x.group;
+            for (const m of removed) delete state.marketGroups[m];
         },
         markPageManaged: () => { state.pageManaged = true; },
         markIntroduced: (id) => { introduced.push(id); },
@@ -31,29 +46,21 @@ function harness({ requests = [], groups = [{ id: "111", name: "ADS + VẬN ĐƠ
         },
         enqueue: (fn) => fn(),
         sendOne: async (text, group) => { sent.push({ text, group }); return 1; },
-        resetSession: () => { state.reset++; },
-        logout: () => { state.logout++; state.loggedIn = false; state.account = null; },
+        resetSession: () => { state.reset++; state.connected = false; },
         wakeUp: () => { state.woke++; },
     };
-    const zalo = {
-        sessionAccountName: () => state.account,
-        listGroups: async () => groups,
-        saveMarketGroup: (market, group, method) => { saved.push({ market, group, method }); },
-        removeMarketGroup: (market) => { removed.push(market); },
-        pairByQr: async ({ onEvent }) => {
-            await onEvent({ stage: "qr", qrPng: "QRBASE64", attempt: 1, maxAttempts: 5 });
-            await onEvent({ stage: "scanned", name: "Nick mới" });
-            state.account = "Nick mới";
-            return { api: {}, name: "Nick mới" };
-        },
+    const store = {
+        flush: async () => flushOk,
+        saveGroup: (market, group, method) => { saved.push({ market, group, method }); },
+        removeGroup: (market) => { removed.push(market); },
     };
     const http = {
-        get: async (path) => { assert.strictEqual(path, `${CONTROL_PATH}?claim=1`); return { request: queue.shift() || null }; },
+        get: async (path) => { assert.strictEqual(path, `${CONTROL_PATH}?claim=1`); return { request: queue.shift() || null, token_fp: fp(state.pageToken) }; },
         post: async (path, body) => { assert.strictEqual(path, CONTROL_PATH); posts.push(body); return { ok: true }; },
     };
     const control = createControl({
-        session, zalo, http, log: () => {}, markets: ["TW", "SG"], marketInfo: { TW: { ten: "Đài Loan", flag: "🇹🇼" } },
-        now: () => new Date("2026-11-16T09:30:00Z"), ...(store ? { store } : {}),
+        session, http, store, log: () => {}, markets: ["TW", "SG"], marketInfo: { TW: { ten: "Đài Loan", flag: "🇹🇼" } },
+        now: () => new Date("2026-11-30T09:30:00Z"),
     });
     const finishes = () => posts.filter((p) => p.finish).map((p) => p.finish);
     const statuses = () => posts.filter((p) => p.status).map((p) => p.status);
@@ -61,157 +68,152 @@ function harness({ requests = [], groups = [{ id: "111", name: "ADS + VẬN ĐƠ
 }
 
 (async () => {
-    await t("không có yêu cầu: không làm gì", async () => {
+    await t("không có yêu cầu, token không đổi: không làm gì", async () => {
         const h = harness();
         assert.strictEqual(await h.control.pollOnce(), null);
         assert.strictEqual(h.posts.length, 0);
+        assert.strictEqual(h.state.reset, 0, "token như cũ thì không kết nối lại");
     });
 
-    await t("ghép nick: đẩy ảnh QR, báo đã quét, xong thì báo nick + nhóm, đánh thức bot", async () => {
-        const h = harness({ paired: false, requests: [{ id: 1, action: "pair", payload: {} }] });
+    await t("kết nối lại (pair): đọc token trên trang, báo tên bot + nhóm bot đang ở, đánh thức bot", async () => {
+        const h = harness({ requests: [{ id: 1, action: "pair", payload: {} }] });
         const r = await h.control.pollOnce();
         assert.ok(r.ok, r.result);
-        const stages = h.statuses().filter((s) => s.pairing).map((s) => s.pairing.stage);
-        assert.deepStrictEqual(stages, ["qr", "qr", "scanned", "done"]);
-        assert.strictEqual(h.statuses().find((s) => s.pairing && s.pairing.qr_png).pairing.qr_png, "QRBASE64");
+        assert.strictEqual(h.state.reset, 1);
         const done = h.statuses().find((s) => s.pairing && s.pairing.stage === "done");
-        assert.strictEqual(done.account_name, "Nick mới");
-        assert.strictEqual(done.pairing.qr_png, null, "xong thì không giữ mã QR");
-        assert.strictEqual(done.groups.length, 2);
-        assert.ok(h.state.reset === 1 && h.state.woke === 1);
-        assert.ok(h.state.pageManaged, "ghép trên trang → nhóm do trang quản lý (bot thôi tự nhận, thôi tự nhắn)");
-        assert.strictEqual(h.sent.length, 0, "ghép xong KHÔNG được nhắn gì vào nhóm nào");
-        assert.deepStrictEqual(h.finishes(), [{ id: 1, ok: true, result: 'Đã ghép nick "Nick mới" · 2 nhóm' }]);
+        assert.ok(done && done.logged_in === true && done.account_name === "@talpha_report_bot");
+        assert.deepStrictEqual(done.groups, GROUPS);
+        assert.ok(done.pairing.message.includes("@talpha_report_bot") && done.pairing.message.includes("2 nhóm"), done.pairing.message);
+        assert.strictEqual(done.last_error, null);
+        assert.strictEqual(h.state.woke, 1);
+        assert.deepStrictEqual(h.finishes(), [{ id: 1, ok: true, result: "Đã kết nối bot @talpha_report_bot · bot đang ở 2 nhóm" }]);
     });
 
-    await t("đổi nick: bỏ nhóm đã chọn cho nick cũ mà nick mới không ở trong", async () => {
-        const h = harness({ paired: false, requests: [{ id: 11, action: "pair", payload: {} }] });
-        h.state.marketGroups = { TW: { id: "394918045257421366", name: "ADS + VẬN ĐƠN TAIWAN (nick cũ)" }, SG: { id: "222", name: "TEST BOT" } };
-        const r = await h.control.pollOnce();
-        assert.ok(r.ok, r.result);
-        assert.deepStrictEqual(Object.keys(h.state.marketGroups), ["SG"]);
-        assert.ok(/bỏ nhóm cũ của TW/.test(r.result));
+    await t("trang vừa đổi Bot Token: bot tự kết nối lại ngay lượt nhặt kế tiếp, không cần ai bấm", async () => {
+        const h = harness({ token: "tok-A", pageToken: "tok-B" });
+        assert.strictEqual(await h.control.pollOnce(), null, "không có yêu cầu nào — nhưng token đã đổi");
+        assert.strictEqual(h.state.reset, 1);
+        assert.strictEqual(h.state.token, "tok-B");
+        assert.ok(h.statuses().some((s) => s.pairing && s.pairing.stage === "done"));
+        // Lượt sau: dấu vân tay đã khớp → không kết nối lại nữa.
+        await h.control.pollOnce();
+        assert.strictEqual(h.state.reset, 1);
     });
 
-    await t("chọn nhóm: ghi file nhóm của nước, nạp lại, báo nhóm mới", async () => {
-        const h = harness({ requests: [{ id: 2, action: "set_group", payload: { market: "TW", group_id: "222" } }] });
+    await t("token mới hỏng: không lặp kết nối mỗi 3 giây, trang thấy danh sách nhóm trống", async () => {
+        const h = harness({ token: "tok-A", pageToken: "tok-B", badToken: true });
+        await h.control.pollOnce();
+        await h.control.pollOnce();
+        assert.strictEqual(h.state.reset, 1, "token hỏng chỉ thử một lần cho tới khi trang đổi token khác");
+        assert.deepStrictEqual(h.statuses().pop().groups, []);
+        assert.strictEqual(h.statuses().pop().logged_in, false);
+    });
+
+    await t("kết nối lại: bỏ nhóm đã chọn mà bot không còn ở trong (mã nhóm Zalo cũ, bot bị gỡ khỏi nhóm)", async () => {
+        const h = harness({ requests: [{ id: 2, action: "pair", payload: {} }], chosen: { TW: { id: "9999", name: "nhóm Zalo cũ" } } });
+        const r = await h.control.pollOnce();
+        assert.ok(r.ok && r.result.includes("bỏ nhóm của TW"), r.result);
+        assert.deepStrictEqual(h.state.marketGroups, {});
+    });
+
+    await t("chọn nhóm: ghi nhóm của nước (mã nhóm Telegram là số ÂM), nạp lại, báo nhóm mới", async () => {
+        const h = harness({ requests: [{ id: 3, action: "set_group", payload: { market: "TW", group_id: "-1001111" } }] });
         const r = await h.control.pollOnce();
         assert.ok(r.ok, r.result);
-        assert.deepStrictEqual(h.saved, [{ market: "TW", group: { id: "222", name: "TEST BOT" }, method: "trang" }]);
-        assert.deepStrictEqual(h.statuses().pop().market_groups, { TW: { id: "222", name: "TEST BOT" } });
-        assert.deepStrictEqual(h.introduced, ["222"], "đánh dấu đã giới thiệu — không tự nhắn");
+        assert.deepStrictEqual(h.saved, [{ market: "TW", group: GROUPS[0], method: "trang" }]);
+        assert.ok(h.state.pageManaged, "chọn trên trang → nhóm do trang quản lý");
+        assert.deepStrictEqual(h.introduced, ["-1001111"], "không tự nhắn giới thiệu vào nhóm vừa chọn");
+        assert.deepStrictEqual(h.statuses().pop().market_groups, { TW: { id: "-1001111", name: "ADS + VẬN ĐƠN TAIWAN" } });
         assert.strictEqual(h.sent.length, 0);
     });
 
     await t("bỏ chọn nhóm (trống): xoá nhóm của nước, không gửi gì", async () => {
-        const h = harness({ requests: [{ id: 12, action: "set_group", payload: { market: "TW", group_id: "" } }] });
+        const h = harness({ requests: [{ id: 4, action: "set_group", payload: { market: "TW", group_id: "" } }], chosen: { TW: GROUPS[0] } });
         const r = await h.control.pollOnce();
         assert.ok(r.ok, r.result);
         assert.deepStrictEqual(h.removed, ["TW"]);
-        assert.strictEqual(h.saved.length, 0);
+        assert.deepStrictEqual(h.state.marketGroups, {});
     });
 
-    await t("chọn nhóm nick không ở trong: lỗi rõ, không ghi file", async () => {
-        const h = harness({ requests: [{ id: 3, action: "set_group", payload: { market: "TW", group_id: "999" } }] });
+    await t("chọn nhóm bot không ở trong: lỗi rõ cách làm, không ghi gì", async () => {
+        const h = harness({ requests: [{ id: 5, action: "set_group", payload: { market: "TW", group_id: "-100404" } }] });
         const r = await h.control.pollOnce();
-        assert.strictEqual(r.ok, false);
-        assert.ok(/không ở nhóm này/.test(r.result));
+        assert.ok(!r.ok && r.result.includes("thêm bot vào nhóm"), r.result);
         assert.strictEqual(h.saved.length, 0);
-        assert.ok(h.statuses().some((s) => /set_group/.test(s.last_error || "")));
     });
 
     await t("chọn nhóm mà database chưa ghi được: báo lỗi, không báo xong", async () => {
-        const h = harness({ requests: [{ id: 14, action: "set_group", payload: { market: "TW", group_id: "222" } }], store: { flush: async () => false } });
+        const h = harness({ requests: [{ id: 6, action: "set_group", payload: { market: "TW", group_id: "-1001111" } }], flushOk: false });
         const r = await h.control.pollOnce();
-        assert.strictEqual(r.ok, false);
-        assert.ok(/chưa lưu được nhóm TW vào database/.test(r.result), r.result);
-        assert.strictEqual(h.finishes()[0].ok, false);
+        assert.ok(!r.ok && r.result.includes("chưa lưu được"), r.result);
     });
 
     await t("gửi thử: đúng nhóm của nước, tin có tên nước", async () => {
-        const h = harness({ requests: [{ id: 4, action: "send_test", payload: { market: "TW" } }] });
-        h.state.marketGroups = { TW: { id: "222", name: "TEST BOT" } };
+        const h = harness({ requests: [{ id: 7, action: "send_test", payload: { market: "TW" } }], chosen: { TW: GROUPS[1] } });
         const r = await h.control.pollOnce();
         assert.ok(r.ok, r.result);
         assert.strictEqual(h.sent.length, 1);
-        assert.strictEqual(h.sent[0].group.id, "222");
-        assert.ok(h.sent[0].text.includes("🇹🇼 Đài Loan"));
-    });
-
-    await t("gửi thử vào nhóm nick không ở trong: lỗi dễ hiểu, không gọi Zalo", async () => {
-        const h = harness({ requests: [{ id: 13, action: "send_test", payload: { market: "TW" } }] });
-        h.state.marketGroups = { TW: { id: "394918045257421366", name: "ADS + VẬN ĐƠN TAIWAN" } };
-        const r = await h.control.pollOnce();
-        assert.strictEqual(r.ok, false);
-        assert.ok(/không ở nhóm/.test(r.result), r.result);
-        assert.strictEqual(h.sent.length, 0);
+        assert.strictEqual(h.sent[0].group.id, "-1002222");
+        assert.ok(plainText(h.sent[0].text).includes("🇹🇼 Đài Loan"));
     });
 
     await t("gửi thử nước chưa có nhóm: lỗi, không gửi gì", async () => {
-        const h = harness({ requests: [{ id: 5, action: "send_test", payload: { market: "SG" } }] });
+        const h = harness({ requests: [{ id: 8, action: "send_test", payload: { market: "SG" } }] });
         const r = await h.control.pollOnce();
-        assert.strictEqual(r.ok, false);
+        assert.ok(!r.ok && r.result.includes("chưa chọn nhóm"), r.result);
         assert.strictEqual(h.sent.length, 0);
     });
 
-    await t("bỏ ghép: xoá phiên, báo chưa đăng nhập", async () => {
-        const h = harness({ requests: [{ id: 6, action: "unpair", payload: {} }] });
+    await t("việc lạ (kể cả 'unpair' của bản Zalo): lỗi, vẫn đóng yêu cầu", async () => {
+        const h = harness({ requests: [{ id: 9, action: "unpair", payload: {} }] });
         const r = await h.control.pollOnce();
-        assert.ok(r.ok);
-        assert.strictEqual(h.state.logout, 1);
-        const last = h.statuses().pop();
-        assert.strictEqual(last.logged_in, false);
-        assert.strictEqual(last.account_name, null);
+        assert.ok(!r.ok && r.result.includes("việc lạ"));
+        assert.deepStrictEqual(h.finishes().map((f) => f.id), [9]);
     });
 
-    await t("ghép hỏng (hết mã QR): báo pairing failed + kết quả lỗi", async () => {
-        const posts = [];
-        const control = createControl({
-            session: { isLoggedIn: () => false, getMarketGroups: () => ({}), resetSession() {}, wakeUp() {} },
-            zalo: { sessionAccountName: () => null, pairByQr: async () => { throw new Error("mã QR hết hạn 5 lần — chưa ai quét"); } },
-            http: { get: async () => ({ request: { id: 7, action: "pair", payload: {} } }), post: async (path, body) => { posts.push(body); } },
-            log: () => {}, markets: ["TW"],
+    await t("mất kết nối (token bị thu hồi): báo logged_in false + lỗi nói phải nhập lại token; nối lại thì xoá đúng lỗi đó", async () => {
+        const h = harness();
+        h.state.connected = false;
+        h.state.problem = { error: "Telegram từ chối getMe: Unauthorized", since: "2026-11-30T02:00:00Z", needsToken: true };
+        await h.control.pushStatus();
+        const down = h.statuses().pop();
+        assert.strictEqual(down.logged_in, false);
+        assert.ok(down.last_error.includes("09:00 30/11") && down.last_error.includes("cần nhập lại Bot Token"), down.last_error);
+        h.state.problem = { ...h.state.problem, needsToken: false };
+        await h.control.pushStatus();
+        assert.ok(h.statuses().pop().last_error.includes("bot đang tự thử lại"));
+        h.state.problem = null; h.state.connected = true;
+        await h.control.pushStatus();
+        const up = h.statuses().pop();
+        assert.strictEqual(up.logged_in, true);
+        assert.strictEqual(up.last_error, null, "nối lại được thì xoá dòng lỗi đã ghi");
+        await h.control.pushStatus();
+        assert.ok(!("last_error" in h.statuses().pop()), "lần sau không đụng tới last_error (lỗi khác giữ nguyên)");
+    });
+
+    await t("nhịp tim: danh sách nhóm tự về trang khi bot vừa kết nối / vừa gặp nhóm mới — không cần bấm 'Tải lại'", async () => {
+        const h2 = harness();
+        const sessionSig = { value: "A" };
+        const c = require("./bot_control").createControl({
+            session: { isLoggedIn: () => true, botName: () => "@b", getMarketGroups: () => ({}), getLoginProblem: () => null,
+                listGroups: async () => GROUPS, knownChatsSignature: () => sessionSig.value },
+            http: { post: async (p, body) => { h2.posts.push(body); return { ok: true }; } }, log: () => {}, markets: ["TW"],
         });
-        const r = await control.pollOnce();
-        assert.strictEqual(r.ok, false);
-        const failed = posts.filter((p) => p.status && p.status.pairing).pop().status.pairing;
-        assert.strictEqual(failed.stage, "failed");
-        assert.ok(/hết hạn/.test(failed.message));
-        assert.strictEqual(posts.filter((p) => p.finish).pop().finish.ok, false);
+        await c.heartbeat();
+        assert.deepStrictEqual(h2.statuses().pop().groups, GROUPS, "nhịp đầu sau khi kết nối: báo danh sách nhóm");
+        await c.heartbeat();
+        assert.ok(!("groups" in h2.statuses().pop()), "danh sách không đổi thì không hỏi lại Telegram mỗi 30 giây");
+        sessionSig.value = "B";                      // bot vừa được thêm vào một nhóm mới
+        await c.heartbeat();
+        assert.deepStrictEqual(h2.statuses().pop().groups, GROUPS);
     });
 
-    await t("việc lạ: lỗi, vẫn đóng yêu cầu", async () => {
-        const h = harness({ requests: [{ id: 8, action: "xoa_het", payload: {} }] });
-        const r = await h.control.pollOnce();
-        assert.strictEqual(r.ok, false);
-        assert.strictEqual(h.finishes()[0].id, 8);
-    });
-
-    await t("mất đăng nhập (cookie chết, file phiên còn): báo logged_in false + lỗi; vào lại thì xoá đúng lỗi đó", async () => {
-        const posts = [];
-        let problem = { error: "Đăng nhập thất bại", since: "2026-11-16T02:00:00Z", needsQr: true };
-        const control = createControl({
-            session: { isLoggedIn: () => false, getMarketGroups: () => ({}), getLoginProblem: () => problem },
-            zalo: { sessionAccountName: () => "Hoàng Rin" },
-            http: { get: async () => ({ request: null }), post: async (path, body) => { posts.push(body.status); } },
-            log: () => {}, markets: ["TW"],
-        });
-        await control.pushStatus();
-        assert.strictEqual(posts[0].logged_in, false);
-        assert.strictEqual(posts[0].account_name, "Hoàng Rin");
-        assert.ok(/Mất đăng nhập Zalo từ 09:00 16\/11: Đăng nhập thất bại — cần ghép lại nick/.test(posts[0].last_error), posts[0].last_error);
-        problem = null;
-        await control.pushStatus();
-        assert.strictEqual(posts[1].logged_in, true);
-        assert.strictEqual(posts[1].last_error, null, "đăng nhập lại được → xoá dòng lỗi đã ghi");
-        await control.pushStatus();
-        assert.ok(!("last_error" in posts[2]), "nhịp sau không đụng last_error (lỗi việc khác giữ nguyên)");
-    });
-
-    await t("tin thử không có ký tự markdown thô", () => {
-        const text = testMessage("SG", { ten: "Singapore", flag: "🇸🇬" }, new Date("2026-11-16T09:30:00Z"));
-        assert.ok(!text.includes("**"));
-        assert.ok(text.includes("🇸🇬 Singapore") && text.includes("16:30"));
+    await t("tin thử: khuôn nhãn đậm, HTML hợp lệ, không còn ký tự cờ", () => {
+        const m = testMessage("TW", { ten: "Đài Loan", flag: "🇹🇼" }, new Date("2026-11-30T09:30:00Z"));
+        const html = toHtml(m);
+        assert.ok(html.startsWith("✅ <b>TIN THỬ — bot báo cáo ANTALO</b>\n"), html);
+        assert.ok(html.includes("<b>Nhóm này nhận:</b> báo cáo ads + vận đơn 🇹🇼 Đài Loan"));
+        assert.ok(html.includes("<b>Gửi thử lúc:</b> 16:30 30/11 ") && !/[\uE000-\uE00C]/.test(html), html);
     });
 
     console.log(`bot_control.test.js: ${ok}/${ok} PASS`);

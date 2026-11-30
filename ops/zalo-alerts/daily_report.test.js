@@ -4,15 +4,14 @@ const assert = require("assert");
 const { buildMarketerReports, buildCorrectionMessage, diffLines, systemHealthNotes } = require("./daily_report");
 const { buildAdsAlert, buildAdsStatus } = require("./ads_alerts");
 const { shortCampaignName, campaignOwner, MARKETER_ORDER, DISPLAY } = require("./rules");
-const { toZalo, splitMessage } = require("./zalo_text");
+const { plainText, toHtml, splitMessage } = require("./tg_text");
 
 let ok = 0;
 const t = async (name, fn) => {
     try { await fn(); ok++; }
     catch (e) { console.error(`✗ ${name}`); throw e; }
 };
-const plainText = (s) => toZalo(s).msg;                         // chữ người đọc thấy
-const boldParts = (s) => { const r = toZalo(s); return r.styles.filter((x) => x.st === "b").map((x) => r.msg.slice(x.start, x.start + x.len)); };
+const boldParts = (s) => [...toHtml(s).matchAll(/<b>([^<]*)<\/b>/g)].map((x) => x[1].replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
 
 const CFG = {
     realtimeUrl: "http://dash/api/talpha/realtime",
@@ -101,7 +100,7 @@ function fakeFetch({ sheet = SHEET, camps = CAMPS, realtimeStatus = 200, sheetSt
         assert.ok(team.includes("Tiền ads: 3.000.000đ"));
         assert.ok(team.includes("👑 Top 1 ngày 14/09: Lộc — 3.400.000đ"));
         assert.ok(team.includes("📍 Chưa gán được cho ai: 900.000đ · 2 đơn"));
-        assert.ok(!/[-*]/.test(team), "còn sót ký tự cờ hoặc dấu *");
+        assert.ok(!/[\uE000-\uE003*]/.test(team), "còn sót ký tự cờ hoặc dấu *");
         assert.ok(boldParts(r.teamMessage).includes("3.000.000đ"));
         // Xếp hạng theo doanh số, không theo thứ tự route trả về; người 0 ads 0 đơn không có dòng.
         const ranking = team.split("Xếp hạng theo doanh số:")[1].split("\n")
@@ -174,7 +173,7 @@ function fakeFetch({ sheet = SHEET, camps = CAMPS, realtimeStatus = 200, sheetSt
         assert.ok(!g.includes("VIỆC HÔM NAY") && !g.includes("Đề xuất") && !g.includes("🔥"), g);
 
         // Chi tiết camp: TÊN ĐẦY ĐỦ như trên Meta, chia theo marketer, tiêu nhiều lên trước.
-        assert.ok(g.includes("📋 CHI TIẾT CAMP\n"), g);
+        assert.ok(g.includes("📋 CHI TIẾT CAMP · "), g);
         const loc = g.indexOf("👤 Lộc · 3 camp · ads 1,2tr");
         assert.ok(loc > 0, g);
         const a = g.indexOf("🟢 Lộc/Philippine/042 - BLACK/Trang Da/28-8"),
@@ -373,7 +372,7 @@ function fakeFetch({ sheet = SHEET, camps = CAMPS, realtimeStatus = 200, sheetSt
             label: "21/09", luc: Date.parse("2026-09-22T08:31:00+07:00"), intraday: false,
         });
         const plain = plainText(message);
-        assert.ok(plain.startsWith("🔄 ĐÍNH CHÍNH — 21/09\n"), plain.slice(0, 80));
+        assert.ok(plain.startsWith("🔄 ĐÍNH CHÍNH · 21/09\n"), plain.slice(0, 80));
         assert.ok(plain.includes("Tin lúc 08:31 ngày 22/09 gửi khi sync còn đứng"));
         assert.ok(plain.includes("dưới đây là số cả ngày"));
         assert.ok(plain.includes("Tiền ads: 2.091.476đ → 3.000.000đ  (+908.524đ)"), plain);
@@ -384,7 +383,7 @@ function fakeFetch({ sheet = SHEET, camps = CAMPS, realtimeStatus = 200, sheetSt
         assert.ok(!plain.includes("SỐ CHƯA ĐỦ"), "tin đính chính không được mang lại cảnh báo cũ");
         // Chữ đậm: tên tin, nhãn khối lệch, rồi SỐ ĐÚNG của từng khoản (số cũ để thường).
         assert.deepStrictEqual(boldParts(message).slice(0, 4),
-            ["ĐÍNH CHÍNH — 21/09", "Lệch so với tin cũ:", "3.000.000đ", "10"]);
+            ["ĐÍNH CHÍNH · 21/09", "📝 LỆCH SO VỚI TIN CŨ", "3.000.000đ", "10"]);
 
         // Số không đổi → chỉ mấy dòng đầu, KHÔNG lặp lại cả bản báo cáo.
         const unchanged = plainText(buildCorrectionMessage({
@@ -397,16 +396,16 @@ function fakeFetch({ sheet = SHEET, camps = CAMPS, realtimeStatus = 200, sheetSt
         assert.deepStrictEqual(diffLines(r.so, r.so), []);
     });
 
-    await t("mọi tin chia vừa khung Zalo, không còn ký tự cờ", async () => {
+    await t("mọi tin chia vừa khung Telegram, không còn ký tự cờ", async () => {
         const many = Array.from({ length: 12 }, (_, i) => ({
             campaign_name: `TW/LOC/PHI/0${10 + i} - SAN PHAM RAT DAI SO ${i}/Trang ban hang ${i}/0109`,
             spend_vnd: 400000 + i, messages: 30, orders: 1, revenue_vnd: 900000,
         }));
         const r = await buildMarketerReports(CFG, "2026-09-14", { fetch: fakeFetch({ camps: many }) });
         for (const m of [r.teamMessage, ...r.messages]) {
-            for (const p of splitMessage(toZalo(m), 1800)) {
-                assert.ok(p.msg.length <= 1800);
-                assert.ok(!/[-]/.test(p.msg));
+            for (const p of splitMessage(m, { maxChars: 1800 })) {
+                assert.ok(plainText(p).length <= 1800);
+                assert.ok(!/[\uE000-\uE00C]/.test(toHtml(p)));
             }
         }
     });

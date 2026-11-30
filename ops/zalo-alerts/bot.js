@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════
-// TALPHA — Bot báo cáo ADS + VẬN ĐƠN vào nhóm Zalo, MỖI NƯỚC MỘT NHÓM
+// TALPHA — Bot báo cáo ADS + VẬN ĐƠN vào nhóm TELEGRAM, MỖI NƯỚC MỘT NHÓM
+// 30/11/2026 (Sỹ Anh): chuyển từ Zalo (nick phụ, zca-js) sang Telegram Bot API + khuôn tin mới — README.md.
 // ───────────────────────────────────────────────────────────────────
 // 08/10/2026 (Sỹ Anh chốt): mỗi nước một nhóm "ADS + VẬN ĐƠN <nước>" — TAIWAN · SGP · UAE ·
 // JAPAN. Tin ads của nước đó và tin vận đơn của nước đó chung một nhóm. BỎ HẲN nhóm cũ: BÁO CÁO
@@ -13,23 +14,30 @@
 // - Sync đang đứng thì tin vẫn gửi ĐÚNG KHUNG GIỜ (mang dòng "SỐ CHƯA ĐỦ") và bot NHỚ số đã
 //   báo; vòng sync nào lấy đủ số thì tự gửi thêm MỘT tin ĐÍNH CHÍNH vào đúng nhóm nước đó
 //   (Sỹ Anh chốt 22/09/2026). Lịch chờ nằm trong trạng thái bot (bảng zalo_bot_state) → restart không mất.
+// - Dưới mỗi tin có NÚT BẤM (Cập nhật · Hôm qua · Vận đơn · Camp đốt tiền) — bấm = gõ lệnh đó trong nhóm.
 // Nguồn số: bảng market_monthly_reports qua /api/talpha/market-report (format_all.py ghi cùng lúc file TỔNG TEAM),
 // realtime = Meta + POS live (chi tiết camp), tracking = vận đơn, sync-health = tuổi số. Gửi
-// bằng nick Zalo PHỤ (zca-js) — xem README.md.
+// bằng bot Telegram (Bot Token nhập ở /admin → Khoá kết nối → Telegram) — xem README.md.
+//
+// MỖI NGÀY MỘT THẺ (30/11/2026): mỗi nhóm một tin gộp ads + vận đơn, gửi 08:30, tới các mốc giờ bot sửa tại chỗ,
+// có nút "🔄 Cập nhật mới nhất" — bot_card.js · daily_card.js · shipment_card.js. Phần dài (chi tiết camp, danh sách
+// khách + câu nhắn soạn sẵn) lấy bằng nút / lệnh. Các lệnh --report · --moc · --vandon · --gio dưới đây gửi tin RỜI kiểu cũ.
 //
 // Chạy: node bot.js                                (dịch vụ — pm2 talpha-zalo-alerts)
+//       node bot.js --the [--nuoc TW]              (gửi / sửa ngay thẻ ngày)
 //       node bot.js --lenh "/baocao homqua" --nuoc TW   (làm như có người gõ lệnh đó trong nhóm TW)
 //       node bot.js --report [YYYY-MM-DD] [--nuoc TW]   (gửi ngay báo cáo ngày đó — mặc định hôm qua, mọi nước)
 //       node bot.js --vandon [sang|toi] [--nuoc SG]     (gửi ngay tin vận đơn)
 //       node bot.js --moc 13:00 [--nuoc AE]             (gửi ngay tin một mốc giữa ngày)
 //       node bot.js --dinh-chinh [--nuoc SG]            (gửi ngay tin ĐÍNH CHÍNH đang chờ — kể cả 23h–7h)
-//       thêm --dry-run: IN tin ra màn hình, không đăng nhập, không gửi.
+//       thêm --dry-run: IN tin ra màn hình, không kết nối, không gửi (thêm --html: in cả HTML gửi Telegram).
 //
 // Tách 16/11/2026 — file này chỉ còn điểm chạy: nạp luật phủ thị trường rồi gọi bot_main.js (runService, main):
 //   bot_config.js   — hằng từ config.json / talpha_rules.json, cờ dòng lệnh, trạng thái bot, giờ VN, mốc
-//   bot_store.js    — phiên Zalo, nhóm từng nước, trạng thái bot trong database (qua dashboard)
+//   bot_store.js    — Bot Token, nhóm từng nước, trạng thái bot trong database (qua dashboard)
 //   bot_sources.js  — hỏi dashboard: sync-health, market-report, realtime, pancake-messages
-//   bot_session.js  — phiên Zalo, hàng gửi tin, nhóm từng nước, bộ nhận lệnh
+//   bot_session.js  — kết nối Telegram, hàng gửi tin, nhóm từng nước, bộ nhận lệnh + nút bấm
+//   telegram.js     — gọi Telegram Bot API (gửi, nghe)   ·   tg_text.js — định dạng tin, chia tin dài
 //   bot_reports.js  — dựng + gửi tin ads, tin mỗi giờ, tin vận đơn, tin đính chính
 //   bot_commands.js — chạy lệnh gõ trong nhóm
 //   bot_slots.js    — vòng rà mốc tự gửi

@@ -11,7 +11,7 @@
 // Bot đọc luật một lần lúc khởi động; dấu vân tay phần phủ đổi thì bot.js tự thoát để pm2 / docker
 // dựng lại (vòng soát vân tay trong runService ở bot_main.js). TALPHA_MARKET_OVERRIDES_FILE (chỉ test) trỏ vào một FILE phủ.
 //
-// Phần phủ hỏi dashboard BẤT ĐỒNG BỘ: điểm chạy (bot.js, pair.js) gọi primeMarketOverrides() TRƯỚC khi
+// Phần phủ hỏi dashboard BẤT ĐỒNG BỘ: điểm chạy (bot.js) gọi primeMarketOverrides() TRƯỚC khi
 // require module đọc luật (rules.js đọc đồng bộ lúc được require). Trước 16/11/2026 chỗ này gọi
 // execFileSync(fetch_sync.js) — chặn cả tiến trình tới 30 giây khi dashboard chậm.
 // ═══════════════════════════════════════════════════════════════════

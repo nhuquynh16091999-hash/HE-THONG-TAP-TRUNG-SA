@@ -1,88 +1,135 @@
-// Phiên Zalo của bot.js (tách 16/11/2026): đăng nhập, hàng gửi tin, nhóm từng nước, bộ nhận lệnh.
-// Biến phiên (zalo, api, nhóm) chỉ nằm ở đây; module khác đọc qua isLoggedIn() / getMarketGroups().
-// Lệnh gõ trong nhóm chạy bằng runCommand của bot_commands.js — bot.js đưa vào qua
+// Kết nối Telegram của bot.js (30/11/2026 — trước là phiên Zalo): kết nối bằng Bot Token, hàng gửi tin, nhóm từng
+// nước, các nhóm bot đang ở, bộ nhận lệnh gõ + nút bấm. Biến kết nối chỉ nằm ở đây; module khác đọc qua
+// isLoggedIn() / getMarketGroups(). Lệnh chạy bằng runCommand của bot_commands.js — bot_main.js đưa vào qua
 // enableServiceMode(): bot_commands.js require module này, require ngược lại là vòng.
+const crypto = require("crypto");
 const CFG = require("./config");
-const { toZalo, splitMessage } = require("./zalo_text");
+const tg = require("./telegram");
+const { B, C, M, plainText, splitMessage } = require("./tg_text");
 const { MARKETS, pickGroupsByName } = require("./rules");
-const { DRY, MARKET_CODES, sleep, log, loadState, markState, helpMessage } = require("./bot_config");
+const { getStore } = require("./bot_store");
+const { DRY, ARGS, MARKET_CODES, sleep, log, loadState, markState, helpMessage, BOT_COMMANDS } = require("./bot_config");
 
-// ─── Kết nối + gửi ───
-// Đăng nhập lười: chỉ khi có tin cần gửi. Gửi hỏng thì bỏ phiên trong bộ nhớ, đăng nhập lại
-// một lần rồi gửi lại — phiên web của Zalo hay rớt khi Zalo đổi máy chủ.
-let zalo = null;           // require("./zalo") muộn: --dry-run chạy được cả khi chưa cài zca-js
-let api = null;
-let marketGroups = {};         // mã nước → nhóm "ADS + VẬN ĐƠN <nước>"; thiếu = không gửi gì cho nước đó
-let serviceMode = false;        // chạy dịch vụ thì mỗi lần đăng nhập đều bật lại bộ nhận lệnh
-let runCommand = null;          // runCommand của bot_commands.js — có khi bật dịch vụ (enableServiceMode)
+// ─── Kết nối ───
+// Telegram không có "phiên": mỗi lượt gọi mang Bot Token. "Đã kết nối" = token đang giữ đã gọi getMe được.
+let token = "";            // token của lần kết nối gần nhất (được hay hỏng) — để biết trang đã đổi token chưa
+let me = null;             // {id, username, name} của bot; null = chưa kết nối / token hỏng
+let marketGroups = {};     // mã nước → nhóm nhận tin; thiếu = không gửi gì cho nước đó
+let serviceMode = false;   // chạy dịch vụ thì mỗi lần kết nối đều bật bộ nhận lệnh
+let runCommand = null;     // runCommand của bot_commands.js — có khi bật dịch vụ
+let refreshCard = null;    // requestCardAction của bot_card.js — nút dưới thẻ ngày (cập nhật, đổi mục, lật trang)
+let poller = null;
 
-// bot.js gọi lúc chạy dịch vụ: từ đó mỗi lần đăng nhập đều bật lại bộ nhận lệnh.
-function enableServiceMode(commandRunner) {
-    serviceMode = true;
-    runCommand = commandRunner;
-}
-// Nạp ./zalo (zca-js) — chỉ khi chạy thật; --dry-run không cần.
-function loadZalo() { zalo = require("./zalo"); }
-const isLoggedIn = () => !!api;
-// Đọc lại mỗi lần: loadGroups() thay cả object.
-const getMarketGroups = () => marketGroups;
+function enableServiceMode(commandRunner, cardRefresher = null) { serviceMode = true; runCommand = commandRunner; refreshCard = cardRefresher; }
+const isLoggedIn = () => !!me;
+const botName = () => (me ? `@${me.username}` : null);
+const getMarketGroups = () => marketGroups;     // đọc lại mỗi lần: loadGroups() thay cả object
+/** Dấu vân tay của token (không lộ token) — trang gửi dấu của token đang lưu, khác là bot kết nối lại. */
+const fingerprint = (t) => (t ? crypto.createHash("sha256").update(String(t)).digest("hex").slice(0, 12) : "");
+const tokenFingerprint = () => fingerprint(token);
 
-// ─── Mất đăng nhập — trang biết để hiện băng đỏ (12/11/2026) ───
-// 03/11 Zalo đá phiên web của nick phụ (mã 1006 — thường là có người mở Zalo PC/Web bằng nick đó), cookie
-// chết hẳn, bot thử lại mỗi 10' suốt 9 ngày mà không ai biết: bot mất đăng nhập thì không nhắn được vào Zalo.
-// Phiên vẫn còn trong kho nên "đã ghép nick" không nói được gì — phải nhớ lần đăng nhập gần nhất hỏng hay không.
-// bot_control.js đẩy cái này lên zalo_bot_status (logged_in = false + last_error); dashboard hiện băng đỏ.
-let loginProblem = null;        // null = đăng nhập được / chưa thử; { error, since, needsQr }
-const NETWORK_ERROR = /fetch failed|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN/i;
-function markLoginLost(message, needsQr) {
-    loginProblem = { error: message, since: loginProblem ? loginProblem.since : new Date().toISOString(), needsQr };
+// ─── Mất kết nối — trang hiện băng đỏ ───
+// Token bị thu hồi / chưa nhập thì chính bot không nhắn được vào Telegram để báo: bot_control.js đẩy cái này lên
+// zalo_bot_status (logged_in = false + last_error), dashboard hiện băng đỏ đầu trang.
+let loginProblem = null;        // null = kết nối được / chưa thử; { error, since, needsToken }
+function markLoginLost(message, needsToken) {
+    loginProblem = { error: message, since: loginProblem ? loginProblem.since : new Date().toISOString(), needsToken };
 }
 const getLoginProblem = () => loginProblem;
 
 async function connect() {
-    if (!zalo) zalo = require("./zalo");
-    if (!api) {
-        try { api = await zalo.login(); }
-        catch (e) {
-            // "fetch failed" = rớt mạng, tự khỏi; "Đăng nhập thất bại" = cookie chết, PHẢI ghép lại (quét QR).
-            const message = String((e && e.message) || e);
-            if (serviceMode) markLoginLost(message, !NETWORK_ERROR.test(message));
-            throw e;
-        }
-        loginProblem = null;
-        log("Đã đăng nhập Zalo.");
-        if (serviceMode) startListener(api);
-    }
-    return api;
-}
-
-async function sendOne(text, group) {
-    if (DRY) {
-        const parts = splitMessage(toZalo(text), CFG.maxChars || 1800);
-        parts.forEach((p, i) => {
-            const boldParts = p.styles.filter((s) => s.st === "b").map((s) => p.msg.slice(s.start, s.start + s.len));
-            console.log(`\n──── tin${group ? ` → "${group.name}"` : ""}${parts.length > 1 ? ` (phần ${i + 1}/${parts.length})` : ""} · ${p.msg.length} ký tự ────\n${p.msg}`);
-            if (boldParts.length) console.log(`   [chữ đậm: ${boldParts.join(" | ")}]`);
-        });
-        return parts.length;
-    }
-    if (!group) throw new Error("chưa có nhóm nhận tin — chạy `node pair.js --tu-nhan`");
-    const opts = { maxChars: CFG.maxChars, sendGapMs: CFG.sendGapMs };
-    // ketNoi() TRƯỚC rồi mới đọc zalo.guiNhom: viết gộp `zalo.guiNhom(await ketNoi(), …)`
-    // thì JS đọc zalo.guiNhom trước khi ketNoi() kịp nạp module.
-    let a = await connect();
+    if (me) return me;
+    const latest = await getStore().refreshToken();
     try {
-        return await zalo.sendToGroup(a, group.id, text, opts);
+        const info = await tg.getMe(latest);
+        token = latest; me = info; loginProblem = null;
+        log(`Đã kết nối bot Telegram @${info.username}.`);
+        if (serviceMode) {
+            startListener();
+            tg.setCommands(token, BOT_COMMANDS).catch((e) => log("Chưa đặt được danh sách lệnh của bot:", e.message));
+        }
     } catch (e) {
-        log("Gửi lỗi, đăng nhập lại rồi thử một lần nữa:", e.message);
-        api = null;
-        a = await connect();
-        return zalo.sendToGroup(a, group.id, text, opts);
+        token = latest;
+        if (serviceMode) markLoginLost(e.message, tg.isAuthError(e));
+        throw e;
+    }
+    return me;
+}
+
+/** Bỏ kết nối trong bộ nhớ (trang vừa đổi / bỏ token): tắt bộ nhận lệnh, lần sau connect() đọc lại token. */
+function resetSession() {
+    if (poller) { poller.stop(); poller = null; }
+    me = null;
+}
+
+// Giữ kết nối: mỗi giờ gọi getMe — token bị thu hồi thì trang phải biết sớm, không đợi tới mốc gửi kế tiếp.
+async function keepSessionAlive() {
+    if (!me) return connect().catch((e) => log("Kết nối Telegram lỗi:", e.message));
+    try { await tg.getMe(token); }
+    catch (e) {
+        if (!tg.isAuthError(e)) return;                 // rớt mạng thoáng qua — lần gửi tới tự thử
+        log("Bot Token Telegram không còn dùng được:", e.message);
+        resetSession();
+        markLoginLost(e.message, true);
     }
 }
 
-// Mọi lần gửi xếp MỘT hàng: hai người gõ lệnh cùng lúc, hay lệnh rơi đúng lúc tin 8h30
-// đang gửi, thì loạt sau đợi loạt trước — không xen tin của hai loạt vào nhau.
+// ─── Gửi ───
+function printDry(text, group, buttons) {
+    const parts = splitMessage(text, CFG.maxChars ? { maxChars: CFG.maxChars } : undefined);
+    parts.forEach((p, i) => {
+        const plain = plainText(p);
+        console.log(`\n──── tin${group ? ` → "${group.name}"` : ""}${parts.length > 1 ? ` (phần ${i + 1}/${parts.length})` : ""} · ${plain.length} ký tự ────\n${plain}`);
+        if (ARGS.includes("--html")) console.log(`   [HTML gửi Telegram]\n${require("./tg_text").toHtml(p)}`);
+    });
+    if (buttons && buttons.length) console.log(`   [nút bấm: ${buttons.map((row) => row.map((b) => b.text).join(" | ")).join("  /  ")}]`);
+    return parts.length;
+}
+
+/** Gửi một bản tin vào nhóm (dài thì tự chia). buttons: hàng nút bấm dưới tin cuối. Trả số tin đã gửi. */
+async function sendOne(text, group, { buttons } = {}) {
+    if (DRY) return printDry(text, group, buttons);
+    if (!group) throw new Error("chưa có nhóm nhận tin — chọn nhóm ở /admin → Khoá kết nối → Telegram");
+    await connect();
+    try {
+        return await tg.sendToGroup(token, group.id, text, {
+            maxChars: CFG.maxChars, sendGapMs: CFG.sendGapMs, buttons, onMigrate: (newId) => migrateGroup(group.id, newId),
+        });
+    } catch (e) {
+        if (tg.isAuthError(e)) { resetSession(); if (serviceMode) markLoginLost(e.message, true); }
+        throw e;
+    }
+}
+
+// ─── Thẻ ngày: một tin, sửa tại chỗ (bot_card.js) ───
+/** Token hỏng lúc gọi Telegram → bỏ kết nối + ghi lỗi cho trang, rồi ném lại. */
+async function guarded(fn) {
+    await connect();
+    try { return await fn(); }
+    catch (e) {
+        if (tg.isAuthError(e)) { resetSession(); if (serviceMode) markLoginLost(e.message, true); }
+        throw e;
+    }
+}
+/** Gửi thẻ thành ĐÚNG MỘT tin (thẻ luôn dựng vừa khung; lỡ dài thì cắt phần đầu). Trả mã tin để lần sau sửa tại chỗ. */
+async function sendCard(text, group, { buttons } = {}) {
+    if (DRY) { printDry(text, group, buttons); return null; }
+    if (!group) throw new Error("chưa có nhóm nhận tin — chọn nhóm ở /admin → Khoá kết nối → Telegram");
+    const [first] = splitMessage(text);
+    const post = (chatId) => tg.sendOnePart(token, chatId, first, { buttons });
+    const msg = await guarded(() => post(group.id).catch((e) => {
+        if (!e.migrateTo) throw e;
+        migrateGroup(group.id, e.migrateTo);              // nhóm vừa thành siêu nhóm: chuyển mã rồi gửi vào mã mới
+        return post(e.migrateTo);
+    }));
+    return msg && msg.message_id;
+}
+const editCard = (group, messageId, text, { buttons } = {}) => guarded(() => tg.editMessage(token, group.id, messageId, text, { buttons }));
+const deleteCard = (group, messageId) => tg.deleteMessage(token, group.id, messageId);
+const clearCardButtons = (group, messageId) => tg.clearButtons(token, group.id, messageId);
+
+// Mọi lần gửi xếp MỘT hàng: hai người gõ lệnh cùng lúc, hay lệnh rơi đúng lúc tin 8h30 đang gửi, thì loạt sau
+// đợi loạt trước — không xen tin của hai loạt vào nhau.
 let sendQueue = Promise.resolve();
 function enqueue(fn) {
     const p = sendQueue.then(fn);
@@ -90,12 +137,13 @@ function enqueue(fn) {
     return p;
 }
 
-/** Gửi lần lượt. Trả số tin đã gửi được; hỏng giữa chừng thì dừng và ném lỗi kèm số đó. */
-async function sendBatch(texts, group) {
+/** Gửi lần lượt; nút bấm gắn ở tin cuối. Trả số tin đã gửi được; hỏng giữa chừng thì dừng và ném lỗi kèm số đó. */
+async function sendBatch(texts, group, { buttons } = {}) {
+    const list = texts.filter(Boolean);
     let sentCount = 0;
-    for (const t of texts.filter(Boolean)) {
-        if (sentCount > 0 && !DRY) await sleep(CFG.sendGapMs || 4000);
-        try { await sendOne(t, group); }
+    for (const [i, t] of list.entries()) {
+        if (sentCount > 0 && !DRY) await sleep(CFG.sendGapMs || 1500);
+        try { await sendOne(t, group, { buttons: i === list.length - 1 ? buttons : undefined }); }
         catch (e) { e.daGui = sentCount; throw e; }
         sentCount++;
     }
@@ -104,65 +152,145 @@ async function sendBatch(texts, group) {
 
 // Nhóm của nước m; dry-run không cần nhóm thật (chỉ in) — đặt tên giả để dòng in ghi rõ nước.
 const groupOf = (m) => marketGroups[m] || (DRY ? { id: "", name: `ADS + VẬN ĐƠN ${m} (in thử)` } : null);
+const marketOfChat = (chatId) => Object.keys(marketGroups).find((x) => marketGroups[x] && String(marketGroups[x].id) === String(chatId)) || null;
 
-// Chỉ nghe ĐÚNG các nhóm nước. Nick phụ còn ở các nhóm COD có người của đối tác, và ở nhóm cũ
-// (BÁO CÁO ADS, VẬN ĐƠN …) — gõ /baocao ở đó bot im, không lộ số ra ngoài.
-function handleMessage(msg) {
-    if (!zalo || msg.type !== zalo.ThreadType.Group) return;
-    const m = Object.keys(marketGroups).find((x) => marketGroups[x] && marketGroups[x].id === msg.threadId) || null;
-    if (!m) return;
-    const text = typeof msg.data.content === "string" ? msg.data.content : "";
-    if (!text.trim().startsWith("/")) return;
-    runCommand(text, msg.data.dName || msg.data.uidFrom, m).catch((e) => log("Lỗi xử lý lệnh:", e.message));
+// ─── Các nhóm bot đang ở ───
+// Telegram không cho bot hỏi "tôi ở nhóm nào": bot ghi lại nhóm mỗi khi được thêm vào / có tin tới (state.tgNhom),
+// trang /admin lấy danh sách này để chọn nhóm cho từng nước. listGroups() soát lại từng nhóm còn vào được không.
+const KNOWN_KEY = "tgNhom";
+function rememberChat(chat) {
+    if (!chat || chat.type === "private" || chat.id == null) return;
+    const id = String(chat.id), name = chat.title || "(không tên)";
+    const known = (loadState()[KNOWN_KEY] || {})[id];
+    if (known && known.name === name) return;
+    markState((s) => { (s[KNOWN_KEY] = s[KNOWN_KEY] || {})[id] = { name, type: chat.type, at: new Date().toISOString() }; });
+}
+function forgetChat(chatId) {
+    if (!(loadState()[KNOWN_KEY] || {})[String(chatId)]) return;
+    markState((s) => { if (s[KNOWN_KEY]) delete s[KNOWN_KEY][String(chatId)]; });
 }
 
-// Bộ nhận lệnh gắn với MỘT phiên đăng nhập. Đăng nhập lại là thay bộ mới. Bộ nghe bị Zalo
-// đóng hẳn (thường do mở Zalo Web/PC bằng nick phụ) thì đợi rồi đăng nhập lại, đợi dài dần
-// để không giành phiên qua lại với người đang dùng Zalo Web.
-const RETRY_INITIAL_MS = 10 * 60 * 1000, RETRY_MAX_MS = 2 * 60 * 60 * 1000;
-let listener = null;
-let retryDelay = RETRY_INITIAL_MS;
+/** Dấu của danh sách nhóm đã gặp — bot_control.js so để biết lúc nào cần báo lại danh sách nhóm về trang. */
+const knownChatsSignature = () => JSON.stringify(Object.entries(loadState()[KNOWN_KEY] || {}).map(([id, c]) => [id, c.name]).sort());
 
-function startListener(a) {
-    const previous = listener;
-    listener = null;
-    if (previous) { try { previous.stop(); } catch { /* bộ cũ đã chết */ } }
-    const latest = zalo.startListening(a, {
-        onMessage: handleMessage,
-        log,
-        onClosed: (l, code, reason) => {
-            if (l !== listener) return;                     // bộ cũ vừa bị thay — không phải sự cố
-            listener = null;
-            api = null;
-            const delay = retryDelay;
-            retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS);
-            log(`Bộ nhận lệnh bị đóng (mã ${code}${reason ? ", " + reason : ""}) — thường do mở Zalo Web/PC bằng nick phụ. Đăng nhập lại sau ${Math.round(delay / 60000)}'.`);
-            markLoginLost(`Zalo đóng kết nối (mã ${code}) — đang chờ đăng nhập lại`, false);
-            setTimeout(() => { if (!api) connect().catch((e) => log("Đăng nhập lại lỗi:", e.message)); }, delay);
-        },
+/** Nhóm bot đang ở: [{id, name, members}] — soát từng nhóm với Telegram, nhóm bot không còn vào được thì quên. */
+async function listGroups() {
+    await connect();
+    const known = loadState()[KNOWN_KEY] || {};
+    // Nhóm đã chọn cho một nước cũng soát (kể cả khi chưa nằm trong danh sách đã gặp — mã nhóm Zalo cũ sẽ rơi ở đây).
+    const ids = new Set([...Object.keys(known), ...Object.values(marketGroups).map((g) => String(g.id))]);
+    const out = [];
+    for (const id of ids) {
+        try {
+            const g = await tg.getChat(token, id);
+            out.push({ id: g.id, name: g.name, members: g.members });
+            if (!known[id] || known[id].name !== g.name) rememberChat({ id: g.id, title: g.name, type: g.type });
+        } catch (e) {
+            if (tg.isChatGone(e)) forgetChat(id);
+            else if (known[id]) out.push({ id, name: known[id].name, members: null });     // Telegram chập chờn — giữ tên đã biết
+        }
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name, "vi"));
+}
+
+/** Telegram nâng nhóm thành "siêu nhóm" thì mã nhóm đổi — chuyển nhóm đã chọn + danh sách đã gặp sang mã mới. */
+function migrateGroup(oldId, newId) {
+    const store = getStore();
+    for (const m of Object.keys(marketGroups)) {
+        const g = marketGroups[m];
+        if (String(g.id) === String(oldId)) { store.saveGroup(m, { id: String(newId), name: g.name }, g.method || "trang"); log(`Nhóm ${m} "${g.name}" đổi mã ${oldId} → ${newId} (Telegram nâng thành siêu nhóm).`); }
+    }
+    const known = (loadState()[KNOWN_KEY] || {})[String(oldId)];
+    markState((s) => {
+        const all = (s[KNOWN_KEY] = s[KNOWN_KEY] || {});
+        delete all[String(oldId)];
+        all[String(newId)] = { name: (known && known.name) || "", type: "supergroup", at: new Date().toISOString() };
     });
-    latest.on("connected", () => { retryDelay = RETRY_INITIAL_MS; });
-    listener = latest;
+    loadGroups();
 }
 
-// ─── Điều khiển từ trang (bot_control.js, 16/11/2026) ───
-/** Bỏ phiên trong bộ nhớ (ghép nick khác xong, hoặc bỏ ghép): tắt bộ nhận lệnh, lần sau connect() đọc lại phiên. */
-function resetSession() {
-    const previous = listener;
-    listener = null;                     // onClosed của bộ cũ thấy l !== listener → không hẹn đăng nhập lại
-    if (previous) { try { previous.stop(); } catch { /* bộ cũ đã chết */ } }
-    api = null;
+// ─── Nhận lệnh: chữ gõ trong nhóm + nút bấm dưới tin ───
+// Chỉ nghe ĐÚNG các nhóm đã chọn cho một nước: gõ /baocao ở nhóm khác bot im, không lộ số ra ngoài. Nhóm chưa chọn
+// chỉ được trả lời /start, /id (tên + mã nhóm, để chọn trên trang) — không kèm con số nào.
+const senderName = (from) => (from ? [from.first_name, from.last_name].filter(Boolean).join(" ") || from.username || String(from.id) : "?");
+
+/** "/baocao@TenBot homqua" → "/baocao homqua". Gọi đích danh bot KHÁC → null (không phải việc của mình). */
+function normalizeCommand(text) {
+    const s = String(text || "").trim();
+    const m = s.match(/^(\/[^\s@]+)@(\S+)(.*)$/s);
+    if (!m) return s;
+    return me && m[2].toLowerCase() === me.username.toLowerCase() ? m[1] + m[3] : null;
 }
 
-/** Bỏ ghép: tắt phiên + xoá phiên trong kho (bảng zalo_session). Nhóm đã chọn giữ nguyên (ghép lại là gửi tiếp). */
-function logout() {
-    resetSession();
-    loginProblem = null;                 // bỏ ghép là chủ ý, không phải "mất đăng nhập"
-    if (!zalo) zalo = require("./zalo");
-    zalo.removeSession();
+/** /phutrach — người gõ nhận nhắc tên (@) trong tin vận đơn của nước đó; "/phutrach bo" thôi nhắc. */
+async function setOwner(m, from, text, group) {
+    if (/\b(bo|bỏ|xoa|xoá|xóa)\b/i.test(text)) {
+        markState((s) => { if (s.phuTrach) delete s.phuTrach[m]; });
+        return sendOne(`✅ Tin vận đơn ${MARKETS[m].flag} ${MARKETS[m].ten} thôi nhắc tên riêng ai.`, group);
+    }
+    const name = (from.first_name || from.username || "bạn").trim();
+    markState((s) => { (s.phuTrach = s.phuTrach || {})[m] = { ten: name, uid: String(from.id) }; });
+    return sendOne(`✅ Từ giờ tin vận đơn ${MARKETS[m].flag} ${B(MARKETS[m].ten)} nhắc tên ${M(name, from.id)}.\nGõ /phutrach bo để thôi.`, group);
 }
 
-// Vòng chờ lúc khởi động (bot_main.js) đợi tới 10' mỗi lượt — ghép nick / chọn nhóm trên trang thì đánh thức ngay.
+async function handleMessage(msg) {
+    if (!msg || !msg.chat) return;
+    if (msg.chat.type !== "private") rememberChat(msg.chat);
+    if (msg.migrate_to_chat_id) { migrateGroup(msg.chat.id, msg.migrate_to_chat_id); return; }
+    const text = normalizeCommand(typeof msg.text === "string" ? msg.text : "");
+    if (!text || !text.startsWith("/")) return;
+    // Lệnh gõ lúc bot tắt, bật lại mới tới tay: không trả lời muộn (người gõ đã thôi chờ, số đã khác).
+    if (Date.now() / 1000 - Number(msg.date || 0) > 120) return;
+    const m = marketOfChat(msg.chat.id);
+    if (!m) {
+        if (!/^\/(start|id)\b/i.test(text)) return;
+        const where = msg.chat.type === "private" ? "Thêm bot vào nhóm của từng nước" : `Nhóm ${B(msg.chat.title || "này")} (mã ${C(String(msg.chat.id))}) chưa được chọn cho nước nào`;
+        await enqueue(() => sendOne(`🤖 ${B("Bot báo cáo TALPHA")}\n${where} — vào Quản trị → Khoá kết nối → Telegram, bấm "Tải lại danh sách nhóm" rồi chọn nhóm cho từng nước.`, { id: msg.chat.id, name: msg.chat.title || "riêng" }));
+        return;
+    }
+    if (/^\/phutrach\b/i.test(text)) { await enqueue(() => setOwner(m, msg.from || {}, text, marketGroups[m])); return; }
+    await runCommand(text, senderName(msg.from), m);
+}
+
+async function handleCallback(q) {
+    const chat = q.message && q.message.chat;
+    const data = String(q.data || "");
+    const m = chat ? marketOfChat(chat.id) : null;
+    if (!m) { await tg.answerCallback(token, q.id, "Nhóm này chưa được chọn cho nước nào."); return; }
+    if (data.startsWith("the:") && refreshCard) {         // nút của thẻ ngày: CHÍNH tin đó đổi nội dung, không gửi tin mới
+        const { answer, done } = refreshCard(m, q.message.message_id, senderName(q.from), data);
+        await tg.answerCallback(token, q.id, answer);
+        await done;
+        return;
+    }
+    if (!data.startsWith("/")) { await tg.answerCallback(token, q.id); return; }
+    let duplicate = false;
+    const done = runCommand(data, `${senderName(q.from)} (bấm nút)`, m, { onDuplicate: () => { duplicate = true; } });
+    await tg.answerCallback(token, q.id, duplicate ? "Vừa có người bấm lệnh này — xem tin ngay bên dưới ⬇️" : "⏳ Đang lấy số…");
+    await done;
+}
+
+async function handleUpdate(u) {
+    if (u.my_chat_member) {
+        const { chat, new_chat_member: member } = u.my_chat_member;
+        if (!chat || chat.type === "private") return;
+        if (["left", "kicked"].includes(member && member.status)) { forgetChat(chat.id); log(`Bot bị gỡ khỏi nhóm "${chat.title}" (${chat.id}).`); }
+        else { rememberChat(chat); log(`Bot đang ở nhóm "${chat.title}" (${chat.id}).`); wakeUp(); }
+        return;
+    }
+    if (u.callback_query) return handleCallback(u.callback_query);
+    return handleMessage(u.message);
+}
+
+function startListener() {
+    if (poller) poller.stop();
+    poller = tg.startPolling({
+        token, log, onUpdate: handleUpdate,
+        onAuthLost: (e) => { resetSession(); markLoginLost(e.message, true); },
+    });
+}
+
+// Vòng chờ lúc khởi động (bot_main.js) đợi tới 10' mỗi lượt — nhập token / chọn nhóm trên trang thì đánh thức ngay.
 let wake = null;
 function waitOrWake(ms) {
     return new Promise((resolve) => {
@@ -172,47 +300,34 @@ function waitOrWake(ms) {
 }
 function wakeUp() { if (wake) wake(); }
 
-async function keepSessionAlive() {
-    if (!api) return;
-    try { await api.keepAlive(); zalo.saveSession(api); }
-    catch (e) {
-        log("keepAlive lỗi — đăng nhập lại ngay:", e.message);
-        api = null;
-        // Thử ngay chứ không đợi lần gửi tới: phiên chết thì trang phải biết sớm (12/11/2026).
-        connect().catch((e2) => log("Đăng nhập lại lỗi:", e2.message));
-    }
-}
-
-// Nhóm do trang /admin → Khoá kết nối → Zalo quản lý (16/11/2026): ghép nick / chọn nhóm trên trang là ghi cờ này —
-// từ đó bot KHÔNG tự nhận nhóm theo tên, KHÔNG tự gửi tin giới thiệu: chỉ gửi vào nhóm người chọn. Ghép nick
-// mà nick đó ở sẵn trong nhóm thật của team thì tự nhận + giới thiệu là nhắn vào nhóm thật ngay (đã xảy ra 16/11).
+// ─── Nhóm từng nước ───
+// Nhóm do trang /admin → Khoá kết nối → Telegram quản lý (cờ nhomTuTrang, ghi khi chọn nhóm trên trang): bot KHÔNG
+// tự nhận nhóm theo tên, KHÔNG tự gửi tin giới thiệu — chỉ gửi vào nhóm người chọn (16/11/2026, bản Zalo: bot tự
+// nhận 4 nhóm thật của team và nhắn giới thiệu vào cả 4 ngay lúc ghép).
 const PAGE_MANAGED_KEY = "nhomTuTrang";
 const pageManaged = () => !!loadState()[PAGE_MANAGED_KEY];
 function markPageManaged() { markState((s) => { s[PAGE_MANAGED_KEY] = new Date().toISOString(); }); }
 
-/** Bỏ nhóm của nước mà nick ĐANG ghép không ở trong (đổi nick, bị kick khỏi nhóm) — gửi vào đó Zalo báo
- *  "Tham số không hợp lệ". Trả mã các nước vừa bỏ. */
+function loadGroups() {
+    marketGroups = Object.fromEntries(MARKET_CODES.map((m) => [m, getStore().readGroup(m)]).filter(([, g]) => g));
+}
+
+/** Bỏ nhóm của nước mà bot KHÔNG còn ở trong (bị gỡ khỏi nhóm; mã nhóm Zalo còn lại từ bản cũ). Trả mã các nước vừa bỏ. */
 function pruneGroups(groups) {
-    if (!zalo) zalo = require("./zalo");
     const ids = new Set((groups || []).map((g) => String(g.id)));
     const dropped = [];
     for (const m of MARKET_CODES) {
-        const g = zalo.readMarketGroup(m);
+        const g = getStore().readGroup(m);
         if (g && !ids.has(String(g.id))) {
-            zalo.removeMarketGroup(m);
+            getStore().removeGroup(m);
             dropped.push(m);
-            log(`Bỏ nhóm ${m} "${g.name}" — nick đang ghép không ở nhóm này.`);
+            log(`Bỏ nhóm ${m} "${g.name}" — bot Telegram không ở nhóm này.`);
         }
     }
     if (dropped.length) loadGroups();
     return dropped;
 }
-
-/** Lúc khởi động: đọc danh sách nhóm của nick đang ghép, bỏ nhóm nick không ở (nhóm còn từ nick cũ). */
-async function pruneStaleGroups() {
-    if (!zalo) zalo = require("./zalo");
-    return pruneGroups(await zalo.listGroups(await connect()));
-}
+const pruneStaleGroups = async () => pruneGroups(await listGroups());
 
 /** Nhóm chọn trên trang: đánh dấu đã giới thiệu để bot không tự nhắn gì — người chọn bấm "Gửi thử" khi muốn. */
 function markIntroduced(groupId) {
@@ -225,36 +340,33 @@ async function introduceNewGroups() {
         const group = marketGroups[m];
         if (!group || (loadState().gioiThieu || {})[group.id]) continue;
         await enqueue(() => sendOne(helpMessage(m), group));
-        markState((s) => { (s.gioiThieu = s.gioiThieu || {})[group.id] = new Date().toISOString(); });
+        markIntroduced(group.id);
         log(`Đã gửi tin giới thiệu vào nhóm "${group.name}".`);
     }
 }
 
-function loadGroups() {
-    marketGroups = Object.fromEntries(MARKET_CODES.map((m) => [m, zalo.readMarketGroup(m)]).filter(([, g]) => g));
-}
-
-// Nước chưa có nhóm → tìm trong các nhóm nick phụ đang ở, theo đúng mẫu tên "ADS + VẬN ĐƠN
-// <nước>" (rules.nuocTuTenNhom). Một nước khớp hai nhóm trở lên thì KHÔNG đoán.
+// Nước chưa có nhóm → tìm trong các nhóm bot đang ở, theo đúng mẫu tên "ADS + VẬN ĐƠN <nước>". Một nước khớp hai
+// nhóm trở lên thì KHÔNG đoán.
 async function autoAssignGroups() {
-    if (pageManaged()) return;           // nhóm do trang quản lý — chỉ người chọn trên trang
+    if (pageManaged()) return;
     const missing = MARKET_CODES.filter((m) => !marketGroups[m]);
     if (!missing.length) return;
     let allGroups;
-    try { allGroups = await zalo.listGroups(await connect()); }
+    try { allGroups = await listGroups(); }
     catch (e) { log("Không đọc được danh sách nhóm để tự nhận:", e.message); return; }
     const { chon: picked, trung: ambiguous, thieu: stillMissing } = pickGroupsByName(allGroups, missing);
     for (const [m, g] of Object.entries(picked)) {
-        zalo.saveMarketGroup(m, g, "tu-nhan");
+        getStore().saveGroup(m, g, "tu-nhan");
         log(`Tự nhận nhóm ${m}: "${g.name}" (${g.id}).`);
     }
-    for (const [m, xs] of Object.entries(ambiguous)) log(`${m}: ${xs.length} nhóm cùng mẫu tên — không tự chọn (${xs.map((g) => g.id).join(", ")}). Chọn tay: node pair.js --chon-nuoc <id> --nuoc ${m}`);
-    for (const m of stillMissing) log(`${m}: nick phụ chưa ở nhóm "ADS + VẬN ĐƠN ${MARKETS[m].ten.toUpperCase()}" — chưa gửi gì cho ${m}.`);
+    for (const [m, xs] of Object.entries(ambiguous)) log(`${m}: ${xs.length} nhóm cùng mẫu tên — không tự chọn (${xs.map((g) => g.id).join(", ")}). Chọn ở /admin → Khoá kết nối → Telegram.`);
+    for (const m of stillMissing) log(`${m}: bot chưa ở nhóm "ADS + VẬN ĐƠN ${MARKETS[m].ten.toUpperCase()}" — chưa gửi gì cho ${m}.`);
     loadGroups();
 }
 
 module.exports = {
-    enableServiceMode, loadZalo, isLoggedIn, getMarketGroups, getLoginProblem,
-    connect, sendOne, enqueue, sendBatch, groupOf, startListener, keepSessionAlive, introduceNewGroups, loadGroups, autoAssignGroups,
-    resetSession, logout, waitOrWake, wakeUp, pageManaged, markPageManaged, pruneGroups, pruneStaleGroups, markIntroduced,
+    enableServiceMode, isLoggedIn, botName, getMarketGroups, getLoginProblem, tokenFingerprint, fingerprint,
+    connect, sendOne, sendCard, editCard, deleteCard, clearCardButtons, enqueue, sendBatch, groupOf, keepSessionAlive, introduceNewGroups, loadGroups, autoAssignGroups,
+    resetSession, waitOrWake, wakeUp, pageManaged, markPageManaged, pruneGroups, pruneStaleGroups, markIntroduced,
+    listGroups, knownChatsSignature, rememberChat, forgetChat, migrateGroup, normalizeCommand, handleUpdate, marketOfChat,
 };

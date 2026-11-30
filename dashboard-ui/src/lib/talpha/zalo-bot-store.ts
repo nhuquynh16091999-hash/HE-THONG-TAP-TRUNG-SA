@@ -1,16 +1,27 @@
 // ═══════════════════════════════════════════════════════════════════
-// Kho của bot Zalo trong Postgres (migration 0003, 16/11/2026) — thay ba loại file trên máy chạy bot:
+// Kho của bot báo cáo trong Postgres (migration 0003, 16/11/2026; bot gửi qua TELEGRAM từ 30/11/2026 — tên bảng giữ
+// "zalo_" để khỏi đổi cấu trúc kho) — thay ba loại file trên máy chạy bot:
 //   zalo_session        phiên đăng nhập nick phụ, MÃ HOÁ pgcrypto bằng TALPHA_ENCRYPTION_KEY (như api_credentials)
 //   zalo_market_groups  nhóm nhận tin từng nước
 //   zalo_bot_state      trạng thái bot, mỗi dòng một mục (section, item)
 // Chỉ bot gọi tới đây, qua /api/talpha/zalo/bot (chìa nội bộ) — ops/zalo-alerts/bot_store.js. Soát dữ liệu ở
 // zalo-bot-rules.ts (parseStoreOps, parseStoreImport). Phiên giải mã trả cho bot — không ghi log.
 // ═══════════════════════════════════════════════════════════════════
+import { createHash } from "crypto";
 import { query, withTransaction } from "@/lib/db";
+import { getCredential, TELEGRAM_REPORT_TOKEN_VAR } from "./credentials";
 import { ENCRYPTION_KEY_VAR, getEncryptionKey } from "./startup-data";
 import type { StateRow, StoreGroup, StoreImport, StoreOp, ZaloSession } from "./zalo-bot-rules";
 
+/** Bot Token Telegram của bot báo cáo đang lưu ở Khoá kết nối ("" = chưa nhập) — CHỈ trả cho bot (chìa nội bộ). */
+export const telegramReportToken = () => getCredential(TELEGRAM_REPORT_TOKEN_VAR) || "";
+/** Dấu vân tay của token (không lộ token) — bot so với token nó đang dùng, khác là tự kết nối lại. Cùng công thức
+ *  với ops/zalo-alerts/bot_session.js → fingerprint. */
+export const tokenFingerprint = (token: string) => (token ? createHash("sha256").update(token).digest("hex").slice(0, 12) : "");
+
 export type ZaloStore = {
+    /** 30/11/2026 — bot chuyển sang Telegram: token bot đọc ở đây thay cho phiên Zalo (session — không còn ai ghi). */
+    telegram_token: string;
     state_rows: StateRow[];
     market_groups: Record<string, StoreGroup>;
     session: ZaloSession | null;
@@ -76,7 +87,7 @@ export async function readZaloStore(): Promise<ZaloStore> {
         try { session = JSON.parse(row.value) as ZaloSession; } catch { session = null; }
     }
     if (row && !session) console.error(`zalo-bot-store: phiên Zalo không giải mã được bằng ${ENCRYPTION_KEY_VAR} hiện tại — cần ghép lại nick`);
-    return { state_rows, market_groups, session, session_unreadable: !!row && !session };
+    return { telegram_token: telegramReportToken(), state_rows, market_groups, session, session_unreadable: !!row && !session };
 }
 
 /** Ghi một lượt thao tác của bot, theo đúng thứ tự, trong MỘT transaction. */

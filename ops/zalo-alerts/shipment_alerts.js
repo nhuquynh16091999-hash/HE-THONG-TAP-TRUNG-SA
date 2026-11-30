@@ -17,7 +17,8 @@
 //   shipment_customer_messages.js — câu soạn sẵn gửi khách từng nước
 //   shipment_classify.js          — chia đơn vào từng mục + sổ nhắc
 //   shipment_blocks.js            — khối chữ từng khách
-const { B, I } = require("./zalo_text");
+const { B, I, F } = require("./tg_text");
+const { MARKETS } = require("./rules");
 const {
     fmt, ddmm, addDays, formatVnTime, truncate, sourceName,
     allRegistrationsRejected, sourceStatusLines, failReason, isReturned, orderLabel, dayEvents, codTotal,
@@ -29,6 +30,31 @@ const { priorNudges, recordNudges, REFUSAL_CANCEL_THRESHOLD, classifyAlerts } = 
 const {
     callBlock, upcomingBlock, upcomingTranslations, storeArrivalBlock, compactCodes, ownerMention,
 } = require("./shipment_blocks");
+
+// "🇹🇼 VẬN ĐƠN ĐÀI LOAN" — cờ lấy từ luật theo mã nước của route tracking; nước lạ thì không cờ.
+const marketHeading = (marketInfo) => {
+    const flag = (MARKETS[String(marketInfo.code || "TW").toUpperCase()] || {}).flag;
+    return `${flag ? flag + " " : ""}VẬN ĐƠN ${String(marketInfo.label || "Đài Loan").toUpperCase()}`;
+};
+/** Khối số một ngày — khuôn "một dòng một ý" (Telegram, 30/11/2026). remaining: chữ dòng tồn cửa hàng ("Đang" / "Còn"). */
+function dayStatLines({ events, counts, totals, currency, homeDelivery, remaining = "Đang" }) {
+    // "2 đơn · 1.999 NT$"; không có đơn nào thì chỉ "0 đơn" (không in "0 NT$").
+    const count = (xs) => `${fmt(xs.length)} đơn${xs.length ? ` · ${fmt(Math.round(codTotal(xs)))} ${currency}` : ""}`;
+    if (homeDelivery) {
+        return [
+            F("✅", "Giao thành công", count(events.daLay)),
+            ...(events.hoan.length ? [F("↩️", "Bắt đầu hoàn", count(events.hoan))] : []),
+            F("🚚", "Đang đi giao", `${fmt(counts.OutForDelivery || 0)} đơn`),
+            F("📦", "Đang trên đường", `${fmt((counts.InTransit || 0) + (counts.InfoReceived || 0))} đơn`),
+        ];
+    }
+    return [
+        F("✅", "Khách đã lấy", count(events.daLay)),
+        F("🏪", "Mới tới cửa hàng", `${fmt(events.moiToi.length)} đơn`),
+        F("↩️", "Bắt đầu hoàn", count(events.hoan)),
+        F("📦", `${remaining} nằm cửa hàng`, `${fmt(counts.AvailableForPickup || 0)} đơn · ${fmt(Math.round((totals || {}).at_store_value || 0))} ${currency}`),
+    ];
+}
 
 async function fetchShipments(cfg, today, f = fetch, market = "") {
     if (!cfg || !cfg.url) throw new Error("thiếu vanDon.url trong config");
@@ -57,7 +83,6 @@ function buildShipmentMorning(d, opts = {}) {
     const marketInfo = d.market || {};
     const currency = marketInfo.currency || "NT$";
     const homeDelivery = !!marketInfo.code && marketInfo.code !== "TW";
-    const marketLabel = String(marketInfo.label || "Đài Loan").toUpperCase();
     const yesterday = addDays(today, -1);
     const { qua: overdue, suCo: incidents, dungIm: stalled, chuaGui: notShipped, lech: mismatched, moiToi: newArrivals, nhacLai: reminders, goi: toCall, sapGiao: upcoming, nenHuy: toCancel } = classifyAlerts(d, today, homeDelivery, opts.soNhac, marketInfo.code);
     const maxUpcoming = Number(opts.maxSapGiao) || 20;
@@ -65,7 +90,7 @@ function buildShipmentMorning(d, opts = {}) {
     const counts = d.counts || {};
     const ls = d.last_sync;
 
-    const lines = [B(opts.tieuDe || `☀️ VẬN ĐƠN ${marketLabel} · SÁNG ${ddmm(today)}`)];
+    const lines = [B(opts.tieuDe || `☀️ ${marketHeading(marketInfo)} · SÁNG ${ddmm(today)}`)];
     const sourceParts = [];
     if (!d.has_api_key || allRegistrationsRejected(d)) sourceParts.push("theo bảng đối tác, trễ ~2 ngày");
     else if (ls && ls.ok) sourceParts.push(`${sourceName(d)} ${formatVnTime(ls.at).slice(0, 5)} ✓` + (ls.quota ? ` · quota còn ${fmt(ls.quota.remain)}/${fmt(ls.quota.total)}` : ""));
@@ -73,16 +98,8 @@ function buildShipmentMorning(d, opts = {}) {
     const sourceWarning = sourceStatusLines(d, nowTs, opts);
     if (sourceWarning) lines.push(sourceWarning);
 
-    lines.push("", B(`📊 HÔM QUA ${ddmm(yesterday)}`));
-    if (homeDelivery) {
-        lines.push(`✅ Giao thành công ${B(`${fmt(yesterdayEvents.daLay.length)} đơn · ${fmt(Math.round(codTotal(yesterdayEvents.daLay)))} ${currency}`)}`);
-        if (yesterdayEvents.hoan.length) lines.push(`↩️ Bắt đầu hoàn ${fmt(yesterdayEvents.hoan.length)} · ${fmt(Math.round(codTotal(yesterdayEvents.hoan)))} ${currency}`);
-        lines.push(`🚚 Đang đi giao ${fmt(counts.OutForDelivery || 0)} đơn · 📦 Đang trên đường ${fmt((counts.InTransit || 0) + (counts.InfoReceived || 0))} đơn`);
-    } else {
-        lines.push(`✅ Khách đã lấy ${B(`${fmt(yesterdayEvents.daLay.length)} đơn · ${fmt(Math.round(codTotal(yesterdayEvents.daLay)))} ${currency}`)}`);
-        lines.push(`🏪 Mới tới cửa hàng ${fmt(yesterdayEvents.moiToi.length)} · ↩️ Bắt đầu hoàn ${fmt(yesterdayEvents.hoan.length)} · ${fmt(Math.round(codTotal(yesterdayEvents.hoan)))} ${currency}`);
-        lines.push(`📦 Đang nằm cửa hàng ${fmt(counts.AvailableForPickup || 0)} đơn · ${fmt(Math.round((d.totals || {}).at_store_value || 0))} ${currency}`);
-    }
+    lines.push("", B(`📊 HÔM QUA ${ddmm(yesterday)}`),
+        ...dayStatLines({ events: yesterdayEvents, counts, totals: d.totals, currency, homeDelivery }));
 
     if (toCall.length) {
         const action = homeDelivery ? "GIAO HỎNG / HẸN LẠI" : "SẮP BỊ TRẢ VỀ";
@@ -147,6 +164,19 @@ function buildShipmentMorning(d, opts = {}) {
     };
 }
 
+/** Chấm danh sách buổi sáng theo trạng thái lúc này: khách đã lấy / còn chờ / bị trả về. byKey: Map(mã vận đơn → đơn). */
+function gradeMorningList(byKey, keys) {
+    const result = { lay: [], cho: [], tra: [] };
+    for (const k of keys || []) {
+        const s = byKey.get(k);
+        if (!s) continue;
+        if (s.status === "Delivered") result.lay.push(s);
+        else if (isReturned(s) || s.status === "Returned" || s.status === "Cancelled" || s.status === "Destroyed") result.tra.push(s);
+        else result.cho.push(s);
+    }
+    return result;
+}
+
 /**
  * TIN TỐI (22:00) — hôm nay làm được gì. 17TRACK cập nhật lại lúc 21:30 (miễn phí).
  * @param sangNay  { goi: [khoá], moiToi: [khoá] } bot lưu lúc gửi tin sáng; không có (bot vừa
@@ -158,28 +188,16 @@ function buildShipmentEvening(d, opts = {}) {
     const marketInfo = d.market || {};
     const currency = marketInfo.currency || "NT$";
     const homeDelivery = !!marketInfo.code && marketInfo.code !== "TW";
-    const marketLabel = String(marketInfo.label || "Đài Loan").toUpperCase();
     const ls = d.last_sync;
     const byKey = new Map((d.shipments || []).map((s) => [s.tracking, s]));
     const daysLeftByTracking = new Map((d.alerts || []).filter((a) => a.days_left != null).map((a) => [(a.shipment || {}).tracking, a.days_left]));
 
-    const lines = [B(`🌙 VẬN ĐƠN ${marketLabel} · TỐI ${ddmm(today)} · HÔM NAY LÀM ĐƯỢC GÌ`)];
-    if (ls && ls.ok) lines.push(I(`${sourceName(d)} cập nhật ${formatVnTime(ls.at).slice(0, 5)} ✓`));
+    const lines = [B(`🌙 ${marketHeading(marketInfo)} · TỐI ${ddmm(today)}`)];
+    lines.push(I(["Hôm nay làm được gì", ls && ls.ok ? `${sourceName(d)} cập nhật ${formatVnTime(ls.at).slice(0, 5)} ✓` : ""].filter(Boolean).join(" · ")));
     const sourceWarning = sourceStatusLines(d, nowTs, opts);
     if (sourceWarning) lines.push(sourceWarning);
 
-    // Chấm danh sách buổi sáng: khách đã lấy / chưa / bị trả về, theo trạng thái lúc này.
-    const grade = (keys) => {
-        const result = { lay: [], cho: [], tra: [] };
-        for (const k of keys || []) {
-            const s = byKey.get(k);
-            if (!s) continue;
-            if (s.status === "Delivered") result.lay.push(s);
-            else if (isReturned(s) || s.status === "Returned" || s.status === "Cancelled" || s.status === "Destroyed") result.tra.push(s);
-            else result.cho.push(s);
-        }
-        return result;
-    };
+    const grade = (keys) => gradeMorningList(byKey, keys);
     const morning = opts.sangNay;
     if (morning && (morning.goi || []).length) {
         const g = grade(morning.goi);
@@ -211,16 +229,8 @@ function buildShipmentEvening(d, opts = {}) {
 
     const todayEvents = dayEvents(d.shipments, today);
     const counts = d.counts || {};
-    lines.push("", B(`📊 CẢ NGÀY ${ddmm(today)}`));
-    if (homeDelivery) {
-        lines.push(`✅ Giao thành công ${fmt(todayEvents.daLay.length)} đơn · ${fmt(Math.round(codTotal(todayEvents.daLay)))} ${currency}`);
-        if (todayEvents.hoan.length) lines.push(`↩️ Bắt đầu hoàn ${fmt(todayEvents.hoan.length)} · ${fmt(Math.round(codTotal(todayEvents.hoan)))} ${currency}`);
-        lines.push(`🚚 Đang đi giao ${fmt(counts.OutForDelivery || 0)} · 📦 Đang trên đường ${fmt((counts.InTransit || 0) + (counts.InfoReceived || 0))}`);
-    } else {
-        lines.push(`✅ Khách đã lấy ${fmt(todayEvents.daLay.length)} đơn · ${fmt(Math.round(codTotal(todayEvents.daLay)))} ${currency}`);
-        lines.push(`🏪 Mới tới cửa hàng ${fmt(todayEvents.moiToi.length)} · ↩️ Bắt đầu hoàn ${fmt(todayEvents.hoan.length)} · ${fmt(Math.round(codTotal(todayEvents.hoan)))} ${currency}`);
-        lines.push(`📦 Còn nằm cửa hàng ${fmt(counts.AvailableForPickup || 0)} đơn · ${fmt(Math.round((d.totals || {}).at_store_value || 0))} ${currency}`);
-    }
+    lines.push("", B(`📊 CẢ NGÀY ${ddmm(today)}`),
+        ...dayStatLines({ events: todayEvents, counts, totals: d.totals, currency, homeDelivery, remaining: "Còn" }));
     if (morning && (morning.goi || []).length) {
         const pendingCount = grade(morning.goi).cho.length;
         if (pendingCount) lines.push("", I(`Sáng mai 08:30: ${fmt(pendingCount)} khách còn treo ở trên đứng đầu danh sách gọi.`));
@@ -228,4 +238,4 @@ function buildShipmentEvening(d, opts = {}) {
     return lines.join("\n");
 }
 
-module.exports = { buildShipmentMorning, buildShipmentEvening, fetchShipments, sourceStatusLines, recordNudges, priorNudges, failReason, pickupCode, dayEvents, twCustomerMessage, sgCustomerMessage, jpCustomerMessage, aeCustomerMessage, upcomingDeliveryMessage, deliveryStage };
+module.exports = { buildShipmentMorning, buildShipmentEvening, gradeMorningList, marketHeading, fetchShipments, sourceStatusLines, recordNudges, priorNudges, failReason, pickupCode, dayEvents, twCustomerMessage, sgCustomerMessage, jpCustomerMessage, aeCustomerMessage, upcomingDeliveryMessage, deliveryStage };

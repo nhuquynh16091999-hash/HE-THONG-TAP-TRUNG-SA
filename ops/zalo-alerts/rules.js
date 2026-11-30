@@ -170,7 +170,7 @@ function marketFromGroupName(groupName) {
 /**
  * Danh sách nhóm nick phụ đang ở → nhóm của từng nước theo tên. Một nước khớp HAI nhóm trở lên
  * thì KHÔNG chọn (trung) — đoán sai là tin có SĐT khách vào nhầm nhóm; người chọn tay bằng
- * `node pair.js --chon-nuoc <id> --nuoc <mã>`.
+ * /admin → Khoá kết nối → Telegram.
  * @returns { chon: {TW: nhóm…}, trung: {TW: [nhóm…]}, thieu: [mã…] }
  */
 function pickGroupsByName(groups, marketCodes) {

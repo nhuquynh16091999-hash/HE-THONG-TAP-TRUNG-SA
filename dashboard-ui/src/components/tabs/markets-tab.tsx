@@ -114,7 +114,7 @@ export default function MarketsTab() {
 
     const changeStatus = async (n: Market, status: MarketStatus) => {
         const confirmText = status === "disabled"
-            ? `Tắt ${n.display}? Ngừng kéo đơn mới, ẩn khỏi Sổ đơn, vận đơn, Kho, Ads Command Center, bot Zalo. Báo cáo những ngày đã chạy và Tiền COD về vẫn giữ. Bật lại được.`
+            ? `Tắt ${n.display}? Ngừng kéo đơn mới, ẩn khỏi Sổ đơn, vận đơn, Kho, Ads Command Center, bot Telegram. Báo cáo những ngày đã chạy và Tiền COD về vẫn giữ. Bật lại được.`
             : `Bật lại ${n.display}? Máy sẽ gọi thử shop POS ${n.shop_id} trước khi lưu.`;
         if (!confirm(confirmText)) return;
         setError("");

@@ -38,7 +38,7 @@ File tải lên   ────────► /api/talpha/{cod-recon, ads-recon,
 | Dashboard | `/opt/talpha`, pm2 `talpha-dashboard` cổng 3000 | service `dashboard`, http://localhost:3200 |
 | Sync | systemd `talpha-sync.timer` → `sync/talpha/talpha_sync.py` | service `scheduler` (`ops/docker/scheduler.py`) cùng giờ |
 | Báo cáo tháng | systemd `talpha-report.timer` → `/root/talpha_reports/daily_guarded.sh` | `scheduler` → `ops/talpha_reports/daily_guarded.sh` trong repo |
-| Bot Zalo | pm2 `talpha-zalo-alerts`, mỗi nước một nhóm | service `zalo` (tuỳ chọn) |
+| Bot báo cáo (Telegram từ 30/11/2026, tên cũ giữ nguyên) | pm2 `talpha-zalo-alerts`, mỗi nước một nhóm Telegram | service `zalo` (tuỳ chọn) |
 | Bot WhatsApp | **Đã xoá 30/10/2026** (chưa từng chạy trên VPS) | — |
 | Máy Mac | Chỉ là máy dev. Không pm2, không launchd, không cron | |
 
@@ -110,4 +110,4 @@ Thêm TKQC, chữa số thiếu, re-sync tay, xử lý lock kẹt, vị trí log
 - `docs/DEPLOY_VPS.md` — dựng và cập nhật máy chủ (production)
 - `docs/COD_RECONCILIATION.md` — nghiệp vụ đối soát COD
 - `docs/CAMPAIGN_NAMING.md` — quy ước tên campaign (quyết định gán marketer)
-- `docs/ZALO_BOT.md` — bot Zalo
+- `docs/TELEGRAM_BOT.md` — bot báo cáo (gửi qua Telegram từ 30/11/2026; trước là bot Zalo — thư mục / pm2 / bảng giữ tên `zalo`)

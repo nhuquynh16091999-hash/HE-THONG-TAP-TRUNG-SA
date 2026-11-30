@@ -1,6 +1,7 @@
 // Câu SOẠN SẴN gửi khách trong tin VẬN ĐƠN (tách từ shipment_alerts.js 16/11/2026): Đài nhận ở
 // cửa hàng tiện lợi; Singapore (J&T), Nhật (Japan Post), UAE (WeShip) giao tận nhà; câu báo trước
 // khi giao. Tiếng Anh gửi khách + bản dịch tiếng Việt cho anh em. Hàm thuần.
+const { C, X } = require("./tg_text");
 const { addDays, toVnDate, failReason } = require("./shipment_common");
 const { WESHIP_MARKETS } = require("./rules");
 
@@ -81,11 +82,12 @@ function twCustomerMessage(s, { ngay: daysAtStore = null, conLai: daysLeft = nul
     return `Hi ${name}, ${arrivalText}. ${deadlineNote} Thank you!`;
 }
 
-/** Hai dòng trong tin Zalo: câu tiếng Anh để chép gửi khách, rồi bản dịch cho anh em. */
+/** Hai dòng trong tin: câu gửi khách — trên Telegram CHẠM LÀ CHÉP, dán thẳng vào khung chat với khách — rồi bản
+ *  dịch cho anh em trong khối thu gọn (câu dài, không phải ai cũng cần đọc). */
 function twMessageLines(s, waitInfo) {
     const en = twCustomerMessage(s, waitInfo, "en");
     if (!en) return [];
-    return [`💬 ${en}`, `🇻🇳 Dịch: ${twCustomerMessage(s, waitInfo, "vi")}`];
+    return [`💬 ${C(en)}`, X(`🇻🇳 Dịch: ${twCustomerMessage(s, waitInfo, "vi")}`)];
 }
 
 // Hãng giao tận nhà của nước đọc bảng đối tác + 17TRACK — tên hãng nói với khách.
@@ -278,7 +280,7 @@ const bilingualLines = (f) => {
     const en = f("en");
     if (!en) return [];
     const vi = f("vi");
-    return vi ? [`💬 ${en}`, `🇻🇳 Dịch: ${vi}`] : [`💬 ${en}`];
+    return vi ? [`💬 ${C(en)}`, X(`🇻🇳 Dịch: ${vi}`)] : [`💬 ${C(en)}`];
 };
 
 module.exports = {

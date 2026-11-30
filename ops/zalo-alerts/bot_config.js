@@ -81,6 +81,43 @@ function hourlySlots() {
     return out;
 }
 
+// ─── Nút bấm + danh sách lệnh (Telegram, 30/11/2026) ───
+// Bấm nút = gõ lệnh đó trong nhóm (bot_session.js → handleCallback): cùng luật chỉ trả số của NƯỚC CỦA NHÓM, cùng luật
+// bỏ lệnh lặp trong 60 giây. Nút của thẻ ngày ("the:…") sửa thẻ tại chỗ (bot_card.js → requestCardAction).
+// THẺ NGÀY là MỘT tin có nhiều MỤC (Sỹ Anh 30/11/2026: "làm thành 1 tin đi, nó vẫn đang là 2 tin" — bản đầu mỗi nút
+// 📞 / 📋 gửi một tin riêng). Bấm nút mục nào thì CHÍNH tin đó đổi sang mục ấy (sửa tại chỗ); mục dài thì lật trang ngay
+// trong tin. Trong nhóm không bao giờ có tin thứ hai của bot do bấm nút.
+const CARD_VIEWS = { tong: "📊 Tổng quan", camp: "📋 Camp", khach: "📞 Khách", homqua: "📅 Hôm qua", dottien: "🔥 Đốt tiền", page: "⏰ Page" };
+/** Các mục thẻ của nước m có: nước chưa theo dõi vận đơn không có mục Khách; mục Page chỉ nước có moiGio (Nhật). */
+const cardViews = (m) => ["tong", "camp", ...(SHIPMENT_MARKETS.includes(m) ? ["khach"] : []), "homqua", "dottien", ...(HOURLY_MARKETS.includes(m) ? ["page"] : [])];
+/** Nút dưới thẻ: hàng cập nhật · hàng lật trang (khi mục dài hơn một tin) · các mục (● = mục đang mở). */
+function cardButtons(m, { view = "tong", page = 0, pages = 1, soCamp = 0, viec = 0 } = {}) {
+    const label = (v) => `${v === view ? "● " : ""}${CARD_VIEWS[v]}${v === "camp" && soCamp ? ` · ${soCamp}` : v === "khach" && viec ? ` · ${viec}` : ""}`;
+    const rows = [[{ text: "🔄 Cập nhật mới nhất", data: "the:capnhat" }]];
+    if (pages > 1) {
+        rows.push([{ text: "◀ Trước", data: `the:trang:${Math.max(0, page - 1)}` }, { text: `Trang ${page + 1}/${pages}`, data: `the:trang:${page}` },
+            { text: "Sau ▶", data: `the:trang:${Math.min(pages - 1, page + 1)}` }]);
+    }
+    const tabs = cardViews(m).map((v) => ({ text: label(v), data: `the:xem:${v}` }));
+    for (let i = 0; i < tabs.length; i += 3) rows.push(tabs.slice(i, i + 3));
+    return rows;
+}
+// Nút của tin RỜI (chỉ khi có người GÕ lệnh /vandon, /baocao homqua…): một nút đưa thẻ hôm nay xuống cuối nhóm.
+const buttonsFor = () => [[{ text: "📊 Thẻ hôm nay ⬇️", data: "/baocao" }]];
+// Hiện ra khi gõ "/" trong nhóm. Tên lệnh Telegram chỉ nhận chữ thường không dấu.
+const BOT_COMMANDS = [
+    ["baocao", "Thẻ hôm nay: ads + vận đơn (thêm: chitiet · homqua · 14/09 · tên người)"],
+    ["vandon", "Danh sách khách cần gọi, nhắn + câu nhắn soạn sẵn"],
+    ["canhbao", "Camp đốt tiền không ra tin nhắn"],
+    ["gio", "Số mỗi giờ theo page (nước có bật)"],
+    ["phutrach", "Nhận nhắc tên trong tin vận đơn của nhóm này"],
+    ["bot", "Cách dùng"],
+];
+
+// Người được nhắc tên (@) trong tin vận đơn của một nước: ai gõ /phutrach trong nhóm nước đó (state.phuTrach,
+// kèm mã người dùng Telegram nên điện thoại người đó báo); chưa ai gõ thì tên ở config.json, chỉ là chữ.
+const ownerOf = (m) => (loadState().phuTrach || {})[m] || (SHIPMENT_CFG.phuTrach && SHIPMENT_CFG.phuTrach.ten ? { ten: SHIPMENT_CFG.phuTrach.ten } : null);
+
 // Tin trợ giúp của nhóm một nước — lệnh /bot và tin giới thiệu khi bot mới vào nhóm.
 const helpMessage = (m) => marketHelpMessage({
     nuoc: MARKETS[m], at: DAILY_AT, mocAds: INTRADAY_SLOTS.join(" · "), nguoi: MARKETER_LIST,
@@ -93,5 +130,5 @@ module.exports = {
     MARKET_CODES, SHIPMENT_MARKETS, MESS_PANCAKE, HOURLY_CFG, HOURLY_MARKETS, argAfter,
     loadState, markState, vnDateStr, vnHHMM, inQuietHours,
     DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, formatHHMM, INTRADAY_SLOTS, slotLabel, slotKind, slotNumbersKey, hourlySlots,
-    helpMessage,
+    helpMessage, buttonsFor, cardButtons, cardViews, CARD_VIEWS, BOT_COMMANDS, ownerOf,
 };

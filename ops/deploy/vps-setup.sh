@@ -123,8 +123,8 @@ say "7/8 · pm2 khởi chạy + bật lại khi máy reboot"
 chuyen_sang_ban_moi
 cd "$APP_DIR"
 
-# Bot Zalo (ops/zalo-alerts): code vừa kéo về, nhưng tiến trình đang chạy giữ code cũ
-# tới khi restart. Chỉ đụng khi bot ĐANG CHẠY — chưa ghép nick Zalo thì để yên, bật
+# Bot báo cáo (ops/zalo-alerts — gửi qua Telegram từ 30/11/2026, thư mục + tên pm2 giữ như cũ): code vừa kéo về,
+# nhưng tiến trình đang chạy giữ code cũ tới khi restart. Chỉ đụng khi bot ĐANG CHẠY — chưa từng bật thì để yên, bật
 # lần đầu theo ops/zalo-alerts/README.md. Hỏng ở đây không được làm hỏng deploy.
 # Đọc trạng thái qua `pm2 jlist` + node chứ không `pm2 describe | grep -q`: grep thoát
 # sớm làm pm2 dính SIGPIPE, và với pipefail thì "tìm thấy" lại thành "không thấy".
@@ -140,13 +140,13 @@ zalo_online() {
 }
 if zalo_online; then
     if (cd "$APP_DIR/ops/zalo-alerts" && npm ci --no-audit --no-fund >/dev/null 2>&1); then
-        pm2 restart talpha-zalo-alerts >/dev/null && echo "   bot Zalo đã nạp code mới" \
-            || warn "restart bot Zalo lỗi — xem: pm2 logs talpha-zalo-alerts"
+        pm2 restart talpha-zalo-alerts >/dev/null && echo "   bot báo cáo (Telegram) đã nạp code mới" \
+            || warn "restart bot báo cáo lỗi — xem: pm2 logs talpha-zalo-alerts"
     else
-        warn "npm ci của bot Zalo lỗi — bot vẫn chạy code cũ"
+        warn "npm ci của bot báo cáo lỗi — bot vẫn chạy code cũ"
     fi
 else
-    echo "   bot Zalo chưa bật — bỏ qua (bật lần đầu: ops/zalo-alerts/README.md)"
+    echo "   bot báo cáo chưa bật — bỏ qua (bật lần đầu: ops/zalo-alerts/README.md)"
 fi
 
 # Chạy với quyền root thì pm2 tự tạo luôn dịch vụ systemd, rồi in thêm một dòng

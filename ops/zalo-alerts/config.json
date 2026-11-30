@@ -3,8 +3,9 @@
   "timezone": "Asia/Ho_Chi_Minh",
   "quietStartHour": 23,
   "quietEndHour": 7,
-  "maxChars": 1800,
-  "sendGapMs": 4000,
+  "_send_note": "Telegram (30/11/2026): một tin tối đa 4096 ký tự — cắt ở 3900 cho dư; nghỉ 1,5 giây giữa hai tin cùng nhóm (Telegram giới hạn ~20 tin/phút mỗi nhóm; bị giới hạn thì bot đợi đúng số giây Telegram bảo rồi gửi tiếp).",
+  "maxChars": 3900,
+  "sendGapMs": 1500,
   "syncHealthUrl": "/api/talpha/sync-health",
   "adsAlertsUrl": "/api/talpha/ads-alerts",
   "adsPollMinutes": 0,
@@ -31,7 +32,7 @@
     "recGoodAdsPct": 20
   },
   "nhomNuoc": {
-    "_note": "Mỗi nước một nhóm 'ADS + VẬN ĐƠN <nước>' (Sỹ Anh chốt 08/10/2026; Việt Nam thêm 11/11/2026 — nhóm 'ADS + VẬN ĐƠN VIETNAM'; UAE LDP thêm 27/11/2026 — nhóm 'ADS + VẬN ĐƠN UAE LDP'). Nhóm nhận ở zalo_group_nuoc_<mã>.json — bot tự nhận theo tên lúc khởi động, hoặc node pair.js --tu-nhan.",
+    "_note": "Mỗi nước một nhóm 'ADS + VẬN ĐƠN <nước>' (Sỹ Anh chốt 08/10/2026; Việt Nam thêm 11/11/2026 — nhóm 'ADS + VẬN ĐƠN VIETNAM'; UAE LDP thêm 27/11/2026 — nhóm 'ADS + VẬN ĐƠN UAE LDP'). Từ 30/11/2026 là nhóm TELEGRAM: chọn nhóm từng nước ở /admin → Khoá kết nối → Telegram (bảng zalo_market_groups).",
     "markets": [
       "TW",
       "SG",
@@ -75,9 +76,11 @@
     "toiAt": "22:00",
     "toiCatchUpMinutes": 60,
     "maxMoiToi": 20,
+    "_maxTheNgay_note": "Thẻ ngày (30/11/2026) in tối đa chừng này khách phải gọi gấp nhất (tên · SĐT · hạn); danh sách đủ + câu nhắn soạn sẵn lấy bằng nút 📞.",
+    "maxTheNgay": 6,
+    "_phuTrach_note": "Tên in sau @ trong tin vận đơn khi CHƯA ai gõ /phutrach trong nhóm nước đó (chỉ là chữ). Người gõ /phutrach được nhắc tên thật — bot lưu mã người dùng Telegram vào trạng thái bot (phuTrach).",
     "phuTrach": {
-      "ten": "Thương",
-      "uid": "3346668495041864321"
+      "ten": "Thương"
     }
   }
 }

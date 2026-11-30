@@ -1,6 +1,6 @@
 // Khối chữ từng khách trong tin VẬN ĐƠN (tách từ shipment_alerts.js 16/11/2026): khối gọi, khối
 // sắp nhận hàng, khối khách Đài ở cửa hàng, dòng mã gọn, @người phụ trách. Hàm thuần.
-const { B, M } = require("./zalo_text");
+const { B, C, X, M } = require("./tg_text");
 const { fmt, truncate, failReason, orderLabel } = require("./shipment_common");
 const { WESHIP_MARKETS } = require("./rules");
 const {
@@ -22,9 +22,10 @@ function callBlock(a, i, currency, homeDelivery, marketId = "") {
         a.code === "giao_hong" ? failReason(s) + attemptSuffix : deadlineText(a),
         a.nhac ? (homeDelivery ? (a.nhac.lan > 0 ? `đã nhắn ${a.nhac.lan} lần` : "") : nudgedText(a.nhac.lan)) : ""].filter(Boolean).join(" · ");
     const lines = [B(`${i + 1}. ${header}`)];
-    const customer = [s.customer, s.phone, homeDelivery ? s.city : ""].filter(Boolean).join(" · ");
+    // SĐT và mã lấy hàng chạm là chép (Telegram) — gọi / dán cho khách không phải bôi chọn.
+    const customer = [s.customer, C(s.phone), homeDelivery ? s.city : ""].filter(Boolean).join(" · ");
     if (customer) lines.push(`👤 ${customer}`);
-    if (!homeDelivery && s.store_name) lines.push(`🏪 ${s.store_name}${pickupCode(s) ? ` · mã lấy hàng ${pickupCode(s)}` : ""}`);
+    if (!homeDelivery && s.store_name) lines.push(`🏪 ${s.store_name}${pickupCode(s) ? ` · mã lấy hàng ${C(pickupCode(s))}` : ""}`);
     // UAE, UAE LDP, Việt Nam không có bảng đối tác — ghi chú là của đơn POS (thường là địa chỉ, hẹn ngày giao).
     if (s.note) lines.push(`📝 ${WESHIP_MARKETS.has(marketId) || marketId === "VN" ? "Ghi chú đơn" : "Đối tác ghi"}: "${truncate(s.note, 80)}"`);
     if (homeDelivery) {
@@ -41,11 +42,11 @@ function upcomingBlock(x, currency, marketCode) {
     const label = x.moc === "HomNay" ? "GIAO HÔM NAY" : x.moc === "NgayMai" ? "hẹn giao NGÀY MAI"
         : HOME_CARRIERS[marketCode] ? `đã vào ${HOME_CARRIERS[marketCode]}, sắp giao` : "đã vào kho hãng, sắp giao";
     const lines = [B([orderLabel(s), s.cod_local ? `${fmt(Math.round(s.cod_local))} ${currency}` : "", label].filter(Boolean).join(" · "))];
-    const customer = [s.customer, s.phone, s.city].filter(Boolean).join(" · ");
+    const customer = [s.customer, C(s.phone), s.city].filter(Boolean).join(" · ");
     if (customer) lines.push(`👤 ${customer}`);
     // Chỉ câu tiếng Anh: bản dịch đứng MỘT lần đầu mục cho mỗi loại (xem dichSapGiao) — câu
     // báo trước cùng loại giống hệt nhau, dịch từng khách làm tin UAE dài tới 11 phần.
-    lines.push(`💬 ${upcomingDeliveryMessage(s, x.moc, marketCode, "en")}`);
+    lines.push(`💬 ${C(upcomingDeliveryMessage(s, x.moc, marketCode, "en"))}`);
     return lines.join("\n");
 }
 
@@ -55,7 +56,7 @@ function upcomingTranslations(xs, marketCode) {
     const stageNames = { HomNay: "giao hôm nay", NgayMai: "hẹn giao ngày mai", SapGiao: "sắp giao" };
     return ["HomNay", "NgayMai", "SapGiao"].filter((m) => xs.some((x) => x.moc === m)).map((m) => {
         const template = { customer: "{tên}", track17_code: "{mã}", status: (xs.find((x) => x.moc === m).shipment || {}).status };
-        return `🇻🇳 Dịch (${stageNames[m]}): ${upcomingDeliveryMessage(template, m, marketCode, "vi")}`;
+        return X(`🇻🇳 Dịch (${stageNames[m]}): ${upcomingDeliveryMessage(template, m, marketCode, "vi")}`);
     });
 }
 
@@ -69,8 +70,8 @@ function storeArrivalBlock(a, currency) {
             n != null ? `tới ${n} ngày` : "", nudgedText(a.nhac.lan)]
         : [orderLabel(s), s.cod_local ? `${fmt(Math.round(s.cod_local))} ${currency}` : "", deadlineText(a)];
     const lines = [B(header.filter(Boolean).join(" · "))];
-    const customer = [s.customer, s.phone].filter(Boolean).join(" · ");
-    const pickupPlace = s.store_name ? `🏪 ${s.store_name}${pickupCode(s) ? ` · mã lấy hàng ${pickupCode(s)}` : ""}` : "";
+    const customer = [s.customer, C(s.phone)].filter(Boolean).join(" · ");
+    const pickupPlace = s.store_name ? `🏪 ${s.store_name}${pickupCode(s) ? ` · mã lấy hàng ${C(pickupCode(s))}` : ""}` : "";
     if (customer || pickupPlace) lines.push([customer ? `👤 ${customer}` : "", pickupPlace].filter(Boolean).join(" · "));
     lines.push(...twMessageLines(s, { ngay: n, conLai: a.days_left, nhacLai: !!a.nhac }));
     return lines.join("\n");

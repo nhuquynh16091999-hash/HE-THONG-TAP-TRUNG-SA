@@ -4,11 +4,10 @@ const assert = require("assert");
 const { mergeByPage, messFromPancake, buildHourlyDigest } = require("./hourly_digest");
 const { buildMarketReport } = require("./daily_report");
 const { MARKETS } = require("./rules");
-const { toZalo } = require("./zalo_text");
+const { plainText } = require("./tg_text");
 
 let ok = 0;
 const t = async (name, fn) => { try { await fn(); ok++; } catch (e) { console.error(`✗ ${name}`); throw e; } };
-const plainText = (s) => toZalo(s).msg;
 
 const PK = {
     market: "JP", key: "Japan", date: "2026-10-09", currency: "JPY", symbol: "¥", rate_vnd: 160,
@@ -51,9 +50,9 @@ const CAMPS = [
             truoc: { ngay: "2026-10-09", tong: { mess: 3, don: 1 } } });
         const c = plainText(r.text);
         assert.ok(c.startsWith("⏰ 🇯🇵 NHẬT BẢN · 15:05 · HÔM NAY 09/10"), c);
-        assert.ok(c.includes("💰 Ads 72.985đ · 💬 4 mess (+1) · 18k/mess · 1 bình luận"), c);
-        assert.ok(c.includes("🛒 2 đơn (+1) · DS 13.999¥ ≈ 2,2tr · 36k/đơn · chốt 50,0% · %ads 3,3%"), c);
-        assert.ok(c.includes("📞 1 khách mới đã để SĐT"));
+        // Khuôn Telegram (30/11/2026): một dòng một ý, nhãn đậm.
+        assert.ok(c.includes("💰 Tiền ads: 72.985đ\n💬 Mess: 4 (+1) · 18k/mess · 1 bình luận\n🛒 Đơn: 2 (+1) · 36k/đơn · chốt 50,0%\n🛍 Doanh số: 13.999¥ ≈ 2,2tr · %ads 3,3%"), c);
+        assert.ok(c.includes("📞 Khách mới để SĐT: 1"));
         assert.ok(c.includes("Lucky Charm JP — Thắng") && c.includes("ads 73k · 4 mess · 18k/mess · 1 bình luận · 1 SĐT · 1 đơn · 8.999¥ ≈ 1,4tr"), c);
         assert.ok(c.includes("📍 Đơn không ghi page: 1 đơn · 5.000¥ ≈ 800k"));
         assert.ok(!c.includes("Japan Prime") && !c.includes("Lucky Silver Philippines"));
@@ -74,7 +73,7 @@ const CAMPS = [
         const r = await buildMarketReport({}, "2026-10-09", { nuoc: "JP", docBan: () => MARKET_REPORT, layRealtime: async () => ({ campaigns: CAMPS }),
             messThay: messFromPancake(PK, CAMPS), fetch: async () => { throw new Error("không gọi mạng"); } });
         const c = plainText(r.tinGop);
-        assert.ok(c.includes("🛒 1 đơn · 4 mess · chốt 25,0%"), c);
+        assert.ok(c.includes("🛒 Đơn: 1  ·  💬 Mess: 4  ·  🎯 Chốt: 25,0%"), c);
         assert.ok(c.includes("72k · 4 mess · 0 đơn") || c.includes("73k · 4 mess"), c);
         assert.strictEqual(r.so.mess, 4);
     });

@@ -5,7 +5,7 @@
 //   • tin nhắn / bình luận mới / có SĐT — Pancake (/api/talpha/pancake-messages);
 //   • đơn + doanh số — bảng đơn POS, cùng luật Sheet (/api/talpha/pancake-messages).
 // Camp nối page bằng ô tên page trong tên camp (mỗi camp Nhật một page). Hàm thuần — có test.
-const { B, I } = require("./zalo_text");
+const { B, I, F, X } = require("./tg_text");
 const { normalizePageName, pageOfCampaign, creditedCampaignOwner, DISPLAY, campaignMarket, isTestCampaign } = require("./rules");
 
 const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
@@ -158,14 +158,16 @@ function buildHourlyDigest({ n, ngay: date, gio: time, pk, camps, truoc: previou
 
     const prevTotals = previous && previous.ngay === date ? previous.tong : null;
     const deltaText = (k) => (prevTotals && totals[k] - (prevTotals[k] || 0) > 0 ? ` (+${fmt(totals[k] - (prevTotals[k] || 0))})` : "");
-    lines.push(`💰 Ads ${B(fmt(totals.ads) + "đ")} · 💬 ${B(fmt(totals.mess) + " mess")}${deltaText("mess")}`
-        + (totals.mess > 0 ? ` · ${B(compactMoney(totals.ads / totals.mess) + "/mess")}` : "")
-        + (totals.cmt ? ` · ${fmt(totals.cmt)} bình luận` : ""));
-    lines.push(`🛒 ${B(fmt(totals.don) + " đơn")}${deltaText("don")} · DS ${B(formatLocalAmount(totals.dsLocal, totals.dsVnd, sym))}`
+    lines.push(F("💰", "Tiền ads", `${fmt(totals.ads)}đ`));
+    lines.push(F("💬", "Mess", `${fmt(totals.mess)}${deltaText("mess")}`
+        + (totals.mess > 0 ? ` · ${compactMoney(totals.ads / totals.mess)}/mess` : "")
+        + (totals.cmt ? ` · ${fmt(totals.cmt)} bình luận` : "")));
+    lines.push(F("🛒", "Đơn", `${fmt(totals.don)}${deltaText("don")}`
         + (totals.don > 0 ? ` · ${compactMoney(totals.ads / totals.don)}/đơn` : "")
-        + (totals.mess > 0 ? ` · chốt ${p1((totals.don / totals.mess) * 100)}%` : "")
-        + (totals.dsVnd > 0 ? ` · %ads ${p1((totals.ads / totals.dsVnd) * 100)}%` : ""));
-    if (totals.sdt) lines.push(`📞 ${fmt(totals.sdt)} khách mới đã để SĐT`);
+        + (totals.mess > 0 ? ` · chốt ${p1((totals.don / totals.mess) * 100)}%` : "")));
+    lines.push(F("🛍", "Doanh số", formatLocalAmount(totals.dsLocal, totals.dsVnd, sym)
+        + (totals.dsVnd > 0 ? ` · %ads ${p1((totals.ads / totals.dsVnd) * 100)}%` : "")));
+    if (totals.sdt) lines.push(F("📞", "Khách mới để SĐT", fmt(totals.sdt)));
     if (prevTotals) lines.push(I(`(+…) = thêm trong giờ qua`));
 
     // Số từng page/camp lần này — nhớ lại (state.gioTruoc) để giờ sau in phần tăng.
@@ -175,7 +177,9 @@ function buildHourlyDigest({ n, ngay: date, gio: time, pk, camps, truoc: previou
     let hasCamps = false, anyClicks = false;
     const estimateBases = new Set();   // page nhiều camp: mess chia theo "click" hay "tiền"
 
-    if (pages.length) lines.push("", B("📄 THEO PAGE · CAMP"));
+    // Chi tiết từng page · camp nằm trong MỘT khối thu gọn (Telegram, 30/11/2026) — số tổng ở trên, cần thì mở.
+    if (pages.length) lines.push("", `${B("📄 THEO PAGE · CAMP")} ${I("— chạm khối dưới để mở")}`);
+    const detailStart = lines.length;
     for (const x of pages) {
         const pageKey = normalizePageName(x.ten), old = prevPages[pageKey] || {};
         totals.trang[pageKey] = { mess: x.mess, don: x.don };
@@ -233,6 +237,7 @@ function buildHourlyDigest({ n, ngay: date, gio: time, pk, camps, truoc: previou
             if (rest.length) lines.push(`      • +${rest.length} nhóm khác: ${compactMoney(rest.reduce((s, g) => s + g.ads, 0))}`);
         });
     }
+    if (lines.length > detailStart) lines.push(X(lines.splice(detailStart).join("\n")));
     if (hasCamps) lines.push(I(["Camp:", anyClicks ? "click = bấm vào Messenger ·" : "",
         "đơn Meta = đơn Meta tự ghi theo ad (có lúc thiếu so với POS)",
         estimateBases.size ? `· ~mess = page chạy nhiều camp, chia mess theo ${[...estimateBases].join("/")}` : ""].filter(Boolean).join(" ")));

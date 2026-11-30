@@ -117,12 +117,13 @@ services:
     profiles: ["tay"]
     command: ["python", "sync/talpha/talpha_sync.py"]
 
-  # Bot Zalo — tuỳ chọn. Ghép nick lần đầu: docker compose --profile zalo run --rm zalo node pair.js
+  # Bot báo cáo ads + vận đơn — tuỳ chọn; gửi qua TELEGRAM từ 30/11/2026 (service / profile giữ tên "zalo").
+  # Bật: docker compose --profile zalo up -d zalo, rồi /admin → Khoá kết nối → Telegram: dán Bot Token, chọn nhóm.
   zalo:
     image: node:22-bookworm-slim
     profiles: ["zalo"]
     working_dir: /app/ops/zalo-alerts
-    command: ["sh", "-c", "[ -d node_modules/zca-js ] || npm ci --no-audit --no-fund; exec node bot.js"]
+    command: ["node", "bot.js"]
     environment:
       TALPHA_DASHBOARD_URL: http://dashboard:3000
       TALPHA_REPO: /app
