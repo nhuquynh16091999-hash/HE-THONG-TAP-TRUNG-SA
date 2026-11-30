@@ -37,7 +37,9 @@ async function callApi(token, method, params = {}, { timeoutMs = 20_000, fetchFn
         const message = String((e && e.message) || e).split(token).join("***");
         if (timedOut) throw new TelegramError("Telegram không trả lời", { timeout: true });
         if (signal && signal.aborted) throw new TelegramError("đã dừng", { aborted: true });
-        throw new TelegramError(`lỗi mạng tới Telegram (${message})`, { network: true });
+        // Kèm mã lỗi tầng dưới (ECONNRESET, UND_ERR_SOCKET…) — "fetch failed" trơn không nói được đứt ở đâu.
+        const cause = e && e.cause && (e.cause.code || e.cause.name) ? ` · ${e.cause.code || e.cause.name}` : "";
+        throw new TelegramError(`lỗi mạng tới Telegram (${message}${cause})`, { network: true });
     } finally {
         clearTimeout(timer);
         if (signal) signal.removeEventListener("abort", onAbort);
@@ -168,8 +170,13 @@ const clearCommands = (token, chatId, opts) => callApi(token, "deleteMyCommands"
  * Mỗi token chỉ MỘT nơi được nghe: nơi khác cũng đang getUpdates (hoặc token đã gắn webhook) thì Telegram trả 409
  * — ghi log, đợi rồi thử lại. Lệnh chạy tay (node bot.js --report …) chỉ gửi, không nghe, nên không giành với dịch vụ.
  */
+// 30/11/2026 trên máy chủ: cứ sau mỗi lượt chờ dài (50 giây, Telegram trả rỗng) thì lượt hỏi KẾ TIẾP đứt ngay "fetch
+// failed" — kết nối giữ sẵn (keep-alive) đã bị phía Telegram đóng, mà POST thì fetch không tự gửi lại. Bot nghỉ 5 giây và
+// ghi một dòng log mỗi 56 giây; ai bấm nút đúng 5 giây đó thì bị trả lời chậm. Nay: lỗi mạng đứt NGAY (< 3 giây) thì hỏi
+// lại liền bằng kết nối mới, không nghỉ, không ghi log — tối đa 2 lần liên tiếp; quá nữa mới coi là mất mạng thật → lùi
+// dần như cũ, và lỗi lặp lại chỉ ghi log lần đầu cho tới khi nghe lại được.
 function startPolling({ token, onUpdate, onAuthLost = () => {}, log = () => {}, pollSeconds = 50, idleGapMs = 1000, opts }) {
-    let stopped = false, offset = 0, delay = 5000, conflictLogged = false;
+    let stopped = false, offset = 0, delay = 5000, conflictLogged = false, networkLogged = false, quickFails = 0;
     const controller = new AbortController();
     (async () => {
         while (!stopped) {
@@ -179,7 +186,7 @@ function startPolling({ token, onUpdate, onAuthLost = () => {}, log = () => {}, 
                     { offset, timeout: pollSeconds, allowed_updates: ["message", "callback_query", "my_chat_member"] },
                     { timeoutMs: (pollSeconds + 15) * 1000, signal: controller.signal, ...opts });
                 if (stopped) break;
-                delay = 5000; conflictLogged = false;
+                delay = 5000; conflictLogged = false; networkLogged = false; quickFails = 0;
                 // Trả về rỗng NGAY (đáng lẽ Telegram giữ kết nối tới pollSeconds) → nghỉ một nhịp, không quay vòng không nghỉ.
                 if (!(updates || []).length && Date.now() - askedAt < 500) await sleep(idleGapMs);
                 for (const u of updates || []) {
@@ -189,10 +196,14 @@ function startPolling({ token, onUpdate, onAuthLost = () => {}, log = () => {}, 
             } catch (e) {
                 if (stopped) break;
                 if (isAuthError(e)) { log("Bot Token Telegram không dùng được — ngừng nghe lệnh:", e.message); onAuthLost(e); break; }
+                if (e.network && Date.now() - askedAt < 3000 && quickFails < 2) { quickFails++; continue; }
                 if (e.code === 409) {
                     if (!conflictLogged) log("Nơi khác đang nghe bằng cùng Bot Token (hoặc token gắn webhook) — bot này chưa nhận được lệnh, thử lại sau:", e.message);
                     conflictLogged = true;
-                } else if (!e.timeout) log("Nghe lệnh Telegram lỗi — thử lại:", e.message);
+                } else if (!e.timeout && !networkLogged) {
+                    log("Nghe lệnh Telegram lỗi — thử lại (lặp lại thì không ghi thêm cho tới khi nghe được):", e.message);
+                    networkLogged = true;
+                }
                 await sleep(e.code === 409 ? 30_000 : delay);
                 delay = Math.min(delay * 2, 60_000);
             }

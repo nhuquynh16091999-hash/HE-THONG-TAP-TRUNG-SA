@@ -45,7 +45,9 @@ function createControl({ session, http, log, markets, marketInfo = {}, now = () 
     }
     // Mất kết nối (chưa nhập token, token bị thu hồi — bot_session.js): logged_in = false + last_error để trang hiện
     // băng đỏ. Kết nối lại được thì xoá đúng dòng lỗi mình đã ghi (lỗi khác của last_error giữ nguyên).
-    let reportedLoginProblem = false;
+    // Bắt đầu = true: lần chạy TRƯỚC của bot có thể đã ghi dòng lỗi — 30/11/2026 bot khởi động lại, nối được ngay mà trang
+    // vẫn hiện "Lỗi gần nhất: chưa có Bot Token" của lần chạy cũ. Lần đầu nối được thì xoá.
+    let reportedLoginProblem = true;
     function loginStatus() {
         const problem = session.getLoginProblem ? session.getLoginProblem() : null;
         if (problem) {
@@ -56,7 +58,7 @@ function createControl({ session, http, log, markets, marketInfo = {}, now = () 
                 + (problem.needsToken ? " — cần nhập lại Bot Token" : " — bot đang tự thử lại") };
         }
         const status = { logged_in: session.isLoggedIn() };
-        if (reportedLoginProblem) { reportedLoginProblem = false; status.last_error = null; }
+        if (reportedLoginProblem && status.logged_in) { reportedLoginProblem = false; status.last_error = null; }
         return status;
     }
     async function pushStatus(patch = {}) {

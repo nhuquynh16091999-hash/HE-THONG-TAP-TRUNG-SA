@@ -191,6 +191,18 @@ function harness({ requests = [], groups = GROUPS, token = "tok-A", pageToken = 
         assert.ok(!("last_error" in h.statuses().pop()), "lần sau không đụng tới last_error (lỗi khác giữ nguyên)");
     });
 
+    await t("bot khởi động lại rồi nối được ngay: xoá dòng lỗi của LẦN CHẠY TRƯỚC còn nằm trên trang (một lần); chưa nối được thì chưa xoá", async () => {
+        const h = harness();
+        h.state.connected = false; h.state.problem = null;          // vừa khởi động, chưa thử kết nối
+        await h.control.pushStatus();
+        assert.ok(!("last_error" in h.statuses().pop()), "chưa nối được thì không xoá lỗi cũ");
+        h.state.connected = true;
+        await h.control.pushStatus();
+        assert.strictEqual(h.statuses().pop().last_error, null, "nối được lần đầu → xoá 'chưa có Bot Token' của lần chạy trước");
+        await h.control.pushStatus();
+        assert.ok(!("last_error" in h.statuses().pop()));
+    });
+
     await t("nhịp tim: danh sách nhóm tự về trang khi bot vừa kết nối / vừa gặp nhóm mới — không cần bấm 'Tải lại'", async () => {
         const h2 = harness();
         const sessionSig = { value: "A" };

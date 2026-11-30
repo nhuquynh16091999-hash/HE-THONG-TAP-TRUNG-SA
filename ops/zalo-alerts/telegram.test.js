@@ -152,6 +152,44 @@ function fakeApi(handler) {
         assert.strictEqual(api.calls.length, 1);
     });
 
+    await t("nghe việc: kết nối giữ sẵn bị Telegram đóng (đứt ngay một lần) → hỏi lại liền, KHÔNG nghỉ, KHÔNG ghi log", async () => {
+        const logs = [], times = [];
+        let n = 0;
+        const fetchFn = async () => {
+            n++; times.push(Date.now());
+            if (n === 2) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "UND_ERR_SOCKET" } });
+            if (n === 1) return okRes([{ update_id: 5, message: { text: "/baocao" } }]);
+            return new Promise((r) => setTimeout(() => r(okRes([])), 30));
+        };
+        const poller = tg.startPolling({ token: TOKEN, opts: { fetchFn }, idleGapMs: 5, onUpdate: async () => {}, log: (...a) => logs.push(a.join(" ")) });
+        await new Promise((r) => setTimeout(r, 60));
+        poller.stop();
+        assert.ok(n >= 3, `${n} lượt`);
+        assert.ok(times[2] - times[1] < 1000, "lượt thứ ba đi ngay sau lượt đứt, không chờ 5 giây");
+        assert.deepStrictEqual(logs, []);
+    });
+
+    await t("nghe việc: mất mạng thật (đứt liên tiếp) → lùi dần; lỗi kèm mã tầng dưới, không lộ token, lặp lại chỉ ghi một dòng", async () => {
+        const logs = [];
+        let n = 0;
+        const fetchFn = async (url, init) => {
+            n++;
+            if (n === 1) assert.strictEqual(JSON.parse(init.body).timeout, 50);
+            if (n <= 5) throw Object.assign(new TypeError(`fetch failed ${url}`), { cause: { code: "ECONNRESET" } });
+            return okRes([]);
+        };
+        const realSetTimeout = global.setTimeout;
+        global.setTimeout = (fn, ms, ...a) => realSetTimeout(fn, Math.min(ms, 5), ...a);      // khỏi chờ 5 → 10 → 20 giây lùi dần
+        let poller;
+        try {
+            poller = tg.startPolling({ token: TOKEN, opts: { fetchFn }, idleGapMs: 5, onUpdate: async () => {}, log: (...a) => logs.push(a.join(" ")) });
+            await new Promise((r) => realSetTimeout(r, 80));
+        } finally { if (poller) poller.stop(); global.setTimeout = realSetTimeout; }
+        assert.ok(n >= 6, `${n} lượt`);
+        assert.strictEqual(logs.length, 1, "năm lần đứt liên tiếp chỉ ghi một dòng: " + logs.join(" | "));
+        assert.ok(logs[0].includes("ECONNRESET") && !logs[0].includes("SECRET"), logs[0]);
+    });
+
     await t("thẻ ngày — sửa tại chỗ: đúng tin, kèm nút; nội dung y như cũ không phải lỗi; tin đã bị xoá thì báo để gửi thẻ mới", async () => {
         const api = fakeApi(() => okRes({}));
         const r = await tg.editMessage(TOKEN, "-1", 321, `${B("THẺ")} mới`, { buttons: [[{ text: "🔄 Cập nhật mới nhất", data: "the:capnhat" }]], opts: api.opts, wait: api.wait });
