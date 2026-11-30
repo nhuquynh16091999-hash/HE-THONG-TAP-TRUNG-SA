@@ -113,12 +113,12 @@ export default function TelegramBotPanel({ hasToken, tokenVersion = "" }: { hasT
             {(!hasToken || !connected || chosenCount === 0) && (
                 <ol className="space-y-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4 text-sm text-foreground/80">
                     <li className={cn(hasToken && "text-emerald-600 dark:text-emerald-400")}>
-                        <b>1.</b> Trên Telegram nhắn <code className="rounded bg-muted px-1">@BotFather</code> → <code className="rounded bg-muted px-1">/newbot</code> → đặt tên →
-                        chép <b>Bot Token</b> dán vào ô khoá phía trên. {hasToken && "✓"}
+                        <b>1.</b> Bot báo cáo dùng chung <b>bot Telegram báo Sale</b> của AI Chatbot — Bot Token ở ô khoá phía trên (cũng là ô ở tab AI Chatbot).
+                        {hasToken ? " Đã có token ✓" : <> Chưa có bot thì trên Telegram nhắn <code className="rounded bg-muted px-1">@BotFather</code> → <code className="rounded bg-muted px-1">/newbot</code> → chép Bot Token dán vào ô đó.</>}
                     </li>
                     <li className={cn(groups.length > 0 && "text-emerald-600 dark:text-emerald-400")}>
-                        <b>2.</b> Thêm bot vào nhóm Telegram của từng nước (bot đã ở sẵn trong nhóm thì gõ <code className="rounded bg-muted px-1">/start</code> trong nhóm) —
-                        khoảng 30 giây sau nhóm tự hiện ở dưới. {groups.length > 0 && "✓"}
+                        <b>2.</b> Thêm bot đó vào nhóm Telegram của từng nước (bot đã ở sẵn trong nhóm thì gõ <code className="rounded bg-muted px-1">/start</code> trong nhóm) —
+                        khoảng 30 giây sau nhóm tự hiện ở dưới. Nhóm Sale của AI Chatbot có sẵn trong danh sách. {groups.length > 0 && "✓"}
                     </li>
                     <li><b>3.</b> Chọn nhóm cho từng nước ở dưới → bấm “Gửi thử”. Từ mốc giờ kế tiếp nhóm đó nhận thẻ ngày (ads + vận đơn).</li>
                 </ol>

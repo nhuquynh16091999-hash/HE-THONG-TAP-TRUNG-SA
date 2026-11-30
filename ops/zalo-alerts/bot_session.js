@@ -46,7 +46,8 @@ async function connect() {
         log(`Đã kết nối bot Telegram @${info.username}.`);
         if (serviceMode) {
             startListener();
-            tg.setCommands(token, BOT_COMMANDS).catch((e) => log("Chưa đặt được danh sách lệnh của bot:", e.message));
+            syncCommands();
+            seedSaleChat().catch((e) => log("Chưa soát được nhóm Sale của AI Chatbot:", e.message));
         }
     } catch (e) {
         token = latest;
@@ -60,6 +61,7 @@ async function connect() {
 function resetSession() {
     if (poller) { poller.stop(); poller = null; }
     me = null;
+    commandChats = new Set();
 }
 
 // Giữ kết nối: mỗi giờ gọi getMe — token bị thu hồi thì trang phải biết sớm, không đợi tới mốc gửi kế tiếp.
@@ -310,6 +312,40 @@ function markPageManaged() { markState((s) => { s[PAGE_MANAGED_KEY] = new Date()
 
 function loadGroups() {
     marketGroups = Object.fromEntries(MARKET_CODES.map((m) => [m, getStore().readGroup(m)]).filter(([, g]) => g));
+    syncCommands();
+}
+
+// ─── Danh sách lệnh "/" — riêng từng nhóm đã gán nước ───
+// Bot dùng chung với bot báo Sale của AI Chatbot (Sỹ Anh chốt 30/11/2026: "dùng cái Tele của bot báo Sale luôn"): nhóm Sale
+// và mọi nhóm chưa gán nước KHÔNG hiện menu /baocao… vì ở đó bot không trả lời các lệnh ấy. Lỗi thì ghi một dòng rồi thôi
+// (menu chỉ là tiện ích) — lần kết nối sau đặt lại.
+let commandChats = new Set();      // mã nhóm đã đặt danh sách lệnh trong lần kết nối này
+function syncCommands() {
+    if (!serviceMode || !me) return;
+    const want = new Set(Object.values(marketGroups).map((g) => String(g.id)));
+    for (const id of want) {
+        if (commandChats.has(id)) continue;
+        commandChats.add(id);
+        tg.setCommands(token, BOT_COMMANDS, id).catch((e) => log(`Chưa đặt được danh sách lệnh cho nhóm ${id}:`, e.message));
+    }
+    for (const id of [...commandChats]) {
+        if (want.has(id)) continue;
+        commandChats.delete(id);
+        tg.clearCommands(token, id).catch(() => {});
+    }
+}
+
+/** Nhóm Sale của AI Chatbot: bot dùng chung nên đã ở sẵn trong nhóm đó, mà Telegram không tự báo những nhóm bot ở từ trước —
+ *  trang đưa mã nhóm (kho → sale_chat_id), bot soát rồi ghi vào danh sách để chọn được ngay ở /admin. KHÔNG tự gán nước. */
+async function seedSaleChat() {
+    const store = getStore();
+    const id = store.getSaleChat ? String(store.getSaleChat() || "") : "";
+    if (!id || (loadState()[KNOWN_KEY] || {})[id]) return;
+    const g = await tg.getChat(token, id);
+    if (g.type !== "group" && g.type !== "supergroup") return;
+    rememberChat({ id: g.id, title: g.name, type: g.type });
+    log(`Bot đang ở nhóm "${g.name}" (${g.id}) — nhóm Sale của AI Chatbot.`);
+    wakeUp();
 }
 
 /** Bỏ nhóm của nước mà bot KHÔNG còn ở trong (bị gỡ khỏi nhóm; mã nhóm Zalo còn lại từ bản cũ). Trả mã các nước vừa bỏ. */

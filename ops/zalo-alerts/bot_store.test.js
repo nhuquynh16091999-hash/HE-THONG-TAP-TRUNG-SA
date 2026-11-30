@@ -24,7 +24,7 @@ function fakeDashboard({ failPosts = 0, initial = {} } = {}) {
         get: async (p) => {
             assert.strictEqual(p, `${STORE_PATH}?store=1`);
             const state_rows = [...db.state.values()].map((r) => JSON.parse(JSON.stringify(r)));
-            return { state_rows, market_groups: JSON.parse(JSON.stringify(db.groups)), session: db.session ? { ...db.session } : null };
+            return { state_rows, market_groups: JSON.parse(JSON.stringify(db.groups)), session: db.session ? { ...db.session } : null, ...(initial.extra || {}) };
         },
         post: async (p, body) => {
             assert.strictEqual(p, STORE_PATH);
@@ -178,6 +178,20 @@ const opsOf = (posts) => posts.flatMap((b) => b.store_ops || []);
         try { await assert.rejects(s.prime({ maxAttempts: 3 }), /không đọc được kho bot/); }
         finally { global.setTimeout = origSetTimeout; }
         assert.strictEqual(s.isLoaded(), false);
+    });
+
+    await t("token + mã nhóm Sale đi theo kho (bot dùng chung bot báo Sale của AI Chatbot); thiếu thì là chuỗi rỗng", async () => {
+        const D = fakeDashboard({ initial: { extra: { telegram_token: "tok-sale", sale_chat_id: "-5550001" } } });
+        const s = createStore({ http: D.http, dir: tmpDir() });
+        await s.prime();
+        assert.strictEqual(s.getToken(), "tok-sale");
+        assert.strictEqual(s.getSaleChat(), "-5550001");
+        assert.strictEqual(await s.refreshToken(), "tok-sale");
+        const E = fakeDashboard();
+        const e = createStore({ http: E.http, dir: tmpDir() });
+        await e.prime();
+        assert.strictEqual(e.getToken(), "");
+        assert.strictEqual(e.getSaleChat(), "");
     });
 
     console.log(`bot_store.test.js: ${ok}/${ok} PASS`);

@@ -151,10 +151,16 @@ const clearButtons = (token, chatId, messageId, opts) => callApi(token, "editMes
 /** Tắt vòng xoay trên nút vừa bấm, kèm một dòng báo nhỏ. Lỗi thì thôi (nút quá 48 giờ Telegram không nhận nữa). */
 const answerCallback = (token, id, text = "") => callApi(token, "answerCallbackQuery", { callback_query_id: id, text: text.slice(0, 190) }).catch(() => {});
 
-/** Danh sách lệnh hiện ra khi gõ "/" trong nhóm. */
-const setCommands = (token, commands) => callApi(token, "setMyCommands", {
+// Danh sách lệnh hiện ra khi gõ "/" — đặt RIÊNG cho từng nhóm (scope "chat"), không đặt chung cho cả bot: bot báo cáo dùng
+// chung bot với bot báo Sale của AI Chatbot (Sỹ Anh chốt 30/11/2026), đặt chung thì nhóm Sale cũng hiện /baocao mà gõ
+// không ai trả lời. Mã nhóm trong scope phải là SỐ (kho giữ dạng chuỗi).
+const chatScope = (chatId) => ({ type: "chat", chat_id: /^-?\d+$/.test(String(chatId)) ? Number(chatId) : chatId });
+const setCommands = (token, commands, chatId, opts) => callApi(token, "setMyCommands", {
     commands: commands.map(([command, description]) => ({ command, description })),
-});
+    ...(chatId != null ? { scope: chatScope(chatId) } : {}),
+}, opts);
+/** Bỏ danh sách lệnh riêng của một nhóm (nhóm vừa thôi nhận tin). */
+const clearCommands = (token, chatId, opts) => callApi(token, "deleteMyCommands", { scope: chatScope(chatId) }, opts);
 
 /**
  * Nghe việc tới bot bằng long polling (getUpdates) — không cần mở cổng / tên miền như webhook.
@@ -197,5 +203,5 @@ function startPolling({ token, onUpdate, onAuthLost = () => {}, log = () => {}, 
 
 module.exports = {
     TelegramError, callApi, isAuthError, isChatGone, getMe, getChat, keyboard,
-    sendOnePart, sendToGroup, editMessage, deleteMessage, clearButtons, isMessageGone, answerCallback, setCommands, startPolling,
+    sendOnePart, sendToGroup, editMessage, deleteMessage, clearButtons, isMessageGone, answerCallback, setCommands, clearCommands, startPolling,
 };

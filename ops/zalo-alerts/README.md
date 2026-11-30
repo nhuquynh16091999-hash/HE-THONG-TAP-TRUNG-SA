@@ -56,9 +56,11 @@ nhóm Nhật cũng lấy số mess từ Pancake (`nhomNuoc.messPancake`). Gõ `/
 
 ## Dựng lần đầu (3 bước, không gõ lệnh nào trên máy chủ)
 
-1. **Tạo bot**: trên Telegram nhắn `@BotFather` → `/newbot` → đặt tên → chép **Bot Token**. Dán vào
-   `/admin` → Khoá kết nối → **Telegram (bot)** (máy gọi thử `getMe` rồi mới lưu; token nằm ở bảng `api_credentials`, mã
-   hoá). **Đừng dùng chung token với bot báo Sale của AI Chatbot** — bot này còn NGHE lệnh, mỗi token chỉ một nơi được nghe.
+1. **Bot Token**: bot báo cáo dùng CHUNG bot với bot báo Sale của AI Chatbot (khoá `AI_TELEGRAM_BOT_TOKEN` — Sỹ Anh chốt
+   30/11/2026). Đã có bot báo Sale thì không phải làm gì; chưa có thì nhắn `@BotFather` → `/newbot` → chép **Bot Token**,
+   dán vào `/admin` → Khoá kết nối → **Telegram (bot)** (cùng một ô với tab AI Chatbot; máy gọi thử `getMe` rồi mới lưu;
+   bảng `api_credentials`, mã hoá). AI Chatbot chỉ GỬI tin; nghe lệnh + nút bấm chỉ có bot này — đừng để nơi nào khác gọi
+   `getUpdates` hay gắn webhook bằng token đó. Menu lệnh "/" chỉ hiện ở nhóm đã gán nước; nhóm Sale có sẵn trong danh sách.
 2. **Thêm bot vào nhóm Telegram của từng nước** (bot đã ở sẵn trong nhóm thì gõ `/start` trong nhóm). Khoảng 30 giây sau
    nhóm tự hiện trên trang. Telegram không cho bot hỏi "tôi ở nhóm nào" — bot chỉ biết nhóm khi có việc tới tay nó, rồi
    ghi vào trạng thái (`zalo_bot_state → tgNhom`).
@@ -248,7 +250,7 @@ Chạy thử từ máy Mac: `TALPHA_DASHBOARD_URL=http://139.180.131.21:3000 nod
    token / token bị thu hồi ở @BotFather). Băng vàng "không chạy" → `pm2 restart talpha-zalo-alerts`.
 2. `pm2 logs talpha-zalo-alerts`:
    * `Kết nối Telegram lỗi` / `Bot Token Telegram không dùng được` — nhập lại token trên trang.
-   * `Nơi khác đang nghe bằng cùng Bot Token` — có tiến trình khác dùng chung token.
+   * `Nơi khác đang nghe bằng cùng Bot Token` — có nơi khác gọi `getUpdates` / gắn webhook bằng token này.
    * `Mốc 08:30 lỗi — vòng sau thử lại` + `Sheet chưa có dòng ngày` — vòng ghi Sheet chưa
      chạy; bot tự thử lại mỗi 5' tới 12:00, quá thì bỏ hôm đó (`Bỏ mốc 08:30`).
 3. Gõ `/baocao` mà không thấy dòng `Lệnh "/baocao" từ …` trong log → nhóm đó chưa được chọn cho nước nào, hoặc nhóm có

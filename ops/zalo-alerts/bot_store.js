@@ -83,7 +83,7 @@ function diffState(before, after) {
 const sessionCore = (s) => (s ? canon({ cookie: s.cookie, imei: s.imei, userAgent: s.userAgent, language: s.language, name: s.name }) : "");
 
 function createStore({ http, log = () => {}, dir = __dirname, readOnly = false, retryMs = 5000, now = () => new Date() }) {
-    let state = {}, groups = {}, session = null, token = "", loaded = false;
+    let state = {}, groups = {}, session = null, token = "", saleChat = "", loaded = false;
     const queue = [];
     let flushing = null;
 
@@ -149,6 +149,7 @@ function createStore({ http, log = () => {}, dir = __dirname, readOnly = false, 
         groups = Object.fromEntries(Object.entries(d.market_groups || {}).map(([m, g]) => [m, { ...g }]));
         session = d.session && d.session.cookie ? d.session : null;
         token = typeof d.telegram_token === "string" ? d.telegram_token : "";
+        saleChat = typeof d.sale_chat_id === "string" ? d.sale_chat_id : "";
         replayPending();
         loaded = true;
     }
@@ -246,11 +247,14 @@ function createStore({ http, log = () => {}, dir = __dirname, readOnly = false, 
         },
         /** Bot Token Telegram đang lưu trên trang ("" = chưa nhập). Là KHOÁ — không in ra log. */
         getToken: () => token,
+        /** Mã nhóm Sale của AI Chatbot ("" = chưa cài) — bot dùng chung nên đã ở sẵn nhóm đó; bot_session.js đưa vào danh sách nhóm. */
+        getSaleChat: () => saleChat,
         /** Đọc lại token trước khi kết nối (trang có thể vừa đổi). Dashboard không trả lời thì dùng bản đang có. */
         async refreshToken() {
             try {
                 const d = await fetchStore();
                 token = typeof d.telegram_token === "string" ? d.telegram_token : "";
+                saleChat = typeof d.sale_chat_id === "string" ? d.sale_chat_id : "";
             } catch (e) { log("Không đọc lại được Bot Token từ dashboard — dùng bản đang có:", e.message); }
             return token;
         },

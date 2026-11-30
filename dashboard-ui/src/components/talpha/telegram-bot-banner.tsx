@@ -77,10 +77,10 @@ export default function TelegramBotBanner() {
             <div className="min-w-0">
                 <b>🔴 Bot báo cáo chưa kết nối được Telegram</b> — các nhóm ads + vận đơn đang không nhận tin.
                 {status.last_error && <span className="block text-xs opacity-80">{status.last_error}</span>}
-                <span className="block text-xs opacity-70">Tạo bot ở @BotFather, dán Bot Token, thêm bot vào nhóm từng nước rồi chọn nhóm.</span>
+                <span className="block text-xs opacity-70">Bot báo cáo dùng chung bot Telegram báo Sale của AI Chatbot: kiểm Bot Token, thêm bot vào nhóm từng nước rồi chọn nhóm.</span>
             </div>
             <Link href={SETUP_HREF} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-red-600 px-3 py-2 font-medium text-white hover:bg-red-700">
-                <KeyRound className="h-4 w-4" /> Nhập Bot Token Telegram
+                <KeyRound className="h-4 w-4" /> Mở cài đặt bot Telegram
             </Link>
         </div>
     );

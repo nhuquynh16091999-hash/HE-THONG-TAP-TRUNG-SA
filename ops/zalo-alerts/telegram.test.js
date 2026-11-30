@@ -186,5 +186,14 @@ function fakeApi(handler) {
         assert.strictEqual(plainText(B("x")), "x");
     });
 
+    await t("menu lệnh: đặt RIÊNG cho một nhóm (scope chat, mã nhóm dạng số) — bot dùng chung với bot báo Sale nên không đặt chung", async () => {
+        const api = fakeApi(() => okRes(true));
+        await tg.setCommands(TOKEN, [["baocao", "Thẻ hôm nay"]], "-1001111", api.opts);
+        await tg.clearCommands(TOKEN, "-1001111", api.opts);
+        assert.deepStrictEqual(api.calls.map((c) => c.method), ["setMyCommands", "deleteMyCommands"]);
+        assert.deepStrictEqual(api.calls[0].body, { commands: [{ command: "baocao", description: "Thẻ hôm nay" }], scope: { type: "chat", chat_id: -1001111 } });
+        assert.deepStrictEqual(api.calls[1].body, { scope: { type: "chat", chat_id: -1001111 } });
+    });
+
     console.log(`telegram.test.js: ${ok}/${ok} PASS`);
 })().catch((e) => { console.error(e); process.exit(1); });

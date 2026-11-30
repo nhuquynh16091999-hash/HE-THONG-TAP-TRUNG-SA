@@ -32,7 +32,8 @@ trong database), `bot_sources.js` (hỏi dashboard), `bot_session.js` (kết n�
 | Thành phần | Chi tiết |
 |---|---|
 | Gửi bằng | **Telegram Bot API chính thức** (`telegram.js`, `fetch` thẳng tới `api.telegram.org` — không gói ngoài). Không có phiên đăng nhập để mất, không trái điều khoản |
-| Khoá | **Bot Token** của @BotFather — khoá `TALPHA_TELEGRAM_BOT_TOKEN` ở `/admin` → Khoá kết nối → Telegram (bảng `api_credentials`, mã hoá). Bot đọc qua `GET /api/talpha/zalo/bot?store=1`; không in ra log. KHÁC token bot báo Sale của AI Chatbot (`AI_TELEGRAM_BOT_TOKEN`) — bot này còn nghe lệnh, mỗi token chỉ một nơi được nghe |
+| Khoá | **Bot Token** của @BotFather — dùng CHUNG với bot báo Sale của AI Chatbot: khoá `AI_TELEGRAM_BOT_TOKEN` (Sỹ Anh chốt 30/11/2026 "dùng cái Tele của bot báo Sale luôn"; ô khoá hiện ở cả tab AI Chatbot lẫn tab Telegram (bot); bảng `api_credentials`, mã hoá). Bot đọc qua `GET /api/talpha/zalo/bot?store=1`; không in ra log. AI Chatbot chỉ GỬI tin bằng token này, nghe lệnh + nút bấm (`getUpdates`) chỉ có bot báo cáo — mỗi token một nơi nghe. Đừng gắn webhook hay để tiến trình khác gọi `getUpdates` bằng token này |
+| Dùng chung một bot thì | Menu lệnh "/" đặt RIÊNG cho từng nhóm đã gán nước (`setMyCommands` scope `chat`) — nhóm Sale không hiện `/baocao`; nhóm chưa gán nước chỉ được trả `/start`, `/id` (tên + mã nhóm, không số liệu); kho trả thêm `sale_chat_id` (mã nhóm Sale ở AI Chatbot → Cài đặt AI) để nhóm Sale có sẵn trong danh sách chọn — bot KHÔNG tự gán nhóm Sale cho nước nào |
 | Gọi dashboard | `TALPHA_DASHBOARD_URL` (mặc định `http://localhost:3000`; Docker `http://dashboard:3000`). `config.js` bọc `fetch` toàn cục: mọi lượt gọi tới dashboard tự gắn `x-talpha-token`, chìa đọc từ `data/.internal_token` mỗi lượt |
 | Chạy ở đâu | VPS: pm2 `talpha-zalo-alerts` (`ops/pm2/ecosystem.vps.config.js`). Docker: `docker compose --profile zalo up -d` |
 | Nhịp | Vòng rà **5 phút** (mốc đến hạn + đính chính) · nghe lệnh **liên tục** (long polling) · soát token **mỗi giờ** · nhặt việc từ trang **3 giây** · nhịp tim **30 giây** · so "vân tay" thị trường **mỗi 60 giây** |
@@ -228,7 +229,8 @@ Lệnh lỗi → bot trả một dòng `⚠️ Chưa lấy được số lúc n�
 
 1. Bật bot trên máy chủ (pm2: `talpha-zalo-alerts`; Docker: `docker compose --profile zalo up -d zalo`). Trang báo
    "Bot báo cáo đang chạy" khi thấy nhịp tim (30 giây/lần).
-2. **Dán Bot Token** (tạo ở @BotFather → `/newbot`). Máy gọi thử `getMe` rồi mới lưu; bot nhận ra token mới ở lượt nhặt
+2. **Bot Token**: đã có bot báo Sale của AI Chatbot thì KHÔNG phải làm gì (dùng chung token đó); chưa có thì tạo ở
+   @BotFather → `/newbot` rồi dán vào ô khoá. Máy gọi thử `getMe` rồi mới lưu; bot nhận ra token mới ở lượt nhặt
    việc kế tiếp (≤ 3 giây — trang gửi kèm dấu vân tay của token) và tự kết nối lại.
 3. **Thêm bot vào nhóm của từng nước** (bot ở sẵn trong nhóm thì gõ `/start` trong nhóm) → ~30 giây sau nhóm hiện trên trang.
 4. **Nhóm nhận tin từng nước**: chọn trong danh sách; chọn "chưa có nhóm" là nước đó thôi nhận. Nhóm đã chọn nhận báo cáo
@@ -271,7 +273,7 @@ node bot.js --lenh "/baocao homqua" --nuoc TW   # như có người gõ lệnh �
 
 | Bảng | Giữ gì |
 |---|---|
-| `api_credentials` → `TALPHA_TELEGRAM_BOT_TOKEN` | Bot Token, MÃ HOÁ như mọi khoá kết nối |
+| `api_credentials` → `AI_TELEGRAM_BOT_TOKEN` | Bot Token (chung với bot báo Sale của AI Chatbot), MÃ HOÁ như mọi khoá kết nối |
 | `zalo_market_groups` | Nhóm Telegram nhận tin của từng nước (`market`, `group_id`, `group_name`, cách chọn) |
 | `zalo_bot_state` | Mỗi dòng một mục `(section, item)`: `moc`, `soMoc`, `dinhChinh`, `vanDonSang`, `vanDonNhac`, `gioTruoc`, `gioiThieu`, `nhomTuTrang`, `tgNhom` (nhóm bot đã gặp), `phuTrach` (người được nhắc tên) |
 | `zalo_session` | Phiên của bản Zalo — **không còn ai đọc** (giữ bảng để khỏi đổi cấu trúc kho) |
@@ -287,7 +289,7 @@ báo, lịch đính chính, sổ nhắc khách giữ nguyên. Tới khi chọn x
 
 **Bot im lặng thì soát** `pm2 logs talpha-zalo-alerts` (Docker: `docker compose logs zalo`):
 `Kết nối Telegram lỗi` / `Bot Token Telegram không dùng được` → nhập lại token; `Nơi khác đang nghe bằng cùng Bot Token` →
-có tiến trình khác dùng chung token; `Mốc … lỗi — vòng sau thử lại` → dashboard hoặc báo cáo chưa có số; gõ `/baocao` mà
+có nơi khác gọi `getUpdates` / gắn webhook bằng token này (AI Chatbot chỉ gửi tin nên không phải nó); `Mốc … lỗi — vòng sau thử lại` → dashboard hoặc báo cáo chưa có số; gõ `/baocao` mà
 không thấy dòng `Lệnh "/baocao" từ …` → nhóm chưa được chọn cho nước nào, hoặc nhóm nhiều bot (gõ `/baocao@ten_bot`).
 
 **Tinh chỉnh**: `ops/zalo-alerts/config.json` (giờ mốc, cửa sổ trễ, giờ yên, ngưỡng camp đốt tiền, số khách in đủ,

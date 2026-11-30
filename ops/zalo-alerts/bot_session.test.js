@@ -14,7 +14,7 @@ const t = async (name, fn) => {
 const stub = (rel, exports) => { const id = require.resolve(rel); require.cache[id] = { id, filename: id, loaded: true, exports }; };
 
 // ── Telegram giả ──
-const api = { sent: [], answers: [], chats: {}, getMeError: null, sendError: null, polling: 0, commands: null };
+const api = { sent: [], answers: [], chats: {}, getMeError: null, sendError: null, polling: 0, commands: null, commandChats: [], clearedChats: [] };
 stub("./telegram", {
     ...realTg,
     getMe: async () => { if (api.getMeError) throw api.getMeError; return { id: "777", username: "talpha_report_bot", name: "TALPHA" }; },
@@ -25,12 +25,13 @@ stub("./telegram", {
     },
     sendToGroup: async (token, groupId, text, opts) => { if (api.sendError) throw api.sendError; api.sent.push({ groupId: String(groupId), text, buttons: opts.buttons }); return 1; },
     answerCallback: async (token, id, text) => { api.answers.push({ id, text }); },
-    setCommands: async (token, commands) => { api.commands = commands; },
+    setCommands: async (token, commands, chatId) => { api.commands = commands; api.commandChats.push(chatId == null ? "*" : String(chatId)); },
+    clearCommands: async (token, chatId) => { api.clearedChats.push(String(chatId)); },
     startPolling: () => { api.polling++; return { stop() { api.polling--; } }; },
 });
 
 // ── Kho giả (bộ nhớ) ──
-const mem = { state: {}, groups: {}, token: "tok-A" };
+const mem = { state: {}, groups: {}, token: "tok-A", saleChat: "" };
 const clone = (v) => JSON.parse(JSON.stringify(v));
 stub("./bot_store", {
     getStore: () => ({
@@ -40,6 +41,7 @@ stub("./bot_store", {
         saveGroup: (m, g, method) => { mem.groups[m] = { id: String(g.id), name: g.name, method }; },
         removeGroup: (m) => { delete mem.groups[m]; },
         getToken: () => mem.token,
+        getSaleChat: () => mem.saleChat,
         refreshToken: async () => mem.token,
     }),
 });
@@ -61,13 +63,13 @@ const message = (chat, text, extra = {}) => ({ message: { chat, text, date: now(
 const reset = () => { api.sent.length = 0; api.answers.length = 0; ran.length = 0; };
 
 (async () => {
-    await t("kết nối: đọc token ở kho, hỏi tên bot, bật bộ nghe + đặt danh sách lệnh", async () => {
+    await t("kết nối: đọc token ở kho, hỏi tên bot, bật bộ nghe; chưa gán nhóm nào thì KHÔNG đặt menu lệnh ở đâu cả", async () => {
         await session.connect();
         assert.ok(session.isLoggedIn());
         assert.strictEqual(session.botName(), "@talpha_report_bot");
         assert.strictEqual(api.polling, 1);
         await new Promise((r) => setImmediate(r));
-        assert.ok(api.commands.some(([c]) => c === "baocao") && api.commands.every(([c]) => /^[a-z0-9_]{1,32}$/.test(c)), "tên lệnh Telegram: chữ thường không dấu");
+        assert.deepStrictEqual(api.commandChats, [], "bot dùng chung với bot báo Sale: không đặt menu chung cho mọi nhóm");
         assert.strictEqual(session.tokenFingerprint(), session.fingerprint("tok-A"));
         assert.ok(!session.tokenFingerprint().includes("tok"), "dấu vân tay không lộ token");
     });
@@ -96,6 +98,10 @@ const reset = () => { api.sent.length = 0; api.answers.length = 0; ran.length = 
     await t("nhóm đã chọn cho Đài: lệnh gõ chạy cho ĐÚNG nước của nhóm; @tên-bot được gỡ; gọi bot khác thì bỏ", async () => {
         mem.groups.TW = { id: "-1001111", name: TW.title, method: "trang" };
         session.loadGroups();
+        session.loadGroups();           // gọi lại nhiều lần (mỗi vòng bot) không đặt menu lần nữa
+        await new Promise((r) => setImmediate(r));
+        assert.deepStrictEqual(api.commandChats, ["-1001111"], "menu lệnh chỉ đặt cho nhóm đã gán nước — nhóm Sale / nhóm khác không hiện /baocao");
+        assert.ok(api.commands.some(([c]) => c === "baocao") && api.commands.every(([c]) => /^[a-z0-9_]{1,32}$/.test(c)), "tên lệnh Telegram: chữ thường không dấu");
         reset();
         await session.handleUpdate(message(TW, "/baocao homqua"));
         await session.handleUpdate(message(TW, "/vandon@Talpha_Report_Bot"));
@@ -208,6 +214,32 @@ const reset = () => { api.sent.length = 0; api.answers.length = 0; ran.length = 
         await assert.rejects(() => session.connect(), /Khoá kết nối → Telegram/);
         assert.strictEqual(session.tokenFingerprint(), "", "khớp dấu vân tay rỗng của trang → bot_control không thử lại mỗi 3 giây");
         assert.strictEqual(session.getLoginProblem().needsToken, true);
+    });
+
+    await t("dùng chung bot báo Sale: nhóm Sale của AI Chatbot tự vào danh sách nhóm (không tự gán nước); nhóm thôi nhận tin thì gỡ menu", async () => {
+        session.resetSession();
+        api.getMeError = null; mem.token = "tok-A"; mem.saleChat = "-5550001";
+        api.chats["-5550001"] = { name: "AI báo Sale", members: 4 };
+        api.commandChats.length = 0;
+        await session.connect();
+        await new Promise((r) => setImmediate(r));
+        const groups = await session.listGroups();
+        assert.ok(groups.some((g) => g.id === "-5550001" && g.name === "AI báo Sale"), JSON.stringify(groups));
+        assert.strictEqual(session.marketOfChat("-5550001"), null, "nhóm Sale không tự thành nhóm của nước nào");
+        assert.ok(!api.commandChats.includes("-5550001") && !api.commandChats.includes("*"), "nhóm Sale không có menu lệnh báo cáo");
+        // Kết nối lại → đặt lại menu cho các nhóm đang gán; nhóm vừa bỏ gán thì gỡ menu.
+        const assigned = Object.values(session.getMarketGroups()).map((g) => String(g.id));
+        assert.deepStrictEqual([...api.commandChats].sort(), [...assigned].sort());
+        const gone = assigned[0], code = session.marketOfChat(gone);
+        delete mem.groups[code];
+        session.loadGroups();
+        await new Promise((r) => setImmediate(r));
+        assert.ok(api.clearedChats.includes(gone), "nhóm thôi nhận tin: gỡ menu lệnh");
+        // Mã nhóm Sale trỏ vào chat riêng / nhóm bot không vào được → bỏ qua, không làm hỏng kết nối.
+        session.resetSession(); mem.saleChat = "-999";
+        await session.connect();
+        await new Promise((r) => setImmediate(r));
+        assert.ok(session.isLoggedIn());
     });
 
     console.log(`bot_session.test.js: ${ok}/${ok} PASS`);

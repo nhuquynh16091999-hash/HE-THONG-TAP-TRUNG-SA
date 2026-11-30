@@ -7,6 +7,7 @@ import { MaskedCredential } from "./key-reveal";
 import { useUrlParam } from "@/components/talpha/url-state";
 import GeminiModelPicker from "./gemini-model-picker";
 import TelegramBotPanel from "./telegram-bot-panel";
+import { TELEGRAM_TOKEN_VAR } from "@/lib/ai-chatbot/telegram";
 
 // Khoá kết nối (04/11/2026) — giám đốc dán khoá mới khi token Meta, Pancake, key POS chết.
 // Máy chủ gọi thử khoá với dịch vụ thật rồi mới lưu; khoá thật không bao giờ về trình duyệt.
@@ -37,14 +38,18 @@ const CREDENTIAL_GROUPS: { id: string; nhan: string; giai: string }[] = [
     { id: "gemini", nhan: "Gemini (AI)", giai: "Ô “Hỏi dashboard” ở Báo cáo → Tổng quan, chỉ giám đốc thấy. Câu hỏi và kết quả truy vấn được gửi sang Google để trả lời." },
     // 28/11/2026: khoá AI Chatbot chuyển từ AI Chatbot → Cài đặt AI về đây — trang đó không còn ô nhập hay hiện khoá.
     { id: "ai_chatbot", nhan: "AI Chatbot", giai: "Khoá hãng AI để AI Chatbot đọc hiểu tin khách và soạn trả lời, cộng bot Telegram báo Sale. Chỉ cần khoá của hãng đang chọn ở AI Chatbot → Cài đặt AI → Model AI; chọn Gemini mà không nhập khoá riêng thì dùng khoá ở tab Gemini (AI)." },
-    // 30/11/2026: bot báo cáo chuyển từ Zalo (nick phụ, quét QR) sang Telegram (Bot Token của @BotFather).
-    { id: "telegram", nhan: "Telegram (bot)", giai: "Bot gửi báo cáo ads + vận đơn vào nhóm Telegram từng nước và trả lời lệnh gõ / nút bấm trong nhóm. Dán Bot Token (tạo ở @BotFather), thêm bot vào nhóm, chọn nhóm cho từng nước, gửi thử — tất cả ở đây." },
+    // 30/11/2026: bot báo cáo chuyển từ Zalo (nick phụ, quét QR) sang Telegram — dùng CHUNG bot với bot báo Sale của AI
+    // Chatbot (Sỹ Anh chốt), nên ô Bot Token ở tab này chính là ô ở tab AI Chatbot (inGroup).
+    { id: "telegram", nhan: "Telegram (bot)", giai: "Một bot Telegram dùng chung: báo Sale cho AI Chatbot và gửi báo cáo ads + vận đơn vào nhóm từng nước (trả lời cả lệnh gõ / nút bấm trong nhóm). Bot Token ở đây chính là ô bot báo Sale bên tab AI Chatbot; thêm bot vào nhóm, chọn nhóm cho từng nước, gửi thử — tất cả ở đây." },
 ];
+
+/** Khoá thuộc tab nào. Bot Token Telegram (loại ai_chatbot) hiện thêm ở tab Telegram (bot) — một bot dùng cho cả hai việc. */
+const inGroup = (k: Credential, groupId: string) => k.loai === groupId || (groupId === "telegram" && k.ten === TELEGRAM_TOKEN_VAR);
 
 /** Khoá HIỆN trên một tab. Pancake có tới 10 ô token (30/11/2026 — Sỹ Anh cần hơn 3 tài khoản): chỉ hiện ô đã có khoá
  *  + MỘT ô trống kế tiếp, nhập xong ô đó thì ô sau hiện ra — khỏi bày cả dãy ô "CHƯA CÓ". Tab khác hiện hết. */
 function visibleCredentials(all: Credential[], groupId: string): Credential[] {
-    const group = all.filter((k) => k.loai === groupId);
+    const group = all.filter((k) => inGroup(k, groupId));
     if (groupId !== "pancake") return group;
     const firstEmpty = group.find((k) => k.nguon === "thieu");
     return group.filter((k) => k.nguon !== "thieu" || k === firstEmpty);
@@ -186,7 +191,7 @@ export default function CredentialsTab() {
             {/* Tab theo loại khoá: đỏ = có khoá gọi thử bị từ chối, vàng = còn thiếu khoá. */}
             <div className="flex w-full max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/40 p-1 sm:w-fit">
                 {CREDENTIAL_GROUPS.map((n) => {
-                    const groupKeys = credentials.filter((k) => k.loai === n.id);
+                    const groupKeys = credentials.filter((k) => inGroup(k, n.id));
                     const hasFailed = groupKeys.some((k) => checks[k.ten] && !checks[k.ten].ok && k.nguon !== "thieu");
                     // Meta: token 2, 3 là tuỳ chọn — chỉ báo thiếu khi không có token nào. POS: mỗi nước một key, thiếu là thiếu.
                     // AI Chatbot: không báo thiếu — chọn Gemini thì chạy bằng khoá tab Gemini; "Việc cần làm" ở Cài đặt AI báo đúng hãng đang chọn.
@@ -347,7 +352,7 @@ export default function CredentialsTab() {
                 return <GeminiModelPicker phienKhoa={`${g?.nguon}|${g?.che}|${g?.cap_nhat}`} />;
             })()}
             {tab === "telegram" && (() => {
-                const k = credentials.find((x) => x.loai === "telegram");
+                const k = credentials.find((x) => x.ten === TELEGRAM_TOKEN_VAR);
                 return <TelegramBotPanel hasToken={!!k && k.nguon !== "thieu"} tokenVersion={`${k?.nguon}|${k?.che}|${k?.cap_nhat}`} />;
             })()}
         </div>

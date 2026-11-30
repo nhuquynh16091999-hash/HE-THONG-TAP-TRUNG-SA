@@ -9,12 +9,25 @@
 // ═══════════════════════════════════════════════════════════════════
 import { createHash } from "crypto";
 import { query, withTransaction } from "@/lib/db";
-import { getCredential, TELEGRAM_REPORT_TOKEN_VAR } from "./credentials";
+import { TELEGRAM_TOKEN_VAR } from "@/lib/ai-chatbot/telegram";
+import { getCredential } from "./credentials";
 import { ENCRYPTION_KEY_VAR, getEncryptionKey } from "./startup-data";
 import type { StateRow, StoreGroup, StoreImport, StoreOp, ZaloSession } from "./zalo-bot-rules";
 
-/** Bot Token Telegram của bot báo cáo đang lưu ở Khoá kết nối ("" = chưa nhập) — CHỈ trả cho bot (chìa nội bộ). */
-export const telegramReportToken = () => getCredential(TELEGRAM_REPORT_TOKEN_VAR) || "";
+/** Bot Token Telegram bot báo cáo dùng ("" = chưa nhập) — CHỈ trả cho bot (chìa nội bộ). Từ 30/11/2026 là CHÍNH token bot
+ *  báo Sale của AI Chatbot (AI_TELEGRAM_BOT_TOKEN — Sỹ Anh chốt "dùng cái Tele của bot báo Sale luôn"): AI Chatbot chỉ gửi
+ *  tin bằng token này, còn nghe lệnh gõ + nút bấm trong nhóm chỉ có bot báo cáo, nên hai bên không giành nhau. */
+export const telegramReportToken = () => getCredential(TELEGRAM_TOKEN_VAR) || "";
+
+/** Mã nhóm Sale của AI Chatbot (AI Chatbot → Cài đặt AI → Telegram), "" nếu chưa cài / không phải nhóm. Bot dùng chung nên
+ *  đã ở sẵn nhóm này, mà Telegram không cho bot tự liệt kê nhóm — đưa mã cho bot để nhóm hiện ngay trong danh sách chọn. */
+async function saleChatId(): Promise<string> {
+    try {
+        const [r] = await query<{ chat_id: string | null }>("SELECT settings->'telegram'->>'chat_id' AS chat_id FROM ai_bot_settings WHERE id = 1");
+        const id = String(r?.chat_id || "").trim();
+        return /^-\d{3,20}$/.test(id) ? id : "";
+    } catch { return ""; }      // bảng AI Chatbot chưa có (migration 0009) — coi như chưa cài
+}
 /** Dấu vân tay của token (không lộ token) — bot so với token nó đang dùng, khác là tự kết nối lại. Cùng công thức
  *  với ops/zalo-alerts/bot_session.js → fingerprint. */
 export const tokenFingerprint = (token: string) => (token ? createHash("sha256").update(token).digest("hex").slice(0, 12) : "");
@@ -22,6 +35,8 @@ export const tokenFingerprint = (token: string) => (token ? createHash("sha256")
 export type ZaloStore = {
     /** 30/11/2026 — bot chuyển sang Telegram: token bot đọc ở đây thay cho phiên Zalo (session — không còn ai ghi). */
     telegram_token: string;
+    /** Mã nhóm Sale của AI Chatbot ("" = không có) — xem saleChatId. */
+    sale_chat_id: string;
     state_rows: StateRow[];
     market_groups: Record<string, StoreGroup>;
     session: ZaloSession | null;
@@ -87,7 +102,7 @@ export async function readZaloStore(): Promise<ZaloStore> {
         try { session = JSON.parse(row.value) as ZaloSession; } catch { session = null; }
     }
     if (row && !session) console.error(`zalo-bot-store: phiên Zalo không giải mã được bằng ${ENCRYPTION_KEY_VAR} hiện tại — cần ghép lại nick`);
-    return { telegram_token: telegramReportToken(), state_rows, market_groups, session, session_unreadable: !!row && !session };
+    return { telegram_token: telegramReportToken(), sale_chat_id: await saleChatId(), state_rows, market_groups, session, session_unreadable: !!row && !session };
 }
 
 /** Ghi một lượt thao tác của bot, theo đúng thứ tự, trong MỘT transaction. */

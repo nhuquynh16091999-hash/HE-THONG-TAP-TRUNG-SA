@@ -156,9 +156,10 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
 * **Bot báo cáo gửi qua TELEGRAM** (30/11/2026 — trước là nhóm Zalo bằng nick phụ + zca-js; Sỹ Anh yêu cầu đổi + làm lại
   khuôn tin): `ops/zalo-alerts/` gửi tin ads + vận đơn vào nhóm Telegram từng nước bằng Telegram Bot API (`telegram.js`, không
   gói ngoài) và trả lời lệnh gõ / nút bấm. **Thư mục, pm2 `talpha-zalo-alerts`, bảng `zalo_*`, route `/api/talpha/zalo*` giữ
-  tên cũ** — đừng đổi tên hàng loạt. Cấu hình ở `/admin` → Khoá kết nối → **Telegram (bot)**: dán Bot Token
-  (`TALPHA_TELEGRAM_BOT_TOKEN`, bảng `api_credentials` — KHÁC token bot báo Sale của AI Chatbot), thêm bot vào nhóm, chọn nhóm
-  từng nước, gửi thử. Trang ghi yêu cầu (`zalo_requests`), bot `bot_control.js` nhặt qua `/api/talpha/zalo/bot` (chìa nội bộ)
+  tên cũ** — đừng đổi tên hàng loạt. Cấu hình ở `/admin` → Khoá kết nối → **Telegram (bot)**. Bot dùng CHUNG
+  token với bot báo Sale của AI Chatbot (`AI_TELEGRAM_BOT_TOKEN` — Sỹ Anh chốt 30/11/2026; không còn khoá riêng; AI Chatbot
+  chỉ gửi tin, nghe lệnh / nút bấm chỉ có bot báo cáo; menu lệnh "/" đặt riêng từng nhóm đã gán nước; nhóm Sale tự có trong
+  danh sách nhóm): thêm bot vào nhóm, chọn nhóm từng nước, gửi thử. Trang ghi yêu cầu (`zalo_requests`), bot `bot_control.js` nhặt qua `/api/talpha/zalo/bot` (chìa nội bộ)
   và ghi trạng thái (`zalo_bot_status`); nhóm từng nước + trạng thái bot ở `zalo_market_groups`, `zalo_bot_state` (migration
   0003) qua `bot_store.js`; `zalo_session` không còn ai đọc. Bản tin dựng bằng cờ của `tg_text.js` (`B` đậm · `C` chạm-là-chép
   · `X` khối thu gọn · `F` một dòng một ý) — **đừng viết thẳng HTML / markdown trong tin**; Telegram giới hạn 4096 ký tự + 100
