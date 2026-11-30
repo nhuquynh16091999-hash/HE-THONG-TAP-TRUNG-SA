@@ -24,7 +24,11 @@ import urllib.parse
 import urllib.request
 
 API = "https://pages.fm/api/v1"
-PANCAKE_TOKEN_VARS = ("TALPHA_PANCAKE_API_TOKEN", "TALPHA_PANCAKE_API_TOKEN_2", "TALPHA_PANCAKE_API_TOKEN_3")
+# Số ô token tài khoản Pancake — phải BẰNG PANCAKE_TOKEN_SLOTS của dashboard (dashboard-ui/src/lib/talpha/pancake.ts);
+# tests/test_pancake_mess.py soát. 30/11/2026 (Sỹ Anh): 3 → 10 ô, ba tên đầu giữ nguyên. File này chép riêng sang thư mục
+# chạy báo cáo trên máy chủ (deploy_runtime.sh) nên tự khai, không import sync.core.
+PANCAKE_TOKEN_SLOTS = 10
+PANCAKE_TOKEN_VARS = tuple("TALPHA_PANCAKE_API_TOKEN" + (f"_{i}" if i > 1 else "") for i in range(1, PANCAKE_TOKEN_SLOTS + 1))
 CALL_INTERVAL = 0.4          # giây giữa hai lượt gọi — gọi dồn là 429
 VN = datetime.timedelta(hours=7)
 
@@ -113,7 +117,7 @@ def messages_by_page(camp_page_names, market_code, from_date, to_date, log=print
     ten_trang_camp: tên page lấy từ ô page của các camp nước đó (khớp chính).
     Trả {tên page chuẩn hoá: {"ten": tên trên Pancake, "ngay": {ngày: số}}} hoặc None nếu hỏng.
     """
-    # Nhiều tài khoản Pancake (17/11/2026): TALPHA_PANCAKE_API_TOKEN, _2, _3 — page của mọi token, trùng thì token đầu thắng.
+    # Nhiều tài khoản Pancake (17/11/2026): TALPHA_PANCAKE_API_TOKEN, _2 … _10 — page của mọi token, trùng thì token đầu thắng.
     toks = [token] if token else [os.environ.get(v, "").strip() for v in PANCAKE_TOKEN_VARS]
     toks = [t for t in toks if t]
     if not toks:

@@ -149,7 +149,7 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   gọi MỖI PHÚT với `--if-due` — chưa tới lượt, không ai bấm thì thoát ngay; Docker: việc `tin_nhan`), giữ 180 ngày —
   `talpha_rules.json → pancake_inbox`. Nút "Tải tin mới" ghi yêu cầu vào `pancake_sync_runs` (migration 0007, cũng là sổ
   lượt kéo); lượt kế tiếp nhận (VPS ≤ 1 phút, Docker ≤ 15 giây). Token Pancake nhiều tài khoản (`TALPHA_PANCAKE_API_TOKEN`,
-  `_2`, `_3`); gói cước tính THEO PAGE — page ngoài gói trả mã 121 (lượt kéo thử token sau, rồi bỏ qua page đó); token
+  `_2` … `_10` — 10 ô từ 30/11/2026, `PANCAKE_TOKEN_SLOTS`; trang chỉ hiện ô đã có khoá + một ô trống kế tiếp); gói cước tính THEO PAGE — page ngoài gói trả mã 121 (lượt kéo thử token sau, rồi bỏ qua page đó); token
   không đọc được page nào thì lưu khoá bị chặn. API tin bắt buộc `customer_id` = mã khách PANCAKE (`customers[].id`, không
   phải mã Facebook); chữ lấy ở `original_message`. Chỉ leader (page nước của team) + giám đốc. Gán người phụ trách + tag nội
   bộ trên dashboard (migration 0005, không đẩy về Pancake); mọi lần gán / gắn ghi `inbox_events` — nguồn cho KPI người dùng.

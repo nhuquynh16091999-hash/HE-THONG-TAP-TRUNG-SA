@@ -30,7 +30,7 @@ export async function callPancake(url: string): Promise<any> {
     throw new Error("Pancake 429 — gọi dồn quá, thử lại sau");
 }
 
-/** Token tài khoản Pancake còn hạn (TALPHA_PANCAKE_API_TOKEN, _2, _3 — 17/11/2026) + lỗi nếu không có cái nào.
+/** Token tài khoản Pancake còn hạn (PANCAKE_TOKEN_VARS: TALPHA_PANCAKE_API_TOKEN, _2 … _10) + lỗi nếu không có cái nào.
  *  `tok` = token đầu tiên dùng được (giữ cho nơi chỉ cần một token); `toks` = mọi token. */
 export function tokenPancake(): { tok: string; toks: string[]; het_han: string | null; loi: string } {
     const all = PANCAKE_TOKEN_VARS.map((v) => getCredential(v)).filter(Boolean);

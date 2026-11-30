@@ -223,8 +223,8 @@ export default function MessagesTab() {
                 </div>
                 {!pages.length && (
                     <p className="text-sm text-amber-700 dark:text-amber-300">
-                        Chưa có page nào đọc được. Nhập token Pancake của tài khoản CÓ GÓI CƯỚC ở Quản trị → Khoá kết nối (ô Token
-                        Pancake 2 / 3) rồi bấm “Tải tin mới”.
+                        Chưa có page nào đọc được. Nhập token Pancake của tài khoản CÓ GÓI CƯỚC ở Quản trị → Khoá kết nối → Pancake (ô
+                        token còn trống) rồi bấm “Tải tin mới”.
                     </p>
                 )}
                 {brokenCount > 0 && (

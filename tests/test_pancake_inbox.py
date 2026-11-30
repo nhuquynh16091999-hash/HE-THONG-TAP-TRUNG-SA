@@ -2,11 +2,33 @@
 
 Chạy: TALPHA_RULES="$PWD/config/talpha_rules.json" python3 -m pytest tests/test_pancake_inbox.py
 """
+import re
 from datetime import datetime, timezone
+from pathlib import Path
 
 from sync.core import pancake_inbox as P
 
 UTC = timezone.utc
+PANCAKE_TS = Path(__file__).resolve().parent.parent / "dashboard-ui" / "src" / "lib" / "talpha" / "pancake.ts"
+
+
+def dashboard_token_slots() -> int:
+    """Số ô token Pancake dashboard cho nhập (PANCAKE_TOKEN_SLOTS) — bản Python phải bằng số này."""
+    return int(re.search(r"PANCAKE_TOKEN_SLOTS = (\d+);", PANCAKE_TS.read_text(encoding="utf-8")).group(1))
+
+
+class TestAccountTokenVars:
+    def test_first_three_names_unchanged(self):
+        # Khoá đã lưu trong api_credentials và cột pancake_pages.token_var mang đúng ba tên này.
+        assert P.ACCOUNT_TOKEN_VARS[:3] == (
+            "TALPHA_PANCAKE_API_TOKEN", "TALPHA_PANCAKE_API_TOKEN_2", "TALPHA_PANCAKE_API_TOKEN_3")
+
+    def test_same_slots_as_dashboard(self):
+        # Lệch là token nhập ở ô cuối trên trang không được lượt kéo hộp thư đọc.
+        n = dashboard_token_slots()
+        assert len(P.ACCOUNT_TOKEN_VARS) == n == 10
+        assert P.ACCOUNT_TOKEN_VARS[-1] == f"TALPHA_PANCAKE_API_TOKEN_{n}"
+        assert len(set(P.ACCOUNT_TOKEN_VARS)) == n
 
 
 class TestParse:

@@ -18,6 +18,12 @@ import unicodedata
 
 UTC = dt.timezone.utc
 
+# Token TÀI KHOẢN Pancake nhập ở /admin → Khoá kết nối: TALPHA_PANCAKE_API_TOKEN, rồi _2, _3 … Số ô phải BẰNG
+# PANCAKE_TOKEN_SLOTS của dashboard (dashboard-ui/src/lib/talpha/pancake.ts) — lệch là token nhập ở ô cuối không ai kéo;
+# tests/test_pancake_inbox.py soát. 30/11/2026 (Sỹ Anh): 3 ô đã đầy, nới lên 10; ba tên đầu giữ nguyên.
+ACCOUNT_TOKEN_SLOTS = 10
+ACCOUNT_TOKEN_VARS = tuple("TALPHA_PANCAKE_API_TOKEN" + (f"_{i}" if i > 1 else "") for i in range(1, ACCOUNT_TOKEN_SLOTS + 1))
+
 
 def parse_ts(v) -> dt.datetime | None:
     """'2026-11-16T09:08:04.102000' (UTC không múi) / có Z / có +07:00 / số giây epoch → datetime có múi UTC."""

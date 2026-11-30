@@ -178,7 +178,8 @@ export function listCredentials(): CredentialDef[] {
         dung_cho: (pancakeMarkets ? `Tin nhắn ${pancakeMarkets} (Meta không báo) · ` : "") + "hộp thư tab Tin nhắn",
         loai: "pancake",
     });
-    // Token Pancake phụ (17/11/2026): page nằm ở tài khoản Pancake khác — hộp thư gom page của mọi token.
+    // Token Pancake phụ (17/11/2026): page nằm ở tài khoản Pancake khác — hộp thư gom page của mọi token. Tới 10 ô
+    // (30/11/2026, PANCAKE_TOKEN_SLOTS); trang chỉ hiện ô đã có khoá + một ô trống kế tiếp (credentials-tab.tsx).
     PANCAKE_TOKEN_VARS.slice(1).forEach((credentialName, i) => out.push({
         ten: credentialName,
         nhan: `Token Pancake ${i + 2} — tài khoản khác (tuỳ chọn)`,

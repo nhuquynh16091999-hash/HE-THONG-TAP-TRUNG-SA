@@ -2,7 +2,7 @@
 mới" ở tab Tin nhắn.
 
 Cho tab Tin nhắn (17/11/2026): dashboard XEM từ bảng pancake_* (migration 0004), không gọi Pancake lúc xem.
-Mỗi lượt, với mỗi page các token Pancake thấy (TALPHA_PANCAKE_API_TOKEN, _2, _3 — trùng page thì thử lần lượt, token
+Mỗi lượt, với mỗi page các token Pancake thấy (TALPHA_PANCAKE_API_TOKEN, _2 … _10 — trùng page thì thử lần lượt, token
 không có gói cước cho page đó (mã 121) thì sang token sau):
   1. lật hội thoại (mới → cũ) tới khi chạm mốc đã kéo (pancake_pages.synced_until) — lần đầu: backfill_days ngày;
   2. hội thoại có tin mới: kéo tin, ghi thêm (trùng id thì bỏ) — mỗi hội thoại một transaction, dừng giữa chừng không mất;
@@ -37,7 +37,7 @@ from sync.core.market_config import load_rules  # noqa: E402
 from sync.core.pg import get_connection  # noqa: E402
 
 API = "https://pages.fm/api/v1"
-TOKEN_VARS = ("TALPHA_PANCAKE_API_TOKEN", "TALPHA_PANCAKE_API_TOKEN_2", "TALPHA_PANCAKE_API_TOKEN_3")
+TOKEN_VARS = P.ACCOUNT_TOKEN_VARS   # TALPHA_PANCAKE_API_TOKEN, _2 … _10 — sync/core/pancake_inbox.py
 LOCK_KEY = 7_311_017          # pg_try_advisory_lock — một lượt một lúc
 RUN_BUDGET_S = 240            # lượt chạy quá 4 phút thì dừng (cả giữa một page) — lượt sau làm nốt
 

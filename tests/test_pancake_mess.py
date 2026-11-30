@@ -25,6 +25,16 @@ def test_japan_messages_from_pancake():
     assert MESS_PANCAKE == {"Japan"}
 
 
+def test_account_token_slots_match_dashboard():
+    """10 ô token tài khoản (30/11/2026) — cùng số, cùng tên với PANCAKE_TOKEN_VARS của dashboard (pancake.ts)."""
+    import re
+    ts = (Path(__file__).resolve().parent.parent / "dashboard-ui" / "src" / "lib" / "talpha" / "pancake.ts").read_text(encoding="utf-8")
+    n = int(re.search(r"PANCAKE_TOKEN_SLOTS = (\d+);", ts).group(1))
+    assert len(P.PANCAKE_TOKEN_VARS) == n == 10
+    assert P.PANCAKE_TOKEN_VARS[:3] == ("TALPHA_PANCAKE_API_TOKEN", "TALPHA_PANCAKE_API_TOKEN_2", "TALPHA_PANCAKE_API_TOKEN_3")
+    assert P.PANCAKE_TOKEN_VARS[-1] == f"TALPHA_PANCAKE_API_TOKEN_{n}"
+
+
 def test_count_new_messages_by_vn_date_skip_comments_and_duplicates():
     assert P.count_by_date(CONVERSATIONS, "2026-10-01", "2026-10-31") == {"2026-10-09": 2, "2026-10-08": 1}
     assert P.count_by_date(CONVERSATIONS, "2026-10-09", "2026-10-09") == {"2026-10-09": 2}

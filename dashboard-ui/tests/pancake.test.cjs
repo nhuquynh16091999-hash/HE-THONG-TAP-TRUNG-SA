@@ -52,6 +52,14 @@ t("hạn token Pancake đọc từ JWT", () => {
     assert.strictEqual(P.tokenExpiry(`x.${pl}.y`), 1798876733000);
     assert.strictEqual(P.tokenExpiry("khong-phai-jwt"), null);
 });
+t("10 ô token tài khoản (30/11/2026) — ba tên đầu giữ nguyên để khoá đã lưu vẫn chạy", () => {
+    assert.strictEqual(P.PANCAKE_TOKEN_SLOTS, 10);
+    assert.deepStrictEqual(P.PANCAKE_TOKEN_VARS.slice(0, 3),
+        ["TALPHA_PANCAKE_API_TOKEN", "TALPHA_PANCAKE_API_TOKEN_2", "TALPHA_PANCAKE_API_TOKEN_3"]);
+    assert.strictEqual(P.PANCAKE_TOKEN_VARS.length, 10);
+    assert.strictEqual(P.PANCAKE_TOKEN_VARS[9], "TALPHA_PANCAKE_API_TOKEN_10");
+    assert.strictEqual(new Set(P.PANCAKE_TOKEN_VARS).size, 10);
+});
 console.log("── Dashboard Nhật (13/10/2026): mess theo khoảng ngày, chia cho camp, bản số theo nước ──");
 t("đếm hội thoại TẠO trong khoảng ngày VN, bỏ trùng id, comment tách riêng", () => {
     const hts = [

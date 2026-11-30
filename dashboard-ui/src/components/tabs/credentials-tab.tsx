@@ -32,7 +32,7 @@ type Credential = {
 const CREDENTIAL_GROUPS: { id: string; nhan: string; giai: string }[] = [
     { id: "meta", nhan: "Meta Ads", giai: "Token đọc chi tiêu quảng cáo. Sync kéo mọi TKQC mà các token này thấy; TK nằm ở Business Manager / app khác thì thêm token 2, 3." },
     { id: "pos", nhan: "POS Poscake", giai: "Mỗi nước một shop, một key — lấy ở POS → Cài đặt → Nâng cao → Kết nối bên thứ ba → Webhook/API. Sửa được cả ở Quản trị → Thị trường." },
-    { id: "pancake", nhan: "Pancake", giai: "Đếm tin nhắn ở nước Meta không báo số tin nhắn (Nhật). Token tài khoản Pancake sống khoảng 90 ngày." },
+    { id: "pancake", nhan: "Pancake", giai: "Đếm tin nhắn ở nước Meta không báo số tin nhắn (Nhật) và hộp thư tab Tin nhắn. Mỗi tài khoản Pancake một token; token sống khoảng 90 ngày." },
     { id: "track17", nhan: "17TRACK", giai: "Theo dõi hành trình vận đơn Đài, Singapore, Nhật. Nhiều tài khoản thì quota cộng dồn." },
     { id: "gemini", nhan: "Gemini (AI)", giai: "Ô “Hỏi dashboard” ở Báo cáo → Tổng quan, chỉ giám đốc thấy. Câu hỏi và kết quả truy vấn được gửi sang Google để trả lời." },
     // 28/11/2026: khoá AI Chatbot chuyển từ AI Chatbot → Cài đặt AI về đây — trang đó không còn ô nhập hay hiện khoá.
@@ -40,6 +40,15 @@ const CREDENTIAL_GROUPS: { id: string; nhan: string; giai: string }[] = [
     // 30/11/2026: bot báo cáo chuyển từ Zalo (nick phụ, quét QR) sang Telegram (Bot Token của @BotFather).
     { id: "telegram", nhan: "Telegram (bot)", giai: "Bot gửi báo cáo ads + vận đơn vào nhóm Telegram từng nước và trả lời lệnh gõ / nút bấm trong nhóm. Dán Bot Token (tạo ở @BotFather), thêm bot vào nhóm, chọn nhóm cho từng nước, gửi thử — tất cả ở đây." },
 ];
+
+/** Khoá HIỆN trên một tab. Pancake có tới 10 ô token (30/11/2026 — Sỹ Anh cần hơn 3 tài khoản): chỉ hiện ô đã có khoá
+ *  + MỘT ô trống kế tiếp, nhập xong ô đó thì ô sau hiện ra — khỏi bày cả dãy ô "CHƯA CÓ". Tab khác hiện hết. */
+function visibleCredentials(all: Credential[], groupId: string): Credential[] {
+    const group = all.filter((k) => k.loai === groupId);
+    if (groupId !== "pancake") return group;
+    const firstEmpty = group.find((k) => k.nguon === "thieu");
+    return group.filter((k) => k.nguon !== "thieu" || k === firstEmpty);
+}
 
 const SOURCE_LABEL: Record<Credential["nguon"], string> = {
     trang: "nhập trên trang",
@@ -190,7 +199,10 @@ export default function CredentialsTab() {
                                 tab === n.id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
                             )}>
                             {n.nhan}
-                            <span className="text-xs text-muted-foreground">{groupKeys.length}</span>
+                            {/* Pancake: đếm token ĐANG CÓ — 10 ô nhưng ô trống chưa hiện thì không tính. */}
+                            <span className="text-xs text-muted-foreground">
+                                {n.id === "pancake" ? groupKeys.filter((k) => k.nguon !== "thieu").length : groupKeys.length}
+                            </span>
                             {(hasFailed || missing) && (
                                 <span className={cn("h-1.5 w-1.5 rounded-full", hasFailed ? "bg-rose-500" : "bg-amber-500")}
                                     title={hasFailed ? "Có khoá gọi thử bị từ chối" : "Còn thiếu khoá"} />
@@ -200,9 +212,21 @@ export default function CredentialsTab() {
                 })}
             </div>
             <p className="max-w-3xl text-sm text-muted-foreground">{CREDENTIAL_GROUPS.find((n) => n.id === tab)?.giai}</p>
+            {tab === "pancake" && (() => {
+                const slots = credentials.filter((k) => k.loai === "pancake");
+                const used = slots.filter((k) => k.nguon !== "thieu").length;
+                return (
+                    <p className="max-w-3xl text-sm text-muted-foreground">
+                        Đang có {used}/{slots.length} token.{" "}
+                        {used < slots.length
+                            ? "Thêm tài khoản: nhập vào ô trống ở cuối — lưu xong ô kế tiếp hiện ra."
+                            : "Đã dùng hết ô — muốn thêm tài khoản thì bỏ một token không còn dùng."}
+                    </p>
+                );
+            })()}
 
             <div className="grid gap-3 lg:grid-cols-2">
-                {credentials.filter((k) => k.loai === tab).map((k) => {
+                {visibleCredentials(credentials, tab).map((k) => {
                     const check = checks[k.ten];
                     const expiry = check?.het_han ? expiryInfo(check.het_han) : null;
                     const isEditing = editing === k.ten;

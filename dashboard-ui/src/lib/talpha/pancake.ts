@@ -21,9 +21,15 @@
 import { marketTokenIndex, normCampMarketer } from "./rules";
 
 export const PANCAKE_API = "https://pages.fm/api/v1";
-/** Token TÀI KHOẢN Pancake — nhiều tài khoản (17/11/2026): page nằm ở tài khoản khác thì nhập token thứ 2, 3. Trùng
- *  page thì token đứng trước thắng. Như META_TOKEN_VARS. */
-export const PANCAKE_TOKEN_VARS = ["TALPHA_PANCAKE_API_TOKEN", "TALPHA_PANCAKE_API_TOKEN_2", "TALPHA_PANCAKE_API_TOKEN_3"];
+/** Số ô token tài khoản Pancake nhập được ở Khoá kết nối. 30/11/2026 (Sỹ Anh): 3 ô đã đầy, nới lên 10. Đổi số này thì đổi
+ *  cả hai bản Python — sync/core/pancake_inbox.py → ACCOUNT_TOKEN_SLOTS và ops/talpha_reports/pancake_mess.py →
+ *  PANCAKE_TOKEN_SLOTS (tests/test_pancake_inbox.py + test_pancake_mess.py soát hai bản đó khớp file này). */
+export const PANCAKE_TOKEN_SLOTS = 10;
+/** Token TÀI KHOẢN Pancake — nhiều tài khoản (17/11/2026): page nằm ở tài khoản khác thì nhập thêm token. Trùng
+ *  page thì token đứng trước thắng. Như META_TOKEN_VARS. Tên: TALPHA_PANCAKE_API_TOKEN, rồi _2, _3 … _10 — ba tên đầu
+ *  GIỮ NGUYÊN như trước 30/11/2026 để khoá đã lưu và cột pancake_pages.token_var vẫn đúng. */
+export const PANCAKE_TOKEN_VARS = Array.from({ length: PANCAKE_TOKEN_SLOTS },
+    (_, i) => `TALPHA_PANCAKE_API_TOKEN${i ? `_${i + 1}` : ""}`);
 
 export type Conversation = {
     id: string; type?: string | null; inserted_at?: string | null; updated_at?: string | null;
