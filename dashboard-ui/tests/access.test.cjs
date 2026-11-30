@@ -81,7 +81,7 @@ t("mặc định ĐÓNG: vai lạ / team lạ / thiếu team → không thấy t
     ]) {
         const a = A.accessForUser(u);
         assert.strictEqual(a.full, false);
-        assert.deepStrictEqual(a.tabs, ["attendance"], JSON.stringify(u));
+        assert.deepStrictEqual(a.tabs, ["attendance", "mkt-policy"], JSON.stringify(u));
     }
 });
 // Chấm công (20/11/2026): ai đăng nhập cũng tự chấm, kể cả người chưa có team; cấu hình nơi chấm chỉ giám đốc.
@@ -96,6 +96,11 @@ t("Chấm công: mọi tài khoản gọi được /attendance, chỉ giám đ�
     }
     assert.ok(A.canTab(sanh, "attendance") && A.checkApi(sanh, "/api/talpha/attendance/settings", q("")).ok);
     assert.ok(A.PERSONAL_TABS.every((t) => A.ALL_TABS.includes(t)));
+});
+// Quy chế → Cơ chế MKT (30/11/2026): văn bản quy chế, mọi tài khoản đăng nhập cùng đọc.
+t("Quy chế: mọi tài khoản thấy Cơ chế MKT, kể cả người chưa có team", () => {
+    const noTeam = A.accessForUser({ id: "9", name: "Mới", role: "sale", teams: [] });
+    for (const a of [loc, thai, thuong, noTeam, sanh]) assert.ok(A.canTab(a, "mkt-policy"), a.name);
 });
 
 console.log("── Ai thấy tab nào ──");
@@ -114,7 +119,7 @@ t("leader thấy Chi phí quảng cáo + Ads Command Center (route đã tự l�
 });
 // 04/11/2026 Sỹ Anh chốt tab Lãi lỗ (Kế toán) "tất cả" cùng xem — sale vẫn không vào Tiền COD về.
 t("Thương thấy đơn, vận đơn, kho, khách + Lãi lỗ — không báo cáo, không quảng cáo, không Tiền COD về", () => {
-    assert.deepStrictEqual([...thuong.tabs].sort(), ["attendance", "customers", "income-statement", "order-ledger", "products", "tracking"]);
+    assert.deepStrictEqual([...thuong.tabs].sort(), ["attendance", "customers", "income-statement", "mkt-policy", "order-ledger", "products", "tracking"]);
 });
 // Mục Kế toán (Sỹ Anh chốt 07/10/2026): Tiền COD về do leader nước đó + giám đốc kiểm soát chung.
 t("Kế toán: leader thấy Tiền COD về của nước mình, không thấy Thanh toán quảng cáo", () => {

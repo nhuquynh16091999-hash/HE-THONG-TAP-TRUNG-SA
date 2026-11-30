@@ -11,7 +11,8 @@
  */
 /** slug = đường dẫn của tab (/talpha/<slug>) — đổi slug là link cũ người ta đã gửi nhau hết mở được. */
 export interface NavTab { id: string; label: string; slug: string }
-export interface NavGroup { id: string; emoji: string; label: string; tabs: NavTab[] }
+/** folder = mục kiểu thư mục: luôn hiện hàng mục con (pill) kể cả khi mới có một mục con — Quy chế (30/11/2026). */
+export interface NavGroup { id: string; emoji: string; label: string; tabs: NavTab[]; folder?: boolean }
 
 export const NAV_GROUPS: NavGroup[] = [
     {
@@ -104,6 +105,12 @@ export const NAV_GROUPS: NavGroup[] = [
     },
     // Chấm công (20/11/2026): ai đăng nhập cũng thấy (PERSONAL_TABS) — tự chấm vào / ra, lịch tháng; giám đốc xem cả công ty.
     { id: "cham-cong", emoji: "🕒", label: "Chấm công", tabs: [{ id: "attendance", label: "Chấm công", slug: "attendance" }] },
+    // Quy chế (30/11/2026, Sỹ Anh yêu cầu đặt dưới Chấm công): thư mục văn bản quy chế công ty, mỗi văn bản một mục con.
+    // Ai đăng nhập cũng đọc được (PERSONAL_TABS) — không có số bán của nước nào. Mục con đầu: Cơ chế MKT.
+    {
+        id: "quy-che", emoji: "📜", label: "Quy chế", folder: true,
+        tabs: [{ id: "mkt-policy", label: "Cơ chế MKT", slug: "mkt-policy" }],
+    },
     // Tính biên lợi nhuận (28/11/2026, Sỹ Anh yêu cầu đặt dưới Chấm công): bảng tính một combo COD trước khi chạy — giá bán
     // theo nước (quy VNĐ), tiền hàng theo số lượng combo, phí FFM, tỷ lệ giao ước tính → biên lợi nhuận. Không đọc số bán
     // thật; số mặc định từ talpha_rules.json (shipping_fees + margin_calculator). Giám đốc + leader + marketer.

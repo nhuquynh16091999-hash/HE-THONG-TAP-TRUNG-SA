@@ -38,6 +38,7 @@ import IncomeStatementTab from "./tabs/income-statement-tab";
 import AskAiTab from "./tabs/ask-ai-tab";
 import AttendanceTab from "./tabs/attendance-tab";
 import MarginCalcTab from "./tabs/margin-calc-tab";
+import MktPolicyTab from "./tabs/mkt-policy-tab";
 import AiOverviewTab from "./tabs/ai-chatbot/ai-overview-tab";
 import AiKnowledgeTab from "./tabs/ai-chatbot/ai-knowledge-tab";
 import AiLearningTab from "./tabs/ai-chatbot/ai-learning-tab";
@@ -55,7 +56,7 @@ const CARRIED_PARAMS = ["from", "to", "market"];
  * Chấm công có ô chọn tháng riêng, Tính biên lợi nhuận là bảng tính không theo ngày.
  */
 const IGNORES_DATE_RANGE = new Set(["ads-command", "ad-health", "ads-recon", "customer-segments", "competitor-research", "messages", "attendance",
-    "margin-calc", "ai-knowledge", "ai-learning", "ai-settings"]);
+    "margin-calc", "mkt-policy", "ai-knowledge", "ai-learning", "ai-settings"]);
 
 /**
  * Tab báo cáo số — không tính ngày trước mốc gốc `report_start_date` (talpha_rules.json,
@@ -318,9 +319,9 @@ export default function TALPHADashboardShell() {
 
                 <div className="space-y-4 p-3 md:space-y-6 md:p-6">
                     {me?.full && <TelegramBotBanner />}
-                    {/* Hàng pill chọn tab con — chỉ hiện khi mục có nhiều hơn một tab.
+                    {/* Hàng pill chọn tab con — chỉ hiện khi mục có nhiều hơn một tab, hoặc mục là thư mục (Quy chế).
                         Điện thoại: một hàng cuộn ngang, không gãy chữ "P&L theo SP" thành ba dòng. */}
-                    {group.tabs.length > 1 && (
+                    {(group.tabs.length > 1 || group.folder) && (
                         <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/40 p-1">
                             {group.tabs.map(t => (
                                 <Link
@@ -373,6 +374,7 @@ export default function TALPHADashboardShell() {
                     {isTabShown("ask-ai") && <AskAiTab dateRange={dateRange} />}
                     {isTabShown("attendance") && <AttendanceTab />}
                     {isTabShown("margin-calc") && <MarginCalcTab />}
+                    {isTabShown("mkt-policy") && <MktPolicyTab />}
                     {isTabShown("ai-overview") && <AiOverviewTab dateRange={dateRange} />}
                     {isTabShown("ai-knowledge") && <AiKnowledgeTab />}
                     {isTabShown("ai-learning") && <AiLearningTab />}

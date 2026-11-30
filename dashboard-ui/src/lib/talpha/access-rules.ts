@@ -22,6 +22,8 @@ export const ALL_TABS = [
     "messages",
     "ask-ai",
     "attendance",
+    // Quy chế → Cơ chế MKT (30/11/2026) — văn bản, ai đăng nhập cũng đọc (PERSONAL_TABS).
+    "mkt-policy",
     // AI Chatbot (25/11/2026, docs/ai-chatbot/) — mặc định chỉ giám đốc (vai khác thêm id tab vào access.roles.*.tabs).
     "ai-overview", "ai-knowledge", "ai-learning", "ai-logs", "ai-settings",
     // Tính biên lợi nhuận (28/11/2026) — bảng tính, không có số bán thật. Giám đốc + vai có khai ở access.roles.*.tabs.

@@ -2,4 +2,5 @@
 // Chấm công (20/11/2026): tự chấm vào / ra và xem lịch của chính mình. Không khai ở access.roles.
 // File không import gì: access-rules.ts (máy chủ) và dashboard-shell.tsx (trình duyệt) cùng đọc — access-rules kéo theo
 // rules.ts (đọc file bằng fs) nên trình duyệt không import nó được.
-export const PERSONAL_TABS: readonly string[] = ["attendance"];
+// Quy chế → Cơ chế MKT (30/11/2026): văn bản quy chế, mọi nhân viên cùng đọc.
+export const PERSONAL_TABS: readonly string[] = ["attendance", "mkt-policy"];

@@ -181,6 +181,10 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   chốt 29/11/2026 — Saudi 5 + 6 = 11 SAR, khớp bảng ước tính D&T). Công thức thuần + test ở `lib/talpha/margin-calc.ts`; số mặc định từng nước từ `markets` + `shipping_fees`,
   nước đang cân nhắc chưa có shop (Ả Rập Saudi) khai ở `talpha_rules.json → margin_calculator.extra_markets`. Số người dùng gõ
   chỉ nằm ở localStorage trình duyệt. Giám đốc + leader + marketer (`access.roles.*.tabs` có `margin-calc`).
+* **Quy chế** (30/11/2026): mục 📜 ngay dưới Chấm công, kiểu thư mục (`nav-config.ts → folder: true` — luôn hiện hàng mục
+  con), mỗi văn bản quy chế một mục con. Mục con đầu "Cơ chế MKT" (`tabs/mkt-policy-tab.tsx`, tab `mkt-policy`) = bản đọc trên
+  dashboard của file Word "Cơ chế nhân sự MKT ANTALO T12.2026.docx" Sỹ Anh chốt 30/11/2026 — đổi cơ chế thì sửa CẢ hai. Văn bản,
+  không đọc kho số; ai đăng nhập cũng đọc (`PERSONAL_TABS`).
 * **AI Chatbot** (25/11/2026, `docs/ai-chatbot/` — đọc ARCHITECTURE.md trước khi sửa): AI trả lời tin nhắn Pancake mà luật
   POS không xử lý, chỉ khi có dữ liệu (Knowledge Base). Code `dashboard-ui/src/lib/ai-chatbot/` (`router.ts` thuần, test
   `tests/ai-chatbot-*.test.cjs`; `npm run test:ai-pg` cần Postgres), bảng `ai_*` (migration 0009, `PRIVATE_TABLES`), luật
