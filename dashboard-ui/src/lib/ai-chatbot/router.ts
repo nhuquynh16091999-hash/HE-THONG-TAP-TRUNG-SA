@@ -21,9 +21,9 @@ import { runImageReply, runOffTopicReply } from "./image-step";
 import { historyLines, turnLines } from "./context";
 import { buildClassifierPrompt, fallbackClassify, parseClassification } from "./classifier";
 import { inScope, rankKnowledge, renderKnowledge } from "./retrieval";
-import { buildGeneratorPrompt, checkAnswer, parseGenerated } from "./generator";
+import { buildGeneratorPrompt, checkAnswer, LANGUAGE_NAMES, parseGenerated } from "./generator";
 import { evaluateConfidence } from "./confidence";
-import { detectLanguage, dominantLanguage, keywordHit, redactPii, resolveTurnLanguage, truncate } from "./text";
+import { conversationLanguage, detectLanguage, dominantLanguage, keywordHit, redactPii, resolveTurnLanguage, truncate } from "./text";
 import {
     callJson, doEscalate, errText, mergeRetrieved, MIN, notifySale, offerImages, pickImages, questionQueries, readSnapshot,
     recordLearning, round3, saleGuards, saveState, sendTurnImages, type Usage,
@@ -104,12 +104,13 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     if (existing) return { kind: "noop", reason: `already_decided:${existing.decision}`, trace };
 
     const text = turnText(turn);
-    // Mọi chữ khách đi ra NGOÀI (AI, Telegram, nhật ký) là bản đã che SĐT / email.
+    // Chữ khách đưa cho AI (phân loại, đoán ngôn ngữ, câu hỏi) là bản đã che SĐT / email. Nhật ký AI + Telegram báo Sale (nội bộ, chỉ
+    // người có quyền xem) giữ chữ THẬT — Sale cần thấy số khách gửi (30/11/2026, user: "sao chỉ hiện [sđt] chứ không hiện số").
     const safeText = redactPii(text);
     const now = deps.now();
     const base = {
         jobId: job.jobId, pageId, conversationId, turnMessageId: turnId, market: page.market,
-        customerText: truncate(safeText, 2000),
+        customerText: truncate(text, 2000),
     };
     let classification: Classification | null = null;
     let retrievedLog: RunInput["retrieved"] = [];
@@ -248,7 +249,7 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     // Sale (không gửi lại, không tốn AI); đã gửi mà chưa kịp ghi nhật ký → ghi bù.
     const ob = await deps.store.getOutbox(pageId, conversationId, turnId);
     if (ob) {
-        if (ob.status === "sent") return finish("answered", "answered_recovered", { answer: redactPii(ob.text) });   // bản đọc lại đơn có SĐT
+        if (ob.status === "sent") return finish("answered", "answered_recovered", { answer: ob.text });
         if (ob.status === "sending" && now - ob.updatedAt < OUTBOX_STUCK_MS) return { kind: "noop", reason: "send_in_progress", trace };
         return escalate("send_unknown");
     }
@@ -302,9 +303,10 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
         step("classify", false, errText(e));
     }
     if (!classification) classification = fallbackClassify(safeText);
-    const language = resolveTurnLanguage(classification.language, safeText, shopLanguage, S.kanji_language[page.market || ""]);
+    const convLanguage = conversationLanguage(turn.priorMessages.filter((m) => m.kind === "customer").map((m) => m.text), state?.language);
+    const language = resolveTurnLanguage(classification.language, safeText, shopLanguage, S.kanji_language[page.market || ""], convLanguage);
     if (language !== classification.language) {
-        step("language", true, `${classification.language || "?"} → ${language} (ngôn ngữ quen của page: ${shopLanguage || "chưa rõ"})`);
+        step("language", true, `${classification.language || "?"} → ${language} (khách đang dùng: ${convLanguage || "chưa rõ"} · ngôn ngữ quen của page: ${shopLanguage || "chưa rõ"})`);
         classification = { ...classification, language };
     }
 
@@ -376,6 +378,15 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     const doubt = forbiddenTopicHit(text, S.feedback_doubt_keywords) !== null;
     const offeredImages = S.images.enabled ? offerImages(await deps.store.pageImages(pageId), merged, S.images.feedback, doubt, wantsImages) : [];
     let gen: GeneratedAnswer | null = null;
+    let genPrompt: { system: string; user: string } | null = null;
+    const regenerateInLanguage = async (): Promise<GeneratedAnswer | null> => {
+        if (!genPrompt) return null;
+        const lang = LANGUAGE_NAMES[classification!.language] || classification!.language;
+        try {
+            return await callJson(deps, usage, "generate", `${genPrompt.system}\nIMPORTANT: the customer writes in ${lang} (see <history>) — write the whole answer ONLY in ${lang}, no other language.`,
+                genPrompt.user, S.max_tokens, S.temperature, parseGenerated);
+        } catch (e) { step("generate", false, errText(e)); return null; }
+    };
     try {
         const p = buildGeneratorPrompt({
             pageName: page.name, persona: S.persona, language: classification.language, maxChars: S.max_answer_chars,
@@ -384,6 +395,7 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
             voice: S.voice, greet: !state?.lastAiReplyAt && !turn.priorMessages.some((m) => m.kind === "ai_self"),
             images: offeredImages, maxImages: S.images.max_per_turn, feedbackImages: S.images.feedback,
         });
+        genPrompt = p;
         gen = await callJson(deps, usage, "generate", p.system, p.user, S.max_tokens, S.temperature, parseGenerated);
     } catch (e) {
         if (e instanceof AiError && e.code === "budget") return escalate("budget_exceeded", { questions: real });
@@ -396,12 +408,23 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
 
     const unansweredAll = [...unanswerable.map((q) => q.text), ...gen.unanswered];
     if (!gen.answer) return escalate("no_knowledge", { questions: real });
-    const check = checkAnswer(gen, {
+    const checkOpts = {
         // Lời chào / câu kết của page cũng là căn cứ (hotline, link trong câu kết).
         retrievedIds: merged.map((it) => it.entry.id), sourceText: `${knowledge}\n${S.voice.greeting}\n${S.voice.closing}`, customerText: text,
         revealPhrases: S.reveal_phrases,
         expectedLanguage: classification.language, maxChars: S.max_answer_chars,
-    });
+    };
+    let check = checkAnswer(gen, checkOpts);
+    // Sai NGÔN NGỮ không phải lý do chuyển Sale (30/11/2026, user: "vẫn trao đổi bình thường"): viết lại MỘT lần, nhắc rõ ngôn ngữ khách đang
+    // dùng; vẫn lệch thì vẫn gửi câu đó (chỉ ghi lại), các lỗi khác (số bịa, link lạ, lộ AI…) vẫn chặn như cũ.
+    if (check.problems.includes("language_mismatch")) {
+        const again = await regenerateInLanguage();
+        if (again) { gen = again; check = checkAnswer(gen, checkOpts); }
+        if (check.problems.includes("language_mismatch")) {
+            step("language", false, `câu trả lời chưa đúng ngôn ngữ ${classification.language} — vẫn gửi`);
+            check = { ok: check.problems.length === 1, problems: check.problems.filter((x) => x !== "language_mismatch") };
+        }
+    }
     step("check_answer", check.ok, check.problems.join(", ") || "đạt");
     if (!check.ok) return escalate(`answer_rejected:${check.problems[0]}`, { questions: real, draft: gen.answer });
 

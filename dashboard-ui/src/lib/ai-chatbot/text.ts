@@ -257,12 +257,32 @@ export function dominantLanguage(texts: string[], minCount = 3, minShare = 0.6):
  *   • AI nói "vi" ở page KHÔNG nói tiếng Việt mà bộ đoán theo từ cũng không ra "vi" → theo bộ đoán / ngôn ngữ page.
  *   • Còn lại giữ kết quả AI.
  */
-export function resolveTurnLanguage(classified: string | null | undefined, rawText: string, shopLanguage: string | null, hanDefault?: string | null): string {
+/**
+ * Ngôn ngữ khách ĐANG dùng trong hội thoại: tin trước của khách, mới nhất trước — tin đầu tiên đủ dài để đoán (≥ 3 từ, không chỉ số /
+ * SĐT) quyết định; không có thì ngôn ngữ đã lưu của hội thoại (lần AI trả lời trước). null = chưa rõ.
+ */
+export function conversationLanguage(priorCustomerTexts: string[], savedLanguage?: string | null): string | null {
+    for (const raw of [...priorCustomerTexts].reverse()) {
+        const t = String(raw || "").replace(/\[(sđt|email)\]/g, " ");
+        const words = t.split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w));
+        if (words.length < 3 && !/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0600-\u06ff]/.test(t)) continue;
+        const det = detectLanguage(t);
+        if (det !== "unknown") return det;
+    }
+    return savedLanguage ? String(savedLanguage).toLowerCase().slice(0, 2) : null;
+}
+
+export function resolveTurnLanguage(classified: string | null | undefined, rawText: string, shopLanguage: string | null, hanDefault?: string | null,
+    convLanguage?: string | null): string {
     const text = String(rawText || "").replace(/\[(sđt|email)\]/g, " ");
     const c = String(classified || "").trim().toLowerCase();
     const det = detectLanguage(text);
     if (NON_LATIN.has(det)) return det === "zh" ? hanLanguage(classified, hanDefault) : det;
     if (VI_STRONG.test(text)) return "vi";
+    // Tin quá ngắn ("1 set", "ok", tên, SĐT) không đủ để biết ngôn ngữ → theo ngôn ngữ khách đang dùng ở các tin trước (30/11/2026, user:
+    // "lấy ngôn ngữ từ những tin trước chứ").
+    const words = text.split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w));
+    if (convLanguage && words.length < 3) return convLanguage;
     if (!c || c === "unknown") return shopLanguage || det;
     if (c.startsWith("vi") && shopLanguage && shopLanguage !== "vi" && det !== "vi") return det !== "unknown" ? det : shopLanguage;
     return classified as string;

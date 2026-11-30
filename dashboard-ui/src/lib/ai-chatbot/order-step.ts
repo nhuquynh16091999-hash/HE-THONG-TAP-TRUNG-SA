@@ -13,7 +13,7 @@
 //   • Đơn nháp chỉ lưu khi khách ĐÃ nhận câu của AI (gửi xong) — lượt bị huỷ giữa chừng không làm đơn nhảy bước.
 //   • Sale nhắn trong hội thoại sau lần AI cập nhật đơn / mọi lần chuyển Sale → bỏ đơn nháp (Sale tiếp nhận).
 //   • Chế độ thử: không tạo đơn POS (ghi "simulated"); bản đọc lại soạn ở chế độ thử KHÔNG được tính là khách đã thấy khi chuyển
-//     sang gửi thật. Nhật ký AI che SĐT; SĐT + địa chỉ nằm ở bảng riêng ai_order_drafts.
+//     sang gửi thật. AI không thấy SĐT (code lấy); nhật ký AI + Telegram nội bộ hiện đúng câu đã gửi khách.
 // ═══════════════════════════════════════════════════════════════════
 import type {
     Classification, ConversationSnapshot, ConversationState, Decision, KbEntry, PageConfig, Question, RunInput, SendResult, TraceStep,
@@ -126,7 +126,7 @@ export async function runOrderStep(c: OrderStepCtx): Promise<RouterOutcome | nul
         return c.escalate(r.reason, { questions: c.questions });
     }
 
-    const logAnswer = redactPii(r.answer);                       // nhật ký AI không giữ SĐT
+    const logAnswer = r.answer;                                  // nhật ký AI (nội bộ) giữ đúng câu đã gửi khách, kể cả SĐT
     const pre = await c.preSend(logAnswer, null, c.questions);
     if ("stop" in pre) return pre.stop;
     const { S2, page2, snap2, turn2 } = pre;

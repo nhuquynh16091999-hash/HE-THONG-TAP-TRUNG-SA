@@ -284,17 +284,38 @@ t("11. Telegram lỗi → lượt vẫn xong, ghi lỗi thông báo, không báo
     assert.strictEqual(s.store.notifications.get("esc:P1:C1:m2").ok, false);
     assert.ok(lastRun(s).trace.some((x) => x.step === "telegram" && !x.ok));
 });
-t("12. Khách đổi ngôn ngữ → trả lời đúng ngôn ngữ; sai ngôn ngữ bị chặn", async () => {
+t("12. Khách đổi ngôn ngữ → trả lời đúng ngôn ngữ; AI viết sai ngôn ngữ → viết lại một lần (nhắc rõ ngôn ngữ); vẫn sai thì VẪN GỬI, không chuyển Sale", async () => {
     const s = setup({ text: "How do I use the Hydra Boost cream?" });
     s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", questions: [{ text: "How to use Hydra Boost cream?", intent: "product_usage" }] });
     s.ai.queue.generate.push({ ...GENERATE_OK, answer: "Please apply it 2 times a day after washing your face.", language: "en" });
     const r = await s.run();
     assert.strictEqual(r.decision, "answered");
     assert.ok(s.ai.calls[1].system.includes("Write in English"));
+    // lần đầu viết tiếng Việt cho khách tiếng Anh → viết lại bằng tiếng Anh → gửi bản tiếng Anh
     const v = setup({ text: "How do I use the Hydra Boost cream?" });
     v.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en" });
+    v.ai.queue.generate.push({ ...GENERATE_OK }, { ...GENERATE_OK, answer: "Please apply it 2 times a day after washing your face.", language: "en" });
     const r2 = await v.run();
-    assert.strictEqual(r2.reason, "answer_rejected:language_mismatch");
+    assert.deepStrictEqual([r2.decision, v.chat.sends[0]], ["answered", "Please apply it 2 times a day after washing your face."], JSON.stringify(r2.trace));
+    assert.ok(v.ai.calls[v.ai.calls.length - 1].system.includes("write the whole answer ONLY in English"));
+    // viết lại vẫn sai → vẫn gửi (không chuyển Sale)
+    const w = setup({ text: "How do I use the Hydra Boost cream?" });
+    w.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en" });
+    const r3 = await w.run();
+    assert.deepStrictEqual([r3.decision, w.chat.sends.length, w.notifier.sent.length], ["answered", 1, 0], JSON.stringify(r3.trace));
+    assert.ok(r3.trace.some((x) => x.step === "language" && !x.ok));
+});
+t("12c. Tin quá ngắn ('1 set', 'ok', SĐT) → ngôn ngữ theo các tin TRƯỚC của khách, không theo đoán của bộ phân loại", async () => {
+    const s = setup({ text: "ok", messages: [
+        { id: "m0", kind: "customer", at: NOW0 - 30 * MIN, text: "How do I use the Hydra Boost cream please?" },
+        { id: "m1", kind: "pos_auto", at: NOW0 - 29 * MIN, text: "Hello!" },
+        { id: "m2", kind: "customer", at: NOW0 - MIN, text: "1 set" } ] });
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "vi", questions: [{ text: "Kem Hydra Boost dùng thế nào?", intent: "product_usage" }] });
+    s.ai.queue.generate.push({ ...GENERATE_OK, answer: "Please apply it 2 times a day after washing your face.", language: "en" });
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered", JSON.stringify(r.trace));
+    assert.ok(r.trace.some((x) => x.step === "language" && /vi → en/.test(x.detail || "")));
+    assert.ok(s.ai.calls.find((c) => c.purpose === "generate").system.includes("Write in English"));
 });
 t("12b. Page nói tiếng Anh, khách gõ 'cod ba?' mà AI phân loại đoán 'vi' → trả lời Taglish / tiếng Anh, không tiếng Việt", async () => {
     const pageKb = (id, title, content) => ({ id, scope: "page", market: "TW", pageId: "P1", kind: "faq", source: "admin", isOfficial: false,
@@ -512,13 +533,13 @@ t("REVIEW: lệnh tạm dừng của Sale không bị lưu trạng thái của A
     await s.run();
     assert.strictEqual(s.store.states.get("P1|C1").pausedReason, "manual");
 });
-t("REVIEW: SĐT của khách không ra khỏi máy (prompt AI, nhật ký)", async () => {
+t("REVIEW: SĐT của khách KHÔNG đưa cho AI; nhật ký AI (nội bộ) hiện số thật cho Sale xem", async () => {
     const s = setup({ text: "Kem Hydra Boost dùng thế nào, gọi em 0912345678" });
     s.ai.queue.classify.push("hỏng", "vẫn hỏng");
     await s.run();
     const all = s.ai.calls.map((c) => c.system + JSON.stringify(c.messages)).join(" ");
     assert.ok(!all.includes("0912345678"));
-    assert.ok(!s.store.runs[0].customerText.includes("0912345678"));
+    assert.ok(s.store.runs[0].customerText.includes("0912345678"));
 });
 t("TỰ ĐỘNG: hội thoại có bot khác (vd bot AI Sale cũ) trả lời gần đây → AI né + đánh dấu page", async () => {
     const s = setup();
@@ -895,9 +916,9 @@ t("LÊN ĐƠN: đủ thông tin → bản đọc lại do CODE dựng (giá comb
     assert.deepStrictEqual([d.status, d.name, d.phone], ["confirming", "Tanaka Yuki", "09012345678"]);
     // Bản đọc lại được ghi kèm mã tin vừa gửi + "đã gửi thật" — khách "ok" sau đó đối chiếu đúng bản này
     assert.deepStrictEqual([d.confirm.messageId, d.confirm.text, d.confirm.live], ["OUT2", READBACK, true]);
-    // SĐT không đi qua AI: không có trong bất kỳ lời nhắc nào; nhật ký che SĐT
+    // SĐT không đi qua AI: không có trong bất kỳ lời nhắc nào; nhật ký AI (nội bộ) hiện đúng câu đã gửi khách
     assert.ok(!s.ai.calls.some((c) => JSON.stringify(c).includes("1234-5678") || JSON.stringify(c).includes("09012345678")));
-    assert.ok(!lastRun(s).answer.includes("09012345678") && !lastRun(s).customerText.includes("1234"));
+    assert.ok(lastRun(s).answer.includes("09012345678") && lastRun(s).customerText.includes("090-1234-5678"));
 });
 t("LÊN ĐƠN: khách xác nhận → tạo đơn POS ĐÚNG MỘT LẦN (trạng thái Mới, giảm = giá lẻ − combo, gắn quảng cáo), báo khách + Telegram Sale", async () => {
     const s = orderSetup();
@@ -1448,7 +1469,7 @@ t("LÊN ĐƠN TAY: page chưa đặt tên gọi / giá cho sản phẩm → AI V
     }
     assert.deepStrictEqual([orderOf(s)[0].status, orderOf(s)[0].error], ["handed_off", "lên đơn tay: sản phẩm #1 chưa đặt tên gọi với khách (Cài đặt theo page → AI tự lên đơn)"]);
     assert.ok(s.chat.tags.includes("Bot AI - Cần hỗ trợ"));
-    assert.ok(!lastRun(s).answer.includes("09012345678"), "nhật ký AI vẫn che SĐT");
+    assert.ok(!s.ai.calls.some((c) => JSON.stringify(c).includes("09012345678")), "SĐT không đưa cho AI");
     // khách nhắn đặt tiếp → Sale (đã có đơn Sale đang lo)
     const r4 = await next(s, st, "lấy thêm 1 set nữa", ORDER_CLS("lấy thêm 1 set"), EX({ wanted: "1 set" }), null);
     assert.strictEqual(r4.reason, "order_followup", JSON.stringify(r4.trace));

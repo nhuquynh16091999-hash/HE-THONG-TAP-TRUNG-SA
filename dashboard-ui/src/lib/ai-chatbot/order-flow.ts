@@ -16,7 +16,7 @@ import type { RouterDeps } from "./router";
 import { callJson, errText, type Usage } from "./router-support";
 import { LANGUAGE_NAMES } from "./generator";
 import { compactText } from "./pancake-parse";
-import { answerLanguageOk, stickyLanguage, truncate } from "./text";
+import { answerLanguageOk, redactPii, stickyLanguage, truncate } from "./text";
 import { buildComposePrompt, buildConfirmPrompt, buildExtractPrompt, checkConfirmWrap, checkOrderMessage, orderLines, PART_LABELS, parseCompose,
     parseConfirmWrap, parseExtraction } from "./order-prompts";
 import {
@@ -289,8 +289,14 @@ export async function orderTurn(o: {
             if (fallback) return reply(fallback, false);
             return { kind: "escalate", reason: "ai_error" };
         }
+        // Chỉ còn lệch ngôn ngữ sau 2 lần viết → vẫn gửi câu đó (không chuyển Sale — user 30/11/2026: "vẫn trao đổi bình thường").
+        if (msg && problems.length && problems.every((x) => x === "language_mismatch")) {
+            step("order_compose", true, `bước ${s} — câu chưa đúng ngôn ngữ ${language}, vẫn gửi · "${truncate(redactPii(msg), 120)}"`);
+            return reply(msg, sideAnswered);
+        }
         if (!msg || problems.length) {
-            step("order_compose", false, `${problems.join(", ") || "JSON không hợp lệ"}${fallback ? " → dùng câu soạn sẵn" : ""}`);
+            // Ghi kèm đầu câu AI đã viết (che SĐT) — để biết vì sao câu bị loại (vd sai ngôn ngữ) khi xem Nhật ký AI.
+            step("order_compose", false, `${problems.join(", ") || "JSON không hợp lệ"}${fallback ? " → dùng câu soạn sẵn" : ""}${msg ? ` · AI viết: "${truncate(redactPii(msg), 160)}"` : ""}`);
             if (fallback) return reply(fallback, false);
             return { kind: "escalate", reason: msg ? `answer_rejected:${problems[0]}` : "generation_invalid" };
         }

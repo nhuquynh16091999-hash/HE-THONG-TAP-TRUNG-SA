@@ -1,5 +1,18 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 30/11/2026 — lỗi trên máy chủ: khách tiếng Anh "1 set" bị chuyển Sale, gửi SĐT thì AI bỏ qua; nhật ký chỉ hiện "[sđt]"
+
+* Đo trên máy chủ (khách thật, page Luxeora JP): "1 set" → câu xin thông tin AI viết bị loại `language_mismatch` → chuyển Sale + câu chờ
+  + AI tạm nghỉ ở hội thoại (`paused:escalated`) → khách gửi SĐT 3 phút sau thì AI bỏ qua. Gốc: lời nhắc bản 2d54e78 có ví dụ tiếng Việt
+  ("Dạ vâng ạ") — đo local 7/8 lần AI mở đầu câu tiếng Anh bằng "Dạ vâng ạ". Sửa: bỏ ví dụ ("a brief acknowledgement in the customer's
+  language"); đo lại 0/5 lần bị loại.
+* User: "vẫn trao đổi bình thường, lấy ngôn ngữ từ những tin trước chứ". Sai ngôn ngữ KHÔNG còn là lý do chuyển Sale: câu trả lời thường
+  viết lại MỘT lần (nhắc rõ ngôn ngữ khách đang dùng), vẫn lệch thì vẫn gửi (trace `language` ✗); câu của luồng lên đơn sau 2 lần viết vẫn
+  lệch thì vẫn gửi. Tin quá ngắn (< 3 từ: "1 set", "ok", tên, SĐT) → ngôn ngữ theo tin TRƯỚC của khách (`text.ts → conversationLanguage`:
+  tin gần nhất đủ dài để đoán; không có thì ngôn ngữ đã lưu của hội thoại). Câu bị loại ghi kèm đầu câu AI đã viết vào trace để xem lý do.
+* User: "sao chỉ hiển thị [sđt] chứ không hiển thị số". Nhật ký AI + Telegram báo Sale (nội bộ) giờ giữ chữ THẬT của khách và câu đã gửi
+  (kể cả SĐT trong bản đọc lại đơn). AI vẫn chỉ thấy bản đã che; AI Learning vẫn che.
+
 ## 29/11/2026 khuya — câu hỏi ngoài luồng: AI tự từ chối khéo
 
 * User: khách hỏi "ê, bạn biết giải toán không" → AI gửi câu chờ "đợi em kiểm tra lại rồi báo bạn" + chuyển Sale — khách biết ngay là AI.
