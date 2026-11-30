@@ -13,7 +13,7 @@ import {
 // Bảng tính một combo COD TRƯỚC khi chạy — không đọc số bán thật:
 //   1. Giá bán theo nước + tỷ giá → VNĐ          3. Tỷ lệ giao hàng ước tính
 //   2. Phí FFM (đóng hàng, ship, VAT, thu hộ,     4. Tiền hàng theo số lượng trong combo
-//      đơn hoàn)                                     (+ chi phí quảng cáo một đơn, không bắt buộc)
+//      đơn hoàn)                                     (+ quảng cáo, không bắt buộc: tiền một đơn HOẶC tỉ lệ ads GTC)
 // → biên lợi nhuận, lãi bình quân một đơn gửi đi, trần quảng cáo, tỷ lệ giao hoà vốn.
 // Công thức: lib/talpha/margin-calc.ts (thuần, có test). Số mặc định từng nước: /api/talpha/margin-calc
 // (talpha_rules.json → markets + shipping_fees + margin_calculator). Mỗi nước một bảng riêng; số người dùng gõ
@@ -22,18 +22,20 @@ import {
 
 type ComboForm = { id: string; name: string; qty: string; price: string; goods: string };
 type SheetForm = {
-    rate: string; unit_cost: string; extra_cost: string; delivery: string; ads: string;
+    rate: string; unit_cost: string; extra_cost: string; delivery: string;
+    /** Quảng cáo nhập MỘT trong hai: tiền cho một đơn gửi đi (ads) hoặc tỉ lệ ads GTC, % doanh thu giao thành công (ads_pct). */
+    ads: string; ads_pct: string;
     packing: string; ship: string; vat: string; cod_flat: string; cod_pct: string; return_ship: string;
     combos: ComboForm[]; selected: string;
 };
-const TEXT_KEYS = ["rate", "unit_cost", "extra_cost", "delivery", "ads", "packing", "ship", "vat", "cod_flat", "cod_pct", "return_ship"] as const;
+const TEXT_KEYS = ["rate", "unit_cost", "extra_cost", "delivery", "ads", "ads_pct", "packing", "ship", "vat", "cod_flat", "cod_pct", "return_ship"] as const;
 const STORAGE_KEY = "talpha-margin-calc-v1";
 const SAVE_VERSION = 3;
 
 const pctText = (v: number) => String(Math.round(v * 1e6) / 1e4);
 const defaultSheet = (m: MarginPreset): SheetForm => ({
     rate: m.rate_vnd ? String(m.rate_vnd) : "",
-    unit_cost: "", extra_cost: "", ads: "",
+    unit_cost: "", extra_cost: "", ads: "", ads_pct: "",
     delivery: pctText(m.delivery_rate),
     packing: m.fees ? String(m.fees.packing) : "",
     ship: m.fees ? String(m.fees.ship) : "",
@@ -203,12 +205,14 @@ export default function MarginCalcTab() {
             packing: parseAmount(sheet.packing), ship: parseAmount(sheet.ship), ship_vat_pct: parseAmount(sheet.vat) / 100,
             cod_flat: parseAmount(sheet.cod_flat), cod_pct: parseAmount(sheet.cod_pct) / 100, return_ship: parseAmount(sheet.return_ship),
         };
+        // Gõ tỉ lệ ads GTC thì tiền quảng cáo từng combo tính theo doanh thu giao được của combo đó; không thì dùng ô tiền.
+        const adsRatio = parseAmount(sheet.ads_pct) / 100;
         return sheet.combos.map((c) => {
             const autoGoods = comboGoodsVnd(parseAmount(c.qty), parseAmount(sheet.unit_cost), parseAmount(sheet.extra_cost));
             const goods = c.goods.trim() ? parseAmount(c.goods) : autoGoods;
             const result = computeMargin({
                 price: parseAmount(c.price), rate_vnd: parseAmount(sheet.rate), goods_vnd: goods, fees,
-                delivery_rate: parseAmount(sheet.delivery) / 100, ads_vnd: parseAmount(sheet.ads),
+                delivery_rate: parseAmount(sheet.delivery) / 100, ads_vnd: adsRatio > 0 ? 0 : parseAmount(sheet.ads), ads_gtc_ratio: adsRatio,
             });
             return { combo: c, autoGoods, goods, result, filled: parseAmount(c.price) > 0 };
         });
@@ -231,10 +235,17 @@ export default function MarginCalcTab() {
     const cur = preset.symbol;
     const p = Math.min(1, parseAmount(sheet.delivery) / 100);
     const delivered = Math.round(p * 100);
-    const hasAds = parseAmount(sheet.ads) > 0;
+    const adsRatio = parseAmount(sheet.ads_pct) / 100;
+    const adsByRatio = adsRatio > 0;
+    const adsByCost = !adsByRatio && parseAmount(sheet.ads) > 0;
+    const hasAds = adsByRatio || adsByCost;
     const hasRate = parseAmount(sheet.rate) > 0;
     const selected = rows.find((r) => r.combo.id === sheet.selected) || rows[0];
     const returnTotal = selected.result.returned.total;
+    // Hai ô quảng cáo quy đổi qua lại theo combo đang chọn — cần giá bán + tỷ giá mới quy được.
+    const sel = selected.result;
+    const canConvertAds = selected.filled && hasRate;
+    const selName = `“${selected.combo.name || "combo"}”`;
 
     return (
         <div className="space-y-4">
@@ -290,11 +301,28 @@ export default function MarginCalcTab() {
                             label="Kèm theo mỗi đơn (hộp, quà…)" value={sheet.extra_cost} onChange={(v) => patch({ extra_cost: v })} suffix="đ" placeholder="0"
                             hint="Cộng một lần cho mỗi đơn, không nhân số lượng"
                         />
+                        {/* Quảng cáo: gõ MỘT trong hai ô, gõ ô này thì xoá ô kia — ô kia hiện số quy đổi (mờ) của combo đang chọn. */}
                         <NumField
-                            className="sm:col-span-2"
-                            label="Chi phí quảng cáo cho 1 đơn (không bắt buộc)" value={sheet.ads} onChange={(v) => patch({ ads: v })} suffix="đ" placeholder="0"
-                            hint="Để trống: biên lợi nhuận là số TRƯỚC quảng cáo, kèm trần quảng cáo được phép tiêu cho mỗi đơn"
+                            label="Chi phí quảng cáo cho 1 đơn" value={sheet.ads} suffix="đ"
+                            onChange={(v) => patch(v.trim() ? { ads: v, ads_pct: "" } : { ads: v })}
+                            placeholder={adsByRatio && canConvertAds ? Math.round(sel.ads_vnd).toLocaleString("vi-VN") : "0"}
                         />
+                        <NumField
+                            label="Tỉ lệ ads GTC" value={sheet.ads_pct} suffix="%"
+                            onChange={(v) => patch(v.trim() ? { ads_pct: v, ads: "" } : { ads_pct: v })}
+                            placeholder={adsByCost && canConvertAds && sel.ads_per_revenue !== null ? fmtLocal(sel.ads_per_revenue * 100) : "0"}
+                        />
+                        <p className="-mt-1.5 text-[11px] leading-snug text-muted-foreground sm:col-span-2">
+                            {!hasAds ? (
+                                <>Không bắt buộc — nhập MỘT trong hai ô, ô kia tự tính (hiện số mờ). Tỉ lệ ads GTC = quảng cáo ÷ doanh thu giao thành công. Để trống cả hai: biên lợi nhuận là số TRƯỚC quảng cáo, kèm trần quảng cáo được phép tiêu cho mỗi đơn.</>
+                            ) : !canConvertAds ? (
+                                <>Nhập giá bán của {selName} để quy đổi giữa tiền quảng cáo và tỉ lệ ads GTC.</>
+                            ) : adsByCost ? (
+                                <>{selName}: {fmtVnd(sel.ads_vnd)} ÷ doanh thu giao thành công {fmtVnd(sel.revenue_vnd)} (giao {fmtPct(p, 0)}) = tỉ lệ ads GTC <strong className="font-semibold text-foreground">{fmtPct(sel.ads_per_revenue)}</strong> · bằng {fmtPct(sel.ads_per_price)} giá bán.</>
+                            ) : (
+                                <>{selName}: {fmtPct(adsRatio)} × doanh thu giao thành công {fmtVnd(sel.revenue_vnd)} (giao {fmtPct(p, 0)}) = <strong className="font-semibold text-foreground">{fmtVnd(sel.ads_vnd)}</strong> quảng cáo cho mỗi đơn gửi đi · bằng {fmtPct(sel.ads_per_price)} giá bán.</>
+                            )}
+                        </p>
                     </div>
                 </section>
 
@@ -423,7 +451,7 @@ export default function MarginCalcTab() {
             ) : (
                 <Detail
                     name={selected.combo.name || "combo"} r={selected.result} goods={selected.goods} currency={preset.currency}
-                    rate={parseAmount(sheet.rate)} p={p} hasAds={hasAds}
+                    rate={parseAmount(sheet.rate)} p={p} hasAds={hasAds} adsByRatio={adsByRatio}
                     vatPct={parseAmount(sheet.vat)} codPct={parseAmount(sheet.cod_pct)} codFlat={parseAmount(sheet.cod_flat)}
                 />
             )}
@@ -446,8 +474,8 @@ function Stat({ label, value, sub, valueClass }: { label: string; value: string;
     );
 }
 
-function Detail({ name, r, goods, currency, rate, p, hasAds, vatPct, codPct, codFlat }: {
-    name: string; r: MarginResult; goods: number; currency: string; rate: number; p: number; hasAds: boolean;
+function Detail({ name, r, goods, currency, rate, p, hasAds, adsByRatio, vatPct, codPct, codFlat }: {
+    name: string; r: MarginResult; goods: number; currency: string; rate: number; p: number; hasAds: boolean; adsByRatio: boolean;
     vatPct: number; codPct: number; codFlat: number;
 }) {
     const share = (v: number) => (r.revenue_vnd > 0 ? fmtPct(v / r.revenue_vnd) : "—");
@@ -458,7 +486,10 @@ function Detail({ name, r, goods, currency, rate, p, hasAds, vatPct, codPct, cod
         { label: "Tiền hàng", how: `${pctP} × ${fmtVnd(goods)}`, value: r.goods_vnd, minus: true },
         { label: "FFM đơn giao thành công", how: `${pctP} × ${fmtLocal(r.success.total)} ${currency}`, value: r.ffm_success_vnd, minus: true },
         { label: "FFM đơn hoàn", how: `${pctQ} × ${fmtLocal(r.returned.total)} ${currency}`, value: r.ffm_return_vnd, minus: true },
-        ...(hasAds ? [{ label: "Quảng cáo", how: "mỗi đơn gửi đi", value: r.ads_vnd, minus: true }] : []),
+        ...(hasAds ? [{
+            label: "Quảng cáo", value: r.ads_vnd, minus: true,
+            how: adsByRatio ? `tỉ lệ ads GTC ${fmtPct(r.ads_per_revenue)} × doanh thu thực thu` : `mỗi đơn gửi đi · tỉ lệ ads GTC ${fmtPct(r.ads_per_revenue)}`,
+        }] : []),
         { label: "Lợi nhuận", how: hasAds ? "sau quảng cáo" : "trước quảng cáo", value: r.profit_vnd, total: true },
     ];
     const codHow = [codFlat > 0 ? `${fmtLocal(codFlat)} ${currency}` : "", codPct > 0 ? `${fmtLocal(codPct)}% COD` : ""].filter(Boolean).join(" + ") || "—";
@@ -486,7 +517,7 @@ function Detail({ name, r, goods, currency, rate, p, hasAds, vatPct, codPct, cod
                     sub={`Giá bán ${fmtVnd(r.price_vnd)} · giao ${pctP}`} />
                 <Stat
                     label="Trần quảng cáo cho 1 đơn" value={r.max_ads_vnd > 0 ? fmtVnd(r.max_ads_vnd) : "Không còn"} valueClass={tone(r.max_ads_vnd)}
-                    sub={r.max_ads_vnd > 0 ? `Tiêu tới đây là hoà vốn — ${fmtPct(r.max_ads_per_price)} giá bán` : "Chưa tính quảng cáo đã lỗ"}
+                    sub={r.max_ads_vnd > 0 ? `Tiêu tới đây là hoà vốn — ${fmtPct(r.max_ads_per_price)} giá bán · tỉ lệ ads GTC ${fmtPct(r.max_ads_per_revenue)}` : "Chưa tính quảng cáo đã lỗ"}
                 />
                 <Stat
                     label="Tỷ lệ giao hoà vốn" value={breakeven === null ? "Không có" : fmtPct(breakeven)}
@@ -514,6 +545,19 @@ function Detail({ name, r, goods, currency, rate, p, hasAds, vatPct, codPct, cod
                             ))}
                         </tbody>
                     </table>
+                    <p className="mt-2 rounded-lg bg-muted/50 px-3 py-2 text-xs leading-snug text-muted-foreground">
+                        {hasAds ? (
+                            <>
+                                Tỉ lệ ads GTC (quảng cáo ÷ doanh thu giao thành công): <strong className="text-sm font-semibold text-foreground">{fmtPct(r.ads_per_revenue)}</strong>
+                                {" "}· trần hoà vốn {r.max_ads_vnd > 0 ? fmtPct(r.max_ads_per_revenue) : "không còn"} · so với giá bán {fmtPct(r.ads_per_price)}.
+                            </>
+                        ) : (
+                            <>
+                                Trần tỉ lệ ads GTC (quảng cáo ÷ doanh thu giao thành công, tới đây là hoà vốn):{" "}
+                                <strong className="text-sm font-semibold text-foreground">{r.max_ads_vnd > 0 ? fmtPct(r.max_ads_per_revenue) : "không còn"}</strong>.
+                            </>
+                        )}
+                    </p>
                     <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
                         Cột phải: so với doanh thu thực thu. Chi phí FFM ÷ tiền COD của đơn (cách tính trong file báo giá 3PL): <strong className="font-semibold text-foreground">{fmtPct(r.ffm_per_cod, 2)}</strong>.
                     </p>

@@ -65,6 +65,47 @@ t("quảng cáo trừ thẳng vào lợi nhuận một đơn gửi đi; biên tr
     assert.ok(ads.margin < no.margin);
     near(ads.max_ads_vnd, no.profit_vnd, 1e-6);
 });
+t("tỉ lệ ads GTC = quảng cáo ÷ doanh thu giao thành công (30/11/2026): 150.000đ, giao 40% → 53,92%; so với giá bán 21,57%", () => {
+    const r = M.computeMargin(base({ fees: TABLE, delivery_rate: 0.4, ads_vnd: 150000 }));
+    near(r.revenue_vnd, 278190);                            // 40% × 695.475
+    near(r.ads_per_revenue, 150000 / 278190, 1e-12);
+    assert.strictEqual((r.ads_per_revenue * 100).toFixed(2), "53.92");
+    assert.strictEqual((r.ads_per_price * 100).toFixed(2), "21.57");
+    // trần tỉ lệ ads GTC = biên trước quảng cáo; biên sau quảng cáo = trần − tỉ lệ ads GTC
+    near(r.max_ads_per_revenue, r.margin_before_ads, 1e-12);
+    near(r.margin, r.margin_before_ads - r.ads_per_revenue, 1e-12);
+    // không quảng cáo → 0%; không có doanh thu → null (không ra NaN / Infinity)
+    assert.strictEqual(M.computeMargin(base()).ads_per_revenue, 0);
+    const noRev = M.computeMargin(base({ delivery_rate: 0, ads_vnd: 150000 }));
+    assert.strictEqual(noRev.ads_per_revenue, null);
+    assert.strictEqual(noRev.max_ads_per_revenue, null);
+    assert.strictEqual(M.computeMargin(base({ price: 0, ads_vnd: 150000 })).ads_per_price, null);
+});
+t("nhập quảng cáo bằng tỉ lệ ads GTC: tiền quảng cáo một đơn gửi đi = tỉ lệ × doanh thu thực thu, bỏ qua ads_vnd", () => {
+    const r = M.computeMargin(base({ fees: TABLE, goods_vnd: 38400, delivery_rate: 0.4, ads_gtc_ratio: 0.3, ads_vnd: 999999 }));
+    near(r.ads_vnd, 0.3 * 278190);                          // 83.457đ
+    near(r.ads_per_revenue, 0.3, 1e-12);
+    near(r.ads_per_price, 0.3 * 0.4, 1e-12);                // 12% giá bán
+    near(r.margin, r.margin_before_ads - 0.3, 1e-12);
+    near(r.profit_vnd, r.profit_before_ads_vnd - 83457, 1e-6);
+    // gõ đúng tiền đó vào ô tiền quảng cáo thì ra cùng lợi nhuận
+    const same = M.computeMargin(base({ fees: TABLE, goods_vnd: 38400, delivery_rate: 0.4, ads_vnd: 83457 }));
+    near(same.profit_vnd, r.profit_vnd, 1e-6);
+    near(same.ads_per_revenue, 0.3, 1e-12);
+    // tỉ lệ 0 / âm / rác → coi như không nhập, quay về ads_vnd
+    for (const bad of [0, -0.3, NaN, undefined]) near(M.computeMargin(base({ ads_gtc_ratio: bad, ads_vnd: 1000 })).ads_vnd, 1000);
+});
+t("tỷ lệ giao hoà vốn khi quảng cáo theo tỉ lệ ads GTC: quảng cáo chạy theo doanh thu, tính lại ở đúng tỷ lệ đó thì lợi nhuận = 0", () => {
+    const input = base({ fees: TABLE, goods_vnd: 38400, ads_gtc_ratio: 0.3 });
+    const be = M.computeMargin(input).breakeven_delivery_rate;
+    assert.ok(be > 0 && be < 1, String(be));
+    near(M.computeMargin({ ...input, delivery_rate: be }).profit_vnd, 0, 1e-6);
+    // cùng combo, quảng cáo cố định bằng đúng số tiền ở giao 65% thì hoà vốn ở tỷ lệ giao CAO hơn (giao tụt, quảng cáo không tụt theo)
+    const fixedAds = M.computeMargin(base({ fees: TABLE, goods_vnd: 38400, ads_vnd: M.computeMargin(input).ads_vnd }));
+    assert.ok(fixedAds.breakeven_delivery_rate > be);
+    // tỉ lệ ads GTC ăn hết biên của đơn giao được → giao 100% vẫn lỗ
+    assert.strictEqual(M.computeMargin(base({ fees: TABLE, ads_gtc_ratio: 0.99 })).breakeven_delivery_rate, null);
+});
 t("tỷ lệ giao hoà vốn: tính lại ở đúng tỷ lệ đó thì lợi nhuận = 0", () => {
     const input = base({ fees: TABLE, goods_vnd: 38400, ads_vnd: 150000 });
     const be = M.computeMargin(input).breakeven_delivery_rate;

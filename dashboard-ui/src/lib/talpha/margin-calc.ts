@@ -19,6 +19,12 @@
 // miễn phí, J&T Việt Nam 16.000đ) — đơn giao được phải gánh. Đơn hoàn KHÔNG mất phí ship của đơn giao thành công:
 // Sỹ Anh chốt 29/11/2026 (bản sáng cùng ngày cộng thêm ship chiều đi + VAT vào đơn hoàn là sai, đã bỏ).
 //
+// QUẢNG CÁO nhập một trong hai cách (Sỹ Anh yêu cầu 30/11/2026):
+//   • tiền quảng cáo cho một đơn gửi đi (ads_vnd), hoặc
+//   • TỈ LỆ ADS GTC = quảng cáo ÷ doanh thu giao thành công (ads_gtc_ratio) → quảng cáo = tỉ lệ × doanh thu thực thu.
+// Kết quả luôn trả cả hai: ads_vnd, ads_per_revenue (tỉ lệ ads GTC — "% Ads/DT giao" ở Tổng quan) và ads_per_price
+// (so với giá bán — "% Ads/DT").
+//
 // File THUẦN, không import gì: tab (trình duyệt), route /api/talpha/margin-calc (máy chủ) và
 // tests/margin-calc.test.cjs cùng dùng. Phí mặc định từng nước KHÔNG gõ ở đây — buildMarginPresets()
 // đọc từ config/talpha_rules.json (shipping_fees + margin_calculator).
@@ -52,6 +58,11 @@ export type MarginInput = {
     delivery_rate: number;
     /** Chi phí quảng cáo cho một đơn gửi đi, VNĐ (0 = chưa tính quảng cáo). */
     ads_vnd: number;
+    /**
+     * Quảng cáo nhập theo TỈ LỆ ADS GTC (quảng cáo ÷ doanh thu giao thành công) — 0.3 = 30%. Lớn hơn 0 thì dùng số
+     * này và BỎ QUA ads_vnd: quảng cáo một đơn gửi đi = tỉ lệ × doanh thu thực thu.
+     */
+    ads_gtc_ratio?: number;
 };
 
 export type MarginResult = {
@@ -78,6 +89,12 @@ export type MarginResult = {
     max_ads_vnd: number;
     /** Trần quảng cáo so với giá bán của đơn (% chi phí quảng cáo / doanh số tối đa). */
     max_ads_per_price: number | null;
+    /** TỈ LỆ ADS GTC = quảng cáo ÷ doanh thu thực thu (giao thành công); null khi không có doanh thu. */
+    ads_per_revenue: number | null;
+    /** Quảng cáo ÷ giá bán của đơn ("% Ads/DT" — trên doanh số đặt); null khi giá 0. */
+    ads_per_price: number | null;
+    /** Trần tỉ lệ ads GTC (tới đây là hoà vốn) = biên lợi nhuận trước quảng cáo; null khi không có doanh thu. */
+    max_ads_per_revenue: number | null;
     /** Tỷ lệ giao hoà vốn: giao dưới mức này là lỗ. null = giao 100% vẫn lỗ; 0 = tỷ lệ nào cũng không lỗ. */
     breakeven_delivery_rate: number | null;
 };
@@ -107,7 +124,7 @@ export function computeMargin(input: MarginInput): MarginResult {
     const rate = nonNeg(input.rate_vnd);
     const goods = nonNeg(input.goods_vnd);
     const p = clamp01(input.delivery_rate);
-    const ads = nonNeg(input.ads_vnd);
+    const adsRatio = nonNeg(input.ads_gtc_ratio);
     const f = input.fees || ({} as MarginFees);
 
     const packing = nonNeg(f.packing);
@@ -120,6 +137,8 @@ export function computeMargin(input: MarginInput): MarginResult {
 
     const priceVnd = price * rate;
     const revenue = p * priceVnd;
+    // Nhập theo tỉ lệ ads GTC thì tiền quảng cáo chạy theo doanh thu thực thu; không thì là số cố định một đơn gửi đi.
+    const ads = adsRatio > 0 ? adsRatio * revenue : nonNeg(input.ads_vnd);
     const goodsExpected = p * goods;
     const ffmSuccess = p * successTotal * rate;
     const ffmReturn = (1 - p) * returnTotal * rate;
@@ -128,9 +147,10 @@ export function computeMargin(input: MarginInput): MarginResult {
     const profit = profitBeforeAds - ads;
 
     // Hoà vốn: p × (lãi một đơn giao được + phí một đơn hoàn) = phí một đơn hoàn + quảng cáo.
-    const perDelivered = priceVnd - goods - successTotal * rate;
+    // Quảng cáo theo tỉ lệ ads GTC thì giao được bao nhiêu mới tốn bấy nhiêu → trừ thẳng vào lãi đơn giao được, không còn là khoản cố định.
+    const perDelivered = priceVnd * (1 - adsRatio) - goods - successTotal * rate;
     const perReturned = returnTotal * rate;
-    const fixed = perReturned + ads;
+    const fixed = perReturned + (adsRatio > 0 ? 0 : ads);
     let breakeven: number | null;
     if (fixed <= 0) breakeven = perDelivered >= 0 ? 0 : null;
     else {
@@ -156,6 +176,9 @@ export function computeMargin(input: MarginInput): MarginResult {
         ffm_per_cod: price > 0 ? (p * successTotal + (1 - p) * returnTotal) / price : null,
         max_ads_vnd: profitBeforeAds,
         max_ads_per_price: priceVnd > 0 ? profitBeforeAds / priceVnd : null,
+        ads_per_revenue: revenue > 0 ? ads / revenue : null,
+        ads_per_price: priceVnd > 0 ? ads / priceVnd : null,
+        max_ads_per_revenue: revenue > 0 ? profitBeforeAds / revenue : null,
         breakeven_delivery_rate: breakeven,
     };
 }

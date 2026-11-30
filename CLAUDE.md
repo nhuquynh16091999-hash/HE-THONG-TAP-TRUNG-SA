@@ -167,7 +167,8 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   · `attendance_punches` (migration 0008, sổ chỉ thêm — huỷ chứ không xoá). Phần thuần + test: `attendance-rules.ts`.
   IP đọc từ `X-Real-IP` nginx ghi đè — ai gọi thẳng cổng 3000 tự khai được header này; toạ độ GPS do trình duyệt gửi.
 * **Tính biên lợi nhuận** (28/11/2026): tab 🧮 ngay dưới Chấm công — bảng tính một combo COD trước khi chạy (giá bán theo nước
-  quy VNĐ · tiền hàng theo số lượng combo · phí FFM · tỷ lệ giao ước tính → biên lợi nhuận, trần quảng cáo, tỷ lệ giao hoà vốn).
+  quy VNĐ · tiền hàng theo số lượng combo · phí FFM · tỷ lệ giao ước tính · quảng cáo nhập bằng tiền một đơn HOẶC tỉ lệ ads GTC (quảng cáo ÷
+  doanh thu giao thành công, 30/11/2026) → biên lợi nhuận, trần quảng cáo, tỷ lệ giao hoà vốn).
   Không đọc kho số. Đơn hoàn = đóng hàng + phí ship đơn hoàn của nước đó, KHÔNG cộng phí ship của đơn giao thành công (Sỹ Anh
   chốt 29/11/2026 — Saudi 5 + 6 = 11 SAR, khớp bảng ước tính D&T). Công thức thuần + test ở `lib/talpha/margin-calc.ts`; số mặc định từng nước từ `markets` + `shipping_fees`,
   nước đang cân nhắc chưa có shop (Ả Rập Saudi) khai ở `talpha_rules.json → margin_calculator.extra_markets`. Số người dùng gõ
