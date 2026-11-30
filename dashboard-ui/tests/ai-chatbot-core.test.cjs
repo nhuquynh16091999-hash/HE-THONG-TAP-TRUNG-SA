@@ -753,6 +753,15 @@ t("câu mở bản đọc lại: số có trong tên sản phẩm / kiến thứ
     assert.deepStrictEqual(OF.checkConfirmWrap("warranty 24 months, check below", [], grounded, []), ["digits_in_wrap"], "số không có căn cứ");
     assert.deepStrictEqual(OF.checkConfirmWrap("Please check your order below", [], "", []), []);
 });
+t("tên riêng có dấu ('Hồ Sỹ Anh', 'Hà Nội') không làm tin tiếng Anh thành tiếng Việt; câu tiếng Việt thật vẫn nhận", () => {
+    const addr = "Kanagawa ken hiratsuka shi Nakahara 2chome 7-55 house imamura 1-101. 254-0075 Jacky Vasquez\nHồ Sỹ Anh";
+    assert.notStrictEqual(T.detectLanguage(addr), "vi");
+    assert.strictEqual(T.resolveTurnLanguage("en", addr, "en", null, "en"), "en");
+    assert.strictEqual(T.stickyLanguage("en", "vi", addr), "en");
+    assert.strictEqual(T.detectLanguage("cho mình hỏi giao về Hà Nội mấy ngày"), "vi");
+    assert.strictEqual(T.resolveTurnLanguage("en", "Dạ cho mình hỏi giá bao nhiêu ạ", "en", null, "en"), "vi");
+    assert.strictEqual(T.detectLanguage("Nguyễn Văn An"), "unknown", "chỉ có tên → chưa rõ ngôn ngữ");
+});
 t("soát ngôn ngữ câu AI viết: vài chữ Nhật / Hán chen trong câu tiếng Anh (địa danh, 〒) KHÔNG phải sai ngôn ngữ; trả lời hẳn bằng tiếng Nhật thì sai", () => {
     assert.strictEqual(T.answerLanguageOk("Thanks Maria! Just to check the address: is it 新宿区 (Shinjuku-ku), and what is the town name after it?", "en"), true);
     assert.strictEqual(T.answerLanguageOk("Salamat po! Ang 〒160-0022 東京都新宿区 ba ang tamang address ninyo?", "tl"), true);

@@ -119,6 +119,13 @@ const ID_WORDS = new Set(["apa", "berapa", "bisa", "ini", "itu", "saya", "kak", 
 const EN_WORDS = new Set(["the", "is", "are", "what", "how", "price", "much", "do", "does", "can", "you", "have", "this", "it",
     "use", "product", "shipping", "deliver", "where", "when", "please", "thanks", "thank", "want", "buy", "order", "my", "i"]);
 
+/**
+ * Bỏ các từ VIẾT HOA chữ đầu (tên người / địa danh: "Hồ Sỹ Anh", "Hà Nội") trước khi soi dấu tiếng Việt — 30/11/2026 khách gõ địa chỉ Nhật
+ * bằng tiếng Anh kèm tên "Hồ Sỹ Anh" thì cả tin bị coi là tiếng Việt, AI trả lời tiếng Việt cho khách tiếng Anh. Câu tiếng Việt thật luôn
+ * có từ viết thường mang dấu ("cho mình hỏi", "giao mấy ngày"). Từ VIẾT HOA TOÀN BỘ ("YES PO") không phải tên — giữ lại.
+ */
+export const withoutProperNames = (s: string) => String(s || "").replace(/(^|[^\p{L}\p{M}])\p{Lu}[\p{Ll}\p{M}]*(?![\p{L}\p{M}])/gu, "$1 ");
+
 /** Đoán ngôn ngữ tin nhắn: vi · en · tl (Tagalog) · id · zh · ja · ko · th · ar · unknown. Tiếng Việt không dấu vẫn nhận. */
 export function detectLanguage(text: string): string {
     // Bỏ chỗ che "[sđt]" / "[email]" của chính máy — chữ "đ" trong đó từng làm "Maria Santos, [sđt]" bị đoán là tiếng Việt.
@@ -129,9 +136,12 @@ export function detectLanguage(text: string): string {
     if (/[一-鿿]/.test(s)) return "zh";
     if (/[฀-๿]/.test(s)) return "th";
     if (/[؀-ۿ]/.test(s)) return "ar";
-    if (VI_DIACRITIC.test(s)) return "vi";
-    const words = normalizeText(s).split(" ").filter(Boolean);
-    if (!words.length) return "unknown";
+    if (VI_DIACRITIC.test(withoutProperNames(s))) return "vi";
+    // Đếm từ đặc trưng trên phần KHÔNG phải tên riêng ("Ho Sy Anh" → "anh" không tính là tiếng Việt); toàn tên riêng thì đếm cả câu.
+    const all = normalizeText(s).split(" ").filter(Boolean);
+    if (!all.length) return "unknown";
+    const plain = normalizeText(withoutProperNames(s)).split(" ").filter(Boolean);
+    const words = plain.length ? plain : all;
     const score = (set: Set<string>) => words.filter((w) => set.has(w)).length;
     const scores: [string, number][] = [["vi", score(VI_WORDS)], ["tl", score(TL_WORDS)], ["id", score(ID_WORDS)], ["en", score(EN_WORDS)]];
     scores.sort((a, b) => b[1] - a[1]);
@@ -217,7 +227,7 @@ export function stickyLanguage(prev: string | null | undefined, current: string,
     const clean = String(text || "").replace(/\[(sđt|email)\]/g, " ");
     const det = detectLanguage(clean);
     if (NON_LATIN.has(det)) return det === "zh" ? hanLanguage(current, hanDefault) : det;
-    if (VI_STRONG.test(clean)) return "vi";
+    if (VI_STRONG.test(withoutProperNames(clean))) return "vi";
     return prev;
 }
 
@@ -278,7 +288,7 @@ export function resolveTurnLanguage(classified: string | null | undefined, rawTe
     const c = String(classified || "").trim().toLowerCase();
     const det = detectLanguage(text);
     if (NON_LATIN.has(det)) return det === "zh" ? hanLanguage(classified, hanDefault) : det;
-    if (VI_STRONG.test(text)) return "vi";
+    if (VI_STRONG.test(withoutProperNames(text))) return "vi";
     // Tin quá ngắn ("1 set", "ok", tên, SĐT) không đủ để biết ngôn ngữ → theo ngôn ngữ khách đang dùng ở các tin trước (30/11/2026, user:
     // "lấy ngôn ngữ từ những tin trước chứ").
     const words = text.split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w));

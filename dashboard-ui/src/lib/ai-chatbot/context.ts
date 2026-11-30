@@ -8,12 +8,13 @@ import { redactPii, truncate } from "./text";
 const PER_MESSAGE_CHARS = 600;
 
 /** Các dòng "Khách: …" / "Shop: …" của lịch sử TRƯỚC lượt hiện tại — mới nhất được giữ khi vượt ngân sách. */
-export function historyLines(prior: ChatMessage[], maxMessages: number, maxChars: number): string[] {
+/** `redact` = false: giữ chữ thật (SĐT…) — chỉ dùng cho tin báo Sale nội bộ (Telegram); lời nhắc AI luôn dùng bản đã che. */
+export function historyLines(prior: ChatMessage[], maxMessages: number, maxChars: number, redact = true): string[] {
     const out: string[] = [];
     let used = 0;
     for (let i = prior.length - 1; i >= 0 && out.length < maxMessages; i--) {
         const m = prior[i];
-        const body = m.text ? truncate(redactPii(m.text).replace(/\s+/g, " ").trim(), PER_MESSAGE_CHARS) : (m.hasAttachment ? "[ảnh/tệp]" : "");
+        const body = m.text ? truncate((redact ? redactPii(m.text) : m.text).replace(/\s+/g, " ").trim(), PER_MESSAGE_CHARS) : (m.hasAttachment ? "[ảnh/tệp]" : "");
         if (!body) continue;
         const line = `${m.kind === "customer" ? "Khách" : "Shop"}: ${body}`;
         if (used + line.length > maxChars) break;

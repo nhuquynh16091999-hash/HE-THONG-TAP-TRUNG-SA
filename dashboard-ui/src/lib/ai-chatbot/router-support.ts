@@ -211,7 +211,7 @@ export async function notifySale(deps: RouterDeps, S: AiSettings, page: PageConf
             pageId: base.pageId, pageName: page.name, market: page.market, conversationId: base.conversationId,
             customerName: snap.conversation?.customerName || null,
             question: truncate(base.customerText, 800),
-            context: historyLines(turn.priorMessages, 4, 900),
+            context: historyLines(turn.priorMessages, 4, 900, false),
             reason, reasonLabel: `${reasonLabel(reason)}${extra ? ` — ${truncate(extra, 900)}` : ""}`,
             dashboardUrl: links.dashboardUrl, pancakeUrl: links.pancakeUrl, mode: S.mode,
         };

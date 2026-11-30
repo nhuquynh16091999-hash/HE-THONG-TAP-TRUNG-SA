@@ -139,7 +139,7 @@ const NUMBERS: Record<string, NumSpec> = {
     escalation_pause_minutes: { min: 0, max: 1440, fallback: 60, int: true },
     max_replies_per_conversation_hour: { min: 1, max: 60, fallback: 6, int: true },
     min_seconds_between_sends_page: { min: 0, max: 600, fallback: 20, int: true },
-    poll_interval_seconds: { min: 10, max: 3600, fallback: 30, int: true },
+    poll_interval_seconds: { min: 3, max: 3600, fallback: 5, int: true },
     max_attempts: { min: 1, max: 10, fallback: 3, int: true },
     context_messages: { min: 2, max: 40, fallback: 12, int: true },
     context_chars: { min: 500, max: 20000, fallback: 4000, int: true },

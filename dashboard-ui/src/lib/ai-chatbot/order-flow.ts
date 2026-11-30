@@ -254,7 +254,9 @@ export async function orderTurn(o: {
         let sideAnswered = false;
         // Câu chốt đơn được nhắc thời gian giao hàng — con số phải có trong mục kiến thức đã tìm (soát ở checkOrderMessage).
         const delivery = s === "created" || s === "handoff" ? o.deliveryKnowledge || "" : "";
-        const source = `${facts}\n${side.length ? o.sideKnowledge : ""}\n${delivery}`;
+        // Căn cứ con số: dữ kiện đơn + kiến thức + những gì SHOP đã nói trong hội thoại (giá shop vừa báo "1 set ¥8,999" không phải bịa).
+        const shopSaid = o.prior.filter((m) => m.kind !== "customer").slice(-12).map((m) => m.text || "").join("\n");
+        const source = `${facts}\n${side.length ? o.sideKnowledge : ""}\n${delivery}\n${shopSaid}`;
         let problems: string[] = [];
         try {
             const p = buildComposePrompt({ step: s, pageName: o.page.name, persona: o.S.persona, language, facts, maxChars: o.S.max_answer_chars,
@@ -263,7 +265,9 @@ export async function orderTurn(o: {
                 history: orderLines([...o.prior, ...o.turnMsgs], o.rule, 12), itemsJustGiven: s === "ask" && !!(ex?.items?.length || ex?.wanted) });
             // Viết sai ngôn ngữ (model trôi theo chữ trong dữ kiện) → viết lại MỘT lần, nhắc rõ ngôn ngữ.
             for (let i = 0; i < 2; i++) {
-                const sys = i === 0 ? p.system : `${p.system}\nIMPORTANT: your previous message was in the wrong language. Write the whole message ONLY in ${LANGUAGE_NAMES[language] || language}.`;
+                const sys = i === 0 ? p.system : problems.some((x) => x.startsWith("ungrounded_number"))
+                    ? `${p.system}\nIMPORTANT: your previous message mentioned a price or number that is not in <order>. Do not mention any price or amount.`
+                    : `${p.system}\nIMPORTANT: your previous message was in the wrong language. Write the whole message ONLY in ${LANGUAGE_NAMES[language] || language}.`;
                 const out = await callJson(o.deps, o.usage, "generate", sys, p.user, o.S.max_tokens, o.S.temperature, parseCompose);
                 msg = out?.message ?? null;
                 if (!msg) break;
@@ -282,7 +286,7 @@ export async function orderTurn(o: {
                 const quoted = [d.name, ...ADDRESS_PARTS.map((k) => d.address[k]), ...catalog.map((x) => x.displayName)].filter((x): x is string => !!x && x.length >= 2);
                 const prose = quoted.sort((a, b) => b.length - a.length).reduce((m, part) => m.split(part).join(" "), msg);
                 if (!answerLanguageOk(prose, language)) problems.push("language_mismatch");
-                if (!problems.includes("language_mismatch")) break;
+                if (!problems.includes("language_mismatch") && !problems.some((x) => x.startsWith("ungrounded_number"))) break;
             }
         } catch (e) {
             step("order_compose", false, errText(e));

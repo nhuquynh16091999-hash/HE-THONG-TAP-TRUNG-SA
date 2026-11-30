@@ -1,5 +1,20 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 30/11/2026 tối — tên riêng có dấu làm AI trả lời tiếng Việt; chuyển Sale âm thầm; Telegram hiện SĐT; trả lời nhanh ~10–15 giây
+
+* Đo trên máy chủ: khách chat tiếng Anh gửi địa chỉ Nhật kèm tên "Hồ Sỹ Anh" → cả tin bị coi là tiếng Việt (dấu trong tên) → AI viết tiếng
+  Việt; câu xin thông tin lại nhắc giá shop vừa báo ("¥8,999 / ¥15,999") bị coi là số bịa → chuyển Sale, khách nhận câu chờ tiếng Việt.
+* Sửa: soi dấu / từ tiếng Việt trên phần KHÔNG phải tên riêng (`text.ts → withoutProperNames`: bỏ từ Viết Hoa Chữ Đầu, giữ từ VIẾT HOA
+  TOÀN BỘ như "YES PO"); giá / số shop đã nói trong hội thoại là căn cứ hợp lệ cho câu AI viết khi lên đơn; câu có số lạ → viết lại MỘT lần
+  "không nhắc giá" trước khi bỏ. Đo lại AI thật đúng hội thoại đó: 3/3 trả lời tiếng Anh, hỏi tiếp sản phẩm + số lượng, không chuyển Sale.
+* User: "lúc gửi tele bỏ tin gửi khách đi, âm thầm gửi tele cho sale vào xử lý". `handoff_enabled` mặc định = false: chuyển Sale không gửi
+  câu chờ cho khách, chỉ tag cần hỗ trợ + Telegram (page muốn gửi câu chờ thì bật riêng).
+* User: "trong tele cũng show sđt thật". Telegram báo Sale: câu của khách VÀ mấy tin gần nhất (`historyLines(…, redact = false)`) hiện chữ
+  thật; AI vẫn chỉ thấy bản đã che.
+* User: "giảm time xuống ~10s, 1p chậm quá". `poll_interval_seconds` 30 → 5 (cho phép tối thiểu 3), `debounce_seconds` 20 → 5,
+  `pos_grace_seconds` 45 → 5, `min_seconds_between_sends_page` 20 → 3 → AI trả lời khoảng 10–15 giây sau tin cuối của khách (gồm thời gian
+  gọi AI). Đổi lại: khách gõ chậm nhiều tin sẽ bị trả lời sớm hơn; bot / POS của page trả lời chậm hơn 5 giây thì AI có thể trả lời trùng.
+
 ## 30/11/2026 — lỗi trên máy chủ: khách tiếng Anh "1 set" bị chuyển Sale, gửi SĐT thì AI bỏ qua; nhật ký chỉ hiện "[sđt]"
 
 * Đo trên máy chủ (khách thật, page Luxeora JP): "1 set" → câu xin thông tin AI viết bị loại `language_mismatch` → chuyển Sale + câu chờ

@@ -305,6 +305,21 @@ t("12. Khách đổi ngôn ngữ → trả lời đúng ngôn ngữ; AI viết s
     assert.deepStrictEqual([r3.decision, w.chat.sends.length, w.notifier.sent.length], ["answered", 1, 0], JSON.stringify(r3.trace));
     assert.ok(r3.trace.some((x) => x.step === "language" && !x.ok));
 });
+t("CHUYỂN SALE ÂM THẦM (mặc định 30/11/2026): không gửi câu chờ cho khách; Sale nhận Telegram có SĐT THẬT ở cả câu khách lẫn mấy tin gần nhất", async () => {
+    const s = setup({ text: "Có bán iPhone không? gọi em 0912345678", settings: { handoff_enabled: false },
+        messages: [
+            { id: "m0", kind: "customer", at: NOW0 - 30 * MIN, text: "Shop ơi số em 0987654321" },
+            { id: "m1", kind: "pos_auto", at: NOW0 - 29 * MIN, text: "Chào bạn" },
+            { id: "m2", kind: "customer", at: NOW0 - MIN, text: "Có bán iPhone không? gọi em 0912345678" } ] });
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, primary_intent: "product_info", questions: [{ text: "Có bán iPhone không?", intent: "product_info" }], search_queries: ["iphone"], product_mentions: ["iPhone"] });
+    const r = await s.run();
+    assert.strictEqual(r.decision, "escalated", JSON.stringify(r.trace));
+    assert.deepStrictEqual(s.chat.sends, [], "không gửi gì cho khách");
+    assert.ok(s.chat.tags.includes("Bot AI - Cần hỗ trợ"));
+    const tg = s.notifier.sent[0];
+    assert.ok(tg.question.includes("0912345678") && tg.context.join(" ").includes("0987654321"), JSON.stringify(tg));
+    assert.ok(!s.ai.calls.some((c) => JSON.stringify(c).includes("0912345678") || JSON.stringify(c).includes("0987654321")), "AI không thấy SĐT");
+});
 t("12c. Tin quá ngắn ('1 set', 'ok', SĐT) → ngôn ngữ theo các tin TRƯỚC của khách, không theo đoán của bộ phân loại", async () => {
     const s = setup({ text: "ok", messages: [
         { id: "m0", kind: "customer", at: NOW0 - 30 * MIN, text: "How do I use the Hydra Boost cream please?" },
@@ -1156,14 +1171,28 @@ t("LÊN ĐƠN: SĐT sai dạng → hỏi lại SĐT; tỉnh không có trong dan
     assert.ok(compose.messages[0].content.includes("ADDRESS DOUBTS: the prefecture"));
     assert.strictEqual([...s.store.orders.values()][0].issueRounds, 1);
 });
-t("LÊN ĐƠN: câu AI viết có con số ngoài dữ kiện đơn → không gửi, chuyển Sale", async () => {
+t("LÊN ĐƠN: câu AI viết có con số ngoài dữ kiện đơn → viết lại một lần không nhắc giá; vẫn bịa số thì không gửi, chuyển Sale; giá shop đã báo trong hội thoại thì không tính là bịa", async () => {
     const s = orderSetup();
     s.ai.queue.classify.push(ORDER_CLS("2 set"), EX({ items: [{ variation_id: "VAR1", quantity: 2 }], address: ADDR }));
-    s.ai.queue.generate.push({ message: "Dạ 2 set giá 12,000 yên, bạn cho em xin tên và số điện thoại ạ" });
+    s.ai.queue.generate.push({ message: "Dạ 2 set giá 12,000 yên, bạn cho em xin tên và số điện thoại ạ" }, { message: "Dạ 2 set giá 12,000 yên ạ" });
     const r = await s.run();
     assert.strictEqual(r.decision, "escalated");
     assert.ok(r.reason.startsWith("answer_rejected:ungrounded_number"), r.reason);
     assert.strictEqual([...s.store.orders.values()].length, 0);
+    assert.ok(s.ai.calls[s.ai.calls.length - 1].system.includes("Do not mention any price or amount"));
+    // lần viết lại đúng → gửi
+    const ok = orderSetup();
+    ok.ai.queue.classify.push(ORDER_CLS("2 set"), EX({ items: [{ variation_id: "VAR1", quantity: 2 }], address: ADDR }));
+    ok.ai.queue.generate.push({ message: "Dạ 2 set giá 12,000 yên ạ" }, { message: "Dạ 2 set ạ, bạn cho em xin tên và số điện thoại nhé" });
+    assert.strictEqual((await ok.run()).reason, "order_collecting");
+    // giá shop đã báo ở tin trước ("2 set ¥15,999") → không phải số bịa
+    const said = orderSetup({ messages: [
+        { id: "m0", kind: "customer", at: NOW0 - 30 * MIN, text: "giá sao" },
+        { id: "m1", kind: "pos_auto", at: NOW0 - 29 * MIN, text: "1 set ¥8,999, 2 set ¥17,500 ạ" },
+        { id: "m2", kind: "customer", at: NOW0 - MIN, text: "2 set" } ] });
+    said.ai.queue.classify.push(ORDER_CLS("2 set"), EX({ items: [{ variation_id: "VAR1", quantity: 2 }], address: ADDR }));
+    said.ai.queue.generate.push({ message: "Dạ 2 set (¥17,500 như shop báo) ạ, bạn cho em xin tên và số điện thoại nhé" });
+    assert.strictEqual((await said.run()).reason, "order_collecting");
 });
 t("LÊN ĐƠN: đang hỏi đơn mà khách hỏi chuyện khác → AI trả lời như thường, đơn dở giữ nguyên", async () => {
     const s = orderSetup();
