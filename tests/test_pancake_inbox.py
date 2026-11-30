@@ -2,9 +2,13 @@
 
 Chạy: TALPHA_RULES="$PWD/config/talpha_rules.json" python3 -m pytest tests/test_pancake_inbox.py
 """
+import os
 import re
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
 
 from sync.core import pancake_inbox as P
 
@@ -108,3 +112,51 @@ class TestPageMarket:
         camp_pages = [("Luxeora Gold Jewelry JP", "JP"), ("luxeora gold jewelry jp", "JP"), ("Luxeora Gold Jewelry JP", "TW")]
         m = P.page_market_map(pages, camp_pages, ["TW", "SG", "AE", "JP", "VN"])
         assert m == {"1": "JP", "2": "SG"}, "Japan ở đuôi là tên hàng, không phải mã nước; page không camp, không mã → không gán"
+
+
+# ─── Phần cần Postgres thật (tự bỏ qua khi chưa đặt DATABASE_URL) — schema tạm riêng, không đụng bảng thật ───
+
+@pytest.fixture
+def pg():
+    url = os.environ.get("TALPHA_TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if not url:
+        pytest.skip("chưa đặt DATABASE_URL — bỏ qua phần chạy trên Postgres thật")
+    psycopg = pytest.importorskip("psycopg")
+    from sync.core.pg import get_connection, run_migrations
+    try:
+        conn = get_connection(url)
+    except psycopg.OperationalError as e:
+        pytest.skip(f"không nối được Postgres: {e}")
+    schema = f"test_{uuid.uuid4().hex[:10]}"
+    conn.execute(f"CREATE SCHEMA {schema}")
+    conn.execute(f"SET search_path TO {schema}")
+    run_migrations(conn)
+    try:
+        yield conn
+    finally:
+        conn.execute(f"DROP SCHEMA {schema} CASCADE")   # schema tạm của lần chạy này
+        conn.close()
+
+
+class TestPageMarketOverride:
+    """Nước chọn tay ở AI Chatbot (pancake_pages.market_override, migration 0015) — vòng kéo hộp thư không được ghi đè."""
+
+    def market(self, conn, pid="p1"):
+        return conn.execute("SELECT market, market_override FROM pancake_pages WHERE page_id = %s", (pid,)).fetchone()
+
+    def test_manual_market_survives_inbox_sync(self, pg):
+        from sync.talpha.pancake_inbox_sync import save_page
+        save_page(pg, "p1", "Almira Royal Jewels", "facebook", None, "TALPHA_PANCAKE_API_TOKEN")
+        assert self.market(pg) == (None, None), "camp lệch quy ước → chưa gán nước"
+        pg.execute("UPDATE pancake_pages SET market_override = 'AE', market = 'AE' WHERE page_id = 'p1'")
+        save_page(pg, "p1", "Almira Royal Jewels", "facebook", None, "TALPHA_PANCAKE_API_TOKEN", synced=True)
+        assert self.market(pg) == ("AE", "AE"), "lượt kéo sau (luật tự gán ra None) giữ nước chọn tay"
+        save_page(pg, "p1", "Almira Royal Jewels", "facebook", "TW", "TALPHA_PANCAKE_API_TOKEN")
+        assert self.market(pg) == ("AE", "AE"), "luật tự gán ra nước khác cũng không thắng nước chọn tay"
+
+    def test_auto_market_when_no_override(self, pg):
+        from sync.talpha.pancake_inbox_sync import save_page
+        save_page(pg, "p1", "Luxeora JP", "facebook", "JP", "TALPHA_PANCAKE_API_TOKEN")
+        pg.execute("UPDATE pancake_pages SET market_override = NULL WHERE page_id = 'p1'")   # bỏ chọn tay
+        save_page(pg, "p1", "Luxeora JP", "facebook", "TW", "TALPHA_PANCAKE_API_TOKEN")
+        assert self.market(pg) == ("TW", None), "không chọn tay → theo luật tự gán như cũ"

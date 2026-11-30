@@ -2,6 +2,8 @@
 
 export type PageItem = {
     page_id: string; name: string; market: string | null; platform: string | null;
+    /** Nước chọn tay ở Tổng quan (migration 0015) — false: nước tự gán theo tên camp quảng cáo / đuôi tên page. */
+    market_manual?: boolean;
     on: boolean; enabled: boolean; status: string; status_label: string; health_detail: string | null;
     has_page_token: boolean; page_token_masked: string | null; last_poll_at: string | null;
     selected_at: string | null; selected_by: string | null;
@@ -12,7 +14,7 @@ export type PageItem = {
     last_run_at?: string | null;
 };
 
-export type PagesData = { pages: PageItem[]; can_manage: boolean; can_token: boolean };
+export type PagesData = { pages: PageItem[]; can_manage: boolean; can_token: boolean; market_codes?: { code: string; name: string }[] };
 
 export type Candidate = { page_id: string; name: string; market: string | null; platform: string | null; last_error_code: string | null; last_message_at: string | null; has_kb: boolean };
 

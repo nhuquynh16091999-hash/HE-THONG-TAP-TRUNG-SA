@@ -195,7 +195,8 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   **Cài đặt theo page** (29/11/2026, migration 0011): chỉ page ĐÃ CHỌN (`ai_bot_pages.selected`) mới hiện + mới được AI xét — page
   chưa chọn bỏ qua; mỗi page có cài đặt riêng (`ai_bot_pages.settings`, `page-settings.ts → applyPageSettings`: chế độ, giọng, giờ
   làm việc, câu báo chuyển Sale, chủ đề cấm, luật ảnh), ảnh (`ai_kb_images`, gửi qua `upload_contents` + `content_ids`), bộ câu hỏi
-  mẫu (`ai_test_cases`), sao chép từ page khác. Sổ luật POS đã bỏ (migration tắt hết luật). Tab: `tabs/ai-chatbot/ai-knowledge-tab.tsx`
+  mẫu (`ai_test_cases`), sao chép từ page khác. Nước của page tự gán theo tên camp; camp lệch quy ước thì chọn TAY ở Tổng quan → Nước
+  (`pancake_pages.market_override`, migration 0015 — thắng luật tự gán, `save_page()` của vòng kéo hộp thư không đè; 30/11/2026). Sổ luật POS đã bỏ (migration tắt hết luật). Tab: `tabs/ai-chatbot/ai-knowledge-tab.tsx`
   + `pages/*`, route `/api/talpha/ai-chatbot/{pages,images,tests}`, lib `admin-pages.ts`, `router-support.ts`. Mọi tin gửi khách (câu trả
   lời, ảnh, câu báo chuyển Sale) phải qua bước soát lại ngay trước khi gửi + outbox riêng từng loại.
   **AI tự lên đơn** (29/11/2026, migration 0012, mặc định TẮT — bật từng page): khách chốt đơn → AI hỏi tên / SĐT / địa chỉ, soát theo nước

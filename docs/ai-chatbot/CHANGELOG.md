@@ -1,5 +1,17 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 30/11/2026 khuya — chọn nước tay cho page (migration 0015)
+
+* Page "Almira Royal Jewels" hiện "Chưa gán nước": camp duy nhất của nó (`UAE/LOC/Jewelry - 08/Almira Royal Jewels/14-11`) đặt tên lệch
+  quy ước nên luật tự gán (tên camp / đuôi tên page) không ra nước → AI không có sản phẩm POS, luật lên đơn, giờ địa phương theo nước;
+  leader không thấy page. User: "trong cài đặt AI Chatbot / cài đặt theo page thêm option cho chọn nước".
+* Cài đặt theo page → Tổng quan → ô **Nước** (ô chọn có tìm kiếm): "Tự gán theo tên camp quảng cáo" hoặc một mã shop (TW, SG, AE, JP,
+  VN, AEL). Chỉ giám đốc đăng nhập đổi được (`POST /api/talpha/ai-chatbot/pages {action: "set_market"}`).
+* Lưu ở `pancake_pages.market_override`; chọn tay ghi luôn `market`. Vòng kéo hộp thư (`pancake_inbox_sync.py → save_page`) ghi
+  `market = COALESCE(market_override, nước tự gán)` → mọi nơi đọc `pancake_pages.market` (AI Chatbot, tab Tin nhắn, phạm vi leader)
+  dùng nước chọn tay, không phải sửa từng nơi. Về "tự gán" → xếp ngay một lượt kéo hộp thư để gán lại theo luật.
+* Test: `tests/test_pancake_inbox.py → TestPageMarketOverride` (Postgres thật, schema tạm) — lượt kéo sau không đè nước chọn tay.
+
 ## 30/11/2026 tối — tên riêng có dấu làm AI trả lời tiếng Việt; chuyển Sale âm thầm; Telegram hiện SĐT; trả lời nhanh ~10–15 giây
 
 * Đo trên máy chủ: khách chat tiếng Anh gửi địa chỉ Nhật kèm tên "Hồ Sỹ Anh" → cả tin bị coi là tiếng Việt (dấu trong tên) → AI viết tiếng

@@ -53,7 +53,8 @@ export function PageGuide({ page, onGo }: { page: PageItem; onGo: (tab: PageTab)
             how: [
                 <>Page mới nối Pancake chưa có trong danh sách → cột trái bấm <b>Thêm page</b> → <b>Tải lại từ Pancake</b>.</>,
                 <>Token page máy tự đọc mỗi 30 phút từ tài khoản Pancake là admin của page; chưa có token thì AI chỉ chạy thử, không gửi được.</>,
-                <>Nước tự gán theo tên camp quảng cáo — chưa có nước thì AI không dùng được sản phẩm POS của nước đó.</>,
+                <>Nước tự gán theo tên camp quảng cáo — chưa có nước thì AI không dùng được sản phẩm POS của nước đó. Camp đặt tên lệch quy ước
+                    (page hiện “Chưa gán nước”) →<b>Tổng quan</b> → ô <b>Nước</b> chọn tay.</>,
             ],
             go: ["overview", "Mở Tổng quan"],
         },

@@ -92,7 +92,7 @@ export default function AiKnowledgeTab() {
                                 ))}
                             </nav>
                         </section>
-                        {tab === "overview" && <PageOverview page={page} canToken={!!data.can_token} onChanged={reload} flash={flash} />}
+                        {tab === "overview" && <PageOverview page={page} canToken={!!data.can_token} marketCodes={data.market_codes || []} onChanged={reload} flash={flash} />}
                         {tab === "settings" && <PageSettingsForm key={page.page_id} pageId={page.page_id} market={page.market} canEdit={canManage} flash={flash} />}
                         {tab === "knowledge" && <PageKnowledge key={page.page_id} page={page} canManage={canManage} flash={flash} onChanged={reload} />}
                         {tab === "images" && <PageImages key={page.page_id} page={page} flash={flash} />}

@@ -221,13 +221,14 @@ def finish_runs(conn, ids: list, ok: bool, summary: str) -> None:
 def save_page(conn, pid, name, platform, market, token_var, synced=False, synced_until=None, error=None, keep_mark=False,
               error_code=None):
     """Ghi / cập nhật một page. synced=False: chỉ tên + nước (page chưa tới lượt / ngoài gói chưa tới giờ hỏi lại).
-    keep_mark: lượt lỗi — giữ mốc cũ."""
+    keep_mark: lượt lỗi — giữ mốc cũ. Nước chọn tay ở AI Chatbot (market_override, migration 0015) thắng nước tự gán."""
     conn.execute(
         """INSERT INTO pancake_pages (page_id, name, platform, market, token_var, synced_until, last_sync_at, last_error,
                                       last_error_code, updated_at)
            VALUES (%(pid)s, %(name)s, %(platform)s, %(market)s, %(var)s, %(until)s,
                    CASE WHEN %(synced)s THEN now() END, %(error)s, %(code)s, now())
-           ON CONFLICT (page_id) DO UPDATE SET name = EXCLUDED.name, platform = EXCLUDED.platform, market = EXCLUDED.market,
+           ON CONFLICT (page_id) DO UPDATE SET name = EXCLUDED.name, platform = EXCLUDED.platform,
+               market = COALESCE(pancake_pages.market_override, EXCLUDED.market),
                token_var = EXCLUDED.token_var, updated_at = now(),
                synced_until = CASE WHEN %(synced)s AND NOT %(keep)s THEN EXCLUDED.synced_until ELSE pancake_pages.synced_until END,
                last_sync_at = CASE WHEN %(synced)s THEN now() ELSE pancake_pages.last_sync_at END,

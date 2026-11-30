@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Check, Copy, Eye, EyeOff, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import SearchableSelect from "@/components/ui/searchable-select";
 import { ActionButton, Card, Stat, api, fmtTime, inputCls } from "../shared";
 import { KIND_LABELS, type PageItem } from "./types";
 
@@ -48,8 +49,39 @@ export function PageTokenReveal({ pageId, masked }: { pageId: string; masked: st
     );
 }
 
-export function PageOverview({ page, canToken, onChanged, flash }: {
-    page: PageItem; canToken: boolean; onChanged: () => void; flash: { ok: (t: string) => void; err: (e: unknown) => void };
+/** Ô "Nước" của page: tự gán theo tên camp quảng cáo, hoặc chọn tay (thắng luật tự gán — camp đặt tên lệch quy ước vẫn gán được). */
+function PageMarketPicker({ page, codes, onChanged, flash }: {
+    page: PageItem; codes: { code: string; name: string }[]; onChanged: () => void; flash: { ok: (t: string) => void; err: (e: unknown) => void };
+}) {
+    const [saving, setSaving] = useState(false);
+    const AUTO = "__auto__";
+    const options = [
+        { value: AUTO, label: "Tự gán theo tên camp quảng cáo", hint: !page.market_manual && page.market ? `đang: ${page.market}` : undefined },
+        ...codes.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` })),
+    ];
+    const save = async (v: string) => {
+        const market = v === AUTO ? null : v;
+        if (market === (page.market_manual ? page.market : null)) return;
+        setSaving(true);
+        try {
+            const r = await api<{ inbox_sync_queued?: boolean }>("/api/talpha/ai-chatbot/pages", { json: { action: "set_market", page_id: page.page_id, market } });
+            flash.ok(market ? `Đã gán nước ${market} cho page` : `Đã chuyển về tự gán theo tên camp${r.inbox_sync_queued ? " — máy đang kéo lại hộp thư để gán" : ""}`);
+            onChanged();
+        } catch (e) { flash.err(e); }
+        finally { setSaving(false); }
+    };
+    return (
+        <span className="flex flex-wrap items-center gap-2">
+            <SearchableSelect ariaLabel="Nước của page" className="w-64" placeholder="Chọn nước" searchPlaceholder="Tìm nước…"
+                options={options} value={page.market_manual ? page.market || AUTO : AUTO} onChange={save} disabled={saving} />
+            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+        </span>
+    );
+}
+
+export function PageOverview({ page, canToken, marketCodes, onChanged, flash }: {
+    page: PageItem; canToken: boolean; marketCodes: { code: string; name: string }[]; onChanged: () => void;
+    flash: { ok: (t: string) => void; err: (e: unknown) => void };
 }) {
     const [pasting, setPasting] = useState(false);
     const [token, setToken] = useState("");
@@ -74,7 +106,15 @@ export function PageOverview({ page, canToken, onChanged, flash }: {
                 <dl className="grid gap-x-4 gap-y-2 text-sm md:grid-cols-[160px_1fr]">
                     <dt className="text-muted-foreground">Mã page</dt><dd className="font-mono text-xs">{page.page_id}{page.platform ? ` · ${page.platform}` : ""}</dd>
                     <dt className="text-muted-foreground">Nước</dt>
-                    <dd>{page.market || <span className="text-amber-600 dark:text-amber-400">Chưa gán nước — AI chỉ dùng kiến thức chung + của page (chưa có sản phẩm POS theo nước). Nước tự gán theo tên camp quảng cáo.</span>}</dd>
+                    <dd>
+                        {canToken && marketCodes.length ? <PageMarketPicker page={page} codes={marketCodes} onChanged={onChanged} flash={flash} />
+                            : <span>{page.market || "—"}</span>}
+                        {!page.market ? (
+                            <span className="mt-1 block text-xs text-amber-600 dark:text-amber-400">Chưa gán nước — AI chỉ dùng kiến thức chung + của page (chưa có sản phẩm POS, luật lên đơn theo nước), leader chưa thấy page. Nước tự gán theo tên camp quảng cáo (NƯỚC/MARKETER/…/TÊN TRANG/…); camp đặt tên lệch quy ước thì chọn tay ở đây.</span>
+                        ) : (
+                            <span className="mt-1 block text-xs text-muted-foreground">{page.market_manual ? "Chọn tay — thắng luật tự gán theo tên camp." : "Tự gán theo tên camp quảng cáo / đuôi tên page."} Nước quyết định sản phẩm POS, luật SĐT / địa chỉ khi lên đơn, giờ địa phương của AI và leader nào thấy page.</span>
+                        )}
+                    </dd>
                     <dt className="text-muted-foreground">Token page</dt>
                     <dd>
                         {page.has_page_token

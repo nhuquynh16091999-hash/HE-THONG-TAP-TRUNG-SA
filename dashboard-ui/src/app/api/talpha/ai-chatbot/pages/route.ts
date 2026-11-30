@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { query } from "@/lib/db";
 import { getAccess, unauthorized } from "@/lib/talpha/access";
+import { MARKET_CODE } from "@/lib/talpha/access-rules";
 import { getCredential, saveCredential } from "@/lib/talpha/credentials";
 import { maskCredential } from "@/lib/talpha/credential-utils";
 import { requestInboxSync } from "@/lib/talpha/inbox-sync";
@@ -24,6 +25,7 @@ export const dynamic = "force-dynamic";
 //   POST {action: "select", page_id}          → chọn (page mới chọn mặc định TẮT)
 //   POST {action: "remove", page_id}          → "xoá" = bỏ chọn (kiến thức, nhật ký, token giữ nguyên)
 //   POST {action: "set_mode", page_id, mode}  → bật / tắt AI (on / off)
+//   POST {action: "set_market", page_id, market} → nước chọn tay (mã shop: TW, JP…; rỗng = theo tên camp quảng cáo) — migration 0015
 //   POST {action: "reload"}                   → hỏi Pancake: thêm page mới nối vào hộp thư + đọc token page (syncPageTokens)
 //   POST {action: "reveal_token", page_id}    → token page thật (ghi log ai xem)
 //   POST {action: "save_token", page_id, token} → dán tay token page (thử với Pancake trước khi lưu)
@@ -60,8 +62,9 @@ export async function GET(req: NextRequest) {
         const rows = (await runtime().pg.queue.selectedPages())
             .filter((p) => scope.full || (p.market && scope.codes.includes(p.market)));
         const sums = await pageSummaries(query, rows.map((p) => p.pageId));
+        const manual = await manualMarkets(rows.map((p) => p.pageId));
         const pages = rows.map((p) => ({
-            page_id: p.pageId, name: p.name, market: p.market, platform: p.platform,
+            page_id: p.pageId, name: p.name, market: p.market, platform: p.platform, market_manual: manual.has(p.pageId),
             on: p.mode !== "off", enabled: p.enabled, status: p.status, status_label: PAGE_STATUS_LABELS[p.status],
             health_detail: p.health === "error" ? p.healthDetail : null,
             has_page_token: p.hasPageToken,
@@ -71,9 +74,26 @@ export async function GET(req: NextRequest) {
             selected_at: p.selectedAt ? new Date(p.selectedAt).toISOString() : null, selected_by: p.selectedBy,
             ...sums.get(p.pageId),
         }));
-        return ok({ pages, can_manage: scope.full, can_token: a.kind === "user" && scope.full });
+        return ok({ pages, can_manage: scope.full, can_token: a.kind === "user" && scope.full, market_codes: marketChoices() });
     } catch (e) {
         return serverError(e, "pages GET");
+    }
+}
+
+/** Nước chọn được cho page: mã shop của mọi nước trong luật (TW, SG, AE, JP, VN, AEL…) kèm tên khoá nước. */
+function marketChoices(): { code: string; name: string }[] {
+    return Object.entries(MARKET_CODE).map(([name, code]) => ({ code, name }));
+}
+
+/** Page nào đang chọn nước TAY. Máy chủ chưa chạy migration 0015 → coi như chưa page nào (trang vẫn mở). */
+async function manualMarkets(ids: string[]): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    try {
+        const rows = await query<{ page_id: string }>(
+            `SELECT page_id FROM pancake_pages WHERE page_id = ANY(@ids) AND market_override IS NOT NULL`, { ids });
+        return new Set(rows.map((r) => r.page_id));
+    } catch {
+        return new Set();
     }
 }
 
@@ -120,6 +140,22 @@ export async function POST(req: NextRequest) {
             if (!p?.selected) return bad("Page chưa được chọn — thêm page trước", 404);
             await setPageMode(query, scope, pageId, mode);
             return ok({ ok: true });
+        }
+        if (action === "set_market") {
+            // Nước chọn tay thắng luật tự gán theo tên camp (vòng kéo hộp thư giữ nguyên — save_page). Đổi nước = đổi sản phẩm POS,
+            // luật SĐT / địa chỉ lên đơn, giờ địa phương của AI và leader nào thấy page (tab Tin nhắn, AI Chatbot).
+            const code = b.market == null ? "" : String(b.market).trim().toUpperCase();
+            const codes = Object.values(MARKET_CODE);
+            if (code && !codes.includes(code)) return bad(`Nước không hợp lệ — chọn một trong ${codes.join(", ")}`);
+            const rows = await query<{ page_id: string }>(code
+                ? `UPDATE pancake_pages SET market_override = @code, market = @code, updated_at = now() WHERE page_id = @pageId RETURNING page_id`
+                : `UPDATE pancake_pages SET market_override = NULL, updated_at = now() WHERE page_id = @pageId RETURNING page_id`,
+            { pageId, code });
+            if (!rows.length) return bad("Page không có trong hộp thư Pancake — bấm Tải lại từ Pancake", 404);
+            // Bỏ chọn tay: nước tự gán (luật ở bản Python) lấy lại ở lượt kéo hộp thư — xếp ngay một lượt (máy chủ ≤ 1 phút).
+            const inbox = code ? { queued: false } : await requestInboxSync(scope.actor);
+            console.log(`[ai-chatbot] ${scope.actor} đặt nước page ${pageId}: ${code || "theo tên camp"}`);
+            return ok({ ok: true, market: code || null, inbox_sync_queued: inbox.queued });
         }
         if (action === "reload") {
             // Hỏi Pancake ngay các tài khoản đang nối page nào → thêm page mới vào hộp thư + đọc token page. Page mới chưa có nước

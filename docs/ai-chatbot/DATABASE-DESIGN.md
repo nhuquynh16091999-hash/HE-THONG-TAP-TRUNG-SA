@@ -68,6 +68,12 @@ post_code). `postal_code_loads` (mỗi nước một dòng: loaded_at, row_count
 thay cả bộ của nước đó trong một transaction sau khi file đã tải + soát xong (postal-store.ts). `ai_order_drafts.draft` thêm
 `postalSource` ("customer" | "lookup"), `asked` (khoá các câu máy đã hỏi lại khách), `confirm.at`.
 
+## Migration 0015 — nước chọn tay cho page (30/11/2026)
+
+`pancake_pages.market_override` (text, mã shop_label; NULL = tự gán theo tên camp quảng cáo / đuôi tên page). Có giá trị thì thắng luật
+tự gán: `save_page()` của vòng kéo hộp thư ghi `market = COALESCE(market_override, nước tự gán)`, route `set_market` ghi cả hai cột.
+Người đọc vẫn chỉ đọc `pancake_pages.market`.
+
 ## Dọn dữ liệu (chỉ sổ vận hành của module)
 
 `worker.ts → cleanup()` mỗi 6 giờ: job đã xong > 14 ngày, webhook log > 7 ngày, khoá hết hạn > 1 ngày. **Không** đụng
