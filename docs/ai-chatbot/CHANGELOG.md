@@ -1,5 +1,16 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 29/11/2026 khuya — câu hỏi ngoài luồng: AI tự từ chối khéo
+
+* User: khách hỏi "ê, bạn biết giải toán không" → AI gửi câu chờ "đợi em kiểm tra lại rồi báo bạn" + chuyển Sale — khách biết ngay là AI.
+* Ý định mới `off_topic` (bộ phân loại: không liên quan shop / sản phẩm / đơn / giao hàng — toán, bài tập, code, thời sự, thời tiết, đố
+  vui, nhờ làm việc khác). Lượt CHỈ toàn câu ngoài luồng → gửi câu từ chối khéo soạn sẵn theo ngôn ngữ khách (`off_topic_messages`, vd "Dạ
+  câu này em không rành lắm ạ 😅 Em chỉ hỗ trợ được về sản phẩm và đơn hàng của shop thôi…"), không gọi AI viết câu, không chuyển Sale,
+  không ghi AI Learning (`image-step.ts → runOffTopicReply`, lý do `off_topic`). Lẫn với câu hỏi thật → AI chỉ trả lời câu thật (luật 7
+  của lời nhắc), câu ngoài luồng không tính là "chưa trả lời được". Xoá hết câu trong `off_topic_messages` = chuyển Sale như cũ.
+* Đo AI thật ở Chạy thử: "giải toán", "thời tiết", "viết code python", "help me with my homework" đều nhận là ngoài luồng và được từ chối
+  đúng ngôn ngữ; "set này có bảo hành không, mà 1+1 bằng mấy" → trả lời phần bảo hành, bỏ qua câu toán.
+
 ## 29/11/2026 khuya — quy tắc hội thoại (user chốt)
 
 * User: câu lên đơn "Chào bạn, shop cảm ơn bạn đã đặt hàng ạ. Để shop hoàn tất thông tin giao hàng, bạn vui lòng cho shop biết thêm: tên

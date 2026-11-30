@@ -1342,6 +1342,29 @@ t("QUY TẮC HỘI THOẠI: câu lên đơn đọc cả lịch sử (không chà
     await q.run();
     assert.ok(q.ai.calls.find((c) => c.purpose === "generate").system.includes("Do not greet, thank or introduce the shop again"));
 });
+t("NGOÀI LUỒNG: khách chỉ hỏi chuyện không liên quan shop ('bạn biết giải toán không') → từ chối khéo theo ngôn ngữ khách, KHÔNG chuyển Sale, không gọi AI viết câu", async () => {
+    const OT = { off_topic_messages: { vi: "Dạ câu này em không rành lắm ạ, em chỉ hỗ trợ được về sản phẩm và đơn hàng của shop thôi", en: "I can only help with our products and orders" } };
+    const s = setup({ text: "ê, bạn biết giải toán không", settings: OT });
+    s.ai.queue.classify.push({ language: "vi", primary_intent: "off_topic", questions: [{ text: "Bạn biết giải toán không?", intent: "off_topic" }], confidence: 0.9 });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, r.reason], ["answered", "off_topic"], JSON.stringify(r.trace));
+    assert.deepStrictEqual(s.chat.sends, [OT.off_topic_messages.vi]);
+    assert.strictEqual(s.ai.calls.length, 1, "chỉ gọi phân loại");
+    assert.deepStrictEqual([s.notifier.sent.length, s.store.unanswered.length], [0, 0]);
+    assert.ok(!s.chat.tags.includes("Bot AI - Cần hỗ trợ"));
+    // lẫn với câu hỏi thật → chỉ trả lời câu thật, câu ngoài luồng không tính là "chưa trả lời được"
+    const mix = setup({ settings: OT });
+    mix.ai.queue.classify.push({ ...CLASSIFY_OK, questions: [...CLASSIFY_OK.questions, { text: "1+1 bằng mấy?", intent: "off_topic" }] });
+    const r2 = await mix.run();
+    assert.deepStrictEqual([r2.decision, r2.reason], ["answered", "answered"], JSON.stringify(r2.trace));
+    const gen = mix.ai.calls.find((c) => c.purpose === "generate");
+    assert.ok(!gen.messages[0].content.includes("1+1") || !gen.messages[0].content.split("<questions>")[1].includes("1+1"), "câu ngoài luồng không nằm trong danh sách câu cần trả lời");
+    assert.ok(gen.system.includes("unrelated to the shop"));
+    // chưa khai câu từ chối → chuyển Sale như cũ
+    const none = setup({ text: "ê, bạn biết giải toán không", settings: { off_topic_messages: {} } });
+    none.ai.queue.classify.push({ language: "vi", primary_intent: "off_topic", questions: [{ text: "Bạn biết giải toán không?", intent: "off_topic" }], confidence: 0.9 });
+    assert.strictEqual((await none.run()).decision, "escalated");
+});
 // ── Sửa theo bản soát độc lập lần 2 ──
 t("LÊN ĐƠN: trần số câu trả lời / giờ KHÔNG cắt ngang đơn đang làm (khách 'ok' sau 2 câu của AI vẫn lên đơn); hội thoại không có đơn thì vẫn cắt", async () => {
     const s = orderSetup({ settings: { max_replies_per_conversation_hour: 2 } });

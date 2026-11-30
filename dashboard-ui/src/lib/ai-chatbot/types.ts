@@ -6,7 +6,7 @@
 /** Ý định câu hỏi của khách. `price` mặc định là việc của luật POS (sổ luật `intent:price`). */
 export const INTENTS = [
     "product_info", "product_usage", "product_comparison", "service_info", "warranty", "shipping",
-    "return_policy", "promotion", "price", "order", "greeting", "general", "human_support", "complaint", "unknown",
+    "return_policy", "promotion", "price", "order", "greeting", "general", "off_topic", "human_support", "complaint", "unknown",
 ] as const;
 export type Intent = (typeof INTENTS)[number];
 

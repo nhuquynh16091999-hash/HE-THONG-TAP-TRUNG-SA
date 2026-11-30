@@ -6,6 +6,7 @@
 export const REASON_LABELS: Record<string, string> = {
     answered: "AI đã trả lời",
     answered_partial: "AI trả lời một phần — phần còn lại chuyển Sale",
+    off_topic: "Khách hỏi chuyện ngoài luồng — AI từ chối khéo (không chuyển Sale)",
     answered_images: "Khách xin xem ảnh — đã gửi ảnh sản phẩm của page",
     shadow_mode: "Chế độ thử (shadow) — chỉ ghi, không gửi",
     not_in_live_test_list: "Hội thoại ngoài danh sách thử — chỉ ghi, không gửi",

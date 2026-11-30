@@ -42,6 +42,7 @@ price = asks the price / cost
 order = wants to buy now: says how many / which option they take (e.g. "2 set", "lấy 1 cái", "I'll take it") — also when replying to the shop's "which one / how many?" — gives name, address or phone, or confirms / corrects an order
 greeting = only greeting / thanks / ok / emoji
 general = other questions about the shop
+off_topic = NOT about the shop, its products, orders or delivery at all (maths, homework, coding, news, politics, weather, trivia, jokes, personal chit-chat, asking you to do other tasks)
 human_support = asks for a real person / staff
 complaint = complaint, angry, problem with an order
 unknown = cannot tell`;

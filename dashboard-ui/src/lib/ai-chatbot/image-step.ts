@@ -24,12 +24,47 @@ export type ImageStepCtx = {
     send: (answer: string, qs: Question[], logAnswer?: string) => Promise<{ stop: RouterOutcome } | { sent: SendResult }>;
 };
 
-/** Câu ngắn gửi kèm ảnh: theo ngôn ngữ khách → ngôn ngữ chính của page → tiếng Anh. Chưa khai câu nào → "". */
-export function imageCaption(S: Pick<AiSettings, "image_request_messages" | "voice">, language: string | null | undefined): string {
-    const m = S.image_request_messages || {};
+/** Câu soạn sẵn theo ngôn ngữ: ngôn ngữ khách → ngôn ngữ chính của page → tiếng Anh. Không có → "". */
+export function pickByLanguage(m: Record<string, string> | undefined, S: Pick<AiSettings, "voice">, language: string | null | undefined): string {
+    m = m || {};
     const lang = String(language || "").toLowerCase().slice(0, 2);
     const pageLang = String(S.voice?.language || "").toLowerCase().slice(0, 2);
     return m[lang] || m[pageLang] || m.en || "";
+}
+/** Câu ngắn gửi kèm ảnh khi khách xin ảnh. */
+export const imageCaption = (S: Pick<AiSettings, "image_request_messages" | "voice">, language: string | null | undefined) =>
+    pickByLanguage(S.image_request_messages, S, language);
+
+/**
+ * Khách CHỈ hỏi chuyện ngoài luồng (giải toán, thời sự, nhờ làm việc khác…) → từ chối khéo bằng câu soạn sẵn theo ngôn ngữ khách
+ * (talpha_rules.json → off_topic_messages) — như người của shop, không chuyển Sale, không "đợi em kiểm tra" (29/11/2026, user: "như này thì
+ * khách biết AI rep"). Vẫn qua đủ chốt gửi: đọc lại hội thoại, giãn nhịp, outbox; chế độ thử không gửi. Chưa khai câu → null (chuyển Sale như cũ).
+ */
+export async function runOffTopicReply(c: ImageStepCtx): Promise<RouterOutcome | null> {
+    const text = pickByLanguage(c.S.off_topic_messages, c.S, c.classification.language);
+    if (!text) return null;
+    c.trace.push({ step: "off_topic", ok: true, detail: c.questions.map((q) => q.text).join(" · ").slice(0, 200) });
+    const pre = await c.preSend(text, null, c.questions);
+    if ("stop" in pre) return pre.stop;
+    const { S2, page2 } = pre;
+    const remember = (replied: boolean) => saveState(c.deps, c.pageId, c.conversationId, c.state,
+        { language: c.classification.language, products: [], intent: "off_topic", replied });
+    if (!canSendLive(S2, c.conversationId)) {
+        await remember(false);
+        return c.finish("shadow", S2.mode === "live" ? "not_in_live_test_list" : "shadow_mode", { answer: text });
+    }
+    if (!page2.canSend) return c.escalate("no_page_token", { questions: c.questions, draft: text });
+    const paced = await c.pace(S2);
+    if (paced) return paced;
+    const delivered = await c.send(text, c.questions);
+    if ("stop" in delivered) return delivered.stop;
+    const tag: { ok: boolean; error?: string; skipped?: boolean } = await c.deps.chat.addTag(c.pageId, c.conversationId, S2.tag_answered).catch((e) => ({ ok: false, error: errText(e) }));
+    c.trace.push({ step: "tag", ok: tag.ok, detail: tag.skipped ? tag.error : tag.ok ? S2.tag_answered : tag.error });
+    await remember(true);
+    return c.finish("answered", "off_topic", {
+        answer: text, sentMessageId: delivered.sent.messageId || null,
+        tagStatus: tag.skipped ? "skipped: page chưa tạo tag" : tag.ok ? "ok" : `failed: ${truncate(tag.error || "", 120)}`,
+    });
 }
 
 export async function runImageReply(c: ImageStepCtx): Promise<RouterOutcome | null> {

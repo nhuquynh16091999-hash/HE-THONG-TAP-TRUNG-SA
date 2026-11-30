@@ -79,6 +79,8 @@ export type AiSettings = {
     feedback_doubt_keywords: string[];
     /** Khách XIN XEM ẢNH ("gửi ảnh", "pic po", "写真") → gửi ảnh sản phẩm của page (text.ts → keywordHit: cụm có dấu so chữ gốc). */
     image_request_keywords: string[];
+    /** Khách CHỈ hỏi chuyện ngoài luồng (giải toán, thời sự…) → AI từ chối khéo bằng câu này (theo ngôn ngữ khách), không chuyển Sale. */
+    off_topic_messages: Record<string, string>;
     /** Câu ngắn gửi kèm ảnh khi khách xin ảnh mà kiến thức không có gì để nói thêm — theo ngôn ngữ khách. */
     image_request_messages: Record<string, string>;
     /** Chữ Hán không kèm kana ở page nước này coi là tiếng gì khi bộ phân loại không nói rõ (JP → ja). */
@@ -361,6 +363,7 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         feedback_doubt_keywords: strList(b.feedback_doubt_keywords, 200),
         image_request_keywords: strList(b.image_request_keywords, 200),
         image_request_messages: langMessages(b.image_request_messages),
+        off_topic_messages: langMessages(b.off_topic_messages),
         kanji_language: isObj(b.kanji_language)
             ? Object.fromEntries(Object.entries(b.kanji_language).filter(([k, v]) => !k.startsWith("_") && (v === "ja" || v === "zh")).map(([k, v]) => [k, String(v)]))
             : {},

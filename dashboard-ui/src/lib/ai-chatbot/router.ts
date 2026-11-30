@@ -17,7 +17,7 @@ import { canSendLive, type AiSettings } from "./settings";
 import { applyPageSettings, forbiddenTopicHit, withinActiveHours } from "./page-settings";
 import { analyzeTurn, intentsCoveredByPos, matchPreRules, SENDER_LABEL, turnText, type TurnAnalysis } from "./pos-detect";
 import { runOrderStep } from "./order-step";
-import { runImageReply } from "./image-step";
+import { runImageReply, runOffTopicReply } from "./image-step";
 import { historyLines, turnLines } from "./context";
 import { buildClassifierPrompt, fallbackClassify, parseClassification } from "./classifier";
 import { inScope, rankKnowledge, renderKnowledge } from "./retrieval";
@@ -330,7 +330,16 @@ export async function processTurn(job: RouterJob, deps: RouterDeps): Promise<Rou
     }
     const handoff = questions.find((q) => HANDOFF_INTENTS.has(q.intent));
     if (classification.needsHuman || handoff) return escalate(`intent:${handoff?.intent || "needs_human"}`, { questions });
-    const real = questions.filter((q) => q.intent !== "greeting");
+    // Câu ngoài luồng (giải toán, thời sự…): CHỈ toàn câu ngoài luồng → từ chối khéo (image-step.ts → runOffTopicReply), không chuyển Sale;
+    // lẫn với câu hỏi thật → chỉ trả lời câu thật (luật 7 của lời nhắc: không trả lời câu ngoài luồng, không tính là "chưa trả lời được").
+    const offTopic = questions.filter((q) => q.intent === "off_topic");
+    const real = questions.filter((q) => q.intent !== "greeting" && q.intent !== "off_topic");
+    if (!real.length && offTopic.length) {
+        const declined = await runOffTopicReply({ deps, S, page, pageId, conversationId, turnId, state, classification, questions: offTopic,
+            trace, base, finish, escalate, preSend, pace, send });
+        if (declined) return declined;
+        return escalate("no_knowledge", { questions: offTopic });
+    }
     if (!real.length) return finish("skipped", "greeting_only");
     if (classification.injectionSuspected && real.every((q) => q.intent === "unknown" || q.intent === "general")) {
         return escalate("suspicious_input", { questions: real });
