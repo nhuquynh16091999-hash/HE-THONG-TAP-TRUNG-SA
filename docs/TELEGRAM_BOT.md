@@ -117,7 +117,7 @@ GÕ lệnh (`/vandon`, `/baocao homqua`…) — tin đó mang một nút "📊 T
 
 | Tin | Nội dung | Nguồn số |
 |---|---|---|
-| Ads (thẻ ngày; tin rời `/baocao chitiet` · `/baocao homqua`) | Tiền ads · doanh số · %ads · đơn · mess · tỷ lệ chốt; xếp hạng người **trong nước**; dòng "chưa gán cho ai"; ▲▼ | `/api/talpha/market-report?month=` → bảng `market_monthly_reports` (`format_all.py` ghi mỗi giờ, cùng bộ ô với TỔNG TEAM) |
+| Ads (thẻ ngày; tin rời `/baocao chitiet` · `/baocao homqua`) | Tiền ads · doanh số · %ads · đơn · mess · tỷ lệ chốt — số đầu tin là **mọi đơn đã chốt của shop POS nước đó** (người trong team + ô không gán, 29/11/2026); xếp hạng người **trong nước**; dòng "chưa gán cho ai" (phần chưa có chủ trong số đầu tin); ▲▼ | `/api/talpha/market-report?month=` → bảng `market_monthly_reports` (`format_all.py` ghi mỗi giờ, cùng bộ ô với TỔNG TEAM) |
 | Ads — khi bảng trên thiếu, hoặc cũ hơn vòng OK gần nhất quá 45' | Cùng số đầu tin, **không có xếp hạng người** (tin ghi rõ) | `/api/talpha/sheet-report?date=` → bảng `monthly_report_tabs`, tab nước của TỔNG TEAM |
 | Ads — chi tiết camp | Mọi camp của nước đó, tên đầy đủ, theo marketer, tiêu nhiều trước. Lỗi thì tin vẫn đi, thiếu phần camp | `/api/talpha/realtime` (Meta + POS gọi thẳng). Một lượt dùng chung cho mọi nước trong 3', lọc nước theo tên camp |
 | Ads Nhật — số mess | Thay số mess của Meta (Meta không báo tin nhắn ở Nhật) | `/api/talpha/pancake-messages` |

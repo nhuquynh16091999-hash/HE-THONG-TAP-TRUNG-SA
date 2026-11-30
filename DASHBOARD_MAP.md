@@ -214,7 +214,7 @@ Ba màn hình **không đụng kho số lẫn POS**, chạy được cả khi ha
 |:--|:--|:--|
 | Tiền COD về | Sao kê NAZA (xlsx) + Google Sheet tiền hàng (chỉ đọc) | `cod_statements` (+ `_sg`, `_ae`), `cod_actions` |
 | Thanh toán quảng cáo | Chi phí TKQC + sao kê thẻ | `ads_recon`, `ads_recon_rows` |
-| Theo dõi vận đơn · Sổ đơn hàng | Bảng đơn của đối tác (Google Sheet) — **tự nạp 6h sáng**, hoặc bấm “Đọc bảng đối tác” | `tracking` (+ `_sg`, `_ae`, `_jp`) |
+| Theo dõi vận đơn · Sổ đơn hàng | Bảng đơn của đối tác (Google Sheet) — **tự nạp mỗi giờ phút :10**, hoặc bấm “Đọc bảng đối tác” | `tracking` (+ `_sg`, `_ae`, `_jp`) |
 | Lãi lỗ → Chi phí vận hành | Giám đốc gõ tay từng khoản theo tháng (lương, mặt bằng, phần mềm…) | `operating_expenses` |
 
 Trước 15/11/2026 các kho này là file `data/<kho>.json` (ngoài git); nay nằm trong Postgres
@@ -278,6 +278,33 @@ file Sheet; trước 04/11/2026 route đọc thẳng file Sheet). Trước 25/09
 luật riêng (doanh thu chỉ đơn đã giao, tên marketer là tên tài khoản POS, không mốc ngày) nên
 lệch Sheet cả trăm triệu. Muốn đổi cách tính thì sửa `format_all.py` — Sheet, bot Zalo và
 tab đổi theo cùng lúc.
+
+**Tab NƯỚC của TỔNG TEAM = mọi đơn đã chốt của shop POS nước đó** (Sỹ Anh chốt 29/11/2026: "theo thị trường
+không cần có tag mkt mới đẩy doanh số lên, lấy hết doanh số trong POS") — gồm cả đơn "(không gán)"
+(`report_tables.team_summary_tabs`). Tab "Tổng" và tab từng người KHÔNG đổi: vẫn chỉ người trong team. Nên
+**cộng các tab nước = Tổng + (không gán)**, lớn hơn ô Doanh số đầu tab Tổng quan. Đọc tab nước: bảng Theo thị
+trường (Tổng quan), P&L theo thị trường, Lãi lỗ (doanh số + ads từng nước, chia chi phí chung), số "cả team" của
+leader (cộng tab nước team cầm), số đầu tin bot Zalo từng nước (người trong team + ô không gán của
+`market_monthly_reports`). Lãi dự kiến ở Tổng quan / P&L vẫn tính trên doanh số dòng Tổng
+(`lib/talpha/pnl-expected.ts`: ngày nào tab nước lớn hơn dòng Tổng thì nhân tỉ lệ giao bình quân của ngày đó).
+Tháng ghi trước 29/11/2026 giữ luật cũ (tab nước chỉ người trong team) tới khi dựng lại:
+`TALPHA_REPORT_MONTH=YYYY-MM python format_all.py`. Tiền ads KHÔNG đổi: vẫn chia theo ô đầu tên campaign —
+camp landing UAE còn ghi `UAE/…` thì tiền vẫn về UAE chứ không về UAE LDP.
+
+**"DS giao TC" của TỔNG TEAM = theo HÃNG VẬN CHUYỂN, không theo trạng thái ghi trên POS** (Sỹ Anh chốt 29/11/2026:
+"số giao thành công lấy từ API của bên vận chuyển để được số mới nhất và chính xác nhất") —
+`ops/talpha_reports/carrier_delivery.py`, gọi từ `report_data.collect_cells`. Vòng báo cáo KHÔNG gọi hãng lần nữa:
+đọc đúng các sổ mà Theo dõi vận đơn / Sổ đơn / Tiền COD về / Lãi lỗ đang đọc (bảng `app_documents`: `tracking`,
+`tracking_sg`, `tracking_jp`, `tracking_ae`, `tracking_ael`; bảng `partner_orders`). UAE + UAE LDP: WeShip, nối chắc
+bằng mã AWB trên đơn POS. Việt Nam: giữ trạng thái POS (shop nối thẳng J&T). Đài / Sing / Nhật: đơn POS không
+mang mã vận đơn và mã đơn 3PL (T1934, S1172…) không phải mã đơn POS → nối kiện với đơn bằng SỐ ĐIỆN THOẠI khách +
+ngày lên đơn gần nhất + tiền COD (`talpha_rules.json → tracking.order_match`; đo 29/11: nối 98–99% đơn). Luật chọn
+như Lãi lỗ: hãng đã kết thúc thì tin hãng → chưa thì POS ghi kết thúc → còn lại chưa giao. Số đo 29/11/2026 tháng 11
+(POS → hãng): UAE 118,9 → 132,4 triệu · UAE LDP 0,7 → 6,0 · Đài 9,6 → 26,1 · Sing 0 → 14,9 · Nhật 0 → 7,2. Cuối log
+vòng báo cáo có dòng `GIAO TC THEO HANG: <shop> …` (nối được bao nhiêu kiện, lệch POS chỗ nào) và CANH BAO khi một
+shop không nối được kiện nào. Sổ vận đơn làm tươi MỖI GIỜ phút :10 (`talpha-tracking.timer`, trước đó 06:00 + 21:30)
+để kịp vòng báo cáo phút :20. CHƯA đổi: các màn tự tính từ kho số (Marketer, CEO hỏi, Tiền COD về Đài bước
+"đơn đã giao") vẫn đọc `status_category = 'GIAO_THANH_CONG'` của POS.
 
 Các tab **bỏ qua bộ chọn ngày** (`IGNORES_DATE_RANGE`): Ads Command Center và Sức khoẻ
 quảng cáo có cửa sổ thời gian cố định trong view; Thanh toán quảng cáo lấy kỳ từ chính
@@ -353,7 +380,7 @@ trong chuỗi) bị từ chối; vai `talpha_readonly_market` của họ cũng c
 | `realtime` | Meta + POS live, dựng số Ads Command Center | Giao diện, bot WA |
 | `inventory` | Tồn kho POS live; POS chết → snapshot kho số | Giao diện, bot WA |
 | `order-ledger` | Sổ đơn Đài: mỗi đơn một dòng, khách + tiền + vòng đời (bảng NAZA + sao kê). `?from&to` (27/10/2026): `rows` chỉ còn đơn lên trong khoảng (`filterByOrderDate`); kỳ sao kê, Đòi tiền NAZA, cảnh báo vẫn tính mọi đơn. Không có `from` (Tiền COD về) = mọi đơn | Giao diện |
-| `order-ledger/market?market=SG\|AE` | Sổ đơn Singapore, UAE (29/09/2026): đơn + khách + hàng + trạng thái giao + đèn việc phải làm; `&from&to` (27/10/2026) chỉ giữ đơn lên trong khoảng đang chọn — ô đếm, tỉ lệ giao/hoàn theo đó; cùng nguồn `loadMarketShipments` với Theo dõi vận đơn và Tiền COD về. Hàng: Sing ở cột SKU bảng đối tác, UAE ở `order_items`. Chưa có sao kê nên chưa có cột tiền về | Giao diện (nút Đài Loan / Singapore / UAE) |
+| `order-ledger/market?market=SG\|AE` | Sổ đơn Singapore, UAE (29/09/2026): đơn + khách + hàng + trạng thái giao + đèn việc phải làm; `&from&to` (27/10/2026) chỉ giữ đơn lên trong khoảng đang chọn — ô đếm, tỉ lệ giao/hoàn theo đó; cùng nguồn `loadMarketShipments` với Theo dõi vận đơn và Tiền COD về. Hàng: Sing ở cột SKU bảng đối tác, UAE ở `order_items`. `nguon.hang` + `nguon.tra_duoc` (30/11/2026) cho hàng ô “Theo hãng vận chuyển” và nút “Tra WeShip ngay”. Chưa có sao kê nên chưa có cột tiền về | Giao diện (nút Đài Loan / Singapore / UAE) |
 | `cod-recon` | Khớp sao kê 3PL với đơn đã giao | Giao diện |
 | `cod-recon/market?market=SG\|AE` | Tiền COD về nước ngoài Đài, bước 1 (26/09/2026): tiền còn ở đâu — đã giao / chưa giao / hoàn-huỷ. SG đọc bảng đối tác + 17TRACK, UAE (từ 28/09/2026) đọc đơn POS + trạng thái tra ở WeShip — cả hai chung `lib/talpha/tracking-market.ts` với Theo dõi vận đơn. Bước 2 (08/10/2026): POST tải sao kê / DELETE xoá kỳ, kho riêng `cod_statements_<sg|ae>` (bảng `app_documents`), nhận file NAZA hoặc bảng .xlsx/.csv có mã vận đơn + tiền COD, khớp từng đơn (`lib/talpha/cod-statement-market.ts`); sổ cùng bố cục Đài — việc hôm nay, ngân hàng, luồng tiền, máy soát, tỷ giá (`lib/talpha/cod-market-ledger.ts`, ghi việc qua `cod-recon/market/actions`) — xem `docs/COD_RECONCILIATION.md` | Giao diện (nút Đài Loan / Singapore / UAE, nút “Tải sao kê …”) |
 | `tracking` · `tracking/import` | 17TRACK + nạp bảng đơn đối tác. `?market=SG`: Singapore sổ riêng (kho `tracking_sg`), đơn đọc từ bảng `partner_orders`. `?market=AE` (28/09/2026): UAE không có bảng đối tác, 17TRACK không có hãng — đơn đọc từ POS (mã AWB ở `sale_order.partner → extend_code`), POST tra thẳng trang WeShip `portal.weshipme.com/tracking` (`lib/talpha/weship.ts`, miễn phí, không quota), sổ `tracking_ae`; `?market=AEL` (27/11/2026) UAE LDP y hệt, sổ `tracking_ael`. Chữ trạng thái của hãng → trạng thái chuẩn khai ở `tracking.markets.AE.status_rules` (AEL mượn); soát lại trên đơn thật 28/11/2026: "RETURN TO ORIGIN" = đã hoàn, còn "Return to Hub" là giao chưa xong, hàng về lại kho hãng chờ giao tiếp → xếp giao hỏng, tiền COD vẫn tính chờ về (trước đó xếp nhầm "đang hoàn") | Giao diện (nút Đài Loan / Singapore / UAE, nút “Tra WeShip”) · `talpha-tracking.timer` 6h + 21:30 (nạp bảng Đài + đồng bộ từng nước) · bot Zalo 08:30 + 22:00 (mỗi nước một tin, vào nhóm "ADS + VẬN ĐƠN" của nước đó) |
@@ -433,7 +460,7 @@ talpha-sync (cần khoá Google): mã vận đơn, ngày xuất kho, trạng th�
 | Dựng báo cáo tháng (+ Google Sheets) | VPS, mỗi giờ phút :20 | systemd `talpha-report.timer` → `/root/talpha_reports/daily_guarded.sh` |
 | Snapshot tồn kho (dự phòng tab Sản phẩm) | VPS, mỗi giờ phút :40 (30/10/2026) | systemd `talpha-snapshot.timer` → `ops/talpha_reports/snapshot_cron.sh inventory`, do `vps-setup.sh` dựng mỗi lần deploy. Log `/root/talpha_reports/snapshot_<ngày>.log` |
 | Danh mục sản phẩm `product_catalog` | VPS, mỗi ngày 05:10 (30/10/2026) | systemd `talpha-catalog.timer` → `ops/talpha_reports/catalog_cron.sh` → `sync/talpha/sync_product_catalog.py`, khoá POS lấy từ `dashboard-ui/.env.local`. Bảng này nối mã biến thể POS → mã SKU: thiếu nó thì `vw_orders_std.cogs_vnd` = 0. Script tự dừng nếu đọc được 0 dòng hoặc hụt >30%. Log `/root/talpha_reports/catalog_<ngày>.log` |
-| Nạp bảng đơn đối tác | VPS, 6h sáng mỗi ngày | systemd `talpha-tracking.timer` → `ops/deploy/tracking-import.sh` (gọi route `tracking/import`) |
+| Nạp bảng đơn đối tác + đồng bộ vận đơn | VPS, mỗi giờ phút :10 + 21:30 (29/11/2026; trước đó 06:00 + 21:30) | systemd `talpha-tracking.timer` → `ops/deploy/tracking-import.sh` (gọi route `tracking/import`) |
 | Bot Zalo ads + vận đơn | VPS — MỖI NƯỚC MỘT NHÓM "ADS + VẬN ĐƠN TAIWAN · SGP · UAE · JAPAN" (08/10/2026; bỏ nhóm BÁO CÁO ADS gộp + 3 nhóm VẬN ĐƠN cũ): ads 08:30 · 13:00 · 18:00 · 22:00, vận đơn 08:30 · 22:00, lệnh `/baocao` `/canhbao` `/vandon` trả số đúng nước của nhóm. Số theo nước × người đọc `data/bao_cao_nuoc/<tháng>.json` do `format_all.py` ghi cùng lúc file TỔNG TEAM | pm2 `talpha-zalo-alerts` — nick Zalo phụ ghép 15/09/2026; bot tự nhận nhóm theo tên; ghép lại, đổi nhóm: `ops/zalo-alerts/README.md` |
 | Docker — máy bất kỳ | `docker compose up -d` (04/11/2026; lần đầu sau 16/11/2026 thêm `--remove-orphans` — service lịch đổi tên `lich` → `scheduler`) | Postgres + dashboard + lịch việc nền (service `scheduler`, `ops/docker/scheduler.py`) cùng giờ với các timer ở trên. Lịch ghi mỗi lượt vào `job_runs` và nhận nút "Cập nhật ngay" (`refresh_requests`, 15/11/2026, `sync/core/job_log.py`). Máy chủ VPS (systemd) CHƯA ghi hai bảng này — đèn vẫn hiện giờ kéo số (từ `sale_order.sync_time`) nhưng nút bị tắt. Xem `docs/POSTGRES.md` |
 
@@ -490,6 +517,22 @@ docs/                    TALPHA_METRIC_RULES.md là source of truth về chỉ s
    Đối chiếu thẳng Meta API cho chi phí và POS API cho đơn.
 
 ---
+
+**Hàng ô “Theo hãng vận chuyển” ở Sổ đơn hàng** (Sỹ Anh yêu cầu 30/11/2026: “các trạng thái theo WeShip đổ lên
+đây, tương tự NAZA cho Nhật, Đài, Sing”). Sổ vốn đã đọc trạng thái hãng cho từng đơn, nhưng đầu sổ chỉ đếm theo ĐÈN việc
+phải làm. Nay dưới ô đèn có thêm một hàng ô đếm đơn + cộng tiền (quy VND) theo MƯỜI chặng dùng chung mọi nước: Giao thành
+công · Hoàn · Giao hỏng · Sự cố · Đang giao · Đợi khách lấy · Đang trung chuyển · Đã lên đơn · Chờ gửi hàng · Huỷ (chặng không
+có đơn thì ẩn, trừ hai ô đầu). Bấm một ô là lọc danh sách theo chặng đó (mỗi lúc một kiểu lọc: chọn chặng thì bỏ lọc đèn).
+Luật chia chặng: `lib/talpha/delivery-stage.ts → deliveryStage` (test `tests/delivery-stage.test.cjs`); “Giao thành công /
+Hoàn / Huỷ” lấy thẳng từ `deliveryOutcome` nên ô đếm không bao giờ lệch hai ô tỉ lệ. Tên ô trùng chữ nhãn trạng thái trên
+từng dòng. Nguồn trạng thái ghi ngay đầu hàng: UAE, UAE LDP = **WeShip** (kèm nút **“Tra WeShip ngay”** — gọi lại đúng route
+`POST /api/talpha/tracking?market=…` của nút “Tra WeShip” và việc nền mỗi giờ, chừng một phút); Đài, Sing, Nhật = **bảng đơn
+NAZA + 17TRACK** (tên đối tác khai ở `talpha_rules.json → tracking.partner_label`, không có nút tra ngay: 17TRACK tốn quota,
+bảng NAZA nạp theo lịch mỗi giờ); Việt Nam = J&T theo đơn POS. Cùng lượt: bảng NAZA Sing/Nhật ghi “Đang hoàn” (mã Exception,
+không sub_status) nay hiện đúng chữ “Đang hoàn” và vào ô tỉ lệ hoàn (trước hiện “Sự cố”); khai thêm chữ NAZA đang có trên
+bảng thật mà `status_map` Sing/Nhật thiếu — “Đã hoàn về kho” (Sing 32 dòng, Nhật 18), “TIÊU HỦY”, “Người nhận vắng mặt”,
+“Địa chỉ này không tồn tại”, “Đơn hàng có vấn đề” — trước đó các dòng này không có mã chuẩn (tab Theo dõi vận đơn đếm vào
+“Chưa có thông tin”). Chữ lạ sau này vẫn hiện nguyên văn; `deliveryStage` đoán chặng theo chữ để không rơi vào “Chờ gửi hàng”.
 
 **Nút WhatsApp — chỉ UAE** (Sỹ Anh chốt 29/09/2026): Sổ đơn UAE có cột ghim “Xác nhận khách”,
 Theo dõi vận đơn UAE có nút to dưới mỗi khách. Bấm là mở `wa.me/<số quốc tế>` kèm tin xác nhận

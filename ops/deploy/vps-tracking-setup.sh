@@ -5,6 +5,11 @@
 # cùng lượt đó đồng bộ luôn 17TRACK (có khoá TRACK17_API_KEY mới chạy) — bot Zalo đọc kết
 # quả lúc 08:00 để gửi tin "Vận đơn cần xử lý".
 #
+# 29/11/2026 — chạy MỖI GIỜ phút :10 (trước đó chỉ 06:00 + 21:30): cột "DS giao TC" của báo cáo
+# lấy theo trạng thái hãng vận chuyển (ops/talpha_reports/carrier_delivery.py, Sỹ Anh chốt "lấy từ
+# API bên vận chuyển để được số mới nhất") — sổ vận đơn phải tươi TRƯỚC vòng báo cáo phút :20.
+# Máy đã dựng bản cũ thì chạy lại script này MỘT lần để đổi lịch.
+#
 # Chạy TRÊN MÁY CHỦ:
 #     bash /opt/talpha/ops/deploy/vps-tracking-setup.sh
 #
@@ -48,16 +53,20 @@ EOF
 
 cat > /etc/systemd/system/talpha-tracking.timer <<'EOF'
 [Unit]
-Description=Nạp bảng đơn đối tác + đồng bộ 17TRACK: 6h sáng và 21:30 tối (giờ Việt Nam)
+Description=Nạp bảng đơn đối tác + đồng bộ vận đơn (17TRACK, WeShip): mỗi giờ phút :10, thêm 21:30 (giờ Việt Nam)
 
 [Timer]
+# Mỗi giờ phút :10 — sau talpha-sync (đầu giờ, đơn POS mới đã vào kho) và trước talpha-report
+# (phút :20, đọc trạng thái hãng để tính DS giao TC). Hỏi trạng thái miễn phí: WeShip không
+# quota, 17TRACK chỉ trừ quota lúc ĐĂNG KÝ mã mới (mỗi mã một lần, chạy dày không tốn thêm).
+OnCalendar=*-*-* *:10:00
 # systemd 252 đọc được múi giờ ngay trong OnCalendar, nên viết thẳng giờ Việt Nam thay
-# vì tự quy ra 23:00 UTC — quy tay là sớm muộn có ngày sửa nhầm.
-OnCalendar=*-*-* 06:00:00 Asia/Ho_Chi_Minh
+# vì tự quy ra UTC — quy tay là sớm muộn có ngày sửa nhầm.
 # 21:30 (Sỹ Anh duyệt bản tin 26/09/2026): tin vận đơn 22:00 chấm "khách phải gọi sáng nay
 # đã lấy chưa" — cần 17TRACK hỏi lại trạng thái trước đó (hỏi trạng thái miễn phí).
 OnCalendar=*-*-* 21:30:00 Asia/Ho_Chi_Minh
-RandomizedDelaySec=120
+# 30 giây (trước 120): lượt :10 phải xong trước vòng báo cáo :20.
+RandomizedDelaySec=30
 # Máy chủ tắt ngang giờ đó thì chạy bù khi bật lại, chứ không bỏ luôn ngày hôm ấy.
 Persistent=true
 

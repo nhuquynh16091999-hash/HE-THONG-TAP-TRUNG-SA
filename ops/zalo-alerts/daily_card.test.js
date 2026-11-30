@@ -55,7 +55,8 @@ const fitsOneMessage = (text) => splitMessage(text).length === 1;
         assert.strictEqual(c.split("\n")[1], "🕐 Cập nhật 14:10 · sync 13:21 ✓ · thẻ tự sửa tại các mốc giờ");
         assert.ok(c.includes("📈 ADS HÔM NAY · đang chạy\n💰 Tiền ads: 3.850.000đ\n🛍 Doanh số: 14.220.000đ\n📈 % Ads: 27,1%\n🛒 Đơn: 16  ·  💬 Mess: 141  ·  🎯 Chốt: 11,3%"), c);
         assert.ok(c.includes("🥇 Thương — 9,9tr · 11 đơn · ads 2,2tr · %ads 22%\n🥈 Lộc — 4,3tr · 5 đơn"), c);
-        assert.ok(c.includes("📅 HÔM QUA 29/11 · đã chốt\n💰 5.830.000đ ads · 🛍 23.300.000đ · 📈 25,0%\n🛒 26 đơn · 💬 213 mess · 🎯 chốt 12,2%\n🥇 Thương 15,4tr · 🥈 Lộc 7,9tr"), c);
+        // Số đầu khối = MỌI đơn đã chốt của shop POS (Sỹ Anh chốt 29/11/2026): 26 đơn của người trong team + 2 đơn chưa gán (1,64tr).
+        assert.ok(c.includes("📅 HÔM QUA 29/11 · đã chốt\n💰 5.830.000đ ads · 🛍 24.940.000đ · 📈 23,4%\n🛒 28 đơn · 💬 213 mess · 🎯 chốt 13,1%\n🥇 Thương 15,4tr · 🥈 Lộc 7,9tr"), c);
         assert.ok(c.indexOf("ADS HÔM NAY") < c.indexOf("HÔM QUA") && c.indexOf("HÔM QUA") < c.indexOf("📦 VẬN ĐƠN"), "thứ tự khối ban ngày");
         assert.ok(!c.includes("CHI TIẾT CAMP") && !c.includes("TW/THƯƠNG/PHI"), "chi tiết camp không nằm trong thẻ — lấy bằng nút");
         assert.ok(fitsOneMessage(text));

@@ -5,7 +5,7 @@ import { loadShipments } from "./load-shipments";
 
 /**
  * UAE: tra lại mọi mã AWB chưa kết thúc trên trang WeShip. Không khoá, không quota — chạy
- * bao nhiêu lần cũng được (nút "Tra WeShip", việc nền 06:00 và 21:30 cùng gọi route này).
+ * bao nhiêu lần cũng được (nút "Tra WeShip", việc nền mỗi giờ phút 10 và nút "Tra WeShip ngay" ở Sổ đơn hàng cùng gọi route này).
  */
 export async function syncWeship(mk: TrackMarket, from: string, to: string) {
     try {

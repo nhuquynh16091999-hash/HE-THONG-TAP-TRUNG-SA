@@ -3,6 +3,8 @@ import { loadTwOrderLedger } from "@/lib/talpha/tw-order-ledger";
 import { summarise, filterByOrderDate, todayVn, sortNewestFirst } from "@/lib/talpha/order-ledger";
 import { readPurchaseSheet, matchPaymentsToPeriods, statementDateFromName } from "@/lib/talpha/purchase-sheet";
 import { PARTNER_STATUS_VI } from "@/lib/talpha/partner-file";
+import { MARKETS_PUBLIC } from "@/lib/talpha/rules";
+import { trackMarket } from "@/lib/talpha/tracking";
 import { bankKey, emptyActions, fxLoss, type CodActions } from "@/lib/talpha/cod-actions";
 import { buildPeriods, buildRateTrend, buildDeliveredUnpaid } from "./periods";
 import { buildChecks } from "./checks";
@@ -102,7 +104,7 @@ export async function buildOrderLedger(asOf: string, from: string | null) {
     return {
         as_of: asOf,
         // Bảng đơn đối tác nạp lúc nào — màn hình PHẢI nói ra. Kho này chỉ đổi khi
-        // việc nền 6h sáng chạy hoặc có người bấm "Đọc bảng đối tác"; không nói thì
+        // việc nền chạy (mỗi giờ phút 10) hoặc có người bấm "Đọc bảng đối tác"; không nói thì
         // số của tuần trước trông y hệt số hôm nay.
         nhap_bang_don: {
             luc: track.partner_import?.imported_at ?? null,
@@ -112,6 +114,10 @@ export async function buildOrderLedger(asOf: string, from: string | null) {
             ma_trung: dups.length,
         },
         rows: ledgerRows,
+        // Hàng ô "Theo hãng vận chuyển" (30/11/2026): trạng thái của ai, và tỉ giá để quy tiền từng chặng ra VND.
+        hang: Object.values(track.statuses || {}).some((x) => x?.source === "17track")
+            ? `${trackMarket("TW").partner_label} + 17TRACK` : `bảng đơn ${trackMarket("TW").partner_label}`,
+        ty_gia_vnd: MARKETS_PUBLIC.markets.find((x) => x.code === "TW")?.rate_vnd ?? 0,
         summary,
         extra,
         status_vi: PARTNER_STATUS_VI,

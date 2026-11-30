@@ -38,7 +38,7 @@ const RAW_MARKETS: Record<string, MarketCfgRaw> = (() => {
 const TW_MARKET: TrackMarket = {
     code: "TW", label: "Đài Loan", store: "tracking", partner_market: null,
     currency: "NT$", carrier: TRACK_CFG.carrier, stale_days: TRACK_CFG.stale_days, status_map: {},
-    source: "partner", provider: "17track", pos_market: null, weship: null, status_rules: [],
+    source: "partner", provider: "17track", pos_market: null, partner_label: TRACK_CFG.partner_label, weship: null, status_rules: [],
 };
 
 /** Luật khai sai (regex hỏng, thiếu trạng thái) thì bỏ luật đó chứ không làm sập cả màn. */
@@ -64,6 +64,7 @@ export const TRACK_MARKETS: TrackMarket[] = [TW_MARKET, ...Object.entries(RAW_MA
     source: m.source === "pos" ? "pos" : "partner",
     provider: m.provider === "weship" ? "weship" : m.provider === "pos" ? "pos" : "17track",
     pos_market: m.pos_market || null,
+    partner_label: String(m.partner_label || "").trim() || TRACK_CFG.partner_label,
     weship: m.provider === "weship" ? {
         url: m.weship?.url || "https://portal.weshipme.com/tracking",
         tz_offset: /^[+-]\d{2}:\d{2}$/.test(m.weship?.tz_offset || "") ? m.weship!.tz_offset! : "+04:00",

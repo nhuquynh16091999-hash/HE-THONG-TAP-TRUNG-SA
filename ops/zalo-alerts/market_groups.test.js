@@ -65,13 +65,14 @@ const noNetworkFetch = async (url) => { throw new Error(`không được gọi m
         assert.deepStrictEqual(r.thieu, ["JP"]);
     });
 
-    await t("tin Đài: chỉ số + camp của Đài, xếp hạng người trong nước, ô không gán để riêng", async () => {
+    await t("tin Đài: chỉ số + camp của Đài, xếp hạng người trong nước, số đầu tin gồm cả ô không gán", async () => {
         const r = await buildMarketReport(CFG, DATE, { nuoc: "TW", docBan: () => MARKET_REPORT, layRealtime: rt, fetch: noNetworkFetch, tieuDe: "☀️ 🇹🇼 ADS ĐÀI LOAN · SÁNG 08/10" });
         const c = plainText(r.tinGop);
         assert.strictEqual(c.split("\n")[0], "☀️ 🇹🇼 ADS ĐÀI LOAN · SÁNG 08/10");
         // Khuôn Telegram (30/11/2026): một dòng một ý, nhãn đậm; xếp hạng 🥇🥈🥉.
-        assert.ok(c.includes("💰 Tiền ads: 2.400.000đ\n🛍 Doanh số: 8.000.000đ\n📈 % Ads: 30,0%"), c);
-        assert.ok(c.includes("🛒 Đơn: 12  ·  💬 Mess: 90  ·  🎯 Chốt: 13,3%"), "không tính ô (không gán) vào số đầu tin");
+        // 29/11/2026 (Sỹ Anh chốt): số theo nước lấy hết đơn POS — 12 đơn của người trong team + 1 đơn chưa gán.
+        assert.ok(c.includes("💰 Tiền ads: 2.400.000đ\n🛍 Doanh số: 8.640.000đ\n📈 % Ads: 27,8%"), c);
+        assert.ok(c.includes("🛒 Đơn: 13  ·  💬 Mess: 90  ·  🎯 Chốt: 14,4%"), "số đầu tin phải tính cả ô (không gán)");
         assert.ok(c.includes("🏆 XẾP HẠNG THEO DOANH SỐ\n🥇 Thương — 6tr · 9 đơn · ads 1,5tr · %ads 25%\n🥈 Lộc — 2tr · 3 đơn · ads 900k · %ads 45%"), c);
         assert.ok(c.includes("📍 Chưa gán cho ai: 640k · 1 đơn"));
         // Chi tiết camp nằm trong MỘT khối thu gọn; tên camp là chữ chạm-là-chép.
@@ -83,7 +84,7 @@ const noNetworkFetch = async (url) => { throw new Error(`không được gọi m
         assert.ok(c.includes("TW/THƯƠNG/PHI/057 - SET12/Golden Fortune Energy Necklace TW/4-10"));
         assert.ok(!c.includes("SGP/THÁI") && !c.includes("JP/THANG"), "camp nước khác không được lọt vào nhóm Đài");
         assert.ok(!c.includes("Thái"), "người chỉ chạy nước khác không có trong bảng Đài");
-        assert.deepStrictEqual(r.so, { ads: 2400000, don: 12, mess: 90, doanh_so: 8000000 });
+        assert.deepStrictEqual(r.so, { ads: 2400000, don: 13, mess: 90, doanh_so: 8640000 });
         assert.deepStrictEqual(r.nguoi, ["Thương", "Lộc"]);
     });
 
@@ -117,8 +118,9 @@ const noNetworkFetch = async (url) => { throw new Error(`không được gọi m
     await t("tối: ▲▼ so cả ngày hôm qua CỦA CHÍNH NƯỚC ĐÓ", async () => {
         const r = await buildMarketReport(CFG, DATE, { nuoc: "TW", docBan: () => MARKET_REPORT, layRealtime: rt, fetch: noNetworkFetch, intraday: true });
         const c = plainText(r.tinGop);
-        assert.ok(c.includes("💰 Tiền ads: 2.400.000đ ▲140%\n🛍 Doanh số: 8.000.000đ ▲167%"), c);
-        assert.ok(c.includes("🛒 Đơn: 12 ▲7  ·  💬 Mess: 90 ▲50"));
+        // Số đầu tin gồm cả ô (không gán) của hôm nay (640k · 1 đơn); hôm qua không có đơn chưa gán.
+        assert.ok(c.includes("💰 Tiền ads: 2.400.000đ ▲140%\n🛍 Doanh số: 8.640.000đ ▲188%"), c);
+        assert.ok(c.includes("🛒 Đơn: 13 ▲8  ·  💬 Mess: 90 ▲50"));
         assert.ok(c.includes("▲▼ so với cả ngày hôm qua"));
     });
 

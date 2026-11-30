@@ -89,12 +89,20 @@ export async function GET(req: NextRequest) {
             carrier: tm.provider === "weship" ? "WeShip" : tm.provider === "pos" ? "J&T" : undefined,
             currency: m.currency,
         });
-        const isPos = tm.source === "pos";
+        // `hang` = trạng thái giao hàng lấy của AI — tên ở hàng ô "Theo hãng vận chuyển" (30/11/2026).
+        // `tra_duoc`: hãng tra thẳng được bất cứ lúc nào (WeShip: không khoá, không quota) → sổ có nút
+        // "Tra ngay". 17TRACK tốn quota nên chỉ tra theo lịch; J&T về cùng đơn POS mỗi giờ.
+        const nguon = tm.provider === "weship"
+            ? { nhan: "Đơn POS + trạng thái tra ở WeShip", cap_nhat: store.last_sync?.ok ? store.last_sync.at : null, loai: "tra" as const, hang: "WeShip", tra_duoc: true }
+            : tm.provider === "pos"
+                ? { nhan: "Đơn POS + trạng thái J&T đi kèm đơn", cap_nhat: null, loai: "nap" as const, hang: "J&T (theo đơn POS)", tra_duoc: false }
+                : {
+                    nhan: partnerSourceLabel(shipments, store as { last_sync?: { register_rejected?: number } }), cap_nhat: lastImport, loai: "nap" as const,
+                    hang: shipments.some((s) => s.registered) ? `${tm.partner_label} + 17TRACK` : `bảng đơn ${tm.partner_label}`, tra_duoc: false,
+                };
         return NextResponse.json({
             market: { code: m.code, display: m.display, currency: m.currency, symbol: m.symbol, rate_vnd: m.rate_vnd },
-            nguon: isPos
-                ? { nhan: "Đơn POS + trạng thái tra ở WeShip", cap_nhat: store.last_sync?.ok ? store.last_sync.at : null, loai: "tra" }
-                : { nhan: partnerSourceLabel(shipments, store as { last_sync?: { register_rejected?: number } }), cap_nhat: lastImport, loai: "nap" },
+            nguon,
             canh_bao: products.loi,
             rows,
         });

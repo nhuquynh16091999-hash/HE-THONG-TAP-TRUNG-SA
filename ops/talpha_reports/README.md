@@ -45,6 +45,7 @@ khác nhau cùng ghi một bộ bảng mỗi giờ, bản nào chạy sau thì �
 | `format_all.py` | Sinh báo cáo tháng (điểm chạy `main()`); `parse_camp` map campaign → (thị trường, marketer, sản phẩm) |
 | `report_data.py` · `report_tables.py` · `report_store.py` · `sheet_writer.py` | Phần việc của `format_all.py` (tách 16/11/2026): đọc số + gom ô · dựng bảng · ghi `monthly_report_tabs` / `market_monthly_reports` · ghi Google Sheet |
 | `talpha_rules.py` | Đọc `config/talpha_rules.json` — rule dùng chung phía Python; luật page / campaign ở `campaign_pages.py`, luật đơn (gán marketer, đơn trống) ở `order_rules.py` |
+| `carrier_delivery.py` | Đơn nào ĐÃ GIAO hỏi hãng vận chuyển (29/11/2026): đọc sổ vận đơn `app_documents` + `partner_orders`, trả kết luận từng đơn cho cột DS giao TC — WeShip theo mã AWB, bảng 3PL + 17TRACK theo số điện thoại khách |
 | `pancake_mess.py` | Tin nhắn theo page từ Pancake cho nước Meta không báo số tin nhắn (Nhật) |
 | `report_health.py` | Chống sync "chết câm" (từng kẹt số cũ cả tuần 22–29/06) |
 | `report_account_health.py` | Health theo TỪNG TKQC/shop — bắt lỗi âm thầm khi một mục rơi khỏi sync mà vòng vẫn rc=0 |

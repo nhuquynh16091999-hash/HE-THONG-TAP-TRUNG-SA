@@ -24,6 +24,8 @@ export type TrackingConfig = {
     register_reserve_pct?: number;
     register_from_date?: string | null;
     register_terminal?: boolean;
+    /** Tên bên giao hàng nắm bảng đối tác (NAZA) — hiện ở hàng ô "Theo hãng vận chuyển" của Sổ đơn hàng. */
+    partner_label?: string;
     code_fixes?: { match: string; prefix: string }[];
     markets?: Record<string, MarketCfgRaw | string>;
     carrier_rules?: { match: string; carrier: number }[];
@@ -32,7 +34,7 @@ export type TrackingConfig = {
 export type MarketCfgRaw = {
     label?: string; store?: string; partner_market?: string; currency?: string;
     carrier?: number | null; stale_days?: number; status_map?: Record<string, string>;
-    source?: string; pos_market?: string; provider?: string;
+    source?: string; pos_market?: string; provider?: string; partner_label?: string;
     weship?: { url?: string; tz_offset?: string; concurrency?: number; timeout_ms?: number };
     status_rules?: { match: string; status: string; sub_status?: string; vi?: string }[];
 };
@@ -57,6 +59,8 @@ export type TrackMarket = {
     provider: "17track" | "weship" | "pos";
     /** Mã nước trong vw_orders_std.market (source "pos"). */
     pos_market: string | null;
+    /** Tên bên giao hàng nắm bảng đối tác của nước này (tracking.partner_label, mặc định cho mọi nước source "partner"). */
+    partner_label: string;
     weship: { url: string; tz_offset: string; concurrency: number; timeout_ms: number } | null;
     status_rules: StatusRule[];
 };
@@ -92,6 +96,7 @@ export const TRACK_CFG: Required<Omit<TrackingConfig, "carrier" | "register_scop
         // Ngày khai sai dạng thì bỏ, quay về luật tuổi — hỏng về phía tốn ÍT quota.
         register_from_date: /^\d{4}-\d{2}-\d{2}$/.test(String(c.register_from_date || "")) ? String(c.register_from_date) : null,
         register_terminal: c.register_terminal === true,
+        partner_label: String(c.partner_label || "").trim() || "đối tác",
         code_fixes: (c.code_fixes || [])
             .filter((r) => r && r.match && r.prefix)
             .map((r) => ({ match: new RegExp(r.match), prefix: String(r.prefix) })),

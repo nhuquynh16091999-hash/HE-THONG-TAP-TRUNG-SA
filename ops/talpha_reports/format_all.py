@@ -75,6 +75,15 @@ def _print_final_warnings(n: int, data, LOST_FILES: list, MISSING_FILES: list, _
     """Dòng ALL DONE + các CANH BAO cuối log (report_health đọc tail log → bot thấy được)."""
     print("ALL DONE", n)
     print("NOI NGUON DON: " + " · ".join(f"{k} {v}" for k,v in sorted(data.match_counts.items())))
+    # DS giao TC lấy theo hãng vận chuyển (carrier_delivery.py) — in để soát: bao nhiêu đơn nối được với kiện của
+    # hãng, bao nhiêu đơn tính đã giao theo hãng / theo POS, và chỗ hai bên lệch nhau.
+    for _shop,_c in sorted(data.delivery_stats.items()):
+        if not _c.get("don"): continue
+        print(f"GIAO TC THEO HANG: {_shop} {_c['don']} don · noi duoc kien {_c['co_kien']} · da giao theo hang {_c['giao_theo_hang']}"
+              f" · da giao theo POS (hang chua ket thuc) {_c['giao_theo_pos']} · hang bao giao ma POS chua ghi {_c['hang_giao_pos_chua_ghi']}"
+              f" · POS ghi giao ma hang bao khac {_c['pos_ghi_giao_hang_bao_khac']}")
+        if not _c["co_kien"]:
+            print(f"CANH BAO: shop {_shop} co {_c['don']} don ma KHONG noi duoc kien nao cua hang — so van don chua dong bo? DS giao TC cua shop nay dang theo POS.")
     if data.empty_orders:
         print("BO DON TRONG (khong san pham, 0 tien — khong tinh vao so don): " + " · ".join(f"{r.shop_label} {r.n}" for r in data.empty_orders))
     if LOST_FILES:

@@ -129,11 +129,20 @@ def team_summary_tabs(cell: dict, days: list, has_file: set) -> list:
     # không hiển thị nữa. Cần soi thì xem khối "NGOÀI TEAM" trên dashboard.
     # Đơn không gán được cho ai (không tag + ad không thuộc team) — hiện riêng, không giấu
     if any(k[0]==UNASSIGNED for k in cell): tabs.append((safe(UNASSIGNED,used),combined_tab(UNASSIGNED,cell,days)))
-    # Ba thị trường (15/09/2026): từ HAI nước có số trở lên thì thêm mỗi nước một tab,
-    # CHỈ người trong team như tab Tổng, tiền địa phương + tỷ giá của nước đó.
-    market_list=markets_with_data(cell, lambda k: k[0]!=UNASSIGNED and not str(k[0]).startswith(EXT_PREFIX))
+    # Ba thị trường (15/09/2026): từ HAI nước có số trở lên thì thêm mỗi nước một tab, tiền địa
+    # phương + tỷ giá của nước đó.
+    # TAB NƯỚC = MỌI ĐƠN ĐÃ CHỐT CỦA SHOP POS NƯỚC ĐÓ (Sỹ Anh chốt 29/11/2026: "theo thị trường không cần
+    # có tag mkt mới đẩy doanh số lên, mặc định lấy hết doanh số trong POS") — gồm cả đơn "(không gán)".
+    # Trước đó tab nước chỉ cộng người trong team như tab Tổng: shop UAE LDP có 101 đơn / 84 triệu mà
+    # bảng Theo thị trường chỉ hiện 12 đơn / 8,4 triệu (12 đơn có tag POS), 89 đơn landing chưa gán
+    # được ai thì biến khỏi dòng nước. Tiền ads / tin nhắn nằm ở ô "(không gán)" của nước đó (camp của
+    # người đã nghỉ) cũng vào — tab nước là số của NƯỚC, không phải của người.
+    # Hệ quả: cộng các tab nước = tab Tổng + tab "(không gán)". Tab Tổng và tab từng người KHÔNG đổi
+    # (TỔNG vẫn chỉ người trong team — CEO chốt 02/09). Người ngoài team vẫn loại như cũ (10/08).
+    in_market_tab=lambda k: not str(k[0]).startswith(EXT_PREFIX)
+    market_list=markets_with_data(cell, in_market_tab)
     if len(market_list)>1:
         for mkt in market_list:
-            sub={k:v for k,v in cell.items() if k[1]==mkt and k[0]!=UNASSIGNED and not str(k[0]).startswith(EXT_PREFIX)}
+            sub={k:v for k,v in cell.items() if k[1]==mkt and in_market_tab(k)}
             tabs.append((safe(_MARKET_NAMES[mkt],used),market_tab(sub,RATE[mkt],LOCALCUR[mkt],MONEY_DIV[mkt],days)))
     return tabs

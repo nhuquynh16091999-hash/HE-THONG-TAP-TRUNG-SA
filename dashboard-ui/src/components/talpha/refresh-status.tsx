@@ -24,6 +24,7 @@ const JOB_LABELS: Record<string, string> = {
     bao_cao: "Dựng báo cáo tháng",
     ton_kho: "Chụp tồn kho",
     danh_muc: "Làm tươi danh mục sản phẩm",
+    van_don: "Nạp bảng đối tác + vận đơn",
     van_don_sang: "Nạp bảng đối tác + vận đơn",
     van_don_toi: "Nạp bảng đối tác + vận đơn",
 };

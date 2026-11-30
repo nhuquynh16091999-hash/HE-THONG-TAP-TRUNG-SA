@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
    BẢNG ĐƠN ĐỐI TÁC NẠP LÚC NÀO
 
    Sổ đơn và toàn bộ màn Đối soát COD đọc từ kho `tracking` — kho đó CHỈ đổi khi
-   việc nền 6h sáng chạy, hoặc khi có người bấm "Đọc bảng đối tác". Không nói ra
+   việc nền chạy (mỗi giờ phút 10 từ 30/11/2026, trước đó 6h sáng), hoặc khi có người bấm "Đọc bảng đối tác". Không nói ra
    thì số của tuần trước trông y hệt số hôm nay: ngày 16/09/2026 Sỹ Anh mở màn
    Đối soát COD và hỏi vì sao nó đứng yên — số khi đó nạp từ 09/09, đã bảy ngày.
    ═══════════════════════════════════════════════════════════════════ */
@@ -75,8 +75,8 @@ export default function PartnerSheetImporter({ n, gioCanhBao: warnAfterHours = 2
             </span>
             <span className={cn("flex-1", stale ? "" : "text-muted-foreground/80")}>
                 {stale
-                    ? "Số dưới đây là của lần nạp đó, KHÔNG phải hôm nay. Máy tự nạp 6h sáng mỗi ngày — muốn có ngay thì sang tab Theo dõi vận đơn bấm “Đọc bảng đối tác”."
-                    : "Máy tự nạp lúc 6h sáng mỗi ngày; cần ngay thì bấm “Đọc bảng đối tác” ở tab Theo dõi vận đơn."}
+                    ? "Số dưới đây là của lần nạp đó, KHÔNG phải hôm nay. Máy tự nạp mỗi giờ (phút 10) — muốn có ngay thì sang tab Theo dõi vận đơn bấm “Đọc bảng đối tác”."
+                    : "Máy tự nạp mỗi giờ (phút 10); cần ngay thì bấm “Đọc bảng đối tác” ở tab Theo dõi vận đơn."}
             </span>
             {/* Lỗi nằm trong chính Sheet — chỉ người giữ Sheet sửa được, nên phải nói ở
                 mọi màn đọc từ Sheet, kể cả màn Đối soát COD vốn không có danh sách cảnh báo. */}

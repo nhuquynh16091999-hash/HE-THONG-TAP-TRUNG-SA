@@ -73,6 +73,9 @@ function monthsInRange(from: string, to: string): string[] {
 // Tab trong file TỔNG TEAM (format_all.py): "Tổng" = cả team · một tab mỗi marketer
 // (cột 8 là "Tiền (local)") · "(không gán)" nếu có đơn chưa gán · một tab mỗi nước khi
 // có từ hai nước có số trở lên (cột 8 là mã tiền địa phương, tên tab là tên nước).
+// Tab NƯỚC = mọi đơn đã chốt của shop POS nước đó, kể cả đơn chưa gán marketer (Sỹ Anh chốt
+// 29/11/2026 — report_tables.team_summary_tabs) → cộng các tab nước = "Tổng" + "(không gán)".
+// Tháng ghi trước ngày đó (chưa dựng lại) thì tab nước còn theo luật cũ: chỉ người trong team.
 function classifyTab(t: Tab): { loai: "team" | "unassigned" | "marketer" | "market"; code?: string } {
     if (t.title === "Tổng") return { loai: "team" };
     if (t.title === UNASSIGNED) return { loai: "unassigned" };
@@ -92,11 +95,15 @@ export async function reportForRange(fromIn: string, to: string, a: Access | nul
     // Từng ngày của từng tab NƯỚC — để dựng lại "cả team" cho người chỉ xem một phần nước.
     const byMarketDay = new Map<string, Map<string, Metrics>>();
     const missingMonths: string[] = [];
+    // Số dòng "Tổng" của những tháng file KHÔNG tách tab nước (chỉ một nước có số) — không nằm ở
+    // tab nước nào, tab Lãi lỗ xếp vào "ngoài các nước đang bán".
+    const teamWithoutMarketTabs = emptyMetrics();
 
     if (from <= to) {
         for (const yearMonth of monthsInRange(from, to)) {
             const tabs = await readMonthTabs(yearMonth);
             if (!tabs) { missingMonths.push(yearMonth); continue; }
+            const hasMarketTabs = tabs.some((t) => classifyTab(t).loai === "market");
             for (const t of tabs) {
                 const { loai: kind, code } = classifyTab(t);
                 for (const r of t.rows) {
@@ -105,6 +112,7 @@ export async function reportForRange(fromIn: string, to: string, a: Access | nul
                     const metrics = readRow(t.head, r);
                     if (kind === "team") {
                         addMetrics(team, metrics);
+                        if (!hasMarketTabs) addMetrics(teamWithoutMarketTabs, metrics);
                         const n = byDay.get(d) || emptyMetrics(); addMetrics(n, metrics); byDay.set(d, n);
                     } else if (kind === "unassigned") {
                         addMetrics(unassigned, metrics);
@@ -127,6 +135,8 @@ export async function reportForRange(fromIn: string, to: string, a: Access | nul
     // từng ngày. Tab marketer gộp mọi nước của người đó (Sheet không tách) nên KHÔNG trả —
     // trả là lộ số team khác. "(không gán)" cũng vậy. Tháng nào file chỉ có một nước có số
     // thì format_all.py không dựng tab nước → tháng đó người xem một phần thấy 0.
+    // Từ 29/11/2026 tab nước gồm cả đơn chưa gán marketer của shop nước đó → số "cả team" của
+    // leader là mọi đơn đã chốt của các shop team mình cầm.
     const narrow = !!a && !seesAllMarkets(a);
     if (narrow) {
         byDay.clear();
@@ -149,6 +159,9 @@ export async function reportForRange(fromIn: string, to: string, a: Access | nul
         // KHÔNG có trong tổng. Giao diện phải báo ra, không được coi như tháng đó bằng 0.
         missing_months: missingMonths,
         team: teamResult,
+        // Chỉ dùng khi đọc KHÔNG cắt team (tab Lãi lỗ). Đây là số dòng "Tổng" của CẢ công ty nên người
+        // chỉ xem một phần nước nhận 0 — trả thật là lộ số team khác.
+        team_without_market_tabs: narrow ? emptyMetrics() : teamWithoutMarketTabs,
         // true = số đã cắt theo team của người xem (giao diện ẩn bảng marketer, KPI cả công ty).
         scoped: narrow,
         marketers: narrow ? [] : [...byMarketer.entries()]

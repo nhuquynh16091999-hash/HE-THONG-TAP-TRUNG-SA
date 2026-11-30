@@ -6,6 +6,7 @@
  * Để mỗi tab tự định nghĩa lại là sớm muộn ba tab lệch nhau, rồi người dùng
  * thấy cùng một đơn hai màu khác nhau ở hai chỗ.
  */
+import { deliveryOutcome } from "@/lib/talpha/delivery-stage";
 
 export type Light = "xanh" | "vang" | "do" | "xam";
 
@@ -54,19 +55,10 @@ const STATUS_STYLE: { m: RegExp; c: string }[] = [
 export const statusCls = (s?: string | null) =>
     STATUS_STYLE.find((x) => x.m.test(String(s || "")))?.c || "bg-muted text-muted-foreground";
 
-/** Kết quả cuối của một đơn cho tỉ lệ giao thành công / hoàn (Sỹ Anh yêu cầu 22/10/2026).
- *  Mã trạng thái chuẩn đi trước; chữ trạng thái bắt thêm đơn ĐANG hoàn — Đài ghi "Đang hoàn về
- *  kho" thành DeliveryFailure, Sing/Nhật "Đang hoàn" thành Exception. Hàng đang quay về là tiền
- *  đã mất, cùng luật tỷ lệ hoàn khi nạp bảng đối tác. null = còn đang đi / chưa gửi. */
-export function deliveryOutcome(status?: string | null, statusText?: string | null): "giao" | "hoan" | "huy" | null {
-    if (status === "Returned" || status === "Destroyed") return "hoan";
-    if (/hoàn|tiêu hu/i.test(String(statusText || ""))) return "hoan";
-    if (status === "Cancelled") return "huy";
-    if (status === "Delivered") return "giao";
-    // Dòng đối tác chưa có mã chuẩn (chữ chưa khai status_map) thì đọc theo chữ.
-    if (!status && /thành công/i.test(String(statusText || "")) && !/không thành công/i.test(String(statusText || ""))) return "giao";
-    return null;
-}
+// Luật giao / hoàn / huỷ và mười chặng theo hãng vận chuyển nằm ở lib (30/11/2026) để test được
+// và để ô tỉ lệ với hàng ô "Theo hãng vận chuyển" dùng CHUNG một luật.
+export { deliveryOutcome, deliveryStage, countDeliveryStages, DELIVERY_STAGES } from "@/lib/talpha/delivery-stage";
+export type { DeliveryStage, StageCount } from "@/lib/talpha/delivery-stage";
 
 export type DeliveryCounts = { giao: number; hoan: number; huy: number; dang_di: number };
 

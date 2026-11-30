@@ -5,7 +5,8 @@ Lịch việc nền trong docker compose (04/11/2026) — thay các systemd time
   :20 mỗi giờ   dựng báo cáo tháng (+ Sheet nếu có khoá) ops/talpha_reports/daily_guarded.sh
   :40 mỗi giờ   chụp tồn kho dự phòng cho tab Kho        ops/talpha_reports/snapshot_cron.sh inventory
   05:10         làm tươi danh mục sản phẩm               sync/talpha/sync_product_catalog.py
-  06:00, 21:30  nạp bảng đối tác + đồng bộ vận đơn       ops/deploy/tracking-import.sh
+  :10 mỗi giờ   nạp bảng đối tác + đồng bộ vận đơn       ops/deploy/tracking-import.sh
+  21:30         thêm một lượt vận đơn trước tin Zalo 22:00
 
 Giờ là giờ Việt Nam. Khoá (Meta, POS, Pancake, 17TRACK) đọc LẠI từ bảng api_credentials (15/11/2026 —
 trước đó file .env.khoa.local) trước MỖI việc — khoá vừa nhập ở /admin → Khoá kết nối có tác dụng từ
@@ -38,7 +39,11 @@ JOBS = [
     ("bao_cao", 20, None, ["bash", "ops/talpha_reports/daily_guarded.sh"]),
     ("ton_kho", 40, None, ["bash", "ops/talpha_reports/snapshot_cron.sh", "inventory"]),
     ("danh_muc", 10, [5], ["python", "sync/talpha/sync_product_catalog.py"]),
-    ("van_don_sang", 0, [6], ["bash", "ops/deploy/tracking-import.sh"]),
+    # Mỗi giờ phút :10 (29/11/2026, trước đó chỉ 06:00 + 21:30): cột "DS giao TC" của báo cáo lấy theo trạng thái
+    # HÃNG VẬN CHUYỂN (ops/talpha_reports/carrier_delivery.py) — sổ vận đơn phải tươi TRƯỚC vòng báo cáo phút :20,
+    # không thì số giao thành công cả ngày đứng ở mốc 6h sáng. Hỏi trạng thái miễn phí (WeShip, 17TRACK); đăng ký
+    # mã mới với 17TRACK vẫn mỗi mã một lần nên không tốn thêm quota.
+    ("van_don", 10, None, ["bash", "ops/deploy/tracking-import.sh"]),
     ("van_don_toi", 30, [21], ["bash", "ops/deploy/tracking-import.sh"]),
     # Hộp thư Pancake (17/11/2026) — hỏi 5 phút một lần với --if-due: script tự kéo khi đã quá
     # talpha_rules.json → pancake_inbox.sync_every_minutes (30) kể từ lượt trước; lượt trước chưa xong thì

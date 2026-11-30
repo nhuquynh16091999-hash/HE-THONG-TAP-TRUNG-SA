@@ -180,3 +180,55 @@ class TestOrderCampaignFromUtm:
         assert f("khuyen-mai-thang-11", "", "", {}, {}) is None and f("THUONG/VN/042", "", "", {}, {}) is None
         assert f(None, None, None, {}, {}) is None
 
+
+
+class TestMarketTabTakesAllPosOrders:
+    """Tab NƯỚC của file TỔNG TEAM = mọi đơn đã chốt của shop POS nước đó, kể cả đơn "(không gán)"
+    (Sỹ Anh chốt 29/11/2026: "theo thị trường không cần có tag mkt mới đẩy doanh số lên, lấy hết doanh số
+    trong POS"). Trước đó shop UAE LDP có 101 đơn / 84 triệu mà dòng nước chỉ hiện 12 đơn có tag."""
+
+    def _tabs(self):
+        import datetime
+        from report_data import EXT_PREFIX, UNASSIGNED
+        from report_tables import team_summary_tabs
+
+        def c(orders=0, cod=0.0, spend=0.0, cod_gtc=0.0):
+            return {"spend": spend, "msg": 0, "pur": 0, "orders": orders, "cod": cod, "cod_gtc": cod_gtc}
+        day = "2026-11-28"
+        cell = {
+            ("Thai", "UAELDP", "(khác)", day): c(orders=12, cod=120800),                    # có tag POS
+            (UNASSIGNED, "UAELDP", "(khác)", day): c(orders=89, cod=1080200, cod_gtc=9900),  # đơn landing chưa gán
+            (EXT_PREFIX + "X", "UAELDP", "(khác)", day): c(orders=5, cod=50000),             # người ngoài team
+            ("Loc", "UAE", "(khác)", day): c(orders=3, cod=30000, spend=1000000),
+        }
+        days = [datetime.date(2026, 11, d) for d in range(1, 31)]
+        return dict(team_summary_tabs(cell, days, set())), UNASSIGNED
+
+    def test_market_tab_includes_unassigned_orders(self):
+        tabs, _ = self._tabs()
+        total = tabs["UAE LDP"][-1]
+        assert total[0] == "TỔNG" and total[6] == 12 + 89
+        assert total[9] == round((120800 + 1080200) / MONEY_DIV["UAELDP"] * RATE["UAELDP"])
+        assert total[10] == round(9900 / MONEY_DIV["UAELDP"] * RATE["UAELDP"])
+
+    def test_team_total_still_team_only(self):
+        # Tab Tổng không đổi (CEO chốt 02/09): chỉ người trong team → cộng tab nước = Tổng + (không gán).
+        tabs, unassigned = self._tabs()
+        assert tabs["Tổng"][-1][6] == 12 + 3
+        assert tabs[unassigned][-1][6] == 89
+        assert tabs["UAE LDP"][-1][6] + tabs["UAE"][-1][6] == tabs["Tổng"][-1][6] + tabs[unassigned][-1][6]
+
+    def test_external_people_still_excluded(self):
+        tabs, _ = self._tabs()
+        assert tabs["UAE LDP"][-1][6] == 101   # 5 đơn người ngoài team không vào tab nước
+
+    def test_market_with_only_unassigned_orders_gets_a_tab(self):
+        import datetime
+        from report_data import UNASSIGNED
+        from report_tables import team_summary_tabs
+        cell = {
+            (UNASSIGNED, "UAELDP", "(khác)", "2026-11-28"): {"spend": 0.0, "msg": 0, "pur": 0, "orders": 4, "cod": 39600.0, "cod_gtc": 0.0},
+            ("Loc", "UAE", "(khác)", "2026-11-28"): {"spend": 5.0, "msg": 0, "pur": 0, "orders": 1, "cod": 9900.0, "cod_gtc": 0.0},
+        }
+        tabs = dict(team_summary_tabs(cell, [datetime.date(2026, 11, 28)], set()))
+        assert tabs["UAE LDP"][-1][6] == 4

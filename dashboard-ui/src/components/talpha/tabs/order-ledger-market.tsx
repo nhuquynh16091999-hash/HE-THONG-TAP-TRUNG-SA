@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { format } from "date-fns";
+import { format, subDays } from "date-fns";
+import { RefreshCw } from "lucide-react";
 import TabSkeleton, { ErrorState } from "@/components/ui/tab-skeleton";
 import WaLink from "@/components/talpha/wa-link";
 import { formatNumber, cn } from "../utils";
-import { VND, d6, STRIPE, PIN_TINT, rowCls, statusCls, mkCls, countDeliveryOutcomes, type Light } from "./ledger-shared";
-import { CardList, FixTasksPanel, LightFilterBar, OrderCard, LedgerToolbar, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
+import { VND, d6, STRIPE, PIN_TINT, rowCls, statusCls, mkCls, countDeliveryOutcomes, countDeliveryStages, deliveryStage, type DeliveryStage, type Light } from "./ledger-shared";
+import { CardList, FixTasksPanel, LightFilterBar, OrderCard, LedgerToolbar, StageBar, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
 
 /**
  * Sổ đơn hàng Singapore / UAE (Sỹ Anh yêu cầu 29/09/2026). Đọc /api/talpha/order-ledger/market —
@@ -23,7 +24,8 @@ type Row = {
 };
 type Data = {
     market: { code: string; display: string; currency: string; symbol: string; rate_vnd: number };
-    nguon: { nhan: string; cap_nhat: string | null; loai: "tra" | "nap" };
+    /** `hang` = trạng thái giao hàng lấy của ai (WeShip, NAZA + 17TRACK…); `tra_duoc` = có nút tra hãng ngay. */
+    nguon: { nhan: string; cap_nhat: string | null; loai: "tra" | "nap"; hang?: string; tra_duoc?: boolean };
     canh_bao: string | null;
     rows: Row[];
 };
@@ -52,6 +54,11 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     const [err, setErr] = useState("");
     const [loading, setLoading] = useState(true);
     const [filter, setFilter] = useState<Light | "all">("all");
+    // Lọc theo chặng của hãng (30/11/2026). Mỗi lúc chỉ MỘT kiểu lọc: chọn chặng thì bỏ lọc đèn và ngược lại —
+    // hai kiểu chồng nhau dễ ra danh sách rỗng mà không hiểu vì sao.
+    const [stage, setStage] = useState<DeliveryStage | null>(null);
+    const [checking, setChecking] = useState(false);
+    const [checkMsg, setCheckMsg] = useState("");
     const [q, setQ] = useState("");
     const narrow = useNarrowScreen();
     // Chỉ đơn LÊN ĐƠN trong khoảng đang chọn ở thanh trên (27/10/2026) — máy chủ lọc, nên ô đếm,
@@ -72,14 +79,33 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     }, [code, from, to]);
     useEffect(() => { load(); }, [load]);
 
+    // Tra hãng NGAY (WeShip: miễn phí, không quota) rồi tải lại sổ — cùng route với nút "Tra WeShip"
+    // ở tab Theo dõi vận đơn và việc nền mỗi giờ, không viết lượt tra thứ hai.
+    const recheck = async () => {
+        setChecking(true); setCheckMsg("");
+        try {
+            const tu = from || format(subDays(new Date(), 60), "yyyy-MM-dd");
+            const den = to || format(new Date(), "yyyy-MM-dd");
+            const res = await fetch(`/api/talpha/tracking?from=${tu}&to=${den}&market=${code}`, { method: "POST" });
+            const j = await res.json();
+            if (!res.ok) throw new Error(j.error || "Tra hãng thất bại");
+            setCheckMsg(`Vừa tra ${j.checked}/${j.targets} vận đơn chưa kết thúc · ${j.status_changed} đơn đổi trạng thái`
+                + (j.failed ? ` · ${j.failed} mã tra lỗi` : ""));
+            await load();
+        } catch (e) {
+            setCheckMsg(e instanceof Error ? e.message : "Tra hãng thất bại");
+        } finally { setChecking(false); }
+    };
+
     const rows = useMemo(() => d?.rows ?? [], [d]);
     const shown = useMemo(() => {
         const nd = q.trim().toLowerCase();
         return rows.filter((r) =>
             (filter === "all" || r.light === filter) &&
+            (stage === null || deliveryStage(r.status, r.status_vi, !!r.tracking) === stage) &&
             (!nd || [r.order_no, r.tracking, r.customer, r.phone, r.sku, r.marketer, r.city]
                 .some((v) => String(v || "").toLowerCase().includes(nd))));
-    }, [rows, filter, q]);
+    }, [rows, filter, stage, q]);
 
     if (loading && !d) return <div className="space-y-4">{marketSwitcher}<TabSkeleton cards={0} rows={12} showChart={false} /></div>;
     if (err || !d) return <div className="space-y-4">{marketSwitcher}<ErrorState message={err || "Không dựng được sổ"} onRetry={load} /></div>;
@@ -131,14 +157,30 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                     { id: "vang", label: "Đang chờ", n: count("vang") },
                     { id: "xam", label: "Không đòi", n: count("xam") },
                 ]}
-                tong={rows.length} chon={filter} onChon={setFilter}
+                tong={rows.length} chon={filter} onChon={(l) => { setFilter(l); setStage(null); }}
                 tyLe={countDeliveryOutcomes(rows, (r) => [r.status, r.status_vi])}
+            />
+
+            <StageBar
+                hang={d.nguon.hang || d.nguon.nhan}
+                capNhat={updatedAt ? `${d.nguon.loai === "tra" ? "tra" : "nạp"} lúc ${updatedAt}` : undefined}
+                muc={countDeliveryStages(rows, (r) => ({ status: r.status, text: r.status_vi, hasTracking: !!r.tracking, money: r.cod_vnd }))}
+                chon={stage} onChon={(s) => { setStage(s); setFilter("all"); }}
+                tien={m.rate_vnd > 0 ? VND : undefined}
+                nut={d.nguon.tra_duoc ? (
+                    <button onClick={recheck} disabled={checking} title={`Hỏi lại ${d.nguon.hang} trạng thái mọi vận đơn chưa kết thúc — mất chừng một phút`}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-[11.5px] font-medium text-foreground hover:bg-muted disabled:opacity-60">
+                        <RefreshCw className={cn("h-3 w-3", checking && "animate-spin")} />
+                        {checking ? "Đang tra…" : `Tra ${d.nguon.hang} ngay`}
+                    </button>
+                ) : undefined}
+                thongBao={checkMsg || undefined}
             />
 
             <FixTasksPanel viec={tasks} hep={narrow} />
 
             {narrow ? (
-                <CardList key={`${filter}|${q}`} ds={shown} tong={rows.length} khoa={(r) => r.key}
+                <CardList key={`${filter}|${stage}|${q}`} ds={shown} tong={rows.length} khoa={(r) => r.key}
                     ve={(r) => <MarketOrderCard r={r} tien={formatAmount} />} />
             ) : (<>
             <div className="overflow-auto rounded-xl border border-border bg-card shadow-sm" style={{ maxHeight: "min(70vh, 760px)" }}>

@@ -13,7 +13,7 @@ từng kỳ — dựng từ hai kho người dùng nạp (bảng Postgres `app_d
 
 | Kho | Nội dung | Ai làm nó đổi |
 |---|---|---|
-| `tracking` | Bảng đơn của đối tác: đơn, khách, COD, trạng thái giao | **Việc nền 6h sáng** (`talpha-tracking.timer` / lịch docker), hoặc bấm “Đọc bảng đối tác” ở tab Theo dõi vận đơn |
+| `tracking` | Bảng đơn của đối tác: đơn, khách, COD, trạng thái giao | **Việc nền mỗi giờ phút :10** (`talpha-tracking.timer` / lịch docker; trước 29/11/2026 là 6h sáng), hoặc bấm “Đọc bảng đối tác” ở tab Theo dõi vận đơn |
 | `cod_statements` | Sao kê NAZA từng kỳ | **Kéo file .xlsx** vào ô trên cùng của tab — NAZA gửi qua chat, máy không có chỗ nào tự lấy |
 | Kho số `vw_orders_std` + `sale_order` | Đơn POS giao thành công có COD — gộp với bảng đối tác (xem mục *Nguồn đơn* bên dưới) | Vòng sync mỗi giờ |
 

@@ -33,8 +33,9 @@ def write_market_report(pg, year: int, month: int, cell: dict) -> None:
     # ĐƠN") ── File TỔNG TEAM chỉ có tab nước (gộp người) và tab người (gộp nước); bảng xếp hạng
     # người TRONG một nước không có ở đâu. Ghi vào bảng market_monthly_reports (15/11/2026 — trước đó
     # file data/bao_cao_nuoc/<tháng>.json) NGAY SAU bảng TỔNG TEAM, cùng một bộ ô `cell` → tổng người
-    # trong nước = đúng tab nước. Bot đọc qua /api/talpha/market-report.
-    # Chỉ người trong team (như tab nước), "(không gán)" để riêng; người ngoài team bỏ. Hỏng thì
+    # trong nước + ô "(không gán)" = đúng tab nước (29/11/2026: tab nước lấy hết đơn POS của shop —
+    # report_tables.team_summary_tabs). Bot đọc qua /api/talpha/market-report.
+    # Từng người trong team một ô, "(không gán)" một ô riêng; người ngoài team bỏ. Hỏng thì
     # chỉ log — không bao giờ làm chết vòng ghi Sheet.
     try:
         _by_market={}

@@ -8,15 +8,17 @@ Một ô = {"spend", "msg", "pur", "orders", "cod", "cod_gtc"} — tiền POS c�
 chưa nhân tỷ giá); report_tables.py quy đổi khi dựng bảng.
 """
 import collections
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 
 from psycopg.rows import namedtuple_row
 
 import pancake_mess   # tin nhắn Nhật từ Pancake — Meta không báo mess ở Nhật (09/10/2026)
+import carrier_delivery   # đơn nào ĐÃ GIAO hỏi hãng vận chuyển, không hỏi trạng thái POS (29/11/2026)
 # ── RULE CHUNG: đọc từ talpha_rules.json qua loader (golden-test 29/07 = 100% khớp bản cũ).
 # Sửa rule (marketer/tỷ giá/thị trường/test) → sửa talpha_rules.json, KHÔNG sửa tại đây.
 from talpha_rules import (MARKETS, market_token_index, SHOP2MKT, GTC_CAT, POS_TZ, NO_TEST_MARKETS, RULES as _RULES,
+                          MONEY_DIV_SHOP,
                           norm_nv, norm_pos_nv, is_test, PRIMARY_MARKET, DISPLAY,
                           norm_pos_external, norm_nv_external, UNASSIGN, bucket_nv, campaign_market,
                           parse_camp_product, build_page_index, find_campaign_by_page,
@@ -42,6 +44,8 @@ class ReportCells:
     dropped: dict
     missing_market: dict
     pancake_mess: dict
+    # {mã shop: bộ đếm} — đơn nào được tính ĐÃ GIAO theo hãng vận chuyển, theo POS (carrier_delivery.py).
+    delivery_stats: dict = field(default_factory=dict)
 
 
 def run_select(pg, sql: str) -> list:
@@ -271,6 +275,11 @@ def collect_cells(pg, date_from: str, date_to: str) -> ReportCells:
   WHERE date_in_tz(inserted_at,'{POS_TZ}') BETWEEN '{date_from}' AND '{date_to}' AND status_category NOT IN ('HUY','DON_THO')
     AND NOT {sql_is_empty_order()}
   ORDER BY d DESC, shop_label, id""")
+    # ── DS GIAO TC THEO HÃNG VẬN CHUYỂN (Sỹ Anh chốt 29/11/2026) ── cod_gtc ở câu trên là theo trạng thái POS;
+    # với shop có nguồn hãng (UAE / UAE LDP: WeShip · Đài, Sing, Nhật: bảng 3PL + 17TRACK) thì thay bằng kết
+    # luận của hãng — carrier_delivery.py. Việt Nam giữ POS: shop nối thẳng J&T, trạng thái POS là của hãng.
+    ORDERS, DELIVERY_STATS = carrier_delivery.apply_to_orders(
+        ORDERS, carrier_delivery.load_carrier_delivery(Q, date_from, date_to, _RULES, POS_TZ, MONEY_DIV_SHOP))
     # Đơn TRỐNG (không sản phẩm, 0 tiền) KHÔNG tính vào số đơn — Sỹ Anh chốt 17/09/2026, xem la_don_trong.
     # Không bỏ lặng lẽ: đếm lại để in cuối log.
     EMPTY_ORDERS=Q(f"""SELECT shop_label, COUNT(*) n FROM sale_order
@@ -281,4 +290,4 @@ def collect_cells(pg, date_from: str, date_to: str) -> ReportCells:
     cell,_CROSS_MARKET=_reassign_cross_market(cell); cell_test,_=_reassign_cross_market(cell_test)
     for (_a,_b,_m),(_s,_o) in sorted(_CROSS_MARKET.items()):
         print(f"LAN NUOC: {DISPLAY.get(_a,_a)} chay {_m} → tinh cho {DISPLAY.get(_b,_b)}: {_s:,.0f} d ads · {_o} don")
-    return ReportCells(cell, cell_test, MATCH_COUNTS, EMPTY_ORDERS, DROPPED, MISSING_MARKET, PANCAKE_MESS)
+    return ReportCells(cell, cell_test, MATCH_COUNTS, EMPTY_ORDERS, DROPPED, MISSING_MARKET, PANCAKE_MESS, DELIVERY_STATS)

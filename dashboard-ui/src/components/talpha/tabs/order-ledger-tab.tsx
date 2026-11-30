@@ -6,12 +6,12 @@ import TabSkeleton, { ErrorState } from "@/components/ui/tab-skeleton";
 import { useUrlParam } from "../url-state";
 import { formatNumber, cn } from "../utils";
 import {
-    TWD, VND, RMB, d6, STRIPE, rowCls, statusCls, mkCls, countDeliveryOutcomes,
-    type Light, type LedgerRowUI, type UnpaidOrder,
+    TWD, VND, RMB, d6, STRIPE, rowCls, statusCls, mkCls, countDeliveryOutcomes, countDeliveryStages, deliveryStage,
+    type DeliveryStage, type Light, type LedgerRowUI, type UnpaidOrder,
 } from "./ledger-shared";
 import PartnerSheetImporter, { isSheetStale, shortImportLabel, type PartnerSheetImport } from "@/components/talpha/partner-sheet-importer";
 import MarketOrderLedger from "./order-ledger-market";
-import { CardList, FixTasksPanel, LightFilterBar, LedgerToolbar, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
+import { CardList, FixTasksPanel, LightFilterBar, LedgerToolbar, StageBar, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
 import { C, Tick, Th, Td } from "./order-ledger/table-cells";
 import { NazaChasePanel } from "./order-ledger/naza-chase-panel";
 import { TwOrderCard } from "./order-ledger/tw-order-card";
@@ -90,6 +90,10 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
     const [unpaidOrders, setUnpaidOrders] = useState<UnpaidOrder[]>([]);
     const [chaseTask, setChaseTask] = useState<{ chi_tiet: string } | null>(null);
     const [filter, setFilter] = useState<Light | "all">("all");
+    // Hàng ô "Theo hãng vận chuyển" (30/11/2026) — cùng khối với sổ các nước khác. Mỗi lúc một kiểu lọc.
+    const [stage, setStage] = useState<DeliveryStage | null>(null);
+    const [carrier, setCarrier] = useState("");
+    const [rateVnd, setRateVnd] = useState(0);
     const narrow = useNarrowScreen();
     const [q, setQ] = useState("");
 
@@ -107,6 +111,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
             setRows(d.rows || []);
             setNotes(d.warnings || []);
             setPartnerImport(d.nhap_bang_don || null);
+            setCarrier(d.hang || ""); setRateVnd(Number(d.ty_gia_vnd) || 0);
             setUnpaidOrders(d.chua_ve_tien || []);
             setChaseTask((d.viec || []).find((v: { id: string }) => v.id === "doi-naza") || null);
         } catch (e) {
@@ -120,9 +125,10 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
         const nd = q.trim().toLowerCase();
         return rows.filter((r) =>
             (filter === "all" || r.light === filter) &&
+            (stage === null || deliveryStage(r.status, r.status_raw) === stage) &&
             (!nd || [r.order_no, r.tracking, r.track17_code, r.contact_name, r.phone, r.sku, r.marketer]
                 .some((v) => String(v || "").toLowerCase().includes(nd))));
-    }, [rows, filter, q]);
+    }, [rows, filter, stage, q]);
 
     const exportCsv = () => {
         const head = ["Đèn", "Mã đơn", "Trạng thái", "Đối soát (tay)", "Ngày lên đơn", "Ngày xuất kho",
@@ -155,7 +161,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
             <LedgerToolbar
                 nutNuoc={marketSwitcher}
                 nguon={sheetStale ? null : shortImportLabel(partnerImport)}
-                nguonGiaiThich={"Sổ đơn = mọi đơn, mọi cột của bảng đơn đối tác ghép với sao kê NAZA. Máy tự nạp lúc 6h sáng; "
+                nguonGiaiThich={"Sổ đơn = mọi đơn, mọi cột của bảng đơn đối tác ghép với sao kê NAZA. Máy tự nạp mỗi giờ (phút 10); "
                     + "cần ngay thì bấm “Đọc bảng đối tác” ở tab Theo dõi vận đơn. Đơn quá hạn thì đòi ở khung “Đòi tiền NAZA”; "
                     + "tiền về từng kỳ sao kê xem ở Kế toán → Tiền COD về."}
                 q={q} setQ={setQ} placeholder="Tìm mã đơn, vận đơn, tên, SĐT, SKU…"
@@ -171,8 +177,17 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                     { id: "xanh", label: "Xong sạch", n: count("xanh") },
                     { id: "xam", label: "Không đòi", n: count("xam") },
                 ]}
-                tong={rows.length} chon={filter} onChon={setFilter}
+                tong={rows.length} chon={filter} onChon={(l) => { setFilter(l); setStage(null); }}
                 tyLe={countDeliveryOutcomes(rows, (r) => [r.status, r.status_raw])}
+            />
+
+            {/* Sổ Đài không truyền "có mã vận đơn": khoá dòng không phải lúc nào cũng là mã vận đơn, nên
+                "Đã lên đơn" / "Chưa lên đơn" đọc theo chính chữ NAZA ghi. Tiền quy VND theo tỉ giá Đài. */}
+            <StageBar
+                hang={carrier || "bảng đơn đối tác"}
+                muc={countDeliveryStages(rows, (r) => ({ status: r.status, text: r.status_raw, money: r.cod_twd * rateVnd }))}
+                chon={stage} onChon={(s) => { setStage(s); setFilter("all"); }}
+                tien={rateVnd > 0 ? VND : undefined}
             />
 
             <NazaChasePanel ds={unpaidOrders.filter((p) => p.qua_han)} canNhan={!!chaseTask} chiTiet={chaseTask?.chi_tiet || ""} onXong={load} />
@@ -180,7 +195,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
             <FixTasksPanel viec={notes} hep={narrow} />
 
             {narrow ? (
-                <CardList key={`${filter}|${q}`} ds={shown} tong={rows.length}
+                <CardList key={`${filter}|${stage}|${q}`} ds={shown} tong={rows.length}
                     khoa={(r) => r.tracking + r.order_no} ve={(r) => <TwOrderCard r={r} />} />
             ) : (<>
             {/* Cuộn CẢ HAI chiều, dựng HẾT mọi dòng — không phân trang.

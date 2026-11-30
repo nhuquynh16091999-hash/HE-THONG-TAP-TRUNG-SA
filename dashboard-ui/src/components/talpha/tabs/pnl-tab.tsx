@@ -209,7 +209,7 @@ export default function TALPHAPnLTab({ dateRange }: Props) {
                     tone={profit >= 0 ? "good" : "bad"}
                     tooltip="Doanh thu dự kiến (đã trừ hoàn theo tỉ lệ giao) − ads − phí ship − giá vốn. Chưa trừ chi phí vận hành." />
                 <KpiTile emoji="✅" label="Đã giao xong" value={formatVNDCompact(t.ds_giao_tc)} sub={`${pctText(t.ds_giao_tc, t.doanh_so)} doanh số`}
-                    tooltip="DS giao TC của Sheet — phần doanh số đã giao thành công, tiền chắc chắn về." />
+                    tooltip="DS giao TC của Sheet — phần doanh số hãng vận chuyển báo đã giao thành công (WeShip, 17TRACK + bảng 3PL, J&T), tiền chắc chắn về." />
             </KpiRow>
 
             <ResultCard
@@ -309,7 +309,7 @@ export default function TALPHAPnLTab({ dateRange }: Props) {
             <ReportTable
                 emoji="🌍"
                 title="P&L theo thị trường"
-                note="Doanh số và tiền ads theo tab từng nước của file TỔNG TEAM; doanh thu dự kiến = doanh số × tỉ lệ giao thành công của nước; giá vốn và ship theo shop POS của nước đó."
+                note="Doanh số và tiền ads theo tab từng nước của file TỔNG TEAM — mọi đơn đã chốt của shop POS nước đó, kể cả đơn chưa gán được marketer, nên cộng các nước có thể lớn hơn ô Doanh số ở trên (chỉ người trong team); doanh thu dự kiến = doanh số × tỉ lệ giao thành công của nước; giá vốn và ship theo shop POS của nước đó."
                 columns={buildColumns("Thị trường")}
                 rows={marketRows}
                 rowKey={r => r.key}

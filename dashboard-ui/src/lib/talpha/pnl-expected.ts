@@ -5,6 +5,10 @@
 //   Doanh thu dự kiến = doanh số × tỉ lệ giao của nước (r từ /api/talpha/pnl-costs?delivery_rate=1 —
 //   cùng thước Kế toán → Lãi lỗ). Phần doanh số ngoài tab nước / nước chưa đo được r → lấy r
 //   bình quân (trọng số doanh số); không có nước nào đo được → coi giao hết (r = 1).
+//   Tab nước LỚN HƠN dòng Tổng của ngày (29/11/2026: tab nước lấy hết đơn POS của shop, kể cả đơn
+//   chưa gán marketer; dòng Tổng chỉ người trong team) → doanh thu dự kiến vẫn tính trên doanh số
+//   dòng Tổng, nhân tỉ lệ giao bình quân theo cơ cấu nước của chính ngày đó. Không làm vậy thì doanh
+//   thu dự kiến ôm cả đơn chưa gán trong khi ô Doanh số không có chúng — "giao thành công" vọt quá 100%.
 //   Phí ship: đơn hoàn vẫn mất → không động tới.
 //   Giá vốn: nước trong restock_markets (UAE — hàng về kho D&T bán tiếp) chỉ mất phần giao được;
 //   nước khác mất cả giá vốn đơn hoàn.
@@ -70,7 +74,9 @@ export function expectedByDeliveryRate(n: ExpectedInput): ExpectedPnl {
     for (const date of dates) {
         const daySales = salesByDay.get(date) || 0;
         const x = marketSalesByDay.get(date) || { sales: 0, revenue: 0 };
-        const dayRevenue = x.revenue + Math.max(0, daySales - x.sales) * (avgRate ?? 1);
+        const dayRevenue = x.sales > daySales
+            ? daySales * (x.revenue / x.sales)
+            : x.revenue + (daySales - x.sales) * (avgRate ?? 1);
         const dayCogs = (cogsByDay.get(date) || 0) - (cogsSaved.get(date) || 0);
         byDay.set(date, { revenue: dayRevenue, cogs: dayCogs });
         revenue += dayRevenue; cogs += dayCogs; sales += daySales;

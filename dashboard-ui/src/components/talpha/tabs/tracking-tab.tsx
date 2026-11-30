@@ -432,7 +432,7 @@ export default function TALPHATrackingTab({ dateRange }: Props) {
             {provider === "weship" ? (
                 <p className="text-xs text-muted-foreground">
                     UAE: đơn lấy từ POS, trạng thái tra thẳng trang <span className="font-mono">portal.weshipme.com</span> bằng
-                    mã AWB — miễn phí, không quota. Tự tra 06:00 và 21:30 mỗi ngày, hoặc bấm “Tra WeShip”. Đơn chưa có
+                    mã AWB — miễn phí, không quota. Tự tra mỗi giờ (phút 10), hoặc bấm “Tra WeShip”. Đơn chưa có
                     mã AWB quá <span className="font-mono">{cfg.stale_days}</span> ngày là “Chưa gửi hàng” — hỏi D&amp;T.
                     Chữ trạng thái WeShip quy đổi ở <span className="font-mono">talpha_rules.json → tracking.markets.{market}.status_rules</span>.
                 </p>

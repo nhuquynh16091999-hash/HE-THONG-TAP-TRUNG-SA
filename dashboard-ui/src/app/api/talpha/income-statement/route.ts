@@ -109,11 +109,17 @@ export async function GET(req: NextRequest) {
 
         // Phần của file TỔNG TEAM không thuộc nước đang bán nào (camp nước sắp chạy, nước đã
         // dừng…) — chỉ người xem hết mới thấy, và nó vẫn phải trừ vào lãi cả công ty.
+        // = tab nước của nước KHÔNG đang bán + số của tháng file không tách tab nước. Trước 29/11/2026
+        // tính bằng "dòng Tổng − các nước đang bán"; từ ngày đó tab nước gồm cả đơn chưa gán marketer
+        // (lớn hơn dòng Tổng) nên phép trừ ấy ra âm, nuốt mất phần này.
         const marketsTotal = marketRows.reduce((s, d) => ({ ads: s.ads + d.ads, doanh_so: s.doanh_so + d.doanh_so, don: s.don + d.don }), { ads: 0, doanh_so: 0, don: 0 });
+        const activeCodes = new Set(activeMarkets.map((m) => m.code));
+        const inactiveTabs = sheet.markets.filter((x) => !x.code || !activeCodes.has(x.code));
+        const noTabs = sheet.team_without_market_tabs;
         const outsideMarkets = seesAll ? {
-            ads: Math.max(0, sheet.team.ads - marketsTotal.ads),
-            doanh_so: Math.max(0, sheet.team.doanh_so - marketsTotal.doanh_so),
-            don: Math.max(0, sheet.team.don - marketsTotal.don),
+            ads: inactiveTabs.reduce((s, x) => s + x.ads, noTabs.ads),
+            doanh_so: inactiveTabs.reduce((s, x) => s + x.doanh_so, noTabs.doanh_so),
+            don: inactiveTabs.reduce((s, x) => s + x.don, noTabs.don),
         } : null;
         const unallocatedOpex = seesAll ? opexAllocation.chung_chua_chia : 0;
         // Khoản riêng của nước KHÔNG đang bán (khai nhầm, nước đã dừng) — vẫn là tiền công ty bỏ ra.

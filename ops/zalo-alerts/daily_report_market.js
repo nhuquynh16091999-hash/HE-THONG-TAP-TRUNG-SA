@@ -16,8 +16,10 @@ const { appendCampaignDetails } = require("./daily_report_campaigns");
 // Số lấy ở đâu:
 //   1. bản số theo nước (bảng market_monthly_reports) — format_all.py ghi NGAY SAU bảng TỔNG TEAM, cùng
 //      bộ ô: { nuoc: { Taiwan: { "2026-10-08": { Loc: {ads, mess, don, doanh_so, ds_giao_tc} …
-//      "(không gán)": {…} } } } }. Cộng người trong team = đúng tab nước của Sheet, và có luôn
-//      xếp hạng người TRONG nước — thứ file TỔNG TEAM không có (tab người gộp mọi nước).
+//      "(không gán)": {…} } } } }. Cộng người trong team + ô "(không gán)" = đúng tab nước của Sheet
+//      (29/11/2026, Sỹ Anh chốt: số theo nước lấy HẾT đơn đã chốt của shop POS, không cần tag marketer —
+//      trước đó số đầu tin chỉ cộng người trong team), và có luôn xếp hạng người TRONG nước — thứ file
+//      TỔNG TEAM không có (tab người gộp mọi nước).
 //   2. Chưa có file đó (máy Mac, hoặc vòng ghi Sheet chưa chạy bản mới) hoặc file cũ hơn vòng ghi
 //      Sheet OK gần nhất → tab nước của TỔNG TEAM (/api/talpha/sheet-report): đủ số đầu tin,
 //      không có xếp hạng người.
@@ -45,8 +47,10 @@ async function fetchMarketNumbers(cfg, dateStr, n, opts, f) {
         const ng = ((marketReport.nuoc || {})[n.key] || {})[dateStr] || {};
         const perMarketer = Object.entries(ng).filter(([k]) => k !== kg)
             .map(([tab, v]) => withRates({ ...emptyNumbers(), ...v, tab, mk: DISPLAY[tab] || tab }));
+        // Số đầu tin = cả nước: người trong team + ô "(không gán)" (đơn POS chưa gán được ai vẫn là doanh số
+        // của nước). Ô không gán vẫn in riêng một dòng "Chưa gán cho ai" để biết bao nhiêu trong đó chưa có chủ.
         const team = emptyNumbers();
-        for (const r of perMarketer) for (const k of METRIC_KEYS) team[k] += Number(r[k] || 0);
+        for (const r of [...perMarketer, ng[kg] || {}]) for (const k of METRIC_KEYS) team[k] += Number(r[k] || 0);
         return { team: withRates(team), nguoi: perMarketer, khongGan: ng[kg] ? withRates({ ...emptyNumbers(), ...ng[kg] }) : null, nguon: "ban" };
     }
     if (marketReportStale && opts.log) opts.log(`market-report ${dateStr.slice(0, 7)} cũ hơn vòng ghi Sheet — đọc tab nước của TỔNG TEAM`);

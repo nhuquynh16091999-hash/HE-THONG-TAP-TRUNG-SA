@@ -28,6 +28,8 @@ PAIRS=(
   "ops/talpha_reports/campaign_pages.py|campaign_pages.py"
   "ops/talpha_reports/order_rules.py|order_rules.py"
   "ops/talpha_reports/report_data.py|report_data.py"
+  # 29/11/2026 — report_data import: đơn nào đã giao hỏi hãng vận chuyển (WeShip / 17TRACK / bảng 3PL).
+  "ops/talpha_reports/carrier_delivery.py|carrier_delivery.py"
   "ops/talpha_reports/report_tables.py|report_tables.py"
   "ops/talpha_reports/report_store.py|report_store.py"
   "ops/talpha_reports/sheet_writer.py|sheet_writer.py"

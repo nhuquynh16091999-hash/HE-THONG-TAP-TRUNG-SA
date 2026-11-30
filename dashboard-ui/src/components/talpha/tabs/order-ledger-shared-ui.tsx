@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, ChevronDown, Download, Info, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ChevronDown, Download, Info, RefreshCw, Search, Truck } from "lucide-react";
 import { formatNumber, cn } from "../utils";
-import { STRIPE, type Light, type DeliveryCounts } from "./ledger-shared";
+import { STRIPE, type Light, type DeliveryCounts, type DeliveryStage, type StageCount } from "./ledger-shared";
 
 /* ═══════════════════════════════════════════════════════════════════
    KHỐI GIAO DIỆN CHUNG CỦA SỔ ĐƠN HÀNG — Đài Loan, Singapore, UAE
@@ -151,6 +151,78 @@ function RateTile({ label, n, t, mau: colorClass, cham: dotClass }: { label: str
                 <span className={cn("h-2 w-2 flex-none rounded-full", dotClass)} />
                 <span className="truncate">{label}</span>
             </div>
+        </div>
+    );
+}
+
+// ── 2b. Hàng ô theo hãng vận chuyển ────────────────────────────────
+// Sỹ Anh yêu cầu 30/11/2026: trạng thái của hãng (WeShip; NAZA cho Nhật, Đài, Sing) phải đếm
+// được ngay đầu sổ — bao nhiêu đơn giao thành công, hoàn, giao hỏng, đang giao… Ô đèn ở trên
+// trả lời "phải làm gì"; hàng này trả lời "hàng đang ở đâu". Luật chia chặng: lib/talpha/delivery-stage.ts.
+// Số chỉ tô màu ở chặng là KẾT QUẢ hoặc VIỆC PHẢI LÀM (xanh = đã nhận, đỏ = giao hỏng / sự cố, cam = chờ);
+// chặng hàng đang đi để số màu chữ thường — giao diện này vẽ sky gần trùng xanh lá, tô cả hai là lẫn với ô đã nhận.
+const STAGE_STYLE: Record<DeliveryStage, { so: string; cham: string; chon: string }> = {
+    da_nhan: { so: "text-emerald-600 dark:text-emerald-400", cham: "bg-emerald-500", chon: "border-emerald-400 bg-emerald-50 dark:bg-emerald-500/10" },
+    hoan: { so: "text-slate-600 dark:text-slate-300", cham: "bg-slate-400", chon: "border-slate-400 bg-slate-100 dark:bg-slate-500/15" },
+    giao_hut: { so: "text-rose-600 dark:text-rose-400", cham: "bg-rose-500", chon: "border-rose-400 bg-rose-50 dark:bg-rose-500/10" },
+    su_co: { so: "text-rose-600 dark:text-rose-400", cham: "bg-rose-500", chon: "border-rose-400 bg-rose-50 dark:bg-rose-500/10" },
+    dang_giao: { so: "text-foreground", cham: "bg-sky-500", chon: "border-sky-400 bg-sky-50 dark:bg-sky-500/10" },
+    cho_lay: { so: "text-amber-600 dark:text-amber-400", cham: "bg-amber-400", chon: "border-amber-400 bg-amber-50 dark:bg-amber-500/10" },
+    dang_di: { so: "text-foreground", cham: "bg-sky-400", chon: "border-sky-400 bg-sky-50 dark:bg-sky-500/10" },
+    da_len_don: { so: "text-foreground", cham: "bg-violet-500", chon: "border-violet-400 bg-violet-50 dark:bg-violet-500/10" },
+    chua_gui: { so: "text-amber-600 dark:text-amber-400", cham: "bg-amber-400", chon: "border-amber-400 bg-amber-50 dark:bg-amber-500/10" },
+    huy: { so: "text-muted-foreground", cham: "bg-slate-300 dark:bg-slate-600", chon: "border-slate-400 bg-slate-100 dark:bg-slate-500/15" },
+};
+
+/** Bấm một ô là lọc danh sách theo chặng đó; bấm lần nữa là bỏ lọc. Chặng không có đơn thì ẩn,
+ *  trừ "Giao thành công" và "Hoàn" — hai con số luôn phải thấy, kể cả khi bằng 0. */
+export function StageBar({ hang: carrier, capNhat: updatedAt, muc: stages, chon: selected, onChon: onSelect, tien: formatMoney, nut: action, thongBao: message }: {
+    /** Trạng thái lấy của ai, vd "WeShip", "NAZA + 17TRACK". */
+    hang: string;
+    /** Số mới tới lúc nào, vd "tra lúc 13:10 30/11". */
+    capNhat?: string;
+    muc: StageCount[];
+    chon: DeliveryStage | null; onChon: (s: DeliveryStage | null) => void;
+    /** Định dạng tiền của ô (quy VND). Bỏ trống thì không hiện dòng tiền. */
+    tien?: (n: number) => string;
+    /** Nút kèm theo, vd "Tra WeShip ngay". */
+    nut?: ReactNode;
+    thongBao?: string;
+}) {
+    const total = stages.reduce((a, s) => a + s.n, 0);
+    const visible = stages.filter((s) => s.n > 0 || s.id === "da_nhan" || s.id === "hoan");
+    return (
+        <div className="rounded-xl border border-border bg-card px-3 py-2.5">
+            <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <Truck className="h-3.5 w-3.5 flex-none" />
+                <span className="font-semibold text-foreground">Theo hãng vận chuyển</span>
+                <span>· {carrier}{updatedAt ? ` · ${updatedAt}` : ""}</span>
+                {action && <span className="ml-auto">{action}</span>}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-[repeat(auto-fit,minmax(108px,1fr))]">
+                {visible.map((s) => {
+                    const isSelected = selected === s.id;
+                    const style = STAGE_STYLE[s.id];
+                    const pct = total ? `${((s.n / total) * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%` : "";
+                    return (
+                        <button key={s.id} onClick={() => onSelect(isSelected ? null : s.id)} aria-pressed={isSelected}
+                            title={`${s.label} — ${s.hint} Bấm để chỉ xem các đơn này.`}
+                            className={cn("min-w-0 rounded-lg border px-2.5 py-1.5 text-left transition hover:bg-muted/50",
+                                isSelected ? style.chon : "border-border")}>
+                            <div className="flex items-baseline gap-1.5">
+                                <span className={cn("text-lg font-bold tabular-nums leading-tight", s.n ? style.so : "text-muted-foreground/50")}>{formatNumber(s.n)}</span>
+                                {pct && s.n > 0 && <span className="text-[10.5px] tabular-nums text-muted-foreground">{pct}</span>}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                                <span className={cn("h-2 w-2 flex-none rounded-full", style.cham)} />
+                                <span className="truncate">{s.label}</span>
+                            </div>
+                            {formatMoney && <div className="truncate text-[10.5px] tabular-nums text-muted-foreground/80">{formatMoney(s.money)}</div>}
+                        </button>
+                    );
+                })}
+            </div>
+            {message && <p className="mt-2 text-xs text-muted-foreground">{message}</p>}
         </div>
     );
 }

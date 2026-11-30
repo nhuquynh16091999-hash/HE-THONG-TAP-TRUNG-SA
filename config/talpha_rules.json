@@ -1138,6 +1138,8 @@
   "_tracking_note": "Theo dõi vận đơn qua 17TRACK. TIỀN: đăng ký 1 mã = 1 quota, tính MỘT LẦN; sau khi đăng ký thì hỏi trạng thái bao nhiêu lần cũng miễn phí. Vì vậy sổ đăng ký (data/tracking.json → registered) là thứ PHẢI giữ — mất nó là đăng ký lại từ đầu và đốt quota. Khoá API để ở biến môi trường TRACK17_API_KEY, KHÔNG khai vào file này.",
   "tracking": {
     "provider": "17track",
+    "partner_label": "NAZA",
+    "_partner_label_note": "Tên bên giao hàng nắm BẢNG ĐỐI TÁC (Đài, Singapore, Nhật đều là NAZA) — Sổ đơn hàng ghi ở hàng ô \"Theo hãng vận chuyển\" (30/11/2026). Nước nào đổi 3PL thì khai riêng tracking.markets.<mã>.partner_label.",
     "api_base": "https://api.17track.net/track/v2.4",
     "carrier": null,
     "_carrier_note": "Mã hãng vận chuyển của 17TRACK dùng khi mã vận đơn không khớp luật nào trong carrier_rules. Để null thì 17TRACK tự nhận diện.",
@@ -1165,6 +1167,11 @@
     "register_from_date": "2026-08-20",
     "register_terminal": true,
     "_register_window_note": "Sỹ Anh chốt 25/09/2026: theo dõi MỌI đơn có NGÀY TẠO (order_date, không có thì ngày xuất kho) từ register_from_date trở đi — thay cho luật tuổi register_max_age_days (chỉ dùng khi để trống ngày này). register_terminal = true: đăng ký CẢ đơn đối tác đã ghi kết thúc (đã giao, hoàn, huỷ, tiêu huỷ) để ĐỐI CHIẾU — trạng thái 17TRACK không đè trạng thái đối tác, chỉ cảnh báo khi lệch kiểu mất tiền: đối tác ghi đã giao mà 17TRACK ghi sự cố/đang hoàn, hoặc đối tác ghi hoàn/huỷ mà 17TRACK ghi khách đã nhận. Các đơn này đứng CUỐI hàng ưu tiên và đi theo nhịp chia quota (quota tháng không dùng hết là mất khi reset ngày 1).",
+    "order_match": {
+      "phone_digits": 8,
+      "max_gap_days": 7,
+      "_note": "Sỹ Anh chốt 29/11/2026: doanh số GIAO THÀNH CÔNG lấy theo hãng vận chuyển, không theo trạng thái ghi trên POS (ops/talpha_reports/carrier_delivery.py). Đơn POS của Đài / Singapore / Nhật không mang mã vận đơn, mã đơn của 3PL (T1934, S1172, J1103) cũng không phải mã đơn POS — thứ duy nhất hai bên cùng ghi là số điện thoại khách. Nối kiện với đơn cùng phone_digits số cuối điện thoại, ngày lên đơn lệch nhau không quá max_gap_days ngày (gần nhất thắng, ưu tiên cùng tiền COD). Đo 29/11/2026 trên đơn từ 20/10: Đài nối 114/115, Sing 56/57, Nhật 28/29, lệch ngày 0–2. UAE / UAE LDP không dùng luật này — nối bằng mã AWB WeShip trên đơn POS."
+    },
     "markets": {
       "_note": "Sỹ Anh chốt 25/09/2026: theo dõi vận đơn TÁCH RIÊNG từng thị trường — sổ riêng (data/tracking_<mã>.json), màn riêng (nút chọn nước ở tab Theo dõi vận đơn), tin Zalo riêng. Khoá 17TRACK và quota DÙNG CHUNG. Đài Loan (TW) là thị trường gốc: bảng đối tác nạp qua nút 'Đọc bảng đối tác' vào data/tracking.json, luật cửa hàng tiện lợi ở trên. Thị trường khác đọc bảng đối tác từ bảng partner_orders của kho số Postgres (talpha-sync nạp mỗi giờ, xem khối partner_orders).",
       "SG": {
@@ -1187,14 +1194,20 @@
           "Giao không thành công": "DeliveryFailure",
           "Khách hẹn lúc khác giao": "DeliveryFailure",
           "Khách từ chối nhận hàng": "DeliveryFailure",
+          "Người nhận vắng mặt": "DeliveryFailure",
+          "Địa chỉ này không tồn tại": "DeliveryFailure",
+          "Đơn hàng có vấn đề": "Exception",
           "Đang hoàn": "Exception",
           "Đang hoàn về kho": "Exception",
           "Đã hoàn": "Returned",
+          "Đã hoàn về kho": "Returned",
           "Hoàn hàng": "Returned",
+          "TIÊU HỦY": "Destroyed",
+          "Tiêu huỷ": "Destroyed",
           "Hủy đơn": "Cancelled",
           "Huỷ đơn": "Cancelled"
         },
-        "_status_note": "Cột 'Trạng thái' của bảng 'BS UP DATA SGP' → trạng thái chuẩn. Giá trị lạ KHÔNG bị nuốt: hiện nguyên văn để khai thêm. 'Khách hẹn lúc khác giao' xếp vào giao hỏng để sale gọi hẹn lại — cột Ghi chú (vd 'khách muốn nhận ngày 9/10') đi kèm trong tin."
+        "_status_note": "Cột 'Trạng thái' của bảng 'BS UP DATA SGP' → trạng thái chuẩn. Giá trị lạ KHÔNG bị nuốt: hiện nguyên văn để khai thêm. Khai thêm 30/11/2026 theo chữ ĐANG CÓ trên bảng thật (trước đó 40 dòng Sing không có mã chuẩn): 'Đã hoàn về kho' (32 dòng), 'TIÊU HỦY' (7), 'Đơn hàng có vấn đề' (1), cùng hai chữ của bảng Nhật. 'Khách hẹn lúc khác giao' xếp vào giao hỏng để sale gọi hẹn lại — cột Ghi chú (vd 'khách muốn nhận ngày 9/10') đi kèm trong tin."
       },
       "AE": {
         "label": "UAE",
@@ -1260,14 +1273,20 @@
           "Giao không thành công": "DeliveryFailure",
           "Khách hẹn lúc khác giao": "DeliveryFailure",
           "Khách từ chối nhận hàng": "DeliveryFailure",
+          "Người nhận vắng mặt": "DeliveryFailure",
+          "Địa chỉ này không tồn tại": "DeliveryFailure",
+          "Đơn hàng có vấn đề": "Exception",
           "Đang hoàn": "Exception",
           "Đang hoàn về kho": "Exception",
           "Đã hoàn": "Returned",
+          "Đã hoàn về kho": "Returned",
           "Hoàn hàng": "Returned",
+          "TIÊU HỦY": "Destroyed",
+          "Tiêu huỷ": "Destroyed",
           "Hủy đơn": "Cancelled",
           "Huỷ đơn": "Cancelled"
         },
-        "_status_note": "Cột 'Trạng Thái' của bảng 'BS UP DATA JAPAN' — cùng bộ chữ với bảng Singapore (cùng đối tác lên đơn). Đã gặp 13/10/2026: Đã lên đơn, Chưa lên đơn. Chữ lạ hiện nguyên văn ở màn Theo dõi vận đơn để khai thêm."
+        "_status_note": "Cột 'Trạng Thái' của bảng 'BS UP DATA JAPAN' — cùng bộ chữ với bảng Singapore (cùng đối tác lên đơn). Đã gặp 13/10/2026: Đã lên đơn, Chưa lên đơn. Khai thêm 30/11/2026 theo bảng thật: 'Đã hoàn về kho' (18 dòng), 'Người nhận vắng mặt' (5 — giao hỏng, sale gọi khách), 'Địa chỉ này không tồn tại' (1), 'Đơn hàng có vấn đề' (bảng gõ 'VẤN ĐÈ' — chữ gõ sai vẫn vào nhóm Sự cố nhờ luật đoán theo chữ ở delivery-stage.ts). Chữ lạ hiện nguyên văn ở màn Theo dõi vận đơn để khai thêm."
       },
       "AEL": {
         "same_as": "AE",

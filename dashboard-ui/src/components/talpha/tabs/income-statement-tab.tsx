@@ -119,7 +119,7 @@ export default function IncomeStatementTab({ dateRange }: Props) {
                 title={`Lãi lỗ${scope ? ` team ${scope}` : ""} — ${period}`}
                 subtitle={
                     <>
-                        Doanh số và tiền ads lấy từ file <strong>TỔNG TEAM</strong> (khớp tab Tổng quan). Doanh thu, giá vốn, phí 3PL
+                        Doanh số và tiền ads lấy từ tab từng nước của file <strong>TỔNG TEAM</strong> — mọi đơn đã chốt của shop POS, kể cả đơn chưa gán được marketer (khớp bảng Theo thị trường ở tab Tổng quan). Doanh thu, giá vốn, phí 3PL
                         tính trên <strong>từng kiện thật</strong> đã lên 3PL — kiện giao xong là tiền chắc, kiện đang đi nhân tỉ lệ giao
                         thật của nước đó. Phí 3PL lấy từ sao kê, kiện chưa vào sao kê ước theo bảng giá và cơ chế của từng 3PL.
                         Kỳ tính theo ngày lên đơn{data.as_of < data.to ? <> · trạng thái tới <strong>{formatDmy(data.as_of)}</strong></> : null}.
@@ -223,7 +223,7 @@ export default function IncomeStatementTab({ dateRange }: Props) {
                     </>
                 }
                 notes={[
-                    <>Doanh số, số đơn, tiền ads: file TỔNG TEAM theo tab từng nước — cùng số tab Tổng quan và bot Zalo.</>,
+                    <>Doanh số, số đơn, tiền ads: file TỔNG TEAM theo tab từng nước — cùng số bảng Theo thị trường ở tab Tổng quan và bot Zalo.</>,
                     <>Doanh thu: tiền COD trên kiện 3PL, quy theo tỷ giá niêm yết (như Doanh số). Phần 3PL quy đổi lệch tỷ giá nằm ở dòng &ldquo;tỷ giá&rdquo; của Chi phí 3PL.
                         {" "}{data.cfg.await_3pl_days} ngày cuối kỳ, đơn đã chốt mà chưa lên 3PL được ước như kiện đang đi.</>,
                     <>Chi phí khai thác = tiền ads + chi phí vận hành. Khoản vận hành &ldquo;chung&rdquo; chia cho các nước theo phần doanh số của nước trên doanh số mọi nước.</>,

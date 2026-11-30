@@ -177,8 +177,10 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 subtitle={
                     <>
                         Số lấy thẳng từ file <strong>TỔNG TEAM</strong> — cùng file CEO xem, cập nhật mỗi giờ.
-                        {data.scoped && <> Chỉ số của team: cộng các tab nước <strong>{data.markets.map(marketLabel).join(", ") || "của team"}</strong> trong file.</>}
-                        Chỉ tính người trong team · doanh số là đơn đã chốt (trừ huỷ, nháp, đơn trống), quy VND theo tỷ giá
+                        {data.scoped
+                            ? <> Chỉ số của team: cộng các tab nước <strong>{data.markets.map(marketLabel).join(", ") || "của team"}</strong> trong file — mọi đơn đã chốt của shop POS các nước đó.</>
+                            : <> Số tổng chỉ tính người trong team; bảng Theo thị trường tính mọi đơn của shop POS từng nước.</>}
+                        {" "}Doanh số là đơn đã chốt (trừ huỷ, nháp, đơn trống), quy VND theo tỷ giá
                         từng nước · tiền ads là số thật từ Meta
                         {data.start_date && <> · tính từ <strong>{formatDmy(data.start_date)}</strong>, trước đó dữ liệu chưa đủ</>}.
                     </>
@@ -335,7 +337,9 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
             <ReportTable
                 emoji="🌍"
                 title="Theo thị trường"
-                note="Tab từng nước của file TỔNG TEAM. Tiền ads chia theo mã nước ở ô đầu tên campaign (TW · SG · AE); đơn theo shop POS của nước đó."
+                note={data.scoped
+                    ? "Tab từng nước của file TỔNG TEAM. Đơn và doanh số là mọi đơn đã chốt của shop POS nước đó, kể cả đơn chưa gán được marketer. Tiền ads chia theo mã nước ở ô đầu tên campaign (TW · SG · AE)."
+                    : "Tab từng nước của file TỔNG TEAM. Đơn và doanh số là mọi đơn đã chốt của shop POS nước đó, kể cả đơn chưa gán được marketer — nên cộng các nước lớn hơn dòng TỔNG TEAM đúng bằng dòng (không gán). Tiền ads chia theo mã nước ở ô đầu tên campaign (TW · SG · AE)."}
                 columns={MARKET_COLUMNS(marketLabel)}
                 rows={data.markets}
                 rowKey={m => m.tab}
@@ -370,7 +374,8 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 notes={[
                     <>Mọi số đọc từ Sheet &ldquo;TỔNG TEAM THÁNG n&rdquo; (ID khai ở <code className="rounded bg-muted px-1 py-0.5 text-[11px]">talpha_rules.json → report_sheets</code>), do <code className="rounded bg-muted px-1 py-0.5 text-[11px]">format_all.py</code> ghi mỗi giờ. Sync hỏng thì Sheet đứng số cũ, tab này đứng theo. Muốn đổi cách tính thì sửa format_all.py — Sheet, bot Zalo và tab này đổi theo cùng lúc; đừng vá riêng ở tab.</>,
                     <>Doanh số = đơn đã chốt trên POS, trừ huỷ, đơn nháp và đơn trống (0 sản phẩm, 0 tiền); ngày tính theo giờ Việt Nam.</>,
-                    <>TỔNG chỉ gồm người trong team. Người ngoài team chạy chung TKQC và ô (không gán) không vào TỔNG.</>,
+                    <>DS giao TC = tiền các đơn mà hãng vận chuyển báo đã giao, không theo trạng thái ghi trên POS (từ 29/11/2026): UAE và UAE LDP theo trang WeShip, Đài / Singapore / Nhật theo bảng lên đơn của 3PL và 17TRACK (nối với đơn POS bằng số điện thoại khách), Việt Nam theo J&T qua POS. Hãng chưa báo kết thúc thì mới tin trạng thái POS. Trạng thái của hãng làm tươi mỗi giờ.</>,
+                    <>TỔNG chỉ gồm người trong team. Người ngoài team chạy chung TKQC và ô (không gán) không vào TỔNG. Riêng bảng Theo thị trường tính cả ô (không gán): doanh số một nước là mọi đơn đã chốt của shop POS nước đó, không cần tag marketer (từ 29/11/2026; tháng ghi trước ngày đó còn theo cách cũ cho tới khi dựng lại).</>,
                     <>Số trước mốc gốc không tính — đổi mốc ở <code className="rounded bg-muted px-1 py-0.5 text-[11px]">talpha_rules.json → report_start_date</code>.</>,
                 ]}
             />

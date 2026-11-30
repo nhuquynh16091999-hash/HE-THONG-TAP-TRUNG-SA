@@ -25,7 +25,9 @@ export type PartnerMeta = {
 };
 export type TrackingStore = {
     statuses: Record<string, { status: string | null; raw_status?: string | null;
-        order_date?: string | null; ship_date?: string | null }>;
+        order_date?: string | null; ship_date?: string | null;
+        /** "17track" khi trạng thái do 17TRACK báo, còn lại là chữ bảng đối tác. */
+        source?: string | null }>;
     partner?: Record<string, PartnerMeta>;
     /** Lần nạp bảng đơn đối tác gần nhất — do route tracking/import ghi. */
     partner_import?: { filename?: string; imported_at?: string; rows?: number } | null;
