@@ -206,6 +206,7 @@ MARKET_TIMEZONES: dict[str, str] = {
     "SG": "Asia/Singapore",  # UTC+8
     "AE": "Asia/Dubai",      # UTC+4
     "AEL": "Asia/Dubai",     # UAE LDP (shop landing page, 27/11/2026) — cùng nước với AE
+    "SA": "Asia/Riyadh",     # Ả Rập Saudi (shop landing page, 01/12/2026) — UTC+3
 }
 
 

@@ -33,14 +33,15 @@
     "recGoodAdsPct": 20
   },
   "nhomNuoc": {
-    "_note": "Mỗi nước một nhóm 'ADS + VẬN ĐƠN <nước>' (Sỹ Anh chốt 08/10/2026; Việt Nam thêm 11/11/2026 — nhóm 'ADS + VẬN ĐƠN VIETNAM'; UAE LDP thêm 27/11/2026 — nhóm 'ADS + VẬN ĐƠN UAE LDP'). Từ 30/11/2026 là nhóm TELEGRAM; từ 01/12/2026 (Sỹ Anh: 'gộp lại thành 1 nhóm chung cho tất cả các thị trường') mọi nước ở đây nhận tin trong MỘT nhóm chung chọn ở /admin → Khoá kết nối → Telegram (dòng ALL của bảng zalo_market_groups) — danh sách này là thứ tự các nút thị trường dưới thẻ.",
+    "_note": "Mỗi nước một nhóm 'ADS + VẬN ĐƠN <nước>' (Sỹ Anh chốt 08/10/2026; Việt Nam thêm 11/11/2026 — nhóm 'ADS + VẬN ĐƠN VIETNAM'; UAE LDP thêm 27/11/2026 — nhóm 'ADS + VẬN ĐƠN UAE LDP'). Từ 30/11/2026 là nhóm TELEGRAM; từ 01/12/2026 (Sỹ Anh: 'gộp lại thành 1 nhóm chung cho tất cả các thị trường') mọi nước ở đây nhận tin trong MỘT nhóm chung chọn ở /admin → Khoá kết nối → Telegram (dòng ALL của bảng zalo_market_groups) — danh sách này là thứ tự các nút thị trường dưới tin. Ả Rập Saudi (SA) thêm 01/12/2026 — chưa nằm trong vanDon.markets vì shop mới mở, chưa biết hãng giao (talpha_rules.json → markets.Saudi._tracking_note).",
     "markets": [
       "TW",
       "SG",
       "AE",
       "JP",
       "VN",
-      "AEL"
+      "AEL",
+      "SA"
     ],
     "_messPancake_note": "Nước Meta không báo số tin nhắn (Nhật — luật bảo vệ thông tin liên lạc): bản tin ads lấy số mess từ Pancake (/api/talpha/pancake-messages). Sỹ Anh yêu cầu 09/10/2026.",
     "messPancake": [

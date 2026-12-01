@@ -37,6 +37,23 @@ tên là vòng kéo lại tháng tự chuyển chi tiêu. Đơn landing gán ng�
 (`report_data.campaign_from_utm`): tên camp ở UTM là tên lúc khách bấm, camp đổi tên thì tra ID ra tên hiện tại.
 Nhóm Zalo: "ADS + VẬN ĐƠN UAE LDP". File Sheet riêng: "UAE LDP T<n>" (`report_files.find_mkt` nhận cụm dài trước).
 
+**Ả Rập Saudi — thị trường thứ bảy (mở 01/12/2026, Sỹ Anh gửi key shop + yêu cầu "thêm 1 bộ các tính năng cho thị
+trường saudi").** Shop POS "D&T314 x LDP-ANTALO | SAUDI FULFILLMENT" **1022150309** (SAR, key `TALPHA_POSCAKE_SA_KEY`)
+— khoá nước `Saudi`, mã shop **`SA`**, hiển thị "Saudi" 🇸🇦. Bán qua landing page, kho + 3PL D&T như UAE LDP nhưng
+**bảng phí RIÊNG** `shipping_fees.SA` (D&T gửi 28/11/2026, không mượn UAE): đóng hàng 5 / 4 / 3 SAR theo đơn/ngày · ship
+18 SAR + VAT 10% · thu hộ 3 SAR cố định một đơn · đơn hoàn mất thêm 6 SAR chiều về — một công thức cho mọi bảng kiểu
+D&T ở `lib/talpha/dnt-fees.ts` (`dntDeliveredFee`; P&L, Lãi lỗ và tab 🧮 dùng chung, có test). Tỷ giá 7.025đ/SAR, POS
+chia 100 (đo 01/12 trên đơn thật đầu tiên: cod 14900 = 149 SAR), tính đơn từ 01/12/2026, giờ Riyadh
+(`business_rules.MARKET_TIMEZONES`). Sỹ Anh cầm (`owner: SAnh`); **team RIÊNG `saudi`** (Sỹ Anh chốt 01/12/2026: "Saudi
+tách thành 1 team riêng" — không nằm trong Đông Á), thành viên + leader tạm thời là Sỹ Anh; cấp quyền xem cho tài khoản
+khác ở `/admin` → Người dùng → team Saudi. **Camp ghi ô đầu `SAUDI`** (nhận thêm `KSA`, `SA`) — camp đầu tiên
+`SAUDI/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12` trước khi khai mã rơi về Đài Loan. Nút WhatsApp bật (+966,
+số trên đơn dạng 05xxxxxxxx). **CHƯA có** (đừng tưởng là lỗi): (1) giá vốn — `markets.Saudi` chưa khai
+`product_costs_vnd` vì món 'Jewelry - 01' (mã vạch `1-1`) trùng mã với bảng giá UAE, chờ Sỹ Anh xác nhận là món nào →
+P&L / Lãi lỗ ghi "thiếu giá vốn"; (2) vận đơn — chưa biết hãng giao của D&T ở Saudi nên chưa có `tracking.markets.SA`:
+không có tab Theo dõi vận đơn / màn 📦 của bot cho Saudi, Lãi lỗ báo "chưa có nguồn kiện cho SA" (lãi để trống, không
+bịa). Có mã vận đơn thật đầu tiên thì khai hãng rồi mở hai phần đó.
+
 **Đơn landing page nối về quảng cáo bằng MÃ CÓ THẬT, không tin vị trí ô UTM** (27/11/2026 — Việt Nam + UAE LDP).
 `vw_orders_std.resolved_ad_id` từng lấy thẳng `p_utm_term` làm mã quảng cáo; mẫu UTM của landing mỗi camp một kiểu
 (đo tháng 11: 299/357 đơn VN và mọi đơn landing UAE ghi `utm_term` = mã NHÓM quảng cáo, mã quảng cáo nằm ở
@@ -62,12 +79,14 @@ không ai biết. "API access blocked" là lỗi vĩnh viễn, không thử lạ
 | Trung Đông | UAE | Lộc |
 | Đông Nam Á | Singapore + UAE LDP (27/11/2026) | Thái |
 | Đông Á | Đài Loan + Nhật Bản (gộp 10/10/2026) | Sỹ Anh (tạm thời) |
+| Saudi (team riêng, 01/12/2026) | Ả Rập Saudi | Sỹ Anh (tạm thời) |
 
-Thành viên: Trung Đông — Lộc · Đông Nam Á — Thái · Đông Á — Sỹ Anh, Quỳnh, Thương, Thắng
+Thành viên: Trung Đông — Lộc · Đông Nam Á — Thái · Đông Á — Sỹ Anh, Quỳnh, Thương, Thắng · Saudi — Sỹ Anh (một người
+có tên ở nhiều team thì nước của mọi team đó đều là nước mình)
 (`access.teams.*.members`). **Chạy lấn nước** của team khác (camp cũ chưa đổi tên) thì tiền ads,
 tin nhắn, đơn, doanh số tính cho **người cầm nước** đó (`markets.*.owner`): Đài → Sỹ Anh
 (từ 03/11/2026, trước là Thương), Singapore → Thái, UAE → Lộc, Nhật → Sỹ Anh (Sỹ Anh chốt
-10/10/2026). **Người đã ngừng chạy** (`marketers.*.inactive_from` — Thương từ 01/10/2026): từ
+10/10/2026), UAE LDP → Thái, Saudi → Sỹ Anh. **Người đã ngừng chạy** (`marketers.*.inactive_from` — Thương từ 01/10/2026): từ
 ngày đó mọi số mang tên họ (tag POS khi họ tạo đơn với vai sale, camp cũ) cũng về người cầm
 nước. Áp ở `format_all.py`
 (Sheet, file riêng, số cho bot) và bot Zalo (`rules.js → creditedCampaignOwner`); các tab dashboard tự tính từ

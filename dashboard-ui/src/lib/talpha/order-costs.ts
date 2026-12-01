@@ -23,6 +23,8 @@
 //     trung bình/ngày + vận chuyển đơn thành công (đồng giá dưới 1 kg) + thu hộ COD % tiền đơn.
 //     UAE LDP (AEL, 27/11/2026) cùng kho D&T: shipping_fees.AEL mượn bảng AE (same_as) — mọi shop
 //     có bảng kiểu D&T (fulfillment_fee_tiers) đi chung một cách tính, bậc theo đơn/ngày của TỪNG shop.
+//     Ả Rập Saudi (SA, 01/12/2026): bảng D&T riêng shipping_fees.SA — ship có VAT 10%, thu hộ 3 SAR cố định
+//     một đơn (dntDeliveredFee nhận cả hai kiểu).
 //   • Nhật (JP, 13/10/2026): bảng giá NAZA shipping_fees.JP (lib/talpha/jp-shipping-fee.ts) — cước
 //     theo bậc 0,5 kg (cân lấy từ kiện NAZA Đài như Singapore) + thu hộ theo bậc tiền COD (yên).
 //   • Việt Nam (VN, 12/11/2026): phí J&T cố định một đơn (shipping_fees.VN: packing + delivery),
@@ -36,6 +38,7 @@ import {
 } from "@/lib/talpha/rules";
 import { productCodes } from "@/lib/talpha/order-ledger";
 import { JP_FEE_SCHEDULE, jpFreightRmb, jpShippingFeeVnd } from "@/lib/talpha/jp-shipping-fee";
+import { dntDeliveredFee, dntFeeText, dntReturnText, type DntFees } from "@/lib/talpha/dnt-fees";
 import { readStoreFresh } from "@/lib/talpha/store";
 
 type FeeLine = { ship_fee?: number; op_fee?: number; chargeable_kg?: number | null };
@@ -51,12 +54,7 @@ type SgFees = {
     cod_fee?: { pct?: number; min?: number };
     single_parcel_fee?: number;
 };
-type AeFees = {
-    partner?: string;
-    fulfillment_fee_tiers?: { max_orders_per_day: number; fee: number }[];
-    delivered_ship_fee?: number;
-    cod_fee_pct?: number;
-};
+type AeFees = DntFees;
 
 const FEES = (RULES as unknown as { shipping_fees?: Record<string, unknown> }).shipping_fees || {};
 const SG_FEES = (FEES.SG as SgFees | undefined) || null;
@@ -283,7 +281,7 @@ export async function computeOrderCosts(from: string, to: string, shopFilter?: (
     }
 
     const naza = await loadNazaFeeStats();
-    // UAE, UAE LDP: bậc phí fulfillment theo số đơn TRUNG BÌNH/NGÀY của khoảng đang xem, tính riêng từng shop.
+    // UAE, UAE LDP, Saudi: bậc phí fulfillment theo số đơn TRUNG BÌNH/NGÀY của khoảng đang xem, tính riêng từng shop.
     const dayCount = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1);
     const dnt: Record<string, { orders: number; fulfill: number | null; rate: number }> = {};
     for (const shop of Object.keys(DNT_FEES)) {
@@ -299,7 +297,7 @@ export async function computeOrderCosts(from: string, to: string, shopFilter?: (
         } else if (DNT_FEES[o.shop]) {
             const f = DNT_FEES[o.shop], x = dnt[o.shop];
             o.ship = x.fulfill === null || !f.delivered_ship_fee || !x.rate ? null
-                : (x.fulfill + f.delivered_ship_fee + (f.cod_fee_pct || 0) * (o.vnd / x.rate)) * x.rate;
+                : dntDeliveredFee(f, x.fulfill, o.vnd / x.rate) * x.rate;
         } else if (o.shop === "JP") {
             o.ship = jpRate ? jpShippingFeeVnd(o.vnd / jpRate, naza.can ? naza.can.bac_500g_tb : null, jpRate, COST_RATE_RMB_VND) : null;
         } else {
@@ -332,9 +330,8 @@ export async function computeOrderCosts(from: string, to: string, shopFilter?: (
         if (avg === null) continue;
         const cur = (RULES.markets[SHOP2MKT[shop]] as { currency?: string } | undefined)?.currency || "AED";
         ship_basis[shop] = `trung bình ${fmt(avg)}đ/đơn theo bảng giá ${f.partner || "D&T Fulfillment"}: `
-            + `fulfillment ${x.fulfill} ${cur} (${(x.orders / dayCount).toFixed(1)} đơn/ngày) + vận chuyển đơn thành công `
-            + `${f.delivered_ship_fee} ${cur} + thu hộ COD ${((f.cod_fee_pct || 0) * 100).toFixed(0)}% tiền đơn, `
-            + `quy ${fmt(x.rate)}đ/${cur}. Đơn hoàn chỉ mất phí fulfillment — P&L đang tính như đơn giao thành công.`;
+            + `fulfillment ${x.fulfill} ${cur} (${(x.orders / dayCount).toFixed(1)} đơn/ngày) + ${dntFeeText(f, cur)}, `
+            + `quy ${fmt(x.rate)}đ/${cur}. Đơn hoàn vẫn mất phí fulfillment, ${dntReturnText(f, cur)} — P&L đang tính như đơn giao thành công.`;
     }
     const jp = tbShip("JP");
     if (JP_FEE_SCHEDULE && naza.can && jp !== null) {

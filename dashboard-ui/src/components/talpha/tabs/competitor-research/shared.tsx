@@ -4,7 +4,7 @@ import { returnLevel, type CompetitorProduct, type ProductGroup } from "@/lib/ta
 
 export type Filter = ProductGroup | "all";
 
-export const MARKET_NAMES: Record<string, string> = { TW: "Đài Loan", SG: "Singapore", AE: "UAE", AEL: "UAE LDP", JP: "Nhật Bản", VN: "Việt Nam" };
+export const MARKET_NAMES: Record<string, string> = { TW: "Đài Loan", SG: "Singapore", AE: "UAE", AEL: "UAE LDP", JP: "Nhật Bản", VN: "Việt Nam", SA: "Saudi" };
 export const fmtNum = (n: number) => new Intl.NumberFormat("vi-VN").format(Math.round(n));
 export const pct = (x: number, digits = 1) => `${(x * 100).toFixed(digits).replace(".", ",")}%`;
 export const vnDate = (s: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m ? `${m[3]}/${m[2]}/${m[1]}` : s; };

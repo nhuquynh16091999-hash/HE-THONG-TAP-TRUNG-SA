@@ -4,6 +4,7 @@
 const assert = require("assert");
 const M = require("../.test-build/margin-calc.js");
 const { RULES } = require("../.test-build/rules.js");
+const D = require("../.test-build/dnt-fees.js");
 
 let ok = 0;
 const t = (name, fn) => { try { fn(); ok++; console.log("  ✓", name); } catch (e) { console.error("  ✗", name); throw e; } };
@@ -147,9 +148,11 @@ t("đọc ô nhập: dấu phẩy thập phân, rỗng / rác / âm → 0", () =
 console.log("── Số mặc định từng nước (talpha_rules.json) ──");
 const all = M.buildMarginPresets(RULES);
 const by = (code, p = all) => p.markets.find((m) => m.code === code);
-t("Saudi (đang cân nhắc): tiền SAR, tỷ giá + bảng phí D&T gửi 28/11/2026, giá mẫu 99", () => {
+t("Saudi (shop thật từ 01/12/2026, trước đó là nước đang cân nhắc): tiền SAR, tỷ giá + bảng phí D&T gửi 28/11/2026, giá mẫu 99", () => {
     const sa = by("SA");
-    assert.ok(sa && sa.planned);
+    assert.ok(sa && !sa.planned);
+    assert.strictEqual(sa.partner, "D&T Fulfillment");
+    assert.strictEqual(all.markets.filter((m) => m.code === "SA").length, 1);
     assert.strictEqual(sa.currency, "SAR");
     assert.strictEqual(sa.rate_vnd, 7025);
     assert.strictEqual(sa.sample_price, 99);
@@ -158,6 +161,22 @@ t("Saudi (đang cân nhắc): tiền SAR, tỷ giá + bảng phí D&T gửi 28/1
     assert.deepStrictEqual(sa.packing_tiers.map((x) => x.fee), [5, 4, 3]);
     assert.strictEqual(sa.delivery_rate, RULES.margin_calculator.default_delivery_rate);
     assert.strictEqual(all.default_delivery_rate, 0.65);
+});
+t("P&L + Lãi lỗ tính phí D&T một đơn bằng CÙNG công thức với bảng tính này (dnt-fees.ts) — Saudi có VAT ship + thu hộ cố định", () => {
+    const sa = by("SA"), fsa = RULES.shipping_fees.SA;
+    // Saudi, đơn 149 SAR (đơn thật đầu tiên 01/12/2026): 5 + 18 × 1,1 + 3 = 27,8 SAR; phần giao (không đóng hàng) 22,8.
+    near(D.dntDeliveredFee(fsa, 5, 149), 27.8);
+    near(D.dntDeliveredFee(fsa, 0, 149), 22.8);
+    near(D.dntDeliveredFee(fsa, 5, 149), M.computeMargin(base({ price: 149, fees: sa.fees })).success.total);
+    assert.strictEqual(D.dntFeeText(fsa, "SAR"), "vận chuyển đơn thành công 18 SAR + VAT 10% + thu hộ COD 3 SAR/đơn");
+    assert.strictEqual(D.dntReturnText(fsa, "SAR"), "mất thêm 6 SAR vận chuyển chiều về");
+    // UAE không đổi số: 3 + 17 + 2% × 100 = 22 AED, đơn hoàn miễn phí chiều về.
+    const ae = by("AE"), fae = RULES.shipping_fees.AE;
+    near(D.dntDeliveredFee(fae, ae.fees.packing, 100), ae.fees.packing + fae.delivered_ship_fee + fae.cod_fee_pct * 100);
+    near(D.dntDeliveredFee(fae, ae.fees.packing, 100), M.computeMargin(base({ price: 100, rate_vnd: ae.rate_vnd, fees: ae.fees })).success.total);
+    assert.strictEqual(D.dntFeeText(fae, "AED"), `vận chuyển đơn thành công ${fae.delivered_ship_fee} AED + thu hộ COD ${(fae.cod_fee_pct * 100).toFixed(0)}% tiền đơn`);
+    assert.strictEqual(D.dntReturnText(fae, "AED"), "miễn phí vận chuyển chiều về");
+    assert.strictEqual(D.dntFeeText({ delivered_ship_fee: 10 }, "AED"), "vận chuyển đơn thành công 10 AED + thu hộ COD 0");
 });
 t("UAE + UAE LDP: phí D&T đang khai ở shipping_fees.AE (LDP mượn), tỷ giá theo markets", () => {
     const ae = by("AE"), ael = by("AEL"), f = RULES.shipping_fees.AE;
@@ -198,8 +217,14 @@ t("nước 3PL tính theo cân bằng RMB (Đài, Singapore, Nhật): không đi
     }
 });
 t("người xem theo team chỉ nhận nước của team + nước đang cân nhắc; nước đã tắt không hiện", () => {
-    const onlyUae = M.buildMarginPresets(RULES, (k) => k === "UAE");
-    assert.deepStrictEqual(onlyUae.markets.map((m) => m.code), ["AE", "SA"]);
+    // Nước đang cân nhắc (chưa có shop) khai ở margin_calculator.extra_markets — từ 01/12/2026 danh sách đó trống
+    // (Saudi đã thành shop thật), nên phép thử tự khai một nước giả để giữ đường này có người canh.
+    const planned = JSON.parse(JSON.stringify(RULES));
+    planned.margin_calculator.extra_markets.QA = { display: "Qatar", currency: "QAR", rate_vnd: 7200, sample_price: 99 };
+    const onlyUae = M.buildMarginPresets(planned, (k) => k === "UAE");
+    assert.deepStrictEqual(onlyUae.markets.map((m) => m.code), ["AE", "QA"]);
+    assert.ok(by("QA", onlyUae).planned && by("QA", onlyUae).fees === null);
+    assert.deepStrictEqual(M.buildMarginPresets(RULES, (k) => k === "UAE").markets.map((m) => m.code), ["AE"]);   // Saudi nay theo quyền xem như mọi nước
     const off = JSON.parse(JSON.stringify(RULES));
     off.markets.UAE.status = "disabled";
     assert.ok(!by("AE", M.buildMarginPresets(off)));
@@ -215,7 +240,7 @@ t("thiếu khối margin_calculator / luật rỗng → vẫn ra danh sách, kh�
     const r = JSON.parse(JSON.stringify(RULES));
     delete r.margin_calculator;
     const p = M.buildMarginPresets(r);
-    assert.ok(p.markets.length > 0 && !by("SA", p));
+    assert.ok(p.markets.length > 0 && by("SA", p) && !by("SA", p).planned);   // Saudi là shop thật — không phụ thuộc khối margin_calculator
     assert.ok(p.default_delivery_rate > 0 && p.default_delivery_rate <= 1);
     assert.deepStrictEqual(M.buildMarginPresets(null).markets, []);
     assert.strictEqual(M.feesFromShippingBlock({ currency: "RMB", delivered_ship_fee: 17 }, "AED"), null);   // phí khác tiền bán

@@ -31,15 +31,17 @@ class TestMarkets:
         # 08/10/2026: thêm Nhật (JP) — chưa có shop POS, chỉ có số ads.
         # 11/11/2026: thêm Việt Nam (VN) — shop hạt giống, VND.
         # 27/11/2026: thêm UAE LDP (AEL) — shop UAE bán qua landing page, tách khỏi UAE chat-sale.
-        assert set(MARKET_NAMES) == {"TW", "SG", "AE", "JP", "VN", "AEL"}
+        # 01/12/2026: thêm Ả Rập Saudi (SA) — shop landing page qua D&T, SAR.
+        assert set(MARKET_NAMES) == {"TW", "SG", "AE", "JP", "VN", "AEL", "SA"}
 
     def test_only_measured_markets_have_rate_and_divisor(self):
         # Nước chưa có tỷ giá thì không được có dòng — nhân với số đoán là sai tiền.
         # Nhật: 1 JPY = 160đ (Sỹ Anh chốt 08/10/2026), số chia TẠM 1 — chưa có đơn để đo.
         # Việt Nam: đã là đồng → tỷ giá 1, POS lưu nguyên đồng (đo 11/11/2026: cod 99000 = 99.000đ).
         # UAE LDP: AED như UAE — 7.000đ, POS chia 100 (đo 27/11/2026: cod 9900 = 99 AED, đúng giá landing).
-        assert FX_RATES_TO_VND == {"TW": 800, "SG": 20000, "AE": 7000, "JP": 160, "VN": 1, "AEL": 7000, "USD": 25700}
-        assert POS_MONEY_DIVISOR == {"TW": 1, "SG": 100, "AE": 100, "JP": 1, "VN": 1, "AEL": 100}
+        # Saudi: 7.025đ/SAR (tỷ giá bảng D&T 28/11/2026), POS chia 100 (đo 01/12/2026: cod 14900 = 149 SAR).
+        assert FX_RATES_TO_VND == {"TW": 800, "SG": 20000, "AE": 7000, "JP": 160, "VN": 1, "AEL": 7000, "SA": 7025, "USD": 25700}
+        assert POS_MONEY_DIVISOR == {"TW": 1, "SG": 100, "AE": 100, "JP": 1, "VN": 1, "AEL": 100, "SA": 100}
 
     def test_singapore_49_sgd_stored_as_4900(self):
         # Poscake lưu SGD theo đơn vị nhỏ: cod 4900 = 49 SGD = 980.000đ.
@@ -127,6 +129,11 @@ class TestMarket:
 
     def test_taipei_timezone(self):
         assert get_market_timezone("TW") == "Asia/Taipei"
+
+    def test_saudi_timezone(self):
+        # Mở Saudi 01/12/2026: giờ Riyadh (UTC+3), tên hiển thị lấy từ markets.Saudi.
+        assert get_market_timezone("SA") == "Asia/Riyadh"
+        assert get_market_display("SA") == "Saudi"
 
     def test_unknown_shop_defaults_to_taipei(self):
         # Chỉ còn một thị trường nên mặc định phải là Đài Bắc, không phải Dubai.

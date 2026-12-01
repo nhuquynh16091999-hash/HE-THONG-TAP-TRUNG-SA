@@ -320,6 +320,10 @@ poscake:
       api_url: "https://pos.pages.fm/api/v1"
       api_key: "${TALPHA_POSCAKE_AEL_KEY}"              # ⚠️ Giá trị thật nhập ở /admin → Thị trường (hoặc .env.local)
       shop_id: "101122738"   # "D&T314 x ANTALO-LDP - UAE FULFILLMENT" (AED) — UAE bán qua landing page, nối 27/11/2026; chia 100
+    - name: "Saudi"
+      api_url: "https://pos.pages.fm/api/v1"
+      api_key: "${TALPHA_POSCAKE_SA_KEY}"               # ⚠️ Giá trị thật nằm trong kho khoá (api_credentials) — nhập ở /admin → Thị trường / Khoá kết nối
+      shop_id: "1022150309"  # "D&T314 x LDP-ANTALO | SAUDI FULFILLMENT" (SAR) — Ả Rập Saudi bán qua landing page, nối 01/12/2026; chia 100
 
 # ─── 5. PANCAKE CRM ───
 pancake:

@@ -40,9 +40,10 @@ nước **bằng chính ô này** (Sỹ Anh chốt) — không có ô thứ hai 
 | UAE | `AE` | đang bán |
 | Nhật Bản | `JP` | đang bán — mở 08/10/2026, shop POS từ 09/10/2026 |
 | UAE LDP (UAE bán qua landing page) | `UAELDP` | đang bán — mở 27/11/2026, shop POS riêng 101122738 |
+| Ả Rập Saudi | `SAUDI` | đang bán — mở 01/12/2026, shop POS 1022150309 |
 
-Máy cũng nhận `TAIWAN`, `SINGAPORE`, `SING`, `SGP`, `UAE`, `DUBAI`, `JAPAN`, `JPN`, `NHẬT`, nhưng
-hãy dùng mã hai chữ. (Camp Nhật đầu tiên `JP/THANG/…` chạy trước khi khai mã `JP` → mấy giờ đầu
+Máy cũng nhận `TAIWAN`, `SINGAPORE`, `SING`, `SGP`, `UAE`, `DUBAI`, `JAPAN`, `JPN`, `NHẬT`, `KSA`, `SA`, nhưng
+hãy dùng mã hai chữ (Saudi: ghi `SAUDI` cho dễ đọc — `SAUDI/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12`). (Camp Nhật đầu tiên `JP/THANG/…` chạy trước khi khai mã `JP` → mấy giờ đầu
 08/10/2026 tiền ads Nhật bị tính về Đài.)
 
 **UAE có HAI thị trường (27/11/2026).** `UAE/…` (hoặc `AE/…`) là UAE **chat-sale** — shop POS của

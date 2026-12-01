@@ -29,6 +29,7 @@ import { loadPartnerMarketShipments } from "@/lib/talpha/tracking-market";
 import { TERMINAL, trackMarket } from "@/lib/talpha/tracking";
 import { awbFromPartner } from "@/lib/talpha/weship";
 import { computeOrderCosts } from "@/lib/talpha/order-costs";
+import { dntDeliveredFee, dntFeeText, dntReturnText } from "@/lib/talpha/dnt-fees";
 import { JP_FEE_SCHEDULE, jpFreightRmb, jpCodFee } from "@/lib/talpha/jp-shipping-fee";
 import { classifyParcel, type Parcel } from "@/lib/talpha/income-statement";
 
@@ -299,7 +300,8 @@ async function weshipParcels(code: string, from: string, to: string, asOf: strin
             cod_vnd: cod * rAe, cod_that_vnd: null,
             gia_von_vnd: d ? (d.du ? d.cogs : null) : null,
             phi_di_vnd: fulfill * rAe,
-            phi_giao_vnd: (Number(f.delivered_ship_fee || 0) + Number(f.cod_fee_pct || 0) * cod) * rAe,
+            // Vận chuyển (kèm VAT nếu bảng có — Saudi 10%) + thu hộ (cố định một đơn — Saudi 3 SAR — và / hoặc % tiền đơn — UAE 2%).
+            phi_giao_vnd: dntDeliveredFee(f, 0, cod) * rAe,
             phi_hoan_vnd: Number(f.return_ship_fee || 0) * rAe,
             phi_that: false,
             hang_ve_kho: RESTOCKABLE_MARKETS.has(code),
@@ -310,7 +312,8 @@ async function weshipParcels(code: string, from: string, to: string, asOf: strin
         nguon: `Đơn POS ${market.display || marketKey} + trạng thái WeShip`,
         co_so: [
             `Phí 3PL: bảng giá ${f.partner || "D&T Fulfillment"} (chưa có sao kê) — fulfillment ${fulfill} ${cur}/đơn (${(periodOrders / periodDays).toFixed(1)} đơn/ngày, đơn hoàn cũng mất) `
-            + `+ vận chuyển đơn thành công ${f.delivered_ship_fee} ${cur} + thu hộ ${(Number(f.cod_fee_pct || 0) * 100).toFixed(0)}% tiền đơn; đơn hoàn miễn phí vận chuyển.`,
+            + `+ ${dntFeeText(f, cur)}; `
+            + `đơn hoàn ${dntReturnText(f, cur)}.`,
             (RESTOCKABLE_MARKETS.has(code) ? "Hàng hoàn về kho D&T bán tiếp được → đơn hoàn không mất giá vốn. " : "")
             + `Chưa trừ phí lưu kho ${f.storage_fee_aed_per_cbm_month ?? 75} AED/CBM/tháng (D&T thu khi hàng xuất mỗi ngày dưới 10% tồn kho) — chưa có số CBM hàng tồn.`,
             `Giá vốn: mã vạch hàng trên POS (đổi tên vẫn ra đúng món), không có thì tên hàng × markets.${market.product_costs_same_as || marketKey}.product_costs_vnd (tiền hàng + hộp).`,

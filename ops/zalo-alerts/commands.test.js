@@ -76,6 +76,10 @@ t("nhóm chung: tên đầy đủ có dấu, đứng giữa lệnh", splitMarket
 t("nhóm chung: 'uae ldp' không bị bắt thành 'uae'", splitMarket("/baocao uae ldp Lộc", CODES), { nuoc: "AEL", text: "/baocao Lộc" });
 t("nhóm chung: 'uae' trần là UAE", splitMarket("/canhbao UAE", CODES), { nuoc: "AE", text: "/canhbao" });
 t("nhóm chung: cách viết của talpha_rules (sgp, nhật)", [splitMarket("/baocao 14/09 sgp team", CODES).nuoc, splitMarket("/gio nhật", CODES).nuoc], ["SG", "JP"]);
+// 01/12/2026 — mở Ả Rập Saudi (mã shop SA): gõ saudi / sa / ksa đều nhận, khi nhóm có nước đó.
+t("nhóm chung: saudi / sa / ksa (01/12/2026)", ["/baocao saudi homqua", "/canhbao SA", "/baocao ksa team"].map((x) => splitMarket(x, [...CODES, "SA"])),
+    [{ nuoc: "SA", text: "/baocao homqua" }, { nuoc: "SA", text: "/canhbao" }, { nuoc: "SA", text: "/baocao team" }]);
+t("nhóm chung: nhóm chưa có Saudi thì 'saudi' không bị bắt", splitMarket("/baocao saudi", CODES), { nuoc: null, text: "/baocao saudi" });
 t("nhóm chung: không ghi tên nước → lệnh nguyên", splitMarket("/baocao homqua Thái", CODES), { nuoc: null, text: "/baocao homqua Thái" });
 t("nhóm chung: nước không thuộc nhóm thì không nhận", splitMarket("/vandon tw", ["SG", "JP"]), { nuoc: null, text: "/vandon tw" });
 t("nhóm chung: lệnh sau khi tách vẫn đọc được", parse(splitMarket("/baocao tw homqua thuong", CODES).text), { lenh: "baocao", ngay: "2026-09-14", homNay: false, loc: "Thương" });

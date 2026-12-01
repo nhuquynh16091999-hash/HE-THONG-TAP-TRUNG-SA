@@ -7,7 +7,10 @@ chat-sale + COD ở **ba nước — Đài Loan, Singapore, UAE** (từ 15/09/20
 đơn POS, `lib/talpha/pos-jt.ts`; mã `VN` chỉ nhận ở Ô ĐẦU tên camp vì `VN` còn là tệp khách người Việt ở Đài —
 `camp_market_tokens_first_segment`), và **UAE LDP** (mở 27/11/2026: UAE bán qua landing page tách thành thị
 trường riêng — shop POS 101122738, khoá `UAELDP`, mã shop `AEL`, camp ghi ô đầu `UAELDP`; mượn phí D&T, WeShip,
-giá vốn của UAE bằng `same_as` — `market-config.ts → resolveSameAs`, chi tiết ở `DASHBOARD_MAP.md`). Mỗi nước một shop POS Poscake (`config/talpha_rules.json → markets`); tài
+giá vốn của UAE bằng `same_as` — `market-config.ts → resolveSameAs`, chi tiết ở `DASHBOARD_MAP.md`), và **Ả Rập Saudi** (mở
+01/12/2026: shop POS 1022150309 bán qua landing page, kho D&T — khoá `Saudi`, mã shop `SA`, SAR 7.025đ ÷100, camp ghi ô đầu
+`SAUDI`; bảng phí D&T RIÊNG `shipping_fees.SA` (ship có VAT, thu hộ cố định — `lib/talpha/dnt-fees.ts`); CHƯA khai giá vốn
+và vận đơn — chi tiết ở `DASHBOARD_MAP.md`). Mỗi nước một shop POS Poscake (`config/talpha_rules.json → markets`); tài
 khoản quảng cáo Meta TỰ ĐỘNG — mọi TKQC các token Meta đọc được (bảng `ad_accounts`, `/admin` → TKQC), chạy chung
 cho mọi nước.
 
@@ -188,7 +191,8 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   doanh thu giao thành công, 30/11/2026) → biên lợi nhuận, trần quảng cáo, tỷ lệ giao hoà vốn).
   Không đọc kho số. Đơn hoàn = đóng hàng + phí ship đơn hoàn của nước đó, KHÔNG cộng phí ship của đơn giao thành công (Sỹ Anh
   chốt 29/11/2026 — Saudi 5 + 6 = 11 SAR, khớp bảng ước tính D&T). Công thức thuần + test ở `lib/talpha/margin-calc.ts`; số mặc định từng nước từ `markets` + `shipping_fees`,
-  nước đang cân nhắc chưa có shop (Ả Rập Saudi) khai ở `talpha_rules.json → margin_calculator.extra_markets`. Số người dùng gõ
+  nước đang cân nhắc chưa có shop khai ở `talpha_rules.json → margin_calculator.extra_markets` (đang trống: Ả Rập Saudi thành
+  shop thật 01/12/2026, bảng phí dời sang `shipping_fees.SA`). Số người dùng gõ
   chỉ nằm ở localStorage trình duyệt. Giám đốc + leader + marketer (`access.roles.*.tabs` có `margin-calc`).
 * **Quy chế** (30/11/2026): mục 📜 ngay dưới Chấm công, kiểu thư mục (`nav-config.ts → folder: true` — luôn hiện hàng mục
   con), mỗi văn bản quy chế một mục con. Mục con đầu "Cơ chế MKT" (`tabs/mkt-policy-tab.tsx`, tab `mkt-policy`) = bản đọc trên

@@ -102,10 +102,10 @@ t("campaign lạc quy ước → không đoán MARKETER, nhưng thị trường 
 });
 
 console.log("── Thị trường ──");
-t("sáu thị trường đang bán — Nhật mở 08/10/2026, Việt Nam nối shop 11/11/2026, UAE LDP 27/11/2026", () => {
-    assert.deepStrictEqual(Object.keys(R.RULES.markets), ["Taiwan", "Singapore", "UAE", "Japan", "Vietnam", "UAELDP"]);
+t("bảy thị trường đang bán — Nhật mở 08/10/2026, Việt Nam nối shop 11/11/2026, UAE LDP 27/11/2026, Saudi 01/12/2026", () => {
+    assert.deepStrictEqual(Object.keys(R.RULES.markets), ["Taiwan", "Singapore", "UAE", "Japan", "Vietnam", "UAELDP", "Saudi"]);
     const activeMarkets = Object.entries(R.RULES.markets).filter(([, v]) => v.status === "active").map(([k]) => k);
-    assert.deepStrictEqual(activeMarkets, ["Taiwan", "Singapore", "UAE", "Japan", "Vietnam", "UAELDP"]);
+    assert.deepStrictEqual(activeMarkets, ["Taiwan", "Singapore", "UAE", "Japan", "Vietnam", "UAELDP", "Saudi"]);
     assert.strictEqual(R.RULES.markets.Vietnam.shop_id, "1329125435");
     assert.strictEqual(R.posMoneyDivisor("VN"), 1);
     assert.strictEqual(R.EXCHANGE_RATES.Vietnam, 1);
@@ -144,6 +144,36 @@ t("UAE LDP (27/11/2026): shop landing page là thị trường RIÊNG — mã ô
     assert.strictEqual(R.campaignMarket("UAE /THÁI/x").market, "UAE");              // ô "UAE" có dấu cách thừa vẫn là UAE
     assert.strictEqual(R.campaignMarket("TW/THAI/PHI/UAE LDP/Trang/1-12").market, "Taiwan");   // ô trái nhất thắng
     assert.ok(R.RULES.test_campaign.exempt_markets.includes("UAELDP"));
+});
+t("Saudi (01/12/2026): shop D&T × landing page là thị trường thứ bảy — mã ô đầu SAUDI / KSA / SA, tiền SAR ÷100", () => {
+    const m = R.RULES.markets.Saudi;
+    assert.strictEqual(m.shop_label, "SA");
+    assert.strictEqual(m.shop_id, "1022150309");
+    assert.strictEqual(m.owner, "SAnh");
+    // Đo 01/12/2026 trên đơn thật đầu tiên: cod 14900 = 149 SAR → chia 100; 7.025đ/SAR (tỷ giá bảng D&T 28/11/2026).
+    assert.strictEqual(R.posMoneyDivisor("SA"), 100);
+    assert.strictEqual(R.posMoneyDivisor("Saudi"), 100);
+    assert.strictEqual(R.EXCHANGE_RATES.Saudi, 7025);
+    assert.strictEqual(R.SHOP2MKT.SA, "Saudi");
+    assert.deepStrictEqual(R.SHOP_POS.find((s) => s.label === "SA"),
+        { name: "Saudi", label: "SA", shop_id: "1022150309", api_url: R.POS_API_URL, bien_key: "TALPHA_POSCAKE_SA_KEY" });
+    // Camp thật đang chạy — trước khi khai mã Saudi, tiền ads của nó rơi về Đài Loan (mặc định).
+    const camp = "SAUDI/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12";
+    assert.deepStrictEqual(R.campaignMarket(camp), { market: "Saudi", source: "o_dau" });
+    assert.deepStrictEqual(R.parseCampaign(camp), ["Saudi", "SAnh"]);
+    assert.strictEqual(R.parseAudience(camp), "PHI");
+    assert.strictEqual(R.campaignMarket("KSA/THAI/x").market, "Saudi");
+    assert.strictEqual(R.campaignMarket("sa/thai/x").market, "Saudi");
+    // So NGUYÊN Ô: tên page có chữ Saudi không kéo camp nước khác về đây; ô trái nhất thắng.
+    assert.strictEqual(R.campaignMarket("TW/THAI/PHI/Jewelry Saudi Store UAE/1-12").market, "Taiwan");
+    assert.strictEqual(R.campaignMarket("UAE/THÁI/PHI/SAUDI/Trang/1-12").market, "UAE");
+    assert.deepStrictEqual(R.campaignMarket("S.ANH/PHI/x"), { market: "Taiwan", source: "mac_dinh" });   // "S.ANH" không phải mã SA
+    assert.ok(R.RULES.test_campaign.exempt_markets.includes("Saudi"));
+    // Bảng phí D&T Saudi là bảng RIÊNG (không mượn UAE): ship có VAT, thu hộ cố định, đơn hoàn mất phí chiều về.
+    const f = R.RULES.shipping_fees.SA;
+    assert.strictEqual(f.currency, "SAR");
+    assert.deepStrictEqual([f.delivered_ship_fee, f.ship_vat_pct, f.cod_fee_flat, f.cod_fee_pct, f.return_ship_fee], [18, 0.1, 3, 0, 6]);
+    assert.deepStrictEqual(f.fulfillment_fee_tiers.map((x) => x.fee), [5, 4, 3]);
 });
 t("UAE LDP mượn bảng phí D&T, giá vốn, cấu hình vận đơn của UAE (same_as) — không chép hai bản", () => {
     const fees = R.RULES.shipping_fees;
@@ -419,7 +449,8 @@ t("tỷ giá và số chia: Singapore 20.000 ÷100, UAE 7.000 ÷100", () => {
 });
 t("thông tin nước cho giao diện: mã, ký hiệu tiền, trạng thái, mã trong tên campaign", () => {
     const m = Object.fromEntries(R.MARKETS_PUBLIC.markets.map((x) => [x.code, x]));
-    assert.deepStrictEqual(Object.keys(m).sort(), ["AE", "AEL", "JP", "SG", "TW", "VN"]);
+    assert.deepStrictEqual(Object.keys(m).sort(), ["AE", "AEL", "JP", "SA", "SG", "TW", "VN"]);
+    assert.deepStrictEqual(m.SA, { key: "Saudi", code: "SA", display: "Saudi", currency: "SAR", symbol: "SAR", rate_vnd: 7025, status: "active", tokens: ["SAUDI", "KSA", "SA"] });
     assert.strictEqual(m.AEL.display, "UAE LDP");
     assert.strictEqual(m.AEL.symbol, "AED");
     assert.deepStrictEqual(m.AEL.tokens, ["UAELDP", "UAE LDP", "UAE-LDP", "LDPUAE", "AELDP"]);

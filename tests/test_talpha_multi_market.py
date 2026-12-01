@@ -44,7 +44,8 @@ class TestMarketFromCampaignName:
         # Sỹ Anh chốt 10/10/2026: camp cũ chưa đổi tên chạy lấn nước của team khác → người cầm nước đó.
         # 03/11/2026: Sỹ Anh cầm Đài từ tháng 10 (trước là Thương).
         # 27/11/2026: UAE LDP (landing page) do Thái cầm.
-        assert MARKET_OWNER == {"Taiwan": "SAnh", "Singapore": "Thai", "UAE": "Loc", "Japan": "SAnh", "UAELDP": "Thai"}
+        # 01/12/2026: Saudi do Sỹ Anh cầm (tự chạy camp đầu tiên).
+        assert MARKET_OWNER == {"Taiwan": "SAnh", "Singapore": "Thai", "UAE": "Loc", "Japan": "SAnh", "UAELDP": "Thai", "Saudi": "SAnh"}
         assert credited_marketer("Loc", "Taiwan") == "SAnh" and credited_marketer("Loc", "Singapore") == "Thai"
         assert credited_marketer("Thai", "Taiwan") == "SAnh" and credited_marketer("Thuong", "Singapore") == "Thai"
         # Đúng nước của team mình thì giữ nguyên — Đông Á gồm Đài + Nhật.
@@ -94,13 +95,14 @@ class TestMarketStatus:
         # Nhật nối shop 09/10/2026.
         # Việt Nam nối shop 11/11/2026 (hạt giống, VND).
         # UAE LDP nối shop 27/11/2026 (landing page, AED).
-        assert ACTIVE_MARKETS == ["Taiwan", "Singapore", "UAE", "Japan", "Vietnam", "UAELDP"]
+        # Saudi nối shop 01/12/2026 (landing page qua D&T, SAR).
+        assert ACTIVE_MARKETS == ["Taiwan", "Singapore", "UAE", "Japan", "Vietnam", "UAELDP", "Saudi"]
 
     def test_currency_symbols(self):
-        assert CURRENCY_SYMBOL == {"Taiwan": "NT$", "Singapore": "S$", "UAE": "AED", "Japan": "¥", "Vietnam": "đ", "UAELDP": "AED"}
+        assert CURRENCY_SYMBOL == {"Taiwan": "NT$", "Singapore": "S$", "UAE": "AED", "Japan": "¥", "Vietnam": "đ", "UAELDP": "AED", "Saudi": "SAR"}
 
     def test_all_markets_exempt_from_test_rule(self):
-        assert NO_TEST_MARKETS == {"Taiwan", "Singapore", "UAE", "Japan", "Vietnam", "UAELDP"}
+        assert NO_TEST_MARKETS == {"Taiwan", "Singapore", "UAE", "Japan", "Vietnam", "UAELDP", "Saudi"}
         assert is_test("SG/LOC/PHI/TEST/Page/1509", "Singapore") is False
 
 
@@ -152,6 +154,42 @@ class TestUaeLdp:
         assert credited_marketer("Loc", "UAELDP") == "Thai" and credited_marketer("SAnh", "UAELDP") == "Thai"
         # Thái chạy camp còn tên UAE/… (chưa đổi sang UAELDP) vẫn là lấn nước UAE → Lộc.
         assert credited_marketer("Thai", "UAE") == "Loc"
+
+
+class TestSaudi:
+    """Mở Ả Rập Saudi 01/12/2026: shop POS 1022150309 (landing page qua D&T), SAR, Sỹ Anh cầm.
+    Team RIÊNG (Sỹ Anh: "Saudi tách thành 1 team riêng") — không nằm trong Đông Á."""
+
+    CAMP = "SAUDI/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12"
+
+    def test_first_segment_tokens(self):
+        # Camp thật đang chạy — trước khi khai mã Saudi tiền ads của nó rơi về Đài Loan (mặc định).
+        assert campaign_market(self.CAMP) == ("Saudi", "o_dau")
+        assert campaign_market("KSA/THAI/x") == ("Saudi", "o_dau") and campaign_market("sa/thai/x") == ("Saudi", "o_dau")
+
+    def test_page_name_with_saudi_does_not_pull_other_markets(self):
+        # So NGUYÊN Ô: tên page có chữ Saudi không kéo camp nước khác về đây; "S.ANH" không phải mã SA.
+        assert campaign_market("TW/THAI/PHI/Jewelry Saudi Store UAE/1-12")[0] == "Taiwan"
+        assert campaign_market("UAE/THÁI/PHI/SAUDI/Trang/1-12")[0] == "UAE"
+        assert campaign_market("S.ANH/PHI/x") == ("Taiwan", "mac_dinh")
+
+    def test_money_and_owner(self):
+        # Đo 01/12/2026 trên đơn thật đầu tiên: cod 14900 = 149 SAR → chia 100; 7.025đ/SAR.
+        assert RATE["Saudi"] == 7025 and MONEY_DIV["Saudi"] == 100
+        assert RULES["markets"]["Saudi"]["shop_label"] == "SA" and RULES["markets"]["Saudi"]["shop_id"] == "1022150309"
+        # Sỹ Anh là thành viên team Saudi → giữ số; người team khác chạy camp Saudi → về Sỹ Anh (người cầm nước),
+        # kể cả Quỳnh / Thắng của Đông Á (Saudi không còn là nước của Đông Á).
+        assert credited_marketer("SAnh", "Saudi") == "SAnh"
+        assert credited_marketer("Thai", "Saudi") == "SAnh" and credited_marketer("Loc", "Saudi") == "SAnh"
+        assert credited_marketer("Thang", "Saudi") == "SAnh" and credited_marketer("Quynh", "Saudi") == "SAnh"
+
+    def test_own_team_separate_from_dong_a(self):
+        teams = RULES["access"]["teams"]
+        assert teams["saudi"]["markets"] == ["Saudi"] and teams["saudi"]["members"] == ["SAnh"]
+        assert teams["dong_a"]["markets"] == ["Taiwan", "Japan"]
+        # Sỹ Anh có tên ở hai team (Đông Á + Saudi) — nước của cả hai đều là "nước mình": không bị coi là chạy lấn.
+        assert credited_marketer("SAnh", "Taiwan") == "SAnh" and credited_marketer("SAnh", "Japan") == "SAnh"
+        assert credited_marketer("Thang", "Japan") == "Thang" and credited_marketer("Quynh", "Taiwan") == "Quynh"
 
 
 class TestOrderCampaignFromUtm:

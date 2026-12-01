@@ -26,9 +26,12 @@ t("ba team: Đông Á = Đài + Nhật (gộp 10/10/2026); khoá nhat_ban giữ 
     // 27/11/2026: UAE LDP (landing page, Thái chạy) nằm ở team của Thái — UAE chat-sale vẫn ở Trung Đông.
     assert.deepStrictEqual(A.TEAMS.dong_nam_a.markets, ["Singapore", "UAELDP"]);
     assert.deepStrictEqual(A.TEAMS.dong_a.markets, ["Taiwan", "Japan"]);
+    // 01/12/2026 (Sỹ Anh): "Saudi tách thành 1 team riêng" — không nằm trong Đông Á.
+    assert.deepStrictEqual(A.TEAMS.saudi.markets, ["Saudi"]);
+    assert.strictEqual(A.TEAMS.saudi.name, "Saudi");
     assert.deepStrictEqual(A.TEAMS.nhat_ban.markets, ["Japan"]);
     assert.deepStrictEqual(A.TEAMS.viet_nam.markets, ["Vietnam"]);
-    assert.deepStrictEqual([...A.ALL_MARKET_KEYS].sort(), ["Japan", "Singapore", "Taiwan", "UAE", "UAELDP", "Vietnam"]);
+    assert.deepStrictEqual([...A.ALL_MARKET_KEYS].sort(), ["Japan", "Saudi", "Singapore", "Taiwan", "UAE", "UAELDP", "Vietnam"]);
 });
 t("SQL gán nước theo tên camp: VN chỉ nhận ở ô đầu (≡ campaignMarket)", () => {
     const sql = A.sqlCampaignMarketKey("c");
@@ -65,8 +68,21 @@ t("Thái thấy Singapore + UAE LDP (27/11/2026), không thấy UAE chat-sale", 
     assert.ok(A.checkApi(thai, "/api/talpha/tracking", q("market=AEL"), track).ok);
     assert.ok(!A.canMarket(thai, "AE") && !A.canMarket(thai, "TW"));
 });
+t("team Saudi riêng (01/12/2026): người của team Saudi chỉ thấy Saudi; Đông Á, Đông Nam Á, Trung Đông không thấy Saudi", () => {
+    const saudiLeader = A.accessForUser({ id: "7", name: "Leader Saudi", role: "leader", teams: ["saudi"] });
+    assert.deepStrictEqual(saudiLeader.codes, ["SA"]);
+    assert.ok(A.canMarket(saudiLeader, "SA") && A.canMarket(saudiLeader, "Saudi"));
+    assert.ok(!A.canMarket(saudiLeader, "TW") && !A.canMarket(saudiLeader, "JP") && !A.canMarket(saudiLeader, "AE"));
+    const dongA = A.accessForUser({ id: "5", name: "Thắng", role: "marketer", teams: ["dong_a"] });
+    assert.deepStrictEqual(dongA.codes, ["TW", "JP"]);
+    assert.ok(!A.canMarket(dongA, "SA") && !A.canMarket(thai, "SA") && !A.canMarket(loc, "SA"));
+    // Một tài khoản gắn cả hai team thì thấy nước của cả hai.
+    const both = A.accessForUser({ id: "8", name: "Hai team", role: "leader", teams: ["dong_a", "saudi"] });
+    assert.deepStrictEqual(both.codes, ["TW", "JP", "SA"]);
+    assert.ok(A.canMarket(sanh, "SA"));                                            // giám đốc thấy hết
+});
 t("Thương (sale, mọi team) thấy mọi nước (cả Nhật từ 08/10/2026) nhưng không phải giám đốc", () => {
-    assert.deepStrictEqual([...thuong.codes].sort(), ["AE", "AEL", "JP", "SG", "TW", "VN"]);
+    assert.deepStrictEqual([...thuong.codes].sort(), ["AE", "AEL", "JP", "SA", "SG", "TW", "VN"]);
     assert.strictEqual(thuong.full, false);
     assert.ok(A.seesAllMarkets(thuong));
 });
@@ -184,7 +200,7 @@ t("cột Xử lý / Ghi chú xử lý của Sổ đơn (order-handling): ai th�
     assert.ok(!A.checkApi(loc, "/api/talpha/order-handling", q("")).ok);             // không ghi nước = từ chối
     assert.ok(A.checkApi(thai, "/api/talpha/order-handling", q("market=AEL")).ok);
     assert.ok(A.checkApi(thai, "/api/talpha/order-handling", q("market=sg")).ok);
-    for (const m of ["TW", "SG", "AE", "AEL", "JP", "VN"]) assert.ok(A.checkApi(thuong, "/api/talpha/order-handling", q(`market=${m}`)).ok, m);   // sale · vận đơn mọi team
+    for (const m of ["TW", "SG", "AE", "AEL", "JP", "VN", "SA"]) assert.ok(A.checkApi(thuong, "/api/talpha/order-handling", q(`market=${m}`)).ok, m);   // sale · vận đơn mọi team
     const mkt = A.accessForUser({ id: "9", name: "Marketer", role: "marketer", teams: ["trung_dong"] });
     assert.ok(!A.checkApi(mkt, "/api/talpha/order-handling", q("market=AE")).ok);    // marketer không có tab Sổ đơn
 });

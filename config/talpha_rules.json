@@ -198,6 +198,31 @@
       "_divisor_note": "ĐO 27/11/2026 trên 46 đơn thật: cod = 9900 (20 đơn) · 10900 (18) · 14900 · 19900 · 24900 → 99–249 AED/đơn (≈0,7–1,7 triệu đồng), đúng giá bán trên landing và cùng kiểu shop UAE 101090498 (chia 100, đo 25/09). Chia 1 thì một dây chuyền thành 9.900 AED ≈ 69 triệu đồng — vô lý. POS để total_price = 0, chỉ cod mang tiền.",
       "_orders_from_note": "Đơn đầu tiên của shop tạo 11:22 ngày 24/11/2026 (giờ VN) — mốc là ngày đó, không có đơn nào trước bị bỏ.",
       "_camp_note": "Camp LDP phải ghi Ô ĐẦU là UAELDP (nhận thêm 'UAE LDP', 'UAE-LDP', LDPUAE, AELDP) — vd 'UAELDP/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11'. Camp còn ghi 'UAE/…' thì tiền ads tính về thị trường UAE (chat-sale, Lộc cầm) chứ KHÔNG về đây: 7 camp chạy 24–27/11/2026 đang tên 'UAE/THÁI/…', đổi tên trong Trình quản lý quảng cáo là vòng kéo lại tháng tự chuyển chi tiêu cả tháng sang UAE LDP."
+    },
+    "Saudi": {
+      "shop_label": "SA",
+      "owner": "SAnh",
+      "shop_id": "1022150309",
+      "currency": "SAR",
+      "currency_symbol": "SAR",
+      "rate_vnd": 7025,
+      "pos_money_divisor": 100,
+      "pos_money_divisor_confirmed": true,
+      "product_code_in_name": false,
+      "display": "Saudi",
+      "flag": "🇸🇦",
+      "phone": { "cc": "966", "national_len": 9, "trunk": "0", "whatsapp": true },
+      "status": "active",
+      "orders_from": "2026-12-01",
+      "sample_price": 99,
+      "_note": "Mở 01/12/2026 (Sỹ Anh gửi key, yêu cầu thêm thị trường Saudi). Shop POS 'D&T314 x LDP-ANTALO | SAUDI FULFILLMENT' (1022150309, SAR) — Ả Rập Saudi bán qua LANDING PAGE, 3PL D&T Fulfillment (bảng phí shipping_fees.SA). Lúc mở shop mới có MỘT đơn (01/12/2026, 149 SAR, 'Jewelry - 01', chưa có hãng giao / mã vận đơn, không page, không tag marketer). Người chạy: Sỹ Anh (camp đầu tiên 'SAUDI/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12', TKQC Linh Thy Hoang) → owner SAnh. Key ở TALPHA_POSCAKE_SA_KEY (kho api_credentials).",
+      "_rate_note": "1 SAR = 7.025đ — tỷ giá trong bảng 'ƯỚC TÍNH CHI PHÍ' Sỹ Anh gửi 28/11/2026 (99 SAR = 695.475đ). Sửa ở /admin → Thị trường khi cần.",
+      "_divisor_note": "ĐO 01/12/2026 trên đơn đầu tiên của shop: cod = total_price = 14900, giá bán lẻ của món cũng 14900 → 149 SAR (≈ 1,05 triệu đồng), cùng kiểu hai shop UAE (chia 100). Chia 1 thì một chiếc vòng thành 14.900 SAR ≈ 105 triệu đồng — vô lý. Soát lại khi shop có vài chục đơn.",
+      "_orders_from_note": "Đơn đầu tiên của shop tạo ngày 01/12/2026 — không có đơn nào trước bị bỏ.",
+      "_sample_price_note": "Giá bán mẫu điền sẵn ở tab 🧮 Tính biên lợi nhuận (99 SAR — bảng ước tính D&T 28/11/2026); trước khi mở shop số này nằm ở margin_calculator.extra_markets.SA.",
+      "_product_costs_note": "CHƯA khai giá vốn: món đầu tiên của shop tên 'Jewelry - 01' nhưng mang mã vạch '1-1' — ở shop UAE mã vạch 1-1 là 'Jewelry - 02' (Gold Bracelet 001) còn tên 'Jewelry - 01' là Lucky Bracelet 003 (mã vạch 3-1). Tên và mã vạch chỉ sang hai món khác nhau nên KHÔNG mượn bảng UAE (product_costs_same_as) — chờ Sỹ Anh xác nhận từng món của shop Saudi rồi khai product_costs_vnd ở đây. Trong lúc đó P&L ghi thiếu giá vốn cho đơn Saudi.",
+      "_tracking_note": "CHƯA theo dõi vận đơn (không có tracking.markets.SA, bot không có mục 📦 cho Saudi): đơn đầu tiên chưa được D&T gán hãng giao nên chưa biết hãng / dạng mã vận đơn / trang tra. Có đơn đã gửi thì khai tracking.markets.SA (nếu vẫn là WeShip như UAE: same_as AE) và thêm SA vào ops/zalo-alerts/config.json → vanDon.markets.",
+      "_camp_note": "Camp Saudi ghi Ô ĐẦU là SAUDI (nhận thêm KSA, SA). Trước khi khai mục này camp 'SAUDI/…' không có ô nào là nước nên tiền ads rơi về Đài Loan (primary_market): 01/12/2026 khoảng 215 nghìn đồng."
     }
   },
   "market_aliases": {
@@ -229,7 +254,11 @@
     "UAE LDP": "UAELDP",
     "UAE-LDP": "UAELDP",
     "LDPUAE": "UAELDP",
-    "AELDP": "UAELDP"
+    "AELDP": "UAELDP",
+    "_SAUDI_note": "Ả Rập Saudi (mở 01/12/2026 — shop landing page qua D&T): mã ô đầu SAUDI, nhận thêm KSA và mã shop SA. So NGUYÊN Ô nên tên page có chữ Saudi ('Jewelry Saudi Store UAE', 'Saudi Gold Initials SG') không bị kéo về đây. Soát 01/12/2026: chưa camp cũ nào có ô SA / KSA / SAUDI ngoài camp Saudi đầu tiên.",
+    "SAUDI": "Saudi",
+    "KSA": "Saudi",
+    "SA": "Saudi"
   },
   "camp_market_tokens": [
     "TW",
@@ -257,7 +286,10 @@
     "UAE LDP",
     "UAE-LDP",
     "LDPUAE",
-    "AELDP"
+    "AELDP",
+    "SAUDI",
+    "KSA",
+    "SA"
   ],
   "_camp_market_tokens_first_segment_note": "Mã nước trong camp_market_tokens_first_segment CHỈ nhận ở Ô ĐẦU tên campaign (11/11/2026, mở Việt Nam): 'VN' / 'VIETNAM' cũng là TỆP KHÁCH (người Việt ở Đài — audiences.VN), nên camp kiểu cũ 'THUONG/VN/…' KHÔNG được tính về Việt Nam. Chỉ 'VN/THAI/…' (ô đầu) mới là thị trường Việt Nam.",
   "camp_market_tokens_first_segment": [
@@ -374,6 +406,8 @@
       "dong_a": { "name": "Đông Á", "markets": ["Taiwan", "Japan"], "leader": "Sỹ Anh (tạm thời)", "members": ["SAnh", "Quynh", "Thuong", "Thang"] },
       "viet_nam": { "name": "Việt Nam", "markets": ["Vietnam"], "leader": "(chưa chỉ định)", "members": [],
         "_note": "Sỹ Anh chốt 11/11/2026: team riêng cho thị trường Việt Nam (hạt giống), leader chỉ định sau. members trống: người team khác chạy camp VN/… giữ nguyên số của họ (chưa có người cầm nước)." },
+      "saudi": { "name": "Saudi", "markets": ["Saudi"], "leader": "Sỹ Anh (tạm thời)", "members": ["SAnh"],
+        "_note": "Sỹ Anh chốt 01/12/2026: 'Saudi tách thành 1 team riêng' (bản nháp lúc mở thị trường xếp tạm vào Đông Á — chưa từng lên máy chủ). Sỹ Anh đang tự chạy (camp 'SAUDI/S.ANH/…') nên là thành viên + leader tạm thời; Sỹ Anh có tên ở CẢ hai team (Đông Á và Saudi) — luật tính số gộp nước của mọi team một người thuộc về. Người team khác (kể cả Quỳnh, Thắng của Đông Á) chạy camp SAUDI/… thì số về người cầm nước (markets.Saudi.owner = SAnh). Có người chạy / leader riêng thì thêm vào members, đổi leader + owner; cấp quyền xem cho tài khoản: /admin → Người dùng → team Saudi." },
       "nhat_ban": { "name": "Nhật Bản (cũ — đã gộp vào Đông Á)", "markets": ["Japan"], "leader": "Sỹ Anh (tạm thời)",
         "_note": "Sỹ Anh chốt 10/10/2026 gộp Nhật vào Đông Á (thư mục Drive TEAM ĐÔNG Á có cả TAIWAN + JAPAN). GIỮ khoá này vì tài khoản leader 'Nhật Bản' trên máy chủ còn gắn team nhat_ban — xoá là tài khoản đó mất quyền. Muốn bỏ hẳn: đổi tài khoản đó sang dong_a ở /admin rồi xoá khoá." }
     },
@@ -749,42 +783,36 @@
       "same_as": "AE",
       "_note": "UAE LDP (27/11/2026) dùng CHUNG kho + bảng giá D&T Fulfillment với UAE → same_as: dashboard chép nguyên khối AE vào đây lúc nạp luật (lib/talpha/market-config.ts → resolveSameAs), sửa giá ở AE là AEL đổi theo. Ô nào khai thêm ở đây thì thắng ô cùng tên của AE. Bậc phí fulfillment tính theo số đơn/ngày của RIÊNG shop LDP — D&T tính gộp hai shop thì cả hai vẫn ở bậc đầu (dưới 150 đơn/ngày) nên chưa lệch."
     },
-    "_todo_other_markets": "Đài Loan (TW), Singapore (SG), UAE (AE), UAE LDP (AEL — mượn AE), Nhật Bản (JP), Việt Nam (VN) đã khai."
+    "SA": {
+      "declared": true,
+      "_note": "Ả Rập Saudi (mở 01/12/2026): bảng phí D&T Fulfillment của RIÊNG Saudi — khác UAE ở ba chỗ: ship có VAT 10% (ship_vat_pct), thu hộ 3 SAR CỐ ĐỊNH một đơn (cod_fee_flat) thay vì 2% tiền đơn, đơn hoàn mất 6 SAR ship hoàn (return_ship_fee). Trước khi mở shop khối này nằm ở margin_calculator.extra_markets.SA (chỉ tab 🧮 đọc); nay tab Lãi lỗ / P&L theo SP / Kết quả kinh doanh cũng đọc (lib/talpha/order-costs.ts, income-statement-sources.ts).",
+      "partner": "D&T Fulfillment",
+      "_source": "Bảng 'PHÍ DỊCH VỤ THỊ TRƯỜNG Ả RẬP SAUDI' của D&T Fulfillment — Sỹ Anh gửi ảnh 28/11/2026. Mọi phí trừ trực tiếp vào các kỳ trả COD.",
+      "currency": "SAR",
+      "fulfillment_fee_tiers": [
+        { "max_orders_per_day": 150, "fee": 5 },
+        { "max_orders_per_day": 350, "fee": 4 },
+        { "max_orders_per_day": 500, "fee": 3 }
+      ],
+      "_fulfillment_note": "Phí fulfillment mỗi đơn theo số đơn TRUNG BÌNH/NGÀY; chỉ tính trên đơn đã xuất kho thành công — đơn hoàn cũng mất phí này. Bảng 'TỔNG CHI PHÍ / ĐƠN HOÀN' của D&T = đóng hàng 5 + ship hoàn 6 = 11 SAR — bảng tính biên lợi nhuận tính đúng số này: đơn hoàn KHÔNG mất ship chiều đi 18 SAR + VAT (Sỹ Anh chốt 29/11/2026).",
+      "delivered_ship_fee": 18,
+      "ship_vat_pct": 0.1,
+      "cod_fee_flat": 3,
+      "cod_fee_pct": 0,
+      "return_ship_fee": 6,
+      "_ship_note": "Vận chuyển đơn thành công 18 SAR + VAT 10%, đồng giá đơn dưới 1 kg; thu hộ đơn thành công 3 SAR/đơn; vận chuyển đơn hoàn 6 SAR.",
+      "_cod_fee_note": "Bảng phí ghi thu hộ 3 SAR/đơn, nhưng bảng 'ƯỚC TÍNH CHI PHÍ' cùng file lại tính 1,98 SAR (= 2% × 99 SAR, kiểu UAE). Khai theo BẢNG PHÍ (3 SAR cố định) — cần hỏi lại D&T; nếu là 2% thì đổi cod_fee_flat = 0, cod_fee_pct = 0.02.",
+      "warehouse": "Miễn phí lưu kho cho mọi khách; khách không chạy thì tính phí lưu kho 10 AED/pcs/tháng. Đối soát COD 1 lần/tuần.",
+      "margin_note": "Bảng phí D&T Saudi (28/11/2026): đóng hàng 5 / 4 / 3 SAR theo số đơn/ngày · ship 18 SAR + VAT 10% · thu hộ 3 SAR/đơn · đơn hoàn: đóng hàng + ship hoàn 6 SAR (không mất ship 18 SAR). Bảng ước tính của D&T tính thu hộ 2% COD thay vì 3 SAR — cần hỏi lại."
+    },
+    "_todo_other_markets": "Đài Loan (TW), Singapore (SG), UAE (AE), UAE LDP (AEL — mượn AE), Nhật Bản (JP), Việt Nam (VN), Ả Rập Saudi (SA) đã khai."
   },
   "_margin_calculator_note": "Tab 🧮 Tính biên lợi nhuận (Sỹ Anh yêu cầu 28/11/2026, lib/talpha/margin-calc.ts): bảng tính một combo COD trước khi chạy — giá bán theo nước (quy VNĐ) · tiền hàng theo số lượng combo · phí FFM (đóng hàng, ship, VAT, thu hộ COD, đơn hoàn) · tỷ lệ giao ước tính → biên lợi nhuận. ĐƠN HOÀN = đóng hàng + phí ship ĐƠN HOÀN của khối phí (return_ship_fee; khối kiểu J&T: return_delivery, không khai thì bằng delivery) — KHÔNG cộng phí ship của đơn giao thành công, không VAT phí ship, không thu hộ (Sỹ Anh chốt 29/11/2026; bản sáng cùng ngày cộng thêm ship chiều đi + VAT vào đơn hoàn là sai, đã bỏ). SỐ MẶC ĐỊNH của nước đã có shop lấy ở markets (tiền, tỷ giá) + shipping_fees.<mã> (chỉ khối phí cố định một đơn: D&T — delivered_ship_fee…, J&T Việt Nam — delivery; khối tính theo cân bằng RMB của NAZA thì người dùng tự nhập phí bình quân). extra_markets = thị trường ĐANG CÂN NHẮC, chưa có shop trên dashboard: khai tiền, tỷ giá và một khối shipping_fees cùng kiểu D&T; khi mở nước đó thật (markets + shipping_fees cùng mã) thì dòng ở đây tự bị bỏ qua. default_delivery_rate = tỷ lệ giao điền sẵn (nước nào khai delivery_rate riêng thì theo nước đó). Người dùng sửa số trên trang chỉ lưu ở trình duyệt của họ, không ghi về đây.",
   "margin_calculator": {
     "default_delivery_rate": 0.65,
     "_default_delivery_rate_note": "65% — mức file ước tính chi phí Saudi của D&T đang dùng (cột 'Tỉ lệ Chi phí / COD' 21,47% = (26,78 × 65% + 11 × 35%) ÷ 99). Chỉ là số điền sẵn, sửa được trên trang.",
     "extra_markets": {
-      "SA": {
-        "display": "Ả Rập Saudi",
-        "flag": "🇸🇦",
-        "currency": "SAR",
-        "currency_symbol": "SAR",
-        "rate_vnd": 7025,
-        "_rate_note": "1 SAR = 7.025đ — tỷ giá trong bảng 'ƯỚC TÍNH CHI PHÍ' Sỹ Anh gửi 28/11/2026 (99 SAR = 695.475đ). Soát lại khi mở thị trường.",
-        "sample_price": 99,
-        "shipping_fees": {
-          "partner": "D&T Fulfillment",
-          "_source": "Bảng 'PHÍ DỊCH VỤ THỊ TRƯỜNG Ả RẬP SAUDI' của D&T Fulfillment — Sỹ Anh gửi ảnh 28/11/2026. Mọi phí trừ trực tiếp vào các kỳ trả COD.",
-          "currency": "SAR",
-          "fulfillment_fee_tiers": [
-            { "max_orders_per_day": 150, "fee": 5 },
-            { "max_orders_per_day": 350, "fee": 4 },
-            { "max_orders_per_day": 500, "fee": 3 }
-          ],
-          "_fulfillment_note": "Phí fulfillment mỗi đơn theo số đơn TRUNG BÌNH/NGÀY; chỉ tính trên đơn đã xuất kho thành công — đơn hoàn cũng mất phí này. Bảng 'TỔNG CHI PHÍ / ĐƠN HOÀN' của D&T = đóng hàng 5 + ship hoàn 6 = 11 SAR — bảng tính biên lợi nhuận tính đúng số này: đơn hoàn KHÔNG mất ship chiều đi 18 SAR + VAT (Sỹ Anh chốt 29/11/2026).",
-          "delivered_ship_fee": 18,
-          "ship_vat_pct": 0.1,
-          "cod_fee_flat": 3,
-          "cod_fee_pct": 0,
-          "return_ship_fee": 6,
-          "_ship_note": "Vận chuyển đơn thành công 18 SAR + VAT 10%, đồng giá đơn dưới 1 kg; thu hộ đơn thành công 3 SAR/đơn; vận chuyển đơn hoàn 6 SAR.",
-          "_cod_fee_note": "Bảng phí ghi thu hộ 3 SAR/đơn, nhưng bảng 'ƯỚC TÍNH CHI PHÍ' cùng file lại tính 1,98 SAR (= 2% × 99 SAR, kiểu UAE). Khai theo BẢNG PHÍ (3 SAR cố định) — cần hỏi lại D&T; nếu là 2% thì đổi cod_fee_flat = 0, cod_fee_pct = 0.02.",
-          "warehouse": "Miễn phí lưu kho cho mọi khách; khách không chạy thì tính phí lưu kho 10 AED/pcs/tháng. Đối soát COD 1 lần/tuần.",
-          "margin_note": "Bảng phí D&T Saudi (28/11/2026): đóng hàng 5 / 4 / 3 SAR theo số đơn/ngày · ship 18 SAR + VAT 10% · thu hộ 3 SAR/đơn · đơn hoàn: đóng hàng + ship hoàn 6 SAR (không mất ship 18 SAR). Bảng ước tính của D&T tính thu hộ 2% COD thay vì 3 SAR — cần hỏi lại."
-        }
-      }
+      "_note": "Thị trường ĐANG CÂN NHẮC, chưa có shop — khai ở đây (theo mã: display · flag · currency · rate_vnd · sample_price · shipping_fees) để tab 🧮 có sẵn bảng phí. Ả Rập Saudi (SA) từng nằm ở đây từ 28/11/2026; mở shop 01/12/2026 thì chuyển thành thị trường thật: markets.Saudi + shipping_fees.SA (giá mẫu ở markets.Saudi.sample_price)."
     }
   },
   "cod_settlement": {
@@ -1517,9 +1545,10 @@
       "UAE",
       "Japan",
       "Vietnam",
-      "UAELDP"
+      "UAELDP",
+      "Saudi"
     ],
-    "_note": "campaign chứa từ 'test' đứng riêng = test sản phẩm → tách khỏi báo cáo doanh số. Cả ba nước đều MIỄN: Đài vì cả nước đang thử, Singapore và UAE vì mới mở (Sỹ Anh chốt 15/09/2026). Nhật mở 08/10/2026, Việt Nam mở 11/11/2026, UAE LDP mở 27/11/2026 — miễn theo cùng lý do."
+    "_note": "campaign chứa từ 'test' đứng riêng = test sản phẩm → tách khỏi báo cáo doanh số. Cả ba nước đều MIỄN: Đài vì cả nước đang thử, Singapore và UAE vì mới mở (Sỹ Anh chốt 15/09/2026). Nhật mở 08/10/2026, Việt Nam mở 11/11/2026, UAE LDP mở 27/11/2026, Saudi mở 01/12/2026 — miễn theo cùng lý do."
   },
   "targets": {
     "_note": "KPI đo trên DOANH SỐ BÁN ĐƯỢC = doanh số đơn đã chốt (trừ huỷ, nháp, đơn trống), quy VND — đúng cột doanh số của file TỔNG TEAM mà thanh KPI so vào. Sỹ Anh chốt 30/10/2026. Tháng không khai = không hiện thanh KPI, không suy từ tháng khác.",
