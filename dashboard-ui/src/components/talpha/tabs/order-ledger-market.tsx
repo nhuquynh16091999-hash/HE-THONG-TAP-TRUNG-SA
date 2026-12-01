@@ -6,13 +6,13 @@ import { RefreshCw } from "lucide-react";
 import TabSkeleton, { ErrorState } from "@/components/ui/tab-skeleton";
 import WaLink from "@/components/talpha/wa-link";
 import { formatNumber, cn } from "../utils";
-import { VND, d6, STRIPE, PIN_TINT, rowCls, statusCls, mkCls, countDeliveryOutcomes, countDeliveryStages, deliveryStage, type DeliveryStage, type Light } from "./ledger-shared";
-import { CardList, FixTasksPanel, LightFilterBar, OrderCard, LedgerToolbar, StageBar, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
+import { VND, d6, STRIPE, PIN_TINT, rowCls, statusCls, mkCls, countDeliveryStages, deliveryStage, type DeliveryStage, type Light } from "./ledger-shared";
+import { CardList, FixTasksPanel, OrderCard, LedgerToolbar, StageBar, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
 
 /**
  * Sổ đơn hàng Singapore / UAE (Sỹ Anh yêu cầu 29/09/2026). Đọc /api/talpha/order-ledger/market —
  * cùng nguồn đơn với Theo dõi vận đơn và Đối soát COD. Chưa có sao kê của bên giao hàng nên
- * sổ chưa có cột tiền về; đèn nói đơn nào phải làm gì.
+ * sổ chưa có cột tiền về; vạch màu đầu mỗi dòng nói đơn nào phải làm gì.
  */
 type Row = {
     key: string; order_no: string; order_date: string | null; ship_date: string | null;
@@ -53,16 +53,15 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     const [d, setD] = useState<Data | null>(null);
     const [err, setErr] = useState("");
     const [loading, setLoading] = useState(true);
-    const [filter, setFilter] = useState<Light | "all">("all");
-    // Lọc theo chặng của hãng (30/11/2026). Mỗi lúc chỉ MỘT kiểu lọc: chọn chặng thì bỏ lọc đèn và ngược lại —
-    // hai kiểu chồng nhau dễ ra danh sách rỗng mà không hiểu vì sao.
+    // Lọc theo chặng của hãng (30/11/2026) — kiểu lọc DUY NHẤT của sổ. Hàng ô đếm theo đèn (Tất cả · Phải xử ·
+    // Đang chờ · Không đòi) + hai ô tỉ lệ giao / hoàn đã bỏ 01/12/2026: Sỹ Anh đọc không hiểu, bảo xoá.
     const [stage, setStage] = useState<DeliveryStage | null>(null);
     const [checking, setChecking] = useState(false);
     const [checkMsg, setCheckMsg] = useState("");
     const [q, setQ] = useState("");
     const narrow = useNarrowScreen();
     // Chỉ đơn LÊN ĐƠN trong khoảng đang chọn ở thanh trên (27/10/2026) — máy chủ lọc, nên ô đếm,
-    // tỉ lệ giao/hoàn và CSV cùng một tập đơn.
+    // và CSV cùng một tập đơn.
     const from = dateRange?.from ? format(dateRange.from, "yyyy-MM-dd") : "";
     const to = dateRange?.to ? format(dateRange.to, "yyyy-MM-dd") : "";
 
@@ -101,18 +100,16 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     const shown = useMemo(() => {
         const nd = q.trim().toLowerCase();
         return rows.filter((r) =>
-            (filter === "all" || r.light === filter) &&
             (stage === null || deliveryStage(r.status, r.status_vi, !!r.tracking) === stage) &&
             (!nd || [r.order_no, r.tracking, r.customer, r.phone, r.sku, r.marketer, r.city]
                 .some((v) => String(v || "").toLowerCase().includes(nd))));
-    }, [rows, filter, stage, q]);
+    }, [rows, stage, q]);
 
     if (loading && !d) return <div className="space-y-4">{marketSwitcher}<TabSkeleton cards={0} rows={12} showChart={false} /></div>;
     if (err || !d) return <div className="space-y-4">{marketSwitcher}<ErrorState message={err || "Không dựng được sổ"} onRetry={load} /></div>;
 
     const m = d.market;
     const formatAmount = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString("vi-VN")} ${m.symbol}`;
-    const count = (l: Light) => rows.filter((r) => r.light === l).length;
     const updatedAt = shortTime(d.nguon.cap_nhat);
     // Nút WhatsApp chỉ có ở nước bật whatsapp (UAE — Sỹ Anh chốt 29/09/2026). Có thì thêm một cột
     // GHIM ngay sau số thứ tự: xác nhận đơn là việc làm hằng ngày, không bắt cuộn ngang mới thấy nút.
@@ -151,21 +148,11 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                 onTaiLai={load} dangTai={loading} onCsv={exportCsv}
             />
 
-            <LightFilterBar
-                muc={[
-                    { id: "do", label: "Phải xử", n: count("do") },
-                    { id: "vang", label: "Đang chờ", n: count("vang") },
-                    { id: "xam", label: "Không đòi", n: count("xam") },
-                ]}
-                tong={rows.length} chon={filter} onChon={(l) => { setFilter(l); setStage(null); }}
-                tyLe={countDeliveryOutcomes(rows, (r) => [r.status, r.status_vi])}
-            />
-
             <StageBar
                 hang={d.nguon.hang || d.nguon.nhan}
                 capNhat={updatedAt ? `${d.nguon.loai === "tra" ? "tra" : "nạp"} lúc ${updatedAt}` : undefined}
                 muc={countDeliveryStages(rows, (r) => ({ status: r.status, text: r.status_vi, hasTracking: !!r.tracking, money: r.cod_vnd }))}
-                chon={stage} onChon={(s) => { setStage(s); setFilter("all"); }}
+                chon={stage} onChon={setStage}
                 tien={m.rate_vnd > 0 ? VND : undefined}
                 nut={d.nguon.tra_duoc ? (
                     <button onClick={recheck} disabled={checking} title={`Hỏi lại ${d.nguon.hang} trạng thái mọi vận đơn chưa kết thúc — mất chừng một phút`}
@@ -180,7 +167,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
             <FixTasksPanel viec={tasks} hep={narrow} />
 
             {narrow ? (
-                <CardList key={`${filter}|${stage}|${q}`} ds={shown} tong={rows.length} khoa={(r) => r.key}
+                <CardList key={`${stage}|${q}`} ds={shown} tong={rows.length} khoa={(r) => r.key}
                     ve={(r) => <MarketOrderCard r={r} tien={formatAmount} />} />
             ) : (<>
             <div className="overflow-auto rounded-xl border border-border bg-card shadow-sm" style={{ maxHeight: "min(70vh, 760px)" }}>

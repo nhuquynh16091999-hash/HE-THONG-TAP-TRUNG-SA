@@ -520,16 +520,19 @@ docs/                    TALPHA_METRIC_RULES.md là source of truth về chỉ s
 
 **Hàng ô “Theo hãng vận chuyển” ở Sổ đơn hàng** (Sỹ Anh yêu cầu 30/11/2026: “các trạng thái theo WeShip đổ lên
 đây, tương tự NAZA cho Nhật, Đài, Sing”). Sổ vốn đã đọc trạng thái hãng cho từng đơn, nhưng đầu sổ chỉ đếm theo ĐÈN việc
-phải làm. Nay dưới ô đèn có thêm một hàng ô đếm đơn + cộng tiền (quy VND) theo MƯỜI chặng dùng chung mọi nước: Giao thành
+phải làm. Nay đầu sổ có một hàng ô đếm đơn + cộng tiền (quy VND) theo MƯỜI chặng dùng chung mọi nước: Giao thành
 công · Hoàn · Giao hỏng · Sự cố · Đang giao · Đợi khách lấy · Đang trung chuyển · Đã lên đơn · Chờ gửi hàng · Huỷ (chặng không
-có đơn thì ẩn, trừ hai ô đầu). Bấm một ô là lọc danh sách theo chặng đó (mỗi lúc một kiểu lọc: chọn chặng thì bỏ lọc đèn).
+có đơn thì ẩn, trừ hai ô đầu). Bấm một ô là lọc danh sách theo chặng đó. **Hàng ô đếm theo đèn (Tất cả · Phải xử ·
+Đang chờ · Xong sạch · Không đòi) + hai ô tỉ lệ giao thành công / hoàn nằm trên hàng này đã BỎ 01/12/2026** (Sỹ Anh: “chỗ này là
+sao, tao chưa hiểu… xoá đi”; lúc đó ô tỉ lệ — chia trên đơn đã có kết quả — ghi UAE LDP 96,2% ngay trên ô cùng tên “Giao thành
+công” 18,7% của hàng theo hãng) — đèn chỉ còn là vạch màu đầu mỗi dòng, hàng theo hãng là kiểu lọc duy nhất; đừng dựng lại.
 Luật chia chặng: `lib/talpha/delivery-stage.ts → deliveryStage` (test `tests/delivery-stage.test.cjs`); “Giao thành công /
-Hoàn / Huỷ” lấy thẳng từ `deliveryOutcome` nên ô đếm không bao giờ lệch hai ô tỉ lệ. Tên ô trùng chữ nhãn trạng thái trên
+Hoàn / Huỷ” lấy thẳng từ `deliveryOutcome`. Tên ô trùng chữ nhãn trạng thái trên
 từng dòng. Nguồn trạng thái ghi ngay đầu hàng: UAE, UAE LDP = **WeShip** (kèm nút **“Tra WeShip ngay”** — gọi lại đúng route
 `POST /api/talpha/tracking?market=…` của nút “Tra WeShip” và việc nền mỗi giờ, chừng một phút); Đài, Sing, Nhật = **bảng đơn
 NAZA + 17TRACK** (tên đối tác khai ở `talpha_rules.json → tracking.partner_label`, không có nút tra ngay: 17TRACK tốn quota,
 bảng NAZA nạp theo lịch mỗi giờ); Việt Nam = J&T theo đơn POS. Cùng lượt: bảng NAZA Sing/Nhật ghi “Đang hoàn” (mã Exception,
-không sub_status) nay hiện đúng chữ “Đang hoàn” và vào ô tỉ lệ hoàn (trước hiện “Sự cố”); khai thêm chữ NAZA đang có trên
+không sub_status) nay hiện đúng chữ “Đang hoàn” và vào ô Hoàn (trước hiện “Sự cố”); khai thêm chữ NAZA đang có trên
 bảng thật mà `status_map` Sing/Nhật thiếu — “Đã hoàn về kho” (Sing 32 dòng, Nhật 18), “TIÊU HỦY”, “Người nhận vắng mặt”,
 “Địa chỉ này không tồn tại”, “Đơn hàng có vấn đề” — trước đó các dòng này không có mã chuẩn (tab Theo dõi vận đơn đếm vào
 “Chưa có thông tin”). Chữ lạ sau này vẫn hiện nguyên văn; `deliveryStage` đoán chặng theo chữ để không rơi vào “Chờ gửi hàng”.

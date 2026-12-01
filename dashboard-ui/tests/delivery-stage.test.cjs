@@ -43,7 +43,7 @@ t("đơn POS chưa có mã AWB → chưa có vận đơn; có mã mà WeShip ch�
     assert.strictEqual(stageOfShipment(ship(null, { track17_code: null })), "chua_gui");
     assert.strictEqual(stageOfShipment(ship(null)), "da_len_don");
 });
-t("WeShip báo đang hoàn (Exception + Returning) tính là HOÀN — cùng luật ô tỉ lệ", () => {
+t("WeShip báo đang hoàn (Exception + Returning) tính là HOÀN — cùng luật deliveryOutcome", () => {
     const s = ship("Exception", { sub_status: "Exception_Returning" });
     assert.strictEqual(stageOfShipment(s), "hoan");
     assert.strictEqual(D.deliveryOutcome(s.status, L.ledgerStatusLabel(s)), "hoan");
@@ -102,7 +102,7 @@ t("17TRACK ngừng theo dõi (Expired) mà đối tác chưa ghi kết quả →
 });
 
 console.log("── Đếm ──");
-t("đủ mười chặng theo thứ tự, cộng đúng tiền, tổng bằng số đơn; ô nhận / hoàn khớp ô tỉ lệ", () => {
+t("đủ mười chặng theo thứ tự, cộng đúng tiền, tổng bằng số đơn; ô nhận / hoàn khớp deliveryOutcome", () => {
     const rows = [
         { status: "Delivered", text: "Giao thành công", has: true, money: 800000 },
         { status: "Delivered", text: "Giao thành công", has: true, money: 700000 },

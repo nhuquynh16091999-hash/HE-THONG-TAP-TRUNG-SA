@@ -9,8 +9,9 @@
  * File này gom mã trạng thái chuẩn về MƯỜI chặng dùng chung mọi nước, để một ô cùng tên ở hai
  * nước mang cùng một nghĩa.
  *
- * `deliveryOutcome` (giao / hoàn / huỷ) là luật của hai ô tỉ lệ có từ 22/10/2026 — chặng "Giao
- * thành công", "Hoàn", "Huỷ" lấy THẲNG từ nó, nên ô đếm và ô tỉ lệ không bao giờ lệch nhau.
+ * `deliveryOutcome` (giao / hoàn / huỷ) là luật có từ 22/10/2026 của hai ô tỉ lệ giao / hoàn — chặng "Giao
+ * thành công", "Hoàn", "Huỷ" lấy THẲNG từ nó. Hai ô tỉ lệ + hàng ô đèn đã bỏ khỏi sổ 01/12/2026 (Sỹ Anh
+ * bảo xoá: đọc không hiểu); luật này vẫn là gốc của ba chặng trên.
  *
  * Hàm thuần — để test được.
  */

@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown, Download, Info, RefreshCw, Search, Truck } from "lucide-react";
 import { formatNumber, cn } from "../utils";
-import { STRIPE, type Light, type DeliveryCounts, type DeliveryStage, type StageCount } from "./ledger-shared";
+import { type Light, type DeliveryStage, type StageCount } from "./ledger-shared";
 
 /* ═══════════════════════════════════════════════════════════════════
    KHỐI GIAO DIỆN CHUNG CỦA SỔ ĐƠN HÀNG — Đài Loan, Singapore, UAE
@@ -13,7 +13,8 @@ import { STRIPE, type Light, type DeliveryCounts, type DeliveryStage, type Stage
    bảng, chiếm gần hết màn trước khi tới đơn; nút lọc thì bé, nằm sát bảng.
    Nay, từ trên xuống:
      1. Thanh công cụ MỘT hàng: chọn nước · nguồn số (chữ nhỏ) · tìm · tải lại · CSV.
-     2. Ô số to theo đèn — bấm là lọc. Thứ người ta cần biết đầu tiên: bao nhiêu đơn phải xử.
+     2. Hàng ô "Theo hãng vận chuyển" — bấm là lọc. (Trước 01/12/2026 trên nó còn một hàng ô số to theo
+        đèn: Tất cả · Phải xử · Đang chờ · Không đòi + tỉ lệ giao / hoàn — Sỹ Anh đọc không hiểu, bảo xoá.)
      3. MỘT khung "N việc cần sửa dữ liệu", mặc định GẬP; mở ra mỗi việc một dòng kèm ai sửa,
         bấm từng việc mới thấy chi tiết.
      4. Danh sách đơn: máy tính giữ bảng cũ; điện thoại thành THẺ (bảng 20+ cột phải kéo ngang).
@@ -72,93 +73,10 @@ export function LedgerToolbar({ nutNuoc: marketSwitcher, nguon: source, nguonGia
     );
 }
 
-// ── 2. Ô số lọc theo đèn ───────────────────────────────────────────
-const COUNT_TEXT: Record<Light, string> = {
-    do: "text-rose-600 dark:text-rose-400",
-    vang: "text-amber-600 dark:text-amber-400",
-    xanh: "text-emerald-600 dark:text-emerald-400",
-    xam: "text-muted-foreground",
-};
-const SELECTED_BORDER: Record<Light | "all", string> = {
-    all: "border-foreground/40 bg-muted/60",
-    do: "border-rose-400 bg-rose-50 dark:bg-rose-500/10",
-    vang: "border-amber-400 bg-amber-50 dark:bg-amber-500/10",
-    xanh: "border-emerald-400 bg-emerald-50 dark:bg-emerald-500/10",
-    xam: "border-slate-400 bg-slate-100 dark:bg-slate-500/15",
-};
-
-export type LightFilterItem = { id: Light; label: string; n: number };
-
-/** Bấm ô đang chọn lần nữa là về "Tất cả". `tyLe` thêm hai ô tỉ lệ giao thành công / hoàn ở cuối
- *  hàng (22/10/2026) — chỉ để đọc, không lọc. */
-export function LightFilterBar({ muc: filterItems, tong: total, chon: selected, onChon: onSelect, tyLe: rates }: {
-    muc: LightFilterItem[]; tong: number; chon: Light | "all"; onChon: (l: Light | "all") => void;
-    tyLe?: DeliveryCounts;
-}) {
-    const o = (id: Light | "all", label: string, n: number, fullWidth?: boolean) => {
-        const isSelected = selected === id;
-        return (
-            <button key={id} onClick={() => onSelect(isSelected && id !== "all" ? "all" : id)}
-                aria-pressed={isSelected}
-                className={cn("rounded-xl border px-3 py-2 text-left transition hover:bg-muted/50",
-                    isSelected ? SELECTED_BORDER[id] : "border-border bg-card",
-                    fullWidth && "col-span-full flex items-baseline justify-between md:col-span-1 md:block")}>
-                <div className={cn("text-xl font-bold tabular-nums leading-tight md:text-2xl", id === "all" ? "text-foreground" : COUNT_TEXT[id])}>
-                    {formatNumber(n)}
-                </div>
-                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    {id !== "all" && <span className={cn("h-2 w-2 rounded-full", STRIPE[id])} />}
-                    {label}
-                </div>
-            </button>
-        );
-    };
-    return (
-        <div className={cn("grid gap-2",
-            // Điện thoại: "Tất cả" một hàng ngang, các đèn chia đều hàng dưới (3 đèn → 3 cột, 4 → 2×2),
-            // hai ô tỉ lệ thêm một hàng riêng.
-            filterItems.length === 3
-                ? (rates ? "grid-cols-3 md:grid-cols-6" : "grid-cols-3 md:grid-cols-4")
-                : (rates ? "grid-cols-2 md:grid-cols-7" : "grid-cols-2 md:grid-cols-5"))}>
-            {o("all", "Tất cả", total, true)}
-            {filterItems.map((m) => o(m.id, m.label, m.n))}
-            {rates && (
-                <div className="col-span-full grid grid-cols-2 gap-2 md:col-span-2">
-                    <RateTile label="Giao thành công" n={rates.giao} t={rates} mau="text-emerald-600 dark:text-emerald-400" cham="bg-emerald-500" />
-                    <RateTile label="Hoàn" n={rates.hoan} t={rates} mau="text-slate-600 dark:text-slate-300" cham="bg-slate-400" />
-                </div>
-            )}
-        </div>
-    );
-}
-
-function RateTile({ label, n, t, mau: colorClass, cham: dotClass }: { label: string; n: number; t: DeliveryCounts; mau: string; cham: string }) {
-    const settled = t.giao + t.hoan;
-    const pctText = settled ? `${((n / settled) * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%` : "—";
-    const explanation = settled
-        ? `${label}: ${n}/${settled} đơn đã có kết quả (giao xong hoặc hoàn).`
-            + (t.dang_di ? ` ${t.dang_di} đơn còn đang đi / chưa gửi chưa tính.` : "")
-            + (t.huy ? ` ${t.huy} đơn huỷ không tính.` : "")
-        : "Chưa có đơn nào giao xong hoặc hoàn.";
-    return (
-        // Màn 1280px chia 7 ô thì mỗi ô chỉ ~130px: số đơn tự xuống dòng thay vì tràn ra ngoài ô.
-        <div title={explanation} className="min-w-0 rounded-xl border border-dashed border-border bg-card px-2.5 py-2">
-            <div className="flex flex-wrap items-baseline gap-x-1.5">
-                <span className={cn("text-xl font-bold tabular-nums leading-tight md:text-2xl", settled ? colorClass : "text-muted-foreground")}>{pctText}</span>
-                {settled > 0 && <span className="text-[11px] tabular-nums text-muted-foreground">{formatNumber(n)}/{formatNumber(settled)} đơn</span>}
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span className={cn("h-2 w-2 flex-none rounded-full", dotClass)} />
-                <span className="truncate">{label}</span>
-            </div>
-        </div>
-    );
-}
-
-// ── 2b. Hàng ô theo hãng vận chuyển ────────────────────────────────
+// ── 2. Hàng ô theo hãng vận chuyển ─────────────────────────────────
 // Sỹ Anh yêu cầu 30/11/2026: trạng thái của hãng (WeShip; NAZA cho Nhật, Đài, Sing) phải đếm
-// được ngay đầu sổ — bao nhiêu đơn giao thành công, hoàn, giao hỏng, đang giao… Ô đèn ở trên
-// trả lời "phải làm gì"; hàng này trả lời "hàng đang ở đâu". Luật chia chặng: lib/talpha/delivery-stage.ts.
+// được ngay đầu sổ — bao nhiêu đơn giao thành công, hoàn, giao hỏng, đang giao… Hàng này trả lời
+// "hàng đang ở đâu"; "phải làm gì" đọc ở vạch màu đầu mỗi dòng. Luật chia chặng: lib/talpha/delivery-stage.ts.
 // Số chỉ tô màu ở chặng là KẾT QUẢ hoặc VIỆC PHẢI LÀM (xanh = đã nhận, đỏ = giao hỏng / sự cố, cam = chờ);
 // chặng hàng đang đi để số màu chữ thường — giao diện này vẽ sky gần trùng xanh lá, tô cả hai là lẫn với ô đã nhận.
 const STAGE_STYLE: Record<DeliveryStage, { so: string; cham: string; chon: string }> = {

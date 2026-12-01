@@ -65,7 +65,7 @@ export function ledgerStatusLabel(s: Shipment): string {
     if (st === "Exception" && /Returned/i.test(String(s.sub_status || ""))) return "Đã hoàn về kho";
     if (st === "Exception" && /Return/i.test(String(s.sub_status || ""))) return "Đang hoàn";
     // Bảng NAZA Sing/Nhật ghi "Đang hoàn" → mã Exception KHÔNG kèm sub_status (30/11/2026): giữ đúng chữ
-    // đối tác, kẻo sổ hiện "Sự cố" và ô tỉ lệ hoàn bỏ sót đơn đang quay về (Lãi lỗ vẫn tính là hoàn).
+    // đối tác, kẻo sổ hiện "Sự cố" và ô Hoàn bỏ sót đơn đang quay về (Lãi lỗ vẫn tính là hoàn).
     if (st === "Exception" && s.source === "doi_tac" && /hoàn/i.test(String(s.raw_status || ""))) return "Đang hoàn";
     if (st === "DeliveryFailure") return "Giao hỏng, chờ giao lại";
     if (st === "Exception") return "Sự cố, chờ xử lý";

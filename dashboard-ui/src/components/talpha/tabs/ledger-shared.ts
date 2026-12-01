@@ -6,8 +6,6 @@
  * Để mỗi tab tự định nghĩa lại là sớm muộn ba tab lệch nhau, rồi người dùng
  * thấy cùng một đơn hai màu khác nhau ở hai chỗ.
  */
-import { deliveryOutcome } from "@/lib/talpha/delivery-stage";
-
 export type Light = "xanh" | "vang" | "do" | "xam";
 
 /** Tiền Đài ghi NT$ chứ không phải $ — $ trần dễ đọc nhầm thành đô Mỹ. */
@@ -56,22 +54,9 @@ export const statusCls = (s?: string | null) =>
     STATUS_STYLE.find((x) => x.m.test(String(s || "")))?.c || "bg-muted text-muted-foreground";
 
 // Luật giao / hoàn / huỷ và mười chặng theo hãng vận chuyển nằm ở lib (30/11/2026) để test được
-// và để ô tỉ lệ với hàng ô "Theo hãng vận chuyển" dùng CHUNG một luật.
+// và để mọi nước chia chặng theo CHUNG một luật.
 export { deliveryOutcome, deliveryStage, countDeliveryStages, DELIVERY_STAGES } from "@/lib/talpha/delivery-stage";
 export type { DeliveryStage, StageCount } from "@/lib/talpha/delivery-stage";
-
-export type DeliveryCounts = { giao: number; hoan: number; huy: number; dang_di: number };
-
-/** Đếm cho hai ô tỉ lệ. Mẫu số là đơn ĐÃ CÓ KẾT QUẢ (giao + hoàn): đơn còn đang đi chưa biết
- *  giao được hay không, chia trên tổng thì hai tỉ lệ cộng lại không ra 100%. Huỷ không tính. */
-export function countDeliveryOutcomes<T>(rows: T[], getStatus: (r: T) => [string | null | undefined, string | null | undefined]): DeliveryCounts {
-    const t: DeliveryCounts = { giao: 0, hoan: 0, huy: 0, dang_di: 0 };
-    for (const r of rows) {
-        const k = deliveryOutcome(...getStatus(r));
-        if (k === "giao") t.giao++; else if (k === "hoan") t.hoan++; else if (k === "huy") t.huy++; else t.dang_di++;
-    }
-    return t;
-}
 
 /** Mỗi marketer một màu CỐ ĐỊNH, suy từ chính tên — lướt mắt xuống cột là nhận
  *  ra người, khỏi đọc chữ. */
