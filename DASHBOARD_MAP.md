@@ -520,7 +520,8 @@ docs/                    TALPHA_METRIC_RULES.md là source of truth về chỉ s
 
 **Hai cột nhập tay “Xử lý” + “Ghi chú xử lý” ở Sổ đơn hàng** (Sỹ Anh yêu cầu 01/12/2026: “1 cột trạng thái sale, vận đơn xử lí
 chưa. 1 cột là ghi chú xử lí gì rồi”). Sổ đọc trạng thái GIAO HÀNG từ hãng nhưng không có chỗ ghi người của mình đã làm gì với
-đơn. Nay ngay sau cột “Mã đơn · trạng thái” của sổ MỌI nước (kể cả Đài) có: **Xử lý** — bấm là đánh dấu sale · vận đơn đã xử lý,
+đơn. Nay sổ MỌI nước (kể cả Đài) có hai cột — đứng ngay sau nút WhatsApp ở nước có nút (UAE, UAE LDP — Sỹ Anh dời
+01/12/2026; không ghim, cuộn ngang thì trượt dưới cột WhatsApp), ngay sau cột “Mã đơn · trạng thái” ở nước không có: **Xử lý** — bấm là đánh dấu sale · vận đơn đã xử lý,
 bấm lần nữa là bỏ (hai trạng thái, không dropdown); **Ghi chú xử lý** — một dòng chữ, gõ xong Enter / bấm ra ngoài là lưu (≤ 500 ký
 tự). Chú thích ô ghi ai sửa gần nhất, lúc nào; ô tìm kiếm của sổ tìm cả trong ghi chú; CSV có thêm ba cột. Điện thoại: hai ô nằm
 ngay trên thẻ đơn. Lưu ở bảng `order_handling` (migration 0016, bảng riêng — `PRIVATE_TABLES`), khoá = mã nước + mã đơn (đúng chữ cột

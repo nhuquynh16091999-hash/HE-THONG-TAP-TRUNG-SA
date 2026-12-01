@@ -31,6 +31,9 @@ type Data = {
     rows: Row[];
 };
 
+/** Tiêu đề hai cột nhập tay — chỗ đứng tuỳ nước có nút WhatsApp hay không (xem pinTh / plainTh trong component). */
+const HANDLING_HEADS = ["Xử lý", "Ghi chú xử lý"];
+
 const C = {
     id: "font-mono text-[10.5px] text-indigo-700 dark:text-indigo-300",
     dt: "font-mono text-[10.5px] tabular-nums text-teal-700 dark:text-teal-300",
@@ -121,6 +124,18 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     const hasWa = rows.some((r) => r.wa);
     const WA_W = 116;
     const orderColLeft = 34 + (hasWa ? WA_W : 0);
+    // Hai cột "Xử lý" + "Ghi chú xử lý" đứng NGAY SAU nút WhatsApp (Sỹ Anh dời 01/12/2026: gọi khách xong đánh dấu + ghi
+    // chú liền tay). Hai cột này KHÔNG ghim — ghim thêm ~320px thì màn 1180px còn chừng 400px cho phần cuộn; cuộn ngang thì
+    // chúng trượt dưới cột WhatsApp, cột Mã đơn (ghim, left = orderColLeft) dừng sát cột WhatsApp như cũ. Nước không có nút
+    // WhatsApp (Sing, Nhật, Việt Nam) giữ hai cột ngay sau Mã đơn.
+    const pinTh = (h: string, left: number, w?: number, right?: boolean) => (
+        <th key={h} style={{ left, ...(w ? { width: w, minWidth: w } : {}) }}
+            className={cn("sticky top-0 z-40 bg-muted px-1.5 py-[6px]", right ? "text-right" : "text-left")}>{h}</th>
+    );
+    const plainTh = (h: string) => (
+        <th key={h} className={cn("sticky top-0 z-30 bg-muted/95 px-1.5 py-[6px] backdrop-blur",
+            ["SL", "COD", "Quy VND"].includes(h) ? "text-right" : "text-left")}>{h}</th>
+    );
 
     const exportCsv = () => {
         const head = ["Đèn", "Mã đơn", "Trạng thái", "Xử lý", "Ghi chú xử lý", "Ngày lên đơn", "Ngày gửi", "Hãng", "Vận đơn",
@@ -191,19 +206,26 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                 <table className="border-separate border-spacing-0 whitespace-nowrap text-[11.5px]">
                     <thead>
                         <tr className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
-                            {([["#", 0], ...(hasWa ? [["Xác nhận khách", 34]] : []), ["Mã đơn · trạng thái", orderColLeft]] as [string, number][]).map(([h, left], i) => (
-                                <th key={h} style={{ left, ...(i === 0 ? { width: 34, minWidth: 34 } : h === "Xác nhận khách" ? { width: WA_W, minWidth: WA_W } : {}) }}
-                                    className={cn("sticky top-0 z-40 bg-muted px-1.5 py-[6px]", i === 0 ? "text-right" : "text-left")}>{h}</th>
-                            ))}
-                            {["Xử lý", "Ghi chú xử lý", "Lên đơn", "Gửi hàng", "Hãng", "Vận đơn", "Sự kiện cuối", "Hàng", "SL",
-                                "Tên khách", "Điện thoại", "Khu vực · địa chỉ", "MKT", "COD", "Quy VND", "Ghi chú đơn"].map((h) => (
-                                <th key={h} className={cn("sticky top-0 z-30 bg-muted/95 px-1.5 py-[6px] backdrop-blur",
-                                    ["SL", "COD", "Quy VND"].includes(h) ? "text-right" : "text-left")}>{h}</th>
-                            ))}
+                            {pinTh("#", 0, 34, true)}
+                            {hasWa && pinTh("Xác nhận khách", 34, WA_W)}
+                            {hasWa && HANDLING_HEADS.map(plainTh)}
+                            {pinTh("Mã đơn · trạng thái", orderColLeft)}
+                            {!hasWa && HANDLING_HEADS.map(plainTh)}
+                            {["Lên đơn", "Gửi hàng", "Hãng", "Vận đơn", "Sự kiện cuối", "Hàng", "SL",
+                                "Tên khách", "Điện thoại", "Khu vực · địa chỉ", "MKT", "COD", "Quy VND", "Ghi chú đơn"].map(plainTh)}
                         </tr>
                     </thead>
                     <tbody>
-                        {shown.map((r, i) => (
+                        {shown.map((r, i) => {
+                            const handlingCells = (<>
+                                <td className={cn("border-b border-border px-1.5 py-[3px]", hasWa && "border-l")}>
+                                    <HandlingStatusCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} />
+                                </td>
+                                <td className="border-b border-border px-1 py-[2px]">
+                                    <HandlingNoteCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} className="w-[210px]" />
+                                </td>
+                            </>);
+                            return (
                             <tr key={r.key} className={rowCls(r.light)}>
                                 <td className={cn("sticky left-0 z-20 w-[34px] min-w-[34px] border-b border-border bg-card px-1.5 py-[3px] text-right tabular-nums text-muted-foreground/60", PIN_TINT[r.light])}>{i + 1}</td>
                                 {hasWa && (
@@ -211,6 +233,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                                         {r.wa ? <WaLink href={r.wa} /> : <span className={cn("text-[10.5px]", C.faint)} title="Số điện thoại không đúng dạng — sửa trên POS">số sai</span>}
                                     </td>
                                 )}
+                                {hasWa && handlingCells}
                                 <td style={{ left: orderColLeft }} className={cn("sticky z-20 border-b border-r border-border bg-card px-1.5 py-[3px]", PIN_TINT[r.light])}>
                                     <span className="flex items-center">
                                         <i title={r.light_note} className={cn("mr-1.5 inline-block h-[14px] w-[3px] flex-none rounded-sm", STRIPE[r.light])} />
@@ -220,12 +243,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                                         </span>
                                     </span>
                                 </td>
-                                <td className="border-b border-border px-1.5 py-[3px]">
-                                    <HandlingStatusCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} />
-                                </td>
-                                <td className="border-b border-border px-1 py-[2px]">
-                                    <HandlingNoteCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} className="w-[210px]" />
-                                </td>
+                                {!hasWa && handlingCells}
                                 <td className={cn("border-b border-l border-border px-1.5 py-[3px]", C.dt)}>{d6(r.order_date)}</td>
                                 <td className={cn("border-b border-border px-1.5 py-[3px]", C.dt2)}>{d6(r.ship_date)}</td>
                                 <td className="border-b border-l border-border px-1.5 py-[3px] text-[10.5px]">{r.carrier || "·"}</td>
@@ -258,7 +276,8 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                                     <span className="inline-block max-w-[260px] truncate align-middle" title={r.note}>{r.note || "·"}</span>
                                 </td>
                             </tr>
-                        ))}
+                            );
+                        })}
                         {!shown.length && (
                             <tr><td colSpan={hasWa ? 19 : 18} className="px-3 py-12 text-center text-muted-foreground">Không có đơn nào trong nhóm này.</td></tr>
                         )}
