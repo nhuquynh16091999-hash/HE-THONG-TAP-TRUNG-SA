@@ -6,6 +6,8 @@ import { cn } from "@/lib/utils";
 // Bản đọc trên dashboard của văn bản "Cơ chế nhân sự MKT ANTALO T12.2026.docx" — cơ chế Sỹ Anh chốt qua phiếu
 // trắc nghiệm ngày 30/11/2026 (hoa hồng 0,8–1,5% làm tròn một chữ số, KPI 150tr DS giao TC, ads ≤ 40%; thưởng tối ưu
 // ads < 25% / < 30%; thưởng vượt KPI ads < 35%). Đổi cơ chế thì sửa CẢ file Word lẫn trang này — hai bản phải giống nhau.
+// Lương cứng (Sỹ Anh đổi 01/12/2026): chính thức 6.000.000đ → 7.000.000đ; thử việc giữ 85% lương chính thức nên
+// 5.100.000đ → 5.950.000đ. Đổi lương chính thức thì tính lại lương thử việc theo 85%.
 // Văn bản, không đọc kho số; ai đăng nhập cũng xem (PERSONAL_TABS).
 // ═══════════════════════════════════════════════════════════════════
 
@@ -143,7 +145,7 @@ export default function MktPolicyTab() {
                 <SectionTitle>1. Lương cơ bản Marketing</SectionTitle>
                 <PolicyTable
                     head={["", "Thử việc", "Chính thức", "Điều kiện lên chính thức"]}
-                    rows={[["Nhân viên", "5.100.000đ (có nhận % HH)", "6.000.000đ", "DS giao TC ≥ 150tr/tháng · Ads ≤ 40%"]]}
+                    rows={[["Nhân viên", "5.950.000đ (có nhận % HH)", "7.000.000đ", "DS giao TC ≥ 150tr/tháng · Ads ≤ 40%"]]}
                 />
                 <Bullets items={[
                     "Thời gian thử việc 2 tháng, lương bằng 85% lương chính thức và vẫn nhận % hoa hồng như nhân viên chính thức. "
