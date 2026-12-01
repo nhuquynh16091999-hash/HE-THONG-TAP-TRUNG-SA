@@ -6,31 +6,33 @@ thức**: bot chỉ cần một Bot Token của @BotFather, không có phiên đ
 (`talpha-zalo-alerts`), bảng `zalo_*` và đường dẫn `/api/talpha/zalo*` **giữ tên cũ** để deploy / log / lệnh quen tay không
 đổi — chỉ đường gửi và khuôn tin đổi. Lịch gửi, nguồn số, luật đính chính giữ nguyên.
 
-**MỖI NGÀY MỘT THẺ** (Sỹ Anh yêu cầu 30/11/2026: "tin vận đơn gộp vào báo cáo ads, các tin trong một ngày làm thành một
-tin, có nút cập nhật mới nhất là được") — `bot_card.js` · `daily_card.js` · `shipment_card.js`:
+**MỖI NGÀY MỘT TIN, NHIỀU MÀN** — `bot_card.js` · `daily_form.js` · `shipment_card.js`. Sỹ Anh, lần lượt: 30/11/2026 "tin vận đơn
+gộp vào báo cáo ads, các tin trong một ngày làm thành một tin" · 01/12/2026 "gộp lại thành 1 nhóm chung cho tất cả các thị
+trường" · "cập nhật 1h 1 lần" · "mỗi ngày nó gửi 1 lần và nó chỉ cập nhật theo giờ" · rồi chốt cách bày: **"làm báo cáo ads tổng,
+vận đơn tổng và các nút về các thị trường riêng (trong thị trường riêng lại có các nút nhỏ như vận đơn, chi tiết camp…)"**:
 
-* Mỗi nhóm nước mỗi ngày **một tin duy nhất** gộp **ads hôm nay + ads hôm qua + vận đơn**. Gửi lúc 08:30 — lần duy nhất
-  trong ngày nhóm nghe chuông. Tới 13:00 · 18:00 · 22:00 (nước có `moiGio` thì thêm mỗi giờ) bot **sửa tin đó tại chỗ**,
-  không bắn tin mới, không ai bị báo. Trước đó mỗi nhóm nhận 6 tin một ngày, nhóm Nhật thêm 14 tin mỗi giờ.
-* Dưới thẻ có nút **🔄 Cập nhật mới nhất** — lấy số ngay lúc bấm, sửa thẻ tại chỗ (bấm dồn trong 20 giây thì bỏ).
-* Mỗi mốc 13:00 · 18:00 · 22:00 để lại một dòng **số chụp tại mốc** kèm ▲▼ (trưa / chiều so cùng mốc hôm qua, tối so cả ngày
-  hôm qua). Số "đang chạy" ở đầu thẻ KHÔNG mang ▲▼: bấm cập nhật lúc 15:30 mà so với cả ngày hôm qua là báo động giả.
-* **Thẻ có nhiều MỤC, bấm nút là CHÍNH tin đó đổi nội dung** (Sỹ Anh cùng ngày: "làm thành 1 tin đi, nó vẫn đang là 2 tin" —
-  bản đầu nút 📞 / 📋 gửi một tin riêng). Một tin Telegram chỉ chứa 4096 ký tự nên mục 📊 Tổng quan mang số chính; phần dài nằm
-  ở mục khác của cùng tin đó: 📋 Camp (chi tiết từng camp) · 📞 Khách (danh sách đủ + câu nhắn soạn sẵn) · 📅 Hôm qua · 🔥 Đốt
-  tiền · ⏰ Page (Nhật). Mục dài hơn một tin thì chia TRANG, lật bằng ◀ ▶ ngay trong tin. `●` trên nút = mục đang mở.
-  **Bấm nút không bao giờ sinh tin thứ hai.**
-* Bot tự cập nhật ở mốc giờ và nút 🔄 đều GIỮ mục đang mở (đang gọi khách dở thì danh sách không biến mất). Đổi mục dùng lại
-  số vừa lấy trong 90 giây. Thẻ là của cả nhóm: người này đổi mục thì người khác cũng thấy mục đó — ai cần danh sách đứng yên
-  thì gõ `/vandon` (tin riêng).
-* Gõ `/baocao`: thẻ **chuyển xuống cuối nhóm** (gửi thẻ mới, xoá thẻ cũ) — vẫn một thẻ, chỉ đổi chỗ khi thẻ sáng đã trôi xa.
-* Sync đứng lúc gửi thì thẻ mang dòng "SỐ CHƯA ĐỦ"; sync chạy xong, vòng rà 5 phút kế tiếp sửa thẻ cho hết cảnh báo —
-  **không còn tin đính chính riêng**. Thẻ bị ai xoá tay thì lần cập nhật sau gửi thẻ mới. Sang ngày mới thẻ hôm qua ở lại
+* Mỗi nhóm mỗi ngày **một tin duy nhất**. Gửi lúc 08:30 — lần duy nhất trong ngày nhóm nghe chuông. Sau đó **mỗi giờ lúc HH:30**
+  (09:30 → 23:30; `config.json → dailyReport.capNhatMoiGio`) bot **sửa tin đó tại chỗ**, giữ màn đang mở, không bắn tin mới,
+  không ai bị báo. Không có nút "Cập nhật". Trước 30/11 mỗi nhóm nhận 6 tin một ngày.
+* **Bấm nút là CHÍNH tin đó đổi màn — không bao giờ sinh tin thứ hai.** Hai tầng:
+  * tầng tổng (nhóm chung): **📊 Ads tổng** (màn mở mỗi sáng) · **📦 Vận đơn tổng** · mỗi thị trường một nút. Hai màn tổng
+    CHỈ in số tổng — không lặp khối từng thị trường (Sỹ Anh: "ở cái mục tổng này mày chỉ lấy báo cáo tổng thôi, Đài Loan, Sing
+    các thứ đã có trong các nút rồi"); ở màn Vận đơn tổng, nút thị trường kèm số khách cần gọi của nước đó;
+  * trong một thị trường: 📊 Tổng quan · 📦 Vận đơn (danh sách khách đủ + câu nhắn soạn sẵn, dài thì lật trang ◀ ▶) · 📋 Camp ·
+    🔥 Đốt tiền · 📅 Hôm qua · ⏰ Theo page (Nhật) · ⬅️ Tổng. `●` trên nút = màn đang mở.
+* Tin là của cả nhóm: người này đổi màn thì người khác cũng thấy màn đó — ai cần một danh sách đứng yên thì gõ lệnh
+  (`/vandon tw`, `/baocao tw chitiet`…), bot trả một tin riêng.
+* **▲▼ so cùng giờ hôm qua**: mỗi lượt (08:30, HH:30) chụp số từng nước (`soMoc`), hôm sau đúng giờ đó in ▲▼. Ngày đầu chưa có.
+* Màn Tổng quan của một thị trường luôn vừa một tin Telegram; quá khung thì bỏ dần tên khách → dòng phụ vận đơn → xếp hạng,
+  số chính còn nguyên.
+* Gõ `/baocao`: tin **chuyển xuống cuối nhóm** (gửi tin mới, xoá tin cũ) — vẫn một tin, về màn đầu.
+* Sync đứng lúc gửi thì tin mang dòng "SỐ CHƯA ĐỦ"; sync chạy xong, vòng rà 5 phút kế tiếp sửa tin cho hết cảnh báo —
+  **không còn tin đính chính riêng**. Tin bị ai xoá tay thì lượt cập nhật sau gửi tin mới. Sang ngày mới tin hôm qua ở lại
   làm lịch sử, bị gỡ nút.
-* Buổi chiều tối phần vận đơn của thẻ tự chấm "sáng nay cần gọi N: ✅ đã lấy (cứu bao nhiêu) · ⏳ chưa · ❌ bị trả về".
-* Sổ nhắc khách (`vanDonNhac`) ghi khi mục 📞 được mở LẦN ĐẦU trong ngày (hoặc `/vandon`) — không ai mở thì không ghi.
-* In thử: `node bot.js --dry-run --the --nuoc TW` (thêm `--xem khach` · `camp` · `homqua` · `dottien` để in từng mục).
-  Gửi / sửa ngay: `node bot.js --the`.
+* Buổi chiều tối phần vận đơn tự chấm "sáng nay cần gọi N: ✅ đã lấy (cứu bao nhiêu) · ⏳ chưa · ❌ bị trả về".
+* Sổ nhắc khách (`vanDonNhac`) ghi khi màn 📦 Vận đơn của một nước được mở LẦN ĐẦU trong ngày (hoặc `/vandon <nước>`).
+* In thử: `node bot.js --dry-run --the` (Ads tổng) · `--the --xem vandon` (Vận đơn tổng) · `--the --nuoc TW [--xem vandon]`
+  (một thị trường: `tong · vandon · camp · dottien · homqua · page`). Gửi / sửa ngay: `node bot.js --the`.
 
 **Khuôn tin mới (Telegram)** — đọc `tg_text.js`:
 
@@ -38,16 +40,18 @@ tin, có nút cập nhật mới nhất là được") — `bot_card.js` · `dai
 * **Chạm là chép** (`C()` → `<code>`): số điện thoại khách, mã lấy hàng, tên camp đầy đủ, **câu nhắn khách soạn sẵn** —
   chạm vào là vào bộ nhớ tạm, dán thẳng cho khách / vào Ads Manager.
 * **Khối thu gọn** (`X()` → `<blockquote expandable>`): chi tiết camp, bản dịch câu nhắn — số chính ở trên, cần thì chạm mở.
-* **Nút bấm dưới tin**: 🔄 Cập nhật · 📅 Hôm qua · 📦 Vận đơn · 🔥 Camp đốt tiền — bấm = gõ lệnh đó trong nhóm (cùng luật
-  chỉ trả số nước của nhóm, cùng luật bỏ lệnh lặp trong 60 giây).
+* **Nút bấm**: nút của tin ngày chỉ đổi màn của chính tin đó. Tin rời (trả lời lệnh gõ) mang một nút "📊 Báo cáo hôm nay ⬇️"
+  = gõ `/baocao` (cùng luật bỏ lệnh lặp trong 60 giây).
 * Telegram cho 4096 ký tự và 100 thẻ định dạng mỗi tin — `splitMessage()` chia theo cả hai (cắt ở dòng trống, khối đang mở
   thì đóng rồi mở lại ở tin sau). Bản Zalo cắt ở 1800 ký tự nên tin vận đơn hay thành 6–10 phần; nay 2–3 phần.
 * In thử khuôn tin không gửi: `node bot.js --dry-run --report --nuoc TW` (thêm `--html` để in cả HTML gửi Telegram).
 
-**Mỗi nước một nhóm** (Sỹ Anh chốt 08/10/2026): tin ads của nước đó và tin vận đơn của nước đó chung một nhóm; nhóm nào
-chỉ thấy số nước mình. Nhóm chọn ở `/admin` → Khoá kết nối → **Telegram (bot)**.
-**Tin MỖI GIỜ cho Nhật** (Sỹ Anh yêu cầu 09/10/2026): HH:05 từ 07:05 tới 23:05, trừ 13h · 18h · 22h
-(giờ đã có bản tin ads). Quảng cáo ở Nhật KHÔNG có chỉ số tin nhắn trên Meta (luật bảo vệ thông tin
+**MỘT NHÓM CHUNG cho mọi thị trường** (Sỹ Anh chốt 01/12/2026: "gộp lại thành 1 nhóm chung cho tất cả các thị trường, thêm
+nút chọn thị trường"; từ 08/10/2026 tới đó là mỗi nước một nhóm). Nhóm chọn ở `/admin` → Khoá kết nối → **Telegram (bot)**
+(một ô, dòng `ALL` của `zalo_market_groups`). Nhóm đó mỗi ngày MỘT tin cho cả sáu thị trường (các màn ở trên). Lệnh gõ
+ghi tên nước sau lệnh: `/vandon tw`, `/baocao sg homqua`, `/phutrach ae`; `/baocao` trần đưa tin ngày xuống cuối nhóm.
+**Số THEO PAGE cho Nhật** (Sỹ Anh yêu cầu 09/10/2026 — từng là tin riêng mỗi giờ HH:05; nay là mục ⏰ Page của thẻ và lệnh
+`/gio`, còn thẻ của mọi nhóm tự cập nhật mỗi giờ lúc HH:30). Quảng cáo ở Nhật KHÔNG có chỉ số tin nhắn trên Meta (luật bảo vệ thông tin
 liên lạc của Nhật), nên tin ghép: tiền ads Meta trực tiếp + **tin nhắn / bình luận mới / SĐT đếm từ
 Pancake** + đơn, doanh số POS — theo từng page (camp nối page bằng tên page trong tên camp), có
 "(+N)" thêm trong giờ qua. Nguồn `/api/talpha/pancake-messages`. Bản tin ads thường của
@@ -61,33 +65,32 @@ nhóm Nhật cũng lấy số mess từ Pancake (`nhomNuoc.messPancake`). Gõ `/
    dán vào `/admin` → Khoá kết nối → **Telegram (bot)** (cùng một ô với tab AI Chatbot; máy gọi thử `getMe` rồi mới lưu;
    bảng `api_credentials`, mã hoá). AI Chatbot chỉ GỬI tin; nghe lệnh + nút bấm chỉ có bot này — đừng để nơi nào khác gọi
    `getUpdates` hay gắn webhook bằng token đó. Menu lệnh "/" chỉ hiện ở nhóm đã gán nước; nhóm Sale có sẵn trong danh sách.
-2. **Thêm bot vào nhóm Telegram của từng nước** (bot đã ở sẵn trong nhóm thì gõ `/start` trong nhóm). Khoảng 30 giây sau
+2. **Thêm bot vào nhóm Telegram nhận báo cáo** (một nhóm chung cho mọi thị trường; bot đã ở sẵn trong nhóm thì gõ `/start` trong nhóm). Khoảng 30 giây sau
    nhóm tự hiện trên trang. Telegram không cho bot hỏi "tôi ở nhóm nào" — bot chỉ biết nhóm khi có việc tới tay nó, rồi
    ghi vào trạng thái (`zalo_bot_state → tgNhom`).
-3. **Chọn nhóm cho từng nước** trên trang → **Gửi thử**. Từ mốc kế tiếp nhóm đó nhận báo cáo theo lịch.
+3. **Chọn nhóm nhận báo cáo** trên trang (một ô chung cho tất cả thị trường) → **Gửi thử**. Từ mốc kế tiếp nhóm đó nhận thẻ ngày theo lịch.
 
-Người phụ trách vận đơn muốn được **nhắc tên thật** (điện thoại báo kể cả khi tắt tiếng nhóm): gõ `/phutrach` trong nhóm
-nước đó (`/phutrach bo` để thôi). Chưa ai gõ thì tin in tên ở `config.json → vanDon.phuTrach.ten`, chỉ là chữ.
+Người phụ trách vận đơn muốn được **nhắc tên thật** (điện thoại báo kể cả khi tắt tiếng nhóm): gõ `/phutrach tw` trong nhóm
+(tên nước sau lệnh — nhắc tên là theo từng nước; `/phutrach tw bo` để thôi). Chưa ai gõ thì tin in tên ở `config.json → vanDon.phuTrach.ten`, chỉ là chữ.
 
 Bot giữ chế độ riêng tư mặc định của Telegram (chỉ nhận tin bắt đầu bằng `/` và nút bấm) — không đọc chuyện trò trong nhóm.
 Nhóm nhiều bot mà lệnh không tới: gõ kèm tên bot (`/baocao@ten_bot`) hoặc cho bot làm quản trị viên nhóm.
 
 | Khi nào | Việc |
 |---|---|
-| **08:30** mỗi ngày | Mỗi nhóm nhận **thẻ ngày** (tin duy nhất, có chuông): ads hôm qua đã chốt + ads hôm nay + vận đơn |
-| **13:00**, **18:00**, **22:00** | Bot **sửa thẻ tại chỗ** + chụp số tại mốc (▲▼). Không tin mới, không chuông |
-| Mỗi giờ HH:05 (nước có `moiGio` — Nhật) | Sửa thẻ tại chỗ, kể cả 23:05 |
-| Có người bấm nút dưới thẻ | Chính thẻ đó đổi mục / lật trang / lấy số mới — không sinh tin |
-| Có người gõ lệnh | Xem bảng lệnh dưới (trừ `/baocao`, lệnh gõ trả lời bằng một tin riêng) |
+| **08:30** mỗi ngày | Mỗi nhóm nhận **tin ngày** (tin duy nhất, có chuông), mở ở màn 📊 Ads tổng |
+| Mỗi giờ HH:30, 09:30 → 23:30 | Tự cập nhật: sửa tin tại chỗ (giữ màn đang mở), kể cả 23:30, không chuông; chụp số để mai in ▲▼ |
+| Có người bấm nút dưới tin | Chính tin đó đổi màn / lật trang — không sinh tin |
+| Có người gõ lệnh | Xem bảng lệnh dưới (trừ `/baocao` trần, lệnh gõ trả lời bằng một tin riêng) |
 
-Hôm nay chưa có thẻ (bot tắt lúc 08:30, nhóm vừa chọn giữa ngày) thì mốc kế tiếp gửi thẻ. Không có tồn kho,
-thẻ/TKQC như bot WhatsApp cũ (đã xoá 30/10/2026).
+Bot tắt lúc 08:30 thì gửi bù trong 210 phút (tới 12:00); quá nữa thì hôm đó không có tin — lượt mỗi giờ chỉ sửa tin đã có,
+không tự gửi (gửi tay: `node bot.js --the`). Không có tồn kho, thẻ/TKQC như bot WhatsApp cũ (đã xoá 30/10/2026).
 
 ## Tin rời theo yêu cầu — khuôn cũ của bản tin sáng / tối (mẫu duyệt 26/09/2026)
 
-> Từ 30/11/2026 các tin dưới đây KHÔNG còn tự gửi theo giờ — thẻ ngày thay chỗ. Khuôn này còn dùng cho các MỤC của thẻ
-> (📋 Camp · 📅 Hôm qua · 📞 Khách · ⏰ Page — hiện ngay trong thẻ), cho tin rời khi có người GÕ lệnh (`/baocao chitiet` ·
-> `/baocao homqua` · `/vandon` · `/gio`) và lệnh chạy tay `--report` · `--moc` · `--vandon`.
+> Từ 30/11/2026 các tin dưới đây KHÔNG còn tự gửi theo giờ — tin ngày thay chỗ. Khuôn này còn dùng cho các MÀN của một thị
+> trường trong tin ngày (📦 Vận đơn · 📋 Camp · 📅 Hôm qua · ⏰ Theo page), cho tin rời khi có người GÕ lệnh (`/baocao tw chitiet` ·
+> `/baocao tw homqua` · `/vandon tw` · `/gio jp`) và lệnh chạy tay `--report` · `--moc` · `--vandon`.
 
 Nguyên tắc: **đọc xong tin là làm được ngay**, không mở dashboard. Nội dung theo mẫu duyệt 26/09/2026 ("Bản tin Zalo 08:30 · 22:00", bản 3); cách trình bày theo khuôn Telegram ở đầu file.
 
@@ -109,8 +112,7 @@ Nguyên tắc: **đọc xong tin là làm được ngay**, không mở dashboard
 * Tin sáng lưu danh sách khách phải gọi/nhắn vào `zalo_bot_state → vanDonSang` để tin tối chấm.
   17TRACK cập nhật lại 21:30 (`talpha-tracking.timer`) trước tin 22:00.
 * Ngày đông khách: tin vận đơn tự tách thành nhiều tin Telegram (≤ 3900 ký tự, ≤ 90 thẻ định dạng mỗi tin).
-* Mỗi nước một nhóm, một mốc riêng: nước này hỏng không kéo nước kia. Trong một nhóm, tin ads
-  luôn đứng trước tin vận đơn cùng mốc.
+* Nhóm chung một tin: nước nào hỏng số thì tin vẫn đi, khối nước đó + khối TỔNG ghi rõ nước thiếu; hỏng hết mới không gửi (mốc thử lại).
 * **Số ads theo nước** đọc bảng `market_monthly_reports` qua `/api/talpha/market-report` (15/11/2026 —
   trước đó file `data/bao_cao_nuoc/<tháng>.json`) — `format_all.py` ghi ngay sau khi ghi bảng TỔNG TEAM, cùng bộ ô, nên tổng người trong nước + ô "(không gán)" = đúng tab nước của Sheet (29/11/2026: số đầu tin một nước lấy hết đơn đã chốt của shop POS, kể cả đơn chưa gán marketer — dòng "📍 Chưa gán cho ai" vẫn in riêng), và có xếp
   hạng người TRONG nước (file TỔNG TEAM không có: tab người gộp mọi nước). Chưa có file (hoặc cũ
@@ -280,9 +282,9 @@ Chạy thử từ máy Mac: `TALPHA_DASHBOARD_URL=http://139.180.131.21:3000 nod
 |---|---|
 | `bot.js` | Điểm chạy (16/11/2026): nạp luật phủ thị trường (`market_config.js`, hỏi dashboard) rồi gọi `bot_main.js` |
 | `bot_main.js` · `bot_slots.js` | Thân bot: dịch vụ + chạy tay theo cờ dòng lệnh; vòng rà mốc (gửi / sửa thẻ ngày) |
-| `bot_card.js` · `daily_card.js` · `shipment_card.js` | **Thẻ ngày**: lấy số + gửi / sửa tại chỗ / chuyển thẻ + nút cập nhật; dựng thẻ (hàm thuần); phần vận đơn của thẻ (hàm thuần) |
+| `bot_card.js` · `daily_form.js` · `shipment_card.js` | **Tin ngày**: lấy số + gửi / sửa tại chỗ / đổi màn theo nút / chuyển tin; các màn Ads tổng · Vận đơn tổng · Tổng quan một thị trường (hàm thuần, có test); phần vận đơn rút gọn của một nước |
 | `bot_config.js` · `bot_sources.js` | Hằng từ `config.json` / luật, trạng thái bot, giờ VN; hỏi số của dashboard |
-| `bot_store.js` | Bot Token, nhóm từng nước, trạng thái bot trong database (qua dashboard) |
+| `bot_store.js` | Bot Token, nhóm nhận tin (dòng `ALL` = nhóm chung), trạng thái bot trong database (qua dashboard) |
 | `bot_session.js` · `bot_reports.js` · `bot_commands.js` | Kết nối Telegram + hàng gửi + nhóm + nhận lệnh / nút bấm; dựng + gửi từng loại tin; chạy lệnh |
 | `commands.js` | Đọc lệnh gõ trong nhóm (hàm thuần, có test) |
 | `telegram.js` | Gọi Telegram Bot API: gửi (chia tin, nút bấm, 429, nhóm đổi mã), nghe (long polling) |

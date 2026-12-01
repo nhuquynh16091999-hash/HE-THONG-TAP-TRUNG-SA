@@ -8,18 +8,18 @@ const { MARKETS } = require("./rules");
 const { fetchOverridesFingerprint, getLoadedFingerprint } = require("./market_config");
 const {
     ARGS, DRY, MARKET_CODES, SHIPMENT_MARKETS, HOURLY_MARKETS, log, argAfter, vnDateStr,
-    DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, INTRADAY_SLOTS, slotLabel, slotKind,
+    DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, INTRADAY_SLOTS, slotLabel, slotKind, refreshNote, ALL_MARKETS,
 } = require("./bot_config");
 const {
     enableServiceMode, isLoggedIn, getMarketGroups,
-    connect, groupOf, keepSessionAlive, introduceNewGroups, loadGroups, autoAssignGroups, waitOrWake, pruneStaleGroups,
+    connect, groupOf, boards, keepSessionAlive, introduceNewGroups, loadGroups, autoAssignGroups, waitOrWake, pruneStaleGroups,
 } = require("./bot_session");
 const { startControl } = require("./bot_control");
 const { getStore } = require("./bot_store");
 const { sendReport, sendHourly, sendShipmentDigest, checkCorrections } = require("./bot_reports");
 const { runCommand } = require("./bot_commands");
 const { checkSlots } = require("./bot_slots");
-const { sendDayCard, requestCardAction } = require("./bot_card");
+const { sendDayCard, sendBoardCard, requestCardAction } = require("./bot_card");
 
 /** Thoát sau khi ghi xong hàng đợi lên kho (mốc đã gửi mà chưa ghi là lần chạy sau gửi lặp). */
 async function exitAfterFlush(code) {
@@ -29,7 +29,7 @@ async function exitAfterFlush(code) {
 }
 
 async function runService() {
-    enableServiceMode(runCommand, requestCardAction);    // từ đây mỗi lần kết nối đều bật bộ nhận lệnh + nút của thẻ ngày
+    enableServiceMode(runCommand, requestCardAction);    // từ đây mỗi lần kết nối đều bật bộ nhận lệnh + nút của tin ngày
     log(`Dashboard base: ${CFG.dashboardBaseUrl}${process.env.TALPHA_DASHBOARD_URL ? " (env TALPHA_DASHBOARD_URL)" : ""}`);
     // Bot Token, nhóm từng nước, trạng thái nằm trong database (bot_store.js, 16/11/2026) — nạp TRƯỚC mọi
     // việc và ĐỢI tới khi dashboard trả lời: đoán state (mốc nào đã gửi) mà sai là bắn lặp tin vào nhóm.
@@ -47,16 +47,15 @@ async function runService() {
         try { await connect(); await pruneStaleGroups(); await autoAssignGroups(); }
         catch (e) { log("Kết nối Telegram lỗi:", e.message); }
         if (isLoggedIn() && Object.keys(getMarketGroups()).length) break;
-        if (isLoggedIn()) log("Chưa có nhóm nước nào — thêm bot vào nhóm của từng nước rồi chọn nhóm ở /admin → Khoá kết nối → Telegram.");
+        if (isLoggedIn()) log("Chưa chọn nhóm nhận báo cáo — thêm bot vào nhóm rồi chọn ở /admin → Khoá kết nối → Telegram.");
         await waitOrWake(10 * 60 * 1000);
     }
-    for (const m of MARKET_CODES) {
-        const g = getMarketGroups()[m];
-        if (g) log(`Nhóm ${m} "${g.name}" (${g.id}) · ads ${[DAILY_AT, ...INTRADAY_SLOTS].join(" + ")}`
-            + (SHIPMENT_MARKETS.includes(m) ? ` · vận đơn ${[SHIPMENT_AT, SHIPMENT_EVENING_AT].filter(Boolean).join(" + ") || "(tắt)"}` : " · chưa có vận đơn")
-            + " · nghe lệnh.");
-        else log(`Chưa có nhóm ${m} — không gửi gì cho ${m}.`);
+    // Mỗi BẢNG (một nhóm + các nước nhận tin ở đó) một thẻ ngày — nhóm chung thì cả sáu nước chung một thẻ.
+    for (const b of boards()) {
+        log(`Nhóm "${b.group.name}" (${b.group.id}) · ${b.markets.length > 1 ? `nhóm chung ${b.markets.length} thị trường` : "thị trường"} ${b.markets.join(", ")}`
+            + ` · tin ngày gửi ${DAILY_AT}, tự cập nhật ${refreshNote() || "(tắt)"} · vận đơn: ${b.markets.filter((m) => SHIPMENT_MARKETS.includes(m)).join(", ") || "(chưa có)"} · nghe lệnh.`);
     }
+    for (const m of MARKET_CODES) if (!getMarketGroups()[m]) log(`Chưa có nhóm ${m} — không gửi gì cho ${m}.`);
 
     try { await introduceNewGroups(); } catch (e) { log("Tin giới thiệu lỗi:", e.message); }
 
@@ -98,14 +97,14 @@ async function main() {
         const markets = argAfter("--nuoc") ? [argAfter("--nuoc").toUpperCase()] : null;
         if (markets && !MARKETS[markets[0]]) throw new Error(`--nuoc lạ: ${markets[0]} (có: ${MARKET_CODES.join(", ")})`);
         if (ARGS.includes("--the")) {
-            // --the [--nuoc TW] [--xem khach]: gửi / sửa ngay THẺ NGÀY (hôm nay chưa có thì gửi mới, có rồi thì sửa tại chỗ).
-            // --xem <mục> (tong · camp · khach · homqua · dottien · page): mở mục đó — dùng với --dry-run để in thử từng mục.
+            // --the: gửi / sửa ngay TIN NGÀY của từng nhóm (hôm nay chưa có thì gửi mới, có rồi thì sửa tại chỗ, giữ màn đang mở).
+            // --the --xem vandon: mở màn tổng đó (ads · vandon). --the --nuoc TW [--xem vandon]: mở thị trường đó, kèm màn nhỏ
+            // (tong · vandon · camp · dottien · homqua · page). Dùng với --dry-run để in thử từng màn + hàng nút.
             const view = argAfter("--xem");
-            for (const m of (markets || MARKET_CODES)) {
-                if (!groupOf(m)) { log(`Bỏ ${m}: chưa có nhóm.`); continue; }
-                const r = await sendDayCard(m, view ? { mode: "view", view } : { mode: "auto" });
-                log(`${DRY ? "In thử" : "Xong"} ${r.ghiChu}.`);
-            }
+            if (markets) {
+                if (!groupOf(markets[0])) log(`Bỏ ${markets[0]}: chưa có nhóm.`);
+                else log(`${DRY ? "In thử" : "Xong"} ${(await sendDayCard(markets[0], { mode: "view", market: markets[0], view: view || "tong" })).ghiChu}.`);
+            } else for (const b of boards()) log(`${DRY ? "In thử" : "Xong"} ${(await sendBoardCard(b, view ? { mode: "view", market: ALL_MARKETS, view } : { mode: "auto" })).ghiChu}.`);
         } else if (ARGS.includes("--dinh-chinh")) {
             // --dinh-chinh [--nuoc SG]: gửi ngay các tin đính chính đang chờ (trạng thái bot), bỏ qua giờ yên.
             await checkCorrections({ goiTay: true, chiNuoc: markets ? markets[0] : null });

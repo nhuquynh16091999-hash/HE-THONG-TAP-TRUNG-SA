@@ -154,20 +154,28 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   phải mã Facebook); chữ lấy ở `original_message`. Chỉ leader (page nước của team) + giám đốc. Gán người phụ trách + tag nội
   bộ trên dashboard (migration 0005, không đẩy về Pancake); mọi lần gán / gắn ghi `inbox_events` — nguồn cho KPI người dùng.
 * **Bot báo cáo gửi qua TELEGRAM** (30/11/2026 — trước là nhóm Zalo bằng nick phụ + zca-js; Sỹ Anh yêu cầu đổi + làm lại
-  khuôn tin): `ops/zalo-alerts/` gửi tin ads + vận đơn vào nhóm Telegram từng nước bằng Telegram Bot API (`telegram.js`, không
+  khuôn tin): `ops/zalo-alerts/` gửi tin ads + vận đơn vào MỘT nhóm Telegram chung của mọi thị trường bằng Telegram Bot API (`telegram.js`, không
   gói ngoài) và trả lời lệnh gõ / nút bấm. **Thư mục, pm2 `talpha-zalo-alerts`, bảng `zalo_*`, route `/api/talpha/zalo*` giữ
   tên cũ** — đừng đổi tên hàng loạt. Cấu hình ở `/admin` → Khoá kết nối → **Telegram (bot)**. Bot dùng CHUNG
   token với bot báo Sale của AI Chatbot (`AI_TELEGRAM_BOT_TOKEN` — Sỹ Anh chốt 30/11/2026; không còn khoá riêng; AI Chatbot
   chỉ gửi tin, nghe lệnh / nút bấm chỉ có bot báo cáo; menu lệnh "/" đặt riêng từng nhóm đã gán nước; nhóm Sale tự có trong
-  danh sách nhóm): thêm bot vào nhóm, chọn nhóm từng nước, gửi thử. Trang ghi yêu cầu (`zalo_requests`), bot `bot_control.js` nhặt qua `/api/talpha/zalo/bot` (chìa nội bộ)
-  và ghi trạng thái (`zalo_bot_status`); nhóm từng nước + trạng thái bot ở `zalo_market_groups`, `zalo_bot_state` (migration
+  danh sách nhóm): thêm bot vào nhóm, chọn nhóm nhận báo cáo, gửi thử. Trang ghi yêu cầu (`zalo_requests`), bot `bot_control.js` nhặt qua `/api/talpha/zalo/bot` (chìa nội bộ)
+  và ghi trạng thái (`zalo_bot_status`); nhóm nhận tin + trạng thái bot ở `zalo_market_groups`, `zalo_bot_state` (migration
   0003) qua `bot_store.js`; `zalo_session` không còn ai đọc. Bản tin dựng bằng cờ của `tg_text.js` (`B` đậm · `C` chạm-là-chép
   · `X` khối thu gọn · `F` một dòng một ý) — **đừng viết thẳng HTML / markdown trong tin**; Telegram giới hạn 4096 ký tự + 100
-  thẻ định dạng mỗi tin. **Mỗi nhóm mỗi ngày MỘT thẻ** (Sỹ Anh chốt 30/11/2026: gộp vận đơn vào báo cáo ads, các tin trong ngày
-  thành một tin): gửi 08:30, tới 13:00 · 18:00 · 22:00 (Nhật thêm mỗi giờ) bot SỬA TẠI CHỖ, nút "🔄 Cập nhật mới nhất"; phần dài
-  (chi tiết camp, danh sách khách + câu nhắn soạn sẵn) là các MỤC của chính thẻ đó — bấm nút thì tin đổi nội dung / lật trang
-  tại chỗ, **nút không bao giờ sinh tin thứ hai** — `bot_card.js` · `daily_card.js` · `shipment_card.js`. Đừng thêm tin tự gửi
-  theo giờ hay nút gửi tin riêng: thêm khối / mục vào thẻ. Chi tiết: `docs/TELEGRAM_BOT.md` mục 3 và 8.
+  thẻ định dạng mỗi tin. **Mỗi nhóm mỗi ngày MỘT tin, nhiều MÀN** (Sỹ Anh, lần lượt: 30/11/2026 gộp vận đơn vào báo cáo ads, các
+  tin trong ngày thành một tin · 01/12/2026 "gộp lại thành 1 nhóm chung cho tất cả các thị trường" · "cập nhật 1h 1 lần" · "mỗi
+  ngày nó gửi 1 lần và nó chỉ cập nhật theo giờ" · chốt cách bày: "làm báo cáo ads tổng, vận đơn tổng và các nút về các thị
+  trường riêng (trong thị trường riêng lại có các nút nhỏ như vận đơn, chi tiết camp…)"): gửi 08:30, sau đó bot SỬA TẠI CHỖ mỗi
+  giờ lúc HH:30 (09:30 → 23:30 — `config.json → dailyReport.capNhatMoiGio`; phút 30 vì số theo nước ghi lúc :20), không có nút
+  "Cập nhật". Bấm nút thì CHÍNH tin đó đổi màn, **nút không bao giờ sinh tin thứ hai**: tầng tổng 📊 Ads tổng (màn mở mỗi sáng) ·
+  📦 Vận đơn tổng — CHỈ số tổng, không lặp khối từng thị trường ("Đài Loan, Sing các thứ đã có trong các nút rồi") · mỗi thị trường một nút; trong một thị trường 📊 Tổng quan · 📦 Vận đơn (danh sách khách + câu nhắn soạn sẵn) ·
+  📋 Camp · 🔥 Đốt tiền · 📅 Hôm qua · ⏰ Theo page · ⬅️ Tổng — `bot_card.js` (lấy số, gửi / sửa / đổi màn) · `daily_form.js` (ba màn
+  có khuôn cố định, hàm thuần) · `bot_config.js → cardButtons`. Đừng thêm tin tự gửi theo giờ hay nút gửi tin riêng: thêm màn
+  vào tin. **Một NHÓM CHUNG cho mọi thị trường**: trang chỉ chọn MỘT nhóm (dòng `ALL` của `zalo_market_groups`; nước không có
+  dòng riêng thì nhận tin ở nhóm chung). Tin và mốc giờ đi theo BẢNG (nhóm + các nước của nhóm — `bot_session.js → boards`,
+  khoá = mã nhóm), không theo nước — `bot_slots.js`; lệnh gõ ở nhóm chung ghi tên nước sau lệnh (`/vandon tw` — `commands.js →
+  splitMarket`), trả tin rời. Đừng dựng lại bảng chọn nhóm từng nước trên trang. Chi tiết: `docs/TELEGRAM_BOT.md` mục 2, 3 và 7.
 * **Chấm công online** (20/11/2026): tab 🕒 Chấm công — MỌI người đăng nhập (kể cả chưa có team: `PERSONAL_TABS`,
   `lib/talpha/personal-tabs.ts`) tự chấm vào / ra (xen kẽ, một ngày nhiều ca), xem lịch tháng; giám đốc xem cả công ty,
   chấm bù, huỷ lần chấm sai. Tính giờ làm (muộn / sớm / vắng) đang TẠM TẮT: `talpha_rules.json → attendance.schedule_enabled`.

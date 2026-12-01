@@ -3,7 +3,7 @@
 // Chỉ khai hằng và hàm — require module này không đăng nhập, không gửi, không hẹn giờ gì.
 const CFG = require("./config");
 const { getStore } = require("./bot_store");
-const { marketHelpMessage } = require("./commands");
+const { marketHelpMessage, sharedHelpMessage } = require("./commands");
 const { toMin } = require("./schedule");
 const { MARKETERS, DISPLAY, MARKETS, WESHIP_MARKETS } = require("./rules");
 
@@ -26,7 +26,8 @@ const MARKET_CODES = ((CFG.nhomNuoc || {}).markets || Object.keys(MARKETS)).map(
 const SHIPMENT_MARKETS = (Array.isArray(SHIPMENT_CFG.markets) && SHIPMENT_CFG.markets.length ? SHIPMENT_CFG.markets : ["TW"]).map((x) => String(x).toUpperCase()).filter(isActiveMarket);
 // Nước Meta không báo số tin nhắn (Nhật): bản tin ads lấy mess từ Pancake (09/10/2026).
 const MESS_PANCAKE = (((CFG.nhomNuoc || {}).messPancake) || []).map((x) => String(x).toUpperCase());
-// Tin MỖI GIỜ (ads + tin nhắn Pancake + đơn theo page) — Sỹ Anh yêu cầu 09/10/2026 cho Nhật.
+// Số THEO PAGE (ads + tin nhắn Pancake + đơn theo page) — Sỹ Anh yêu cầu 09/10/2026 cho Nhật: nước ở đây có mục ⏰ Page trong
+// thẻ và lệnh /gio. (Lịch gửi mỗi giờ của nó đã bỏ: thẻ của mọi nhóm tự cập nhật mỗi giờ — refreshSlots bên dưới.)
 const HOURLY_CFG = CFG.moiGio || {};
 const HOURLY_MARKETS = (HOURLY_CFG.markets || []).map((x) => String(x).toUpperCase()).filter(isActiveMarket);
 // UAE (và UAE LDP — 27/11/2026) không qua 17TRACK: đơn POS + tra thẳng trang WeShip (Sỹ Anh chốt 28/09/2026).
@@ -68,49 +69,68 @@ const slotKind = (hhmm) => (toMin(hhmm) < 16 * 60 ? "trua" : toMin(hhmm) < 20 * 
 // Khoá số đã báo của một mốc một nước (state.soMoc) — để mai cùng giờ so ▲▼.
 const slotNumbersKey = (m, slotTime) => `${m}|${slotTime}`;
 
-// Các mốc mỗi giờ của hôm nay: HH:<phut> từ `tu` tới `den`, bỏ giờ đã có bản tin thường.
-function hourlySlots() {
-    const minute = String(Number.isFinite(Number(HOURLY_CFG.phut)) ? Number(HOURLY_CFG.phut) : 5).padStart(2, "0");
-    const reportHours = new Set(INTRADAY_SLOTS.map((x) => x.split(":")[0].padStart(2, "0")));
+// THẺ TỰ CẬP NHẬT MỖI GIỜ (01/12/2026 — Sỹ Anh: "vậy nó cập nhật 1h 1 lần được không"): MỌI nhóm, không riêng nước có
+// moiGio. config.json → dailyReport.capNhatMoiGio {phut, tu, den, catchUpMinutes}. Phút 30 vì số theo nước được ghi mỗi giờ
+// lúc :20 (talpha-report.timer: trễ ngẫu nhiên tới 3 phút + chạy ~2 phút, soát trên máy chủ 01/12/2026) — sửa thẻ lúc :30
+// là in số vừa ghi. Bản trước chỉ nhóm có Nhật được sửa mỗi giờ, lúc :05 (lịch "tin mỗi giờ" cũ) — tức in lại số của 45 phút trước.
+const REFRESH_CFG = DR.capNhatMoiGio || {};
+const REFRESH_MINUTE = String(Number.isFinite(Number(REFRESH_CFG.phut)) ? Number(REFRESH_CFG.phut) : 30).padStart(2, "0");
+/** Các mốc tự cập nhật thẻ của một ngày: HH:<phut> từ giờ `tu` tới giờ `den`. Trống = tắt (tu > den). */
+function refreshSlots() {
     const out = [];
-    for (let h = Number(HOURLY_CFG.tu ?? 7); h <= Number(HOURLY_CFG.den ?? 23); h++) {
-        const hh = String(h).padStart(2, "0");
-        if (HOURLY_CFG.boGioCoBanTin !== false && reportHours.has(hh)) continue;
-        out.push(`${hh}:${minute}`);
-    }
+    for (let h = Number(REFRESH_CFG.tu ?? 9); h <= Number(REFRESH_CFG.den ?? 23); h++) out.push(`${String(h).padStart(2, "0")}:${REFRESH_MINUTE}`);
     return out;
 }
+/** Chữ cho tin hướng dẫn: "mỗi giờ (phút 30, 09:30 → 23:30)"; "" khi tắt. */
+const refreshNote = () => { const xs = refreshSlots(); return xs.length ? `mỗi giờ (phút ${REFRESH_MINUTE}, ${xs[0]} → ${xs[xs.length - 1]})` : ""; };
 
-// ─── Nút bấm + danh sách lệnh (Telegram, 30/11/2026) ───
-// Bấm nút = gõ lệnh đó trong nhóm (bot_session.js → handleCallback): cùng luật chỉ trả số của NƯỚC CỦA NHÓM, cùng luật
-// bỏ lệnh lặp trong 60 giây. Nút của thẻ ngày ("the:…") sửa thẻ tại chỗ (bot_card.js → requestCardAction).
-// THẺ NGÀY là MỘT tin có nhiều MỤC (Sỹ Anh 30/11/2026: "làm thành 1 tin đi, nó vẫn đang là 2 tin" — bản đầu mỗi nút
-// 📞 / 📋 gửi một tin riêng). Bấm nút mục nào thì CHÍNH tin đó đổi sang mục ấy (sửa tại chỗ); mục dài thì lật trang ngay
-// trong tin. Trong nhóm không bao giờ có tin thứ hai của bot do bấm nút.
-const CARD_VIEWS = { tong: "📊 Tổng quan", camp: "📋 Camp", khach: "📞 Khách", homqua: "📅 Hôm qua", dottien: "🔥 Đốt tiền", page: "⏰ Page" };
-/** Các mục thẻ của nước m có: nước chưa theo dõi vận đơn không có mục Khách; mục Page chỉ nước có moiGio (Nhật). */
-const cardViews = (m) => ["tong", "camp", ...(SHIPMENT_MARKETS.includes(m) ? ["khach"] : []), "homqua", "dottien", ...(HOURLY_MARKETS.includes(m) ? ["page"] : [])];
-/** Nút dưới thẻ: hàng cập nhật · hàng lật trang (khi mục dài hơn một tin) · các mục (● = mục đang mở). */
-function cardButtons(m, { view = "tong", page = 0, pages = 1, soCamp = 0, viec = 0 } = {}) {
-    const label = (v) => `${v === view ? "● " : ""}${CARD_VIEWS[v]}${v === "camp" && soCamp ? ` · ${soCamp}` : v === "khach" && viec ? ` · ${viec}` : ""}`;
-    const rows = [[{ text: "🔄 Cập nhật mới nhất", data: "the:capnhat" }]];
-    if (pages > 1) {
-        rows.push([{ text: "◀ Trước", data: `the:trang:${Math.max(0, page - 1)}` }, { text: `Trang ${page + 1}/${pages}`, data: `the:trang:${page}` },
-            { text: "Sau ▶", data: `the:trang:${Math.min(pages - 1, page + 1)}` }]);
+// ─── Nút bấm + danh sách lệnh ───
+// TIN NGÀY là MỘT tin có nhiều MÀN, bấm nút thì CHÍNH tin đó đổi màn — không bao giờ sinh tin thứ hai (Sỹ Anh 01/12/2026: "làm
+// báo cáo ads tổng, vận đơn tổng và các nút về các thị trường riêng (trong thị trường riêng lại có các nút nhỏ như vận đơn,
+// chi tiết camp…)"). Hai tầng:
+//   tầng TỔNG (nhóm chung)   [📊 Ads tổng] [📦 Vận đơn tổng] + mỗi thị trường một nút
+//   tầng MỘT THỊ TRƯỜNG      [⬅️ Tổng] + các nút nhỏ của thị trường đó (CARD_VIEWS) + hàng lật trang khi màn dài hơn một tin
+// Không có nút "Cập nhật": tin tự cập nhật mỗi giờ ("nó chỉ cập nhật theo giờ"); đổi màn thì bot lấy số lúc bấm.
+// NHÓM CHUNG (01/12/2026 — "gộp lại thành 1 nhóm chung cho tất cả các thị trường"): một nhóm nhận số của mọi nước, MỘT tin.
+const SHARED_GROUP = "ALL";      // dòng "nhóm chung" trong bảng zalo_market_groups: nước nào chưa có nhóm riêng thì dùng nhóm này
+const ALL_MARKETS = "tat";       // "nước đang mở" của tin = tầng TỔNG (chữ thường — không trùng mã nước nào)
+const TOP_VIEWS = { ads: "📊 Ads tổng", vandon: "📦 Vận đơn tổng" };
+const CARD_VIEWS = { tong: "📊 Tổng quan", vandon: "📦 Vận đơn", camp: "📋 Camp", dottien: "🔥 Đốt tiền", homqua: "📅 Hôm qua", page: "⏰ Theo page" };
+/** Các nút nhỏ của thị trường m: nước chưa theo dõi vận đơn không có 📦; ⏰ Theo page chỉ nước có moiGio (Nhật). */
+const cardViews = (m) => ["tong", ...(SHIPMENT_MARKETS.includes(m) ? ["vandon"] : []), "camp", "dottien", "homqua", ...(HOURLY_MARKETS.includes(m) ? ["page"] : [])];
+/**
+ * Nút dưới tin ngày (● = màn đang mở). m: ALL_MARKETS (tầng tổng) | mã nước. markets: các nước của nhóm (từ hai nước = nhóm chung).
+ * goi: {<nước>: số khách cần gọi, nhắn} — chỉ dùng ở màn Vận đơn tổng.
+ * Chữ của nút: "the:tong:<ads|vandon>" · "the:nuoc:<mã>" · "the:xem:<màn>:<mã>" · "the:trang:<số>:<mã>:<màn>" — nút của một thị
+ * trường mang sẵn mã nước + màn, nên hai người bấm sát nhau thì ai bấm ở đâu ra đúng chỗ đó.
+ */
+function cardButtons(m, { view = "tong", page = 0, pages = 1, soCamp = 0, viec = 0, dotTien = 0, markets = [], goi = {} } = {}) {
+    const chunk = (xs, size = 3) => { const rows = []; for (let i = 0; i < xs.length; i += size) rows.push(xs.slice(i, i + size)); return rows; };
+    if (m === ALL_MARKETS) {
+        return [Object.entries(TOP_VIEWS).map(([v, text]) => ({ text: `${v === view ? "● " : ""}${text}`, data: `the:tong:${v}` })),
+            // Màn tổng không in khối từng thị trường — ở màn Vận đơn tổng, số khách cần gọi của mỗi thị trường nằm ngay trên nút của nó.
+            ...chunk(markets.map((x) => ({ text: `${MARKETS[x].flag} ${MARKETS[x].ten}${view === "vandon" && goi[x] ? ` · ${goi[x]}` : ""}`, data: `the:nuoc:${x}` })))];
     }
-    const tabs = cardViews(m).map((v) => ({ text: label(v), data: `the:xem:${v}` }));
-    for (let i = 0; i < tabs.length; i += 3) rows.push(tabs.slice(i, i + 3));
-    return rows;
+    const count = { vandon: viec, camp: soCamp, dottien: dotTien };
+    const tabs = cardViews(m).map((v) => ({ text: `${v === view ? "● " : ""}${CARD_VIEWS[v]}${count[v] ? ` · ${count[v]}` : ""}`, data: `the:xem:${v}:${m}` }));
+    if (markets.length > 1) tabs.unshift({ text: "⬅️ Tổng", data: "the:tong:ads" });
+    const rows = [];
+    if (pages > 1) {
+        const to = (n) => `the:trang:${n}:${m}:${view}`;
+        rows.push([{ text: "◀ Trước", data: to(Math.max(0, page - 1)) }, { text: `Trang ${page + 1}/${pages}`, data: to(page) }, { text: "Sau ▶", data: to(Math.min(pages - 1, page + 1)) }]);
+    }
+    return [...rows, ...chunk(tabs)];
 }
-// Nút của tin RỜI (chỉ khi có người GÕ lệnh /vandon, /baocao homqua…): một nút đưa thẻ hôm nay xuống cuối nhóm.
-const buttonsFor = () => [[{ text: "📊 Thẻ hôm nay ⬇️", data: "/baocao" }]];
+// Nút của tin RỜI (chỉ khi có người GÕ lệnh /vandon, /baocao homqua…): một nút đưa tin ngày xuống cuối nhóm. Bấm = gõ /baocao
+// (bot_session.js → handleCallback): cùng luật bỏ lệnh lặp trong 60 giây.
+const buttonsFor = () => [[{ text: "📊 Báo cáo hôm nay ⬇️", data: "/baocao" }]];
 // Hiện ra khi gõ "/" trong nhóm. Tên lệnh Telegram chỉ nhận chữ thường không dấu.
 const BOT_COMMANDS = [
-    ["baocao", "Thẻ hôm nay: ads + vận đơn (thêm: chitiet · homqua · 14/09 · tên người)"],
-    ["vandon", "Danh sách khách cần gọi, nhắn + câu nhắn soạn sẵn"],
-    ["canhbao", "Camp đốt tiền không ra tin nhắn"],
-    ["gio", "Số mỗi giờ theo page (nước có bật)"],
-    ["phutrach", "Nhận nhắc tên trong tin vận đơn của nhóm này"],
+    ["baocao", "Đưa báo cáo hôm nay xuống cuối nhóm · kèm tên nước: số riêng nước đó thành tin riêng (tw · tw homqua · tw 14/09 · tw Lộc)"],
+    ["vandon", "Khách cần gọi, nhắn + câu nhắn soạn sẵn thành tin riêng — thêm tên nước, vd /vandon tw"],
+    ["canhbao", "Camp đốt tiền không ra tin nhắn — thêm tên nước, vd /canhbao sg"],
+    ["gio", "Số theo page (nước có bật), vd /gio jp"],
+    ["phutrach", "Nhận nhắc tên ở phần vận đơn của một nước, vd /phutrach tw"],
     ["bot", "Cách dùng"],
 ];
 
@@ -120,15 +140,20 @@ const ownerOf = (m) => (loadState().phuTrach || {})[m] || (SHIPMENT_CFG.phuTrach
 
 // Tin trợ giúp của nhóm một nước — lệnh /bot và tin giới thiệu khi bot mới vào nhóm.
 const helpMessage = (m) => marketHelpMessage({
-    nuoc: MARKETS[m], at: DAILY_AT, mocAds: INTRADAY_SLOTS.join(" · "), nguoi: MARKETER_LIST,
-    moiGio: HOURLY_MARKETS.includes(m) ? hourlySlots() : null,
+    nuoc: MARKETS[m], at: DAILY_AT, nguoi: MARKETER_LIST,
+    coPage: HOURLY_MARKETS.includes(m), capNhat: refreshNote(),
     vanDon: SHIPMENT_MARKETS.includes(m) ? { at: SHIPMENT_AT, toi: SHIPMENT_EVENING_AT, nguon: SHIPMENT_SOURCES[m] } : null,
+});
+// Tin trợ giúp của NHÓM CHUNG (nhiều nước một nhóm).
+const sharedHelp = (markets) => sharedHelpMessage({
+    cacNuoc: markets.map((m) => MARKETS[m]), at: DAILY_AT, capNhat: refreshNote(), nguoi: MARKETER_LIST,
+    coVanDon: markets.some((m) => SHIPMENT_MARKETS.includes(m)), coMoiGio: markets.some((m) => HOURLY_MARKETS.includes(m)),
 });
 
 module.exports = {
     ARGS, DRY, DR, SHIPMENT_CFG, CORRECTION_DEADLINE_HOURS, MARKETER_LIST, sleep, log, ddmm,
     MARKET_CODES, SHIPMENT_MARKETS, MESS_PANCAKE, HOURLY_CFG, HOURLY_MARKETS, argAfter,
     loadState, markState, vnDateStr, vnHHMM, inQuietHours,
-    DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, formatHHMM, INTRADAY_SLOTS, slotLabel, slotKind, slotNumbersKey, hourlySlots,
-    helpMessage, buttonsFor, cardButtons, cardViews, CARD_VIEWS, BOT_COMMANDS, ownerOf,
+    DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, formatHHMM, INTRADAY_SLOTS, slotLabel, slotKind, slotNumbersKey, REFRESH_CFG, refreshSlots, refreshNote,
+    helpMessage, sharedHelp, buttonsFor, cardButtons, cardViews, CARD_VIEWS, TOP_VIEWS, SHARED_GROUP, ALL_MARKETS, BOT_COMMANDS, ownerOf,
 };

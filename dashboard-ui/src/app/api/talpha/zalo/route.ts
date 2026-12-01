@@ -9,9 +9,10 @@ export const dynamic = "force-dynamic";
 // Bot báo cáo điều khiển từ trang — /admin → Khoá kết nối → Telegram (bản Zalo 16/11/2026; Telegram 30/11/2026, đường
 // dẫn giữ tên cũ). Chỉ giám đốc (API_RULES full).
 //
-//   GET   → trạng thái bot (kết nối chưa, bot nào, nhóm bot đang ở, nhóm từng nước) + yêu cầu gần đây
+//   GET   → trạng thái bot (kết nối chưa, bot nào, nhóm bot đang ở, nhóm chung + nhóm từng nước đang nhận tin) + yêu cầu gần đây
 //   POST  {action, payload} → ghi yêu cầu cho bot: pair (kết nối lại bằng token đang lưu) · refresh_groups ·
 //         set_group {market, group_id} · send_test {market}. Bot (ops/zalo-alerts/bot_control.js) nhặt trong vài giây.
+//         market = "ALL" (01/12/2026): NHÓM CHUNG nhận báo cáo của mọi thị trường — trang chỉ còn dùng mã này.
 
 export async function GET() {
     return NextResponse.json(await getZaloOverview(), { headers: { "Cache-Control": "no-store" } });

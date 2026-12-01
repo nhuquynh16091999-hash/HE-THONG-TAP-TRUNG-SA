@@ -1,6 +1,6 @@
 // node bot_session.test.js   (không gọi mạng — Telegram và kho của bot là bản giả)
 // Kết nối Telegram của bot: nhớ nhóm bot đang ở, chỉ nghe lệnh ở nhóm đã chọn cho một nước, nút bấm, /phutrach,
-// nhóm đổi mã, token hỏng.
+// nhóm đổi mã, token hỏng. NHÓM CHUNG (01/12/2026): một nhóm nhận số của mọi nước.
 process.env.TALPHA_MARKET_OVERRIDES_FILE = process.env.TALPHA_MARKET_OVERRIDES_FILE || "./_no_market_overrides.json";
 const assert = require("assert");
 const realTg = require("./telegram");
@@ -51,9 +51,9 @@ const ran = [];
 const refreshed = [];
 session.enableServiceMode(async (text, sender, m, hooks = {}) => {
     if (ran.some((r) => r.text === text && r.m === m) && hooks.onDuplicate) hooks.onDuplicate();
-    ran.push({ text, sender, m });
+    ran.push({ text, sender, m, opts: hooks });
     return true;
-}, (m, messageId, sender, data) => { refreshed.push({ m, messageId, sender, data }); return { answer: data === "the:capnhat" ? "⏳ Đang lấy số mới nhất — thẻ đổi sau vài giây." : "", done: Promise.resolve() }; });
+}, (m, messageId, sender, data) => { refreshed.push({ m, messageId, sender, data }); return { answer: data === "the:nuoc:TW" ? "⏳ Đang lấy số — tin đổi sau vài giây." : "", done: Promise.resolve() }; });
 
 const now = () => Math.floor(Date.now() / 1000);
 const TW = { id: -1001111, title: "ADS + VẬN ĐƠN TAIWAN", type: "supergroup" };
@@ -131,21 +131,21 @@ const reset = () => { api.sent.length = 0; api.answers.length = 0; ran.length = 
         assert.ok(api.answers[2].text.includes("chưa được chọn"));
     });
 
-    await t("nút dưới thẻ ngày (cập nhật · đổi mục · lật trang): sửa CHÍNH thẻ đó, không đi qua bộ lệnh nên không gửi tin nào", async () => {
+    await t("nút dưới tin ngày (màn tổng · thị trường · nút nhỏ · lật trang): chuyển thẳng cho bot_card.js đổi MÀN của chính tin đó — không đi qua bộ lệnh, không gửi tin nào", async () => {
         reset();
-        await session.handleUpdate({ callback_query: { id: "cb9", data: "the:capnhat", from, message: { chat: TW, message_id: 4321 } } });
-        assert.deepStrictEqual(refreshed, [{ m: "TW", messageId: 4321, sender: "Thương", data: "the:capnhat" }]);
-        assert.deepStrictEqual(api.answers, [{ id: "cb9", text: "⏳ Đang lấy số mới nhất — thẻ đổi sau vài giây." }]);
-        await session.handleUpdate({ callback_query: { id: "cb9b", data: "the:xem:khach", from, message: { chat: TW, message_id: 4321 } } });
-        await session.handleUpdate({ callback_query: { id: "cb9c", data: "the:trang:1", from, message: { chat: TW, message_id: 4321 } } });
-        assert.deepStrictEqual(refreshed.slice(1).map((r) => r.data), ["the:xem:khach", "the:trang:1"]);
-        assert.strictEqual(api.answers.length, 3, "nút nào cũng được trả lời (tắt vòng xoay trên nút)");
-        refreshed.length = 1;
-        assert.strictEqual(ran.length, 0);
-        assert.strictEqual(api.sent.length, 0);
-        // Nút cập nhật ở nhóm không gắn nước nào: không làm gì.
-        await session.handleUpdate({ callback_query: { id: "cb10", data: "the:capnhat", from, message: { chat: OTHER, message_id: 1 } } });
-        assert.strictEqual(refreshed.length, 1);
+        await session.handleUpdate({ callback_query: { id: "cb9", data: "the:nuoc:TW", from, message: { chat: TW, message_id: 4321 } } });
+        assert.deepStrictEqual(refreshed, [{ m: "TW", messageId: 4321, sender: "Thương", data: "the:nuoc:TW" }]);
+        assert.deepStrictEqual(api.answers, [{ id: "cb9", text: "⏳ Đang lấy số — tin đổi sau vài giây." }]);
+        for (const [id, data] of [["cb9b", "the:xem:vandon:TW"], ["cb9c", "the:trang:1:TW:vandon"], ["cb9d", "the:tong:vandon"]]) {
+            await session.handleUpdate({ callback_query: { id, data, from, message: { chat: TW, message_id: 4321 } } });
+        }
+        assert.deepStrictEqual(refreshed.slice(1).map((r) => r.data), ["the:xem:vandon:TW", "the:trang:1:TW:vandon", "the:tong:vandon"]);
+        assert.strictEqual(api.answers.length, 4, "nút nào cũng được trả lời (tắt vòng xoay trên nút)");
+        assert.deepStrictEqual([ran.length, api.sent.length], [0, 0]);
+        refreshed.length = 0;
+        // Nút ở nhóm chưa chọn nhận báo cáo: không làm gì.
+        await session.handleUpdate({ callback_query: { id: "cb10", data: "the:tong:ads", from, message: { chat: OTHER, message_id: 1 } } });
+        assert.ok(refreshed.length === 0 && api.answers[4].text.includes("chưa được chọn"));
     });
 
     await t("/phutrach: người gõ nhận nhắc tên thật trong tin vận đơn của nước đó; '/phutrach bo' thôi", async () => {
@@ -164,15 +164,23 @@ const reset = () => { api.sent.length = 0; api.answers.length = 0; ran.length = 
         const buttons = require("./bot_config").buttonsFor("ads", "TW");
         assert.strictEqual(await session.sendOne("tin", session.groupOf("TW"), { buttons }), 1);
         assert.strictEqual(api.sent[0].groupId, "-1001111");
-        assert.deepStrictEqual(api.sent[0].buttons.flat().map((b) => b.data), ["/baocao"], "tin chi tiết: một nút đưa thẻ hôm nay xuống cuối nhóm");
-        // Nút của THẺ NGÀY: cập nhật tại chỗ + các phần dài lấy theo yêu cầu.
-        const { cardButtons } = require("./bot_config");
-        assert.deepStrictEqual(cardButtons("TW", { soCamp: 5, viec: 3 }).map((row) => row.map((b) => b.data)),
-            [["the:capnhat"], ["the:xem:tong", "the:xem:camp", "the:xem:khach"], ["the:xem:homqua", "the:xem:dottien"]]);
-        assert.ok(cardButtons("TW").flat().every((b) => b.data.startsWith("the:")), "không nút nào của thẻ gửi tin riêng");
-        assert.deepStrictEqual(cardButtons("TW", { view: "khach", page: 1, pages: 3 })[1].map((b) => [b.text, b.data]), [["◀ Trước", "the:trang:0"], ["Trang 2/3", "the:trang:1"], ["Sau ▶", "the:trang:2"]]);
-        assert.ok(cardButtons("JP").flat().some((b) => b.data === "the:xem:page"), "nước có số theo page thêm mục ⏰");
-        assert.ok(cardButtons("JP").flat().every((b) => Buffer.byteLength(b.data) <= 64));
+        assert.deepStrictEqual(api.sent[0].buttons.flat().map((b) => [b.text, b.data]), [["📊 Báo cáo hôm nay ⬇️", "/baocao"]], "tin chi tiết (tin rời): một nút đưa tin ngày xuống cuối nhóm");
+        // Nút của TIN NGÀY (bot_config.js → cardButtons). Tầng TỔNG: hai màn tổng + mỗi thị trường một nút.
+        const { cardButtons, MARKET_CODES, ALL_MARKETS } = require("./bot_config");
+        const top = cardButtons(ALL_MARKETS, { view: "vandon", markets: MARKET_CODES });
+        assert.deepStrictEqual(top[0].map((b) => [b.text, b.data]), [["📊 Ads tổng", "the:tong:ads"], ["● 📦 Vận đơn tổng", "the:tong:vandon"]]);
+        assert.deepStrictEqual(top.slice(1).flat().map((b) => b.data), MARKET_CODES.map((c) => `the:nuoc:${c}`));
+        assert.ok(top.slice(1).every((row) => row.length <= 3) && top.flat().some((b) => b.text === "🇦🇪 UAE LDP"));
+        // Tầng MỘT THỊ TRƯỜNG: ⬅️ Tổng + các nút nhỏ (● = màn đang mở, kèm số khách / số camp), lật trang khi màn dài.
+        const tw = cardButtons("TW", { view: "tong", soCamp: 5, viec: 3, dotTien: 2, markets: MARKET_CODES });
+        assert.deepStrictEqual(tw.map((row) => row.map((b) => b.text)), [["⬅️ Tổng", "● 📊 Tổng quan", "📦 Vận đơn · 3"], ["📋 Camp · 5", "🔥 Đốt tiền · 2", "📅 Hôm qua"]]);
+        assert.deepStrictEqual(tw.flat().map((b) => b.data), ["the:tong:ads", "the:xem:tong:TW", "the:xem:vandon:TW", "the:xem:camp:TW", "the:xem:dottien:TW", "the:xem:homqua:TW"]);
+        const ael = cardButtons("AEL", { view: "vandon", page: 1, pages: 3, markets: MARKET_CODES });
+        assert.deepStrictEqual(ael[0].map((b) => [b.text, b.data]), [["◀ Trước", "the:trang:0:AEL:vandon"], ["Trang 2/3", "the:trang:1:AEL:vandon"], ["Sau ▶", "the:trang:2:AEL:vandon"]]);
+        assert.ok(cardButtons("JP", { markets: MARKET_CODES }).flat().some((b) => b.data === "the:xem:page:JP"), "nước có số theo page thêm nút ⏰");
+        assert.ok(!cardButtons("TW", { markets: ["TW"] }).flat().some((b) => b.data.startsWith("the:tong")), "nhóm một nước: không có tầng tổng, không nút ⬅️ Tổng");
+        assert.ok([top, tw, ael].flat(2).every((b) => b.data.startsWith("the:") && Buffer.byteLength(b.data) <= 64), "nút của tin ngày không gửi tin riêng; vừa khung 64 byte của Telegram");
+        assert.ok(![top, tw, ael].flat(2).some((b) => /Cập nhật/.test(b.text)), "không có nút Cập nhật — số tự cập nhật theo giờ");
     });
 
     await t("Telegram nâng nhóm thành siêu nhóm (mã đổi): nhóm đã chọn + danh sách đã gặp chuyển sang mã mới", async () => {
@@ -191,6 +199,61 @@ const reset = () => { api.sent.length = 0; api.answers.length = 0; ran.length = 
         assert.ok(mem.groups.TW, "nhóm Telegram còn vào được thì giữ");
         await session.handleUpdate({ my_chat_member: { chat: OTHER, new_chat_member: { status: "kicked" } } });
         assert.deepStrictEqual((await session.listGroups()).map((g) => g.id), ["-1001111"]);
+    });
+
+    // ── NHÓM CHUNG: "gộp lại thành 1 nhóm chung cho tất cả các thị trường, thêm nút chọn thị trường" (Sỹ Anh 01/12/2026) ──
+    await t("nhóm chung: mọi nước nhận tin ở MỘT nhóm (một thẻ); lệnh ghi tên nước chạy cho nước đó, thiếu tên nước thì báo cho bộ lệnh", async () => {
+        const ALL = { id: -1003333, title: "BÁO CÁO CHUNG", type: "supergroup" };
+        const codes = require("./bot_config").MARKET_CODES;
+        api.chats["-1003333"] = { name: ALL.title, members: 9 };
+        const own = mem.groups.TW;
+        delete mem.groups.TW;
+        mem.groups.ALL = { id: "-1003333", name: ALL.title, method: "trang" };
+        api.commandChats.length = 0;
+        session.loadGroups();
+        await new Promise((r) => setImmediate(r));
+        assert.deepStrictEqual(session.marketsOfChat("-1003333"), codes, "nước nào không có nhóm riêng thì nhận tin ở nhóm chung");
+        assert.deepStrictEqual(session.boards().map((b) => [b.key, b.group.name, b.markets]), [["-1003333", ALL.title, codes]], "một bảng → một thẻ ngày cho cả nhóm");
+        assert.strictEqual(session.getSharedGroup().id, "-1003333");
+        assert.deepStrictEqual(api.commandChats, ["-1003333"], "menu lệnh đặt đúng MỘT lần cho nhóm chung");
+        reset(); refreshed.length = 0;
+        // Nút dưới tin ở nhóm chung: đi thẳng tới bot_card.js (nước / màn / trang nằm trong chữ của nút).
+        await session.handleUpdate({ callback_query: { id: "s1", data: "the:nuoc:JP", from, message: { chat: ALL, message_id: 77 } } });
+        assert.deepStrictEqual(refreshed.map((r) => [r.messageId, r.data]), [[77, "the:nuoc:JP"]]);
+        // Lệnh ghi tên nước (mã, tên đầy đủ, có dấu / không dấu): như gõ ở nhóm riêng của nước đó — tên nước được gỡ khỏi lệnh.
+        await session.handleUpdate(message(ALL, "/vandon tw"));
+        await session.handleUpdate(message(ALL, "/baocao homqua việt nam"));
+        await session.handleUpdate(message(ALL, "/baocao uae ldp Lộc"));
+        assert.deepStrictEqual(ran.map((r) => [r.text, r.m, r.opts.chung, r.opts.rieng]), [["/vandon", "TW", undefined, true], ["/baocao homqua", "VN", undefined, true], ["/baocao Lộc", "AEL", undefined, true]]);
+        // "/baocao tw": tên nước được tách, cờ `rieng` báo cho bộ lệnh trả số riêng của Đài (không đụng tin ngày).
+        await session.handleUpdate(message(ALL, "/baocao tw"));
+        assert.deepStrictEqual([ran[3].text, ran[3].m, ran[3].opts.rieng], ["/baocao", "TW", true]);
+        // Thiếu tên nước: bộ lệnh nhận cờ `chung` (bot_commands.js: /baocao trần đưa tin ngày xuống cuối, lệnh khác nhắc ghi tên nước).
+        reset();
+        await session.handleUpdate(message(ALL, "/baocao"));
+        await session.handleUpdate({ callback_query: { id: "s2", data: "/baocao", from, message: { chat: ALL } } });
+        assert.deepStrictEqual(ran.map((r) => [r.opts.chung, r.opts.rieng]), [[codes, undefined], [codes, undefined]]);
+        // /phutrach: nhắc tên trong tin vận đơn là theo TỪNG nước.
+        reset();
+        await session.handleUpdate(message(ALL, "/phutrach"));
+        assert.ok(plainText(api.sent[0].text).includes("thêm tên thị trường sau lệnh, ví dụ /phutrach tw") && api.sent[0].groupId === "-1003333", plainText(api.sent[0].text));
+        await session.handleUpdate(message(ALL, "/phutrach sg"));
+        assert.deepStrictEqual(mem.state.phuTrach.SG, { ten: "Thương", uid: "5551234567" });
+        assert.strictEqual(ran.length, 0);
+        delete mem.state.phuTrach.SG;
+        // Nước có nhóm riêng thì nhận tin ở nhóm riêng, các nước còn lại vẫn ở nhóm chung.
+        mem.groups.TW = own;
+        session.loadGroups();
+        assert.deepStrictEqual([session.marketsOfChat("-1001111"), session.marketsOfChat("-1003333").includes("TW"), session.boards().length], [["TW"], false, 2]);
+        // Telegram nâng nhóm chung thành siêu nhóm: chỉ dòng chung đổi mã — không sinh ra dòng riêng cho từng nước.
+        api.chats["-1004444"] = api.chats["-1003333"];
+        session.migrateGroup("-1003333", "-1004444");
+        assert.deepStrictEqual([mem.groups.ALL.id, Object.keys(mem.groups).sort()], ["-1004444", ["ALL", "TW"]]);
+        // Bot bị gỡ khỏi nhóm chung: bỏ dòng chung, các nước thôi nhận tin (Đài còn nhóm riêng).
+        assert.deepStrictEqual(session.pruneGroups([{ id: "-1001111" }]), ["tất cả thị trường"]);
+        assert.deepStrictEqual([Object.keys(mem.groups), Object.keys(session.getMarketGroups()), session.getSharedGroup()], [["TW"], ["TW"], null]);
+        delete api.chats["-1003333"]; delete api.chats["-1004444"];
+        session.forgetChat("-1004444");
     });
 
     await t("token bị thu hồi lúc gửi: bỏ kết nối, tắt bộ nghe, ghi lỗi để trang hiện băng đỏ", async () => {

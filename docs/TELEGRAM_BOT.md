@@ -7,7 +7,7 @@ gửi và khuôn tin đổi. Cách dựng lần đầu, lệnh chạy tay chi ti
 
 ## 1. Tổng quan
 
-Bot là một tiến trình Node (`ops/zalo-alerts/bot.js`) gửi tin ads + vận đơn vào nhóm Telegram của từng nước và trả lời lệnh
+Bot là một tiến trình Node (`ops/zalo-alerts/bot.js`) gửi tin ads + vận đơn vào MỘT nhóm Telegram chung của mọi thị trường và trả lời lệnh
 gõ / nút bấm trong nhóm. **Bot không tự tính số** — mọi con số đều hỏi API của dashboard.
 
 `bot.js` chỉ là điểm chạy: nạp luật phủ thị trường (`market_config.js → primeMarketOverrides()`) rồi gọi `bot_main.js`. Thân
@@ -25,8 +25,8 @@ trong database), `bot_sources.js` (hỏi dashboard), `bot_session.js` (kết n�
    │                     │  realtime · pancake-messages             │            monthly_report_tabs, sync_health…
    │                     │  tracking · sync-health                  └─ gọi thẳng Meta / POS / Pancake /
    │                     ▼                                             17TRACK / WeShip
-   └── Bot API (HTTPS) ─► nhóm Telegram của từng nước   ◄── getUpdates (lệnh gõ, nút bấm, bot được thêm vào nhóm)
-   database (qua dashboard): Bot Token, nhóm từng nước, nhóm bot đã gặp, mốc đã gửi, số đã báo, lịch đính chính, sổ nhắc khách
+   └── Bot API (HTTPS) ─► nhóm Telegram nhận báo cáo    ◄── getUpdates (lệnh gõ, nút bấm, bot được thêm vào nhóm)
+   database (qua dashboard): Bot Token, nhóm nhận tin, nhóm bot đã gặp, mốc đã gửi, số đã báo, lịch đính chính, sổ nhắc khách
 ```
 
 | Thành phần | Chi tiết |
@@ -49,76 +49,106 @@ Telegram chê HTML thì gửi lại chữ trơn. Giới hạn 4096 ký tự + 10
 
 ## 2. Nhóm Telegram
 
-Mỗi nước một nhóm (chốt 08/10/2026; VIETNAM 11/11/2026; UAE LDP 27/11/2026). Tin ads và tin vận đơn của nước đó chung một
-nhóm; nhóm nào chỉ thấy số nước mình.
+**Một NHÓM CHUNG cho mọi thị trường** (Sỹ Anh chốt 01/12/2026: "gộp lại thành 1 nhóm chung cho tất cả các thị trường, thêm
+nút chọn thị trường"; từ 08/10/2026 tới đó là mỗi nước một nhóm). Trang chỉ chọn MỘT nhóm, lưu ở dòng `ALL` của
+`zalo_market_groups` (`bot_config.js → SHARED_GROUP`); nước nào không có dòng riêng thì nhận tin ở nhóm chung
+(`bot_session.js → loadGroups`) — nước mới thêm ở `/admin` → Thị trường vào nhóm chung ngay. Dòng riêng theo mã nước vẫn
+được bot hiểu (nước đó nhận tin ở nhóm riêng) nhưng trang không còn chỗ chọn; chọn nhóm chung trên trang là xoá các dòng riêng.
+
+* **Tin và mốc giờ đi theo BẢNG** = một nhóm + mọi nước nhận tin ở nhóm đó (`bot_session.js → boardOf / boards`, khoá = mã
+  nhóm). Nhóm chung là một bảng sáu nước → MỘT tin mỗi ngày chứa cả sáu nước (mục 3).
+* **Lệnh gõ ở nhóm chung ghi tên nước sau lệnh**: `/vandon tw`, `/baocao sg homqua`, `/baocao việt nam Lộc`, `/phutrach ae`
+  (`commands.js → splitMarket`: mã shop, tên, mọi cách viết ở `market_aliases`) — bot trả số riêng nước đó thành tin rời.
+  Không ghi tên nước: `/baocao` đưa tin ngày xuống cuối nhóm, `/bot` trả hướng dẫn nhóm chung, lệnh khác bot nhắc cách gõ kèm
+  danh sách mã.
 
 * **Telegram không cho bot hỏi "tôi ở nhóm nào"**: bot ghi lại nhóm mỗi khi được thêm vào nhóm / có tin tới tay nó
   (`zalo_bot_state → tgNhom`, `bot_session.js → rememberChat`). `listGroups()` soát lại từng nhóm với Telegram (`getChat`);
   nhóm bot không còn vào được thì quên. Danh sách tự về trang trong ~30 giây (nhịp tim của `bot_control.js`).
-* **Chọn nhóm cho từng nước trên trang** (`/admin` → Khoá kết nối → Telegram) → bảng `zalo_market_groups` (mã nhóm Telegram
+* **Chọn nhóm nhận báo cáo trên trang** (`/admin` → Khoá kết nối → Telegram) → bảng `zalo_market_groups` (mã nhóm Telegram
   là số âm). Nhóm chọn trên trang = "nhóm do trang quản lý" (cờ `nhomTuTrang`): bot KHÔNG tự nhận nhóm theo tên, KHÔNG tự
   nhắn giới thiệu. Chưa từng chọn trên trang (máy mới) thì bot tự nhận nhóm đúng mẫu tên `ADS + VẬN ĐƠN <nước>`
   (`rules.js → marketFromGroupName`; một nước khớp ≥ 2 nhóm thì không đoán) và gửi một tin hướng dẫn.
-* **Chỉ nghe nhóm đã chọn cho một nước.** Bot bị thêm vào nhóm khác — gõ lệnh ở đó bot im (trừ `/start`, `/id`).
+* **Chỉ nghe nhóm đã chọn nhận báo cáo.** Bot bị thêm vào nhóm khác — gõ lệnh ở đó bot im (trừ `/start`, `/id`).
 * Nhóm được Telegram nâng thành "siêu nhóm" (mã đổi) → `migrateGroup()` chuyển nhóm đã chọn sang mã mới.
 * Nước `disabled` (đã tắt) bị lọc khỏi mọi lịch gửi dù `config.json` còn ghi tên.
 
-## 3. Mỗi ngày một thẻ (30/11/2026)
+## 3. Mỗi ngày một tin, nhiều màn (01/12/2026)
 
-Sỹ Anh yêu cầu 30/11/2026: gộp vận đơn vào báo cáo ads, các tin trong một ngày thành MỘT tin, có nút cập nhật mới nhất.
-Trước đó mỗi nhóm nhận 6 tin một ngày (ads 08:30 · 13:00 · 18:00 · 22:00 + vận đơn 08:30 · 22:00), nhóm Nhật thêm 14 tin mỗi giờ.
+Sỹ Anh, lần lượt: 30/11/2026 "gộp vận đơn vào báo cáo ads, các tin trong một ngày thành MỘT tin" · 01/12/2026 "gộp lại thành 1
+nhóm chung cho tất cả các thị trường" · "cập nhật 1h 1 lần" · "mỗi ngày nó gửi 1 lần và nó chỉ cập nhật theo giờ" · rồi chốt
+cách bày: **"làm báo cáo ads tổng, vận đơn tổng và các nút về các thị trường riêng (trong thị trường riêng lại có các nút nhỏ như
+vận đơn, chi tiết camp…)"**. Trước 30/11 mỗi nhóm nhận 6 tin một ngày, nhóm Nhật thêm 14 tin mỗi giờ.
 
-| Giờ (VN) | Việc | Nước | Trễ tối đa |
+| Giờ (VN) | Việc | Trễ tối đa |
+|---|---|---|
+| **08:30** (`dailyReport.at`) | **Gửi tin ngày** ở màn đầu (nhóm chung: 📊 Ads tổng) — lần duy nhất trong ngày nhóm nghe chuông | 210' (tới 12:00) |
+| **HH:30, 09:30 → 23:30** (`dailyReport.capNhatMoiGio`) | **Sửa tin tại chỗ**, giữ màn đang mở, không chuông. Hôm nay chưa có tin thì bỏ lượt (lượt mỗi giờ không bao giờ tự gửi tin) | 25' |
+| mỗi vòng rà 5' | Tin đang mang "SỐ CHƯA ĐỦ" thì dựng lại — sync xong là tin tự sạch cảnh báo | — |
+| có người bấm nút | CHÍNH tin đó đổi màn / lật trang — không sinh tin, không chuông | — |
+
+Không có nút "Cập nhật" và không còn ba mốc 13:00 · 18:00 · 22:00: số tự cập nhật theo giờ. **Vì sao phút 30**: số theo nước
+(`market_monthly_reports`) được `talpha-report.timer` ghi mỗi giờ lúc :20 (trễ ngẫu nhiên ≤ 3 phút, chạy ~2 phút — soát trên máy
+chủ 01/12/2026); sửa tin lúc :30 là in số vừa ghi. `moiGio` trong `config.json` giờ chỉ còn nghĩa "nước có nút ⏰ Theo page + lệnh `/gio`".
+
+**Hai tầng màn** (`bot_card.js`; nút ở `bot_config.js → cardButtons`):
+
+| Tầng | Màn | Dựng bằng | Nút dưới tin |
 |---|---|---|---|
-| 08:30 | **Gửi thẻ ngày** (tin duy nhất, có chuông): ads hôm qua đã chốt + ads hôm nay + vận đơn | mọi nước có nhóm | 210' (tới 12:00) |
-| 13:00 · 18:00 · 22:00 | **Sửa thẻ tại chỗ** + chụp số tại mốc (▲▼: trưa / chiều so cùng mốc hôm qua, tối so cả ngày hôm qua) | mọi nước | 60' |
-| HH:05, 07:05 → 23:05, trừ giờ đã có mốc | Sửa thẻ tại chỗ (không chụp) | nước có `moiGio` (JP) | 40' |
-| mỗi vòng rà 5' | Thẻ đang mang "SỐ CHƯA ĐỦ" thì dựng lại — sync xong là thẻ tự sạch cảnh báo | — | — |
+| TỔNG (nhóm chung) | 📊 **Ads tổng** — CHỈ số tổng các thị trường: hôm nay (tiền ads · doanh số · %ads · đơn · mess · chốt, ▲▼, tổng camp đốt tiền) + hôm qua | `daily_form.js → buildAdsTotal` | `📊 Ads tổng · 📦 Vận đơn tổng` + mỗi thị trường một nút |
+| | 📦 **Vận đơn tổng** — CHỈ số tổng: đơn giao / lấy xong, hoàn, hàng đang giao / trên đường / nằm cửa hàng, khách cần gọi, hôm qua | `buildShipmentTotal` (cộng `tk` của `shipment_card.js → buildShipmentBrief`) | như trên; nút thị trường kèm số khách cần gọi của nước đó |
+| MỘT THỊ TRƯỜNG | 📊 Tổng quan — ads (▲▼, hôm qua, xếp hạng người, camp đốt tiền) + vận đơn rút gọn (số, việc gọi / nhắn, ba khách gấp nhất, việc cần kiểm) của riêng nước đó | `buildMarketOverview` + `buildShipmentBrief` | `⬅️ Tổng` + các nút nhỏ |
+| | 📦 Vận đơn — danh sách khách đủ + câu nhắn soạn sẵn (dài thì lật trang ◀ ▶) | `shipment_alerts.js → buildShipmentMorning` | |
+| | 📋 Camp (chi tiết từng camp) · 📅 Hôm qua (bản đủ) | `tinGop` của `buildMarketReport`, mở sẵn chi tiết | |
+| | 🔥 Đốt tiền · ⏰ Theo page (nước có `moiGio`) | `buildMarketAlert` · `hourly_digest.js` | |
 
-Mọi mốc gọi `bot_card.js → sendDayCard(m, {mode: "auto"})`: hôm nay CHƯA có thẻ thì gửi (nên bot tắt lúc 08:30 thì mốc kế tiếp
-gửi thẻ), có rồi thì `editMessageText`. Bốn cách đụng thẻ:
+Nút mang dữ liệu `the:tong:<ads|vandon>` · `the:nuoc:<mã>` · `the:xem:<màn>:<mã>` · `the:trang:<số>:<mã>:<màn>`; `bot_session.js →
+handleCallback` chuyển cho `bot_card.js → requestCardAction`, không đi qua bộ lệnh nên **không bao giờ sinh tin thứ hai**. Nút của
+một thị trường mang sẵn mã nước + màn: hai người bấm sát nhau thì ai bấm ở đâu ra đúng chỗ đó. Tin là của cả nhóm (ai đổi màn thì
+mọi người thấy màn đó) — cần một danh sách đứng yên thì gõ lệnh (mục 7). Đổi màn dùng lại số vừa lấy trong 90 giây, quá thì lấy
+số mới. Nhóm chỉ một nước: không có tầng tổng, tin mở thẳng màn Tổng quan của nước đó. Thêm màn mới = thêm vào `CARD_VIEWS` /
+`cardViews` + một nhánh ở `renderMarket`; **đừng thêm nút gửi tin riêng hay tin tự gửi theo giờ**.
+
+**Màn tổng KHÔNG lặp khối từng thị trường** (Sỹ Anh 01/12/2026, xem bản đầu có sáu khối bên dưới: "ở cái mục tổng này mày chỉ lấy
+báo cáo tổng thôi, Đài Loan, Sing các thứ đã có trong các nút rồi") — số của từng thị trường chỉ nằm sau nút thị trường đó; thứ
+tự nút theo `nhomNuoc.markets`. Màn tổng và màn Tổng quan có khuôn cố định (cùng thứ tự dòng mỗi ngày) và luôn vừa MỘT tin
+Telegram (3.900 ký tự, 90 thẻ định dạng): màn Tổng quan quá khung thì bỏ dần tên khách gấp → dòng phụ vận đơn → xếp hạng người,
+số chính không bao giờ bị cắt (`daily_form.test.js`).
+
+**▲▼ so cùng giờ hôm qua**: mỗi lượt có mốc (08:30, HH:30) chụp số từng nước vào `zalo_bot_state → soMoc["TW|13:30"]`; hôm sau
+đúng mốc đó tin in ▲▼ so với số đã chụp và ghi "▲▼ so với 13:30 hôm qua". So với cả ngày hôm qua thì buổi trưa chữ nào cũng ▼
+nửa — báo động giả. Số chưa đủ thì không chụp; nước chưa có số cũ thì không ▲▼; ▲▼ của khối TỔNG chỉ in khi mọi nước đang có
+số đều so được. Ngày đầu sau khi bật chưa có ▲▼.
+
+Mọi mốc gọi `bot_card.js → sendBoardCard(bảng, {mode: "auto", slot})` (`sendDayCard(m, …)` = tin của bảng có nước m):
 
 | mode | Khi nào | Làm gì |
 |---|---|---|
-| `auto` | mốc tự gửi, `node bot.js --the` | chưa có thẻ hôm nay → gửi mới; có → sửa tại chỗ, GIỮ mục đang mở |
-| `refresh` | bấm **🔄 Cập nhật mới nhất** | lấy số mới, sửa tại chỗ, giữ mục; bấm dồn trong 20 giây thì bỏ |
-| `view` | bấm nút mục (📊 📋 📞 📅 🔥 ⏰) / lật trang ◀ ▶ | CHÍNH tin đó đổi sang mục / trang ấy, dùng số vừa lấy (≤ 90 giây) |
-| `move` | gõ `/baocao` | gửi thẻ mới xuống cuối nhóm rồi xoá thẻ cũ — vẫn một thẻ mỗi ngày, về mục Tổng quan |
+| `auto` | mốc tự chạy, vòng dựng lại "số chưa đủ", `node bot.js --the` | chưa có tin hôm nay → gửi mới ở màn đầu; có → `editMessageText`, GIỮ màn đang mở. Kèm `slot` thì chụp số + lấy mốc so mới |
+| `view` | bấm nút | CHÍNH tin đó đổi sang màn / trang ấy |
+| `move` | gõ `/baocao` | gửi tin mới xuống cuối nhóm rồi xoá tin cũ — vẫn một tin mỗi ngày, về màn đầu; giữ mốc đang so |
 
-**Một tin, nhiều mục** (Sỹ Anh 30/11/2026: "làm thành 1 tin đi, nó vẫn đang là 2 tin" — bản đầu nút 📞 / 📋 gửi tin riêng):
-nút dưới thẻ mang dữ liệu `the:capnhat` · `the:xem:<mục>` · `the:trang:<số>` (`bot_config.js → cardButtons`), `bot_session.js →
-handleCallback` chuyển cho `bot_card.js → requestCardAction`, không đi qua bộ lệnh nên **không bao giờ sinh tin thứ hai**. Mục:
-`tong` (Tổng quan) · `camp` · `khach` (chỉ nước có vận đơn) · `homqua` · `dottien` · `page` (chỉ nước có `moiGio`). Mục dài hơn
-một tin thì `splitMessage` chia trang. Thẻ là của cả nhóm (ai đổi mục thì mọi người thấy mục đó) — cần danh sách đứng yên thì gõ
-`/vandon`. Bấm trên thẻ ngày cũ → gửi thẻ hôm nay.
+Luật của mỗi mốc (`schedule.js → slotAction`, `bot_slots.js → runSlot`, test `bot_slots.test.js`):
 
-Luật của mỗi mốc (`schedule.js → slotAction`, `bot_slots.js → runSlot`):
+1. **Chưa tới giờ, hoặc hôm nay đã chạy** → bỏ qua. Mốc đã chạy ghi ở `zalo_bot_state → moc` (`the:<mã nhóm>:sang`,
+   `the:<mã nhóm>:gio:09:30`). Khoá của các bản trước (`the:<nước>:…`, `ads:…`, `vandon:…`, `gio:…`) không còn ai đọc.
+2. **Quá cửa sổ trễ** → đánh dấu xong, không làm (lượt mỗi giờ trễ quá 25' thì chờ giờ sau, không sửa dồn).
+3. **Dựng tin lỗi** (không lấy được số cần cho màn đang mở, Telegram chập chờn lúc sửa) → chưa đánh dấu, 5' sau thử lại. Hỏng số
+   của vài nước / chỉ vận đơn / chỉ camp Meta thì tin VẪN đi, khối đó ghi rõ phần chưa lấy được.
+4. **Giờ yên 23:00–07:00**: 08:30 vốn nằm ngoài; lượt 23:30 chỉ sửa tin (không chuông) nên vẫn chạy.
 
-1. **Chưa tới giờ, hoặc hôm nay đã chạy** → bỏ qua. Mốc đã chạy ghi ở `zalo_bot_state → moc` (`the:TW:sang`, `the:TW:13:00`,
-   `the:JP:gio:09:05`). Khoá của bản 6 tin một ngày (`ads:…`, `vandon:…`, `gio:…`) không còn ai đọc.
-2. **Quá cửa sổ trễ** → đánh dấu xong, không làm.
-3. **Dựng thẻ lỗi** (không lấy được số hôm nay LẪN hôm qua, Telegram chập chờn lúc sửa) → chưa đánh dấu, 5' sau thử lại.
-   Một nguồn hỏng (chỉ hôm nay, chỉ hôm qua, chỉ vận đơn) thì thẻ VẪN đi, phần hỏng ghi rõ "chưa lấy được… bấm Cập nhật".
-4. **Giờ yên 23:00–07:00**: mốc 08:30 · 13:00 · 18:00 · 22:00 vốn nằm ngoài; mốc mỗi giờ 23:05 chỉ sửa tin (không chuông) nên vẫn chạy.
-5. Nước này hỏng không kéo nước kia.
-
-**Thẻ nhớ ở đâu**: `zalo_bot_state → the[<nước>] = { ngay, id (mã tin Telegram), chat, luc, chuaDu, moc: {"13:00": {so, truoc, nhan}}, xem (mục đang mở), trang }`.
-Số ▲▼ của mốc trưa / chiều là số **bot đã chụp** cùng mốc hôm qua (`soMoc["TW|13:00"]`) — chỉ mốc tự chạy đúng giờ và số đã đủ
-mới được nhớ. Thẻ bị xoá tay (`message to edit not found`) → lần cập nhật sau gửi thẻ mới. Sang ngày mới: thẻ hôm qua ở lại,
-bị gỡ nút. Thẻ đầu ngày lưu khách cần gọi / nhắn vào `vanDonSang` để chiều tối chấm.
-
-**Thẻ gồm gì** (`daily_card.js → buildDayCard`, luôn vừa MỘT tin — quá khung thì bỏ dần danh sách khách gấp, rồi xếp hạng còn 3):
-đầu thẻ (giờ cập nhật, cảnh báo) · ADS HÔM NAY đang chạy (một dòng một ý, xếp hạng người, không ▲▼) · các dòng mốc đã chụp ·
-HÔM QUA đã chốt (gọn; buổi sáng đứng trên) · VẬN ĐƠN tóm tắt (`shipment_card.js`: số hôm qua / hôm nay, tồn, số khách phải gọi /
-nhắn / nhắc lại / báo trước, tối đa 6 khách gấp nhất, dòng chấm việc buổi sáng). Đó là mục **Tổng quan**; các mục khác
-(`bot_card.js → renderView`) dùng khuôn tin ở mục 4, chi tiết camp mở sẵn (`tg_text.js → unfold`). Tin RỜI chỉ còn khi có người
-GÕ lệnh (`/vandon`, `/baocao homqua`…) — tin đó mang một nút "📊 Thẻ hôm nay ⬇️" (= `/baocao`).
+**Tin nhớ ở đâu**: `zalo_bot_state → the[<mã nhóm>] = { ngay, id (mã tin Telegram), chat, luc, chuaDu, nuoc ("tat" = tầng tổng | mã
+nước), xem (màn), trang, soSanh: { moc, truoc: {<nước>: số} } }`. Tin bị xoá tay (`message to edit not found`) → lượt sau gửi tin
+mới. Sang ngày mới: tin hôm qua ở lại làm lịch sử, bị gỡ nút; bấm nút trên tin ngày cũ → gửi tin hôm nay. Tin đầu ngày lưu khách
+cần gọi / nhắn của từng nước vào `vanDonSang` để chiều tối chấm "sáng nay cần gọi N: đã lấy chưa". Sổ nhắc khách (`vanDonNhac`)
+ghi khi màn 📦 Vận đơn của một nước được mở lần đầu trong ngày (hoặc `/vandon <nước>`).
+Tin RỜI chỉ có khi có người GÕ lệnh — tin đó mang một nút "📊 Báo cáo hôm nay ⬇️" (= `/baocao`).
 
 ## 4. Nội dung từng loại tin và nguồn số
 
 | Tin | Nội dung | Nguồn số |
 |---|---|---|
-| Ads (thẻ ngày; tin rời `/baocao chitiet` · `/baocao homqua`) | Tiền ads · doanh số · %ads · đơn · mess · tỷ lệ chốt — số đầu tin là **mọi đơn đã chốt của shop POS nước đó** (người trong team + ô không gán, 29/11/2026); xếp hạng người **trong nước**; dòng "chưa gán cho ai" (phần chưa có chủ trong số đầu tin); ▲▼ | `/api/talpha/market-report?month=` → bảng `market_monthly_reports` (`format_all.py` ghi mỗi giờ, cùng bộ ô với TỔNG TEAM) |
+| Ads (tin ngày; tin rời `/baocao chitiet` · `/baocao homqua`) | Tiền ads · doanh số · %ads · đơn · mess · tỷ lệ chốt — số đầu tin là **mọi đơn đã chốt của shop POS nước đó** (người trong team + ô không gán, 29/11/2026); xếp hạng người **trong nước**; dòng "chưa gán cho ai" (phần chưa có chủ trong số đầu tin); ▲▼ | `/api/talpha/market-report?month=` → bảng `market_monthly_reports` (`format_all.py` ghi mỗi giờ, cùng bộ ô với TỔNG TEAM) |
 | Ads — khi bảng trên thiếu, hoặc cũ hơn vòng OK gần nhất quá 45' | Cùng số đầu tin, **không có xếp hạng người** (tin ghi rõ) | `/api/talpha/sheet-report?date=` → bảng `monthly_report_tabs`, tab nước của TỔNG TEAM |
 | Ads — chi tiết camp | Mọi camp của nước đó, tên đầy đủ, theo marketer, tiêu nhiều trước. Lỗi thì tin vẫn đi, thiếu phần camp | `/api/talpha/realtime` (Meta + POS gọi thẳng). Một lượt dùng chung cho mọi nước trong 3', lọc nước theo tên camp |
 | Ads Nhật — số mess | Thay số mess của Meta (Meta không báo tin nhắn ở Nhật) | `/api/talpha/pancake-messages` |
@@ -148,8 +178,8 @@ Tin dài quá khung Telegram (3.900 ký tự hoặc 90 thẻ định dạng) t�
 
 ## 5. Số chưa đủ → gửi tạm rồi tự đính chính
 
-> **Thẻ ngày (30/11/2026) không gửi tin đính chính riêng**: thẻ gửi / sửa khi sync đứng mang dòng "SỐ CHƯA ĐỦ" + cờ `the[m].chuaDu`;
-> vòng rà 5 phút dựng lại thẻ tới khi sync đủ số thì cảnh báo tự hết (sửa tại chỗ, không chuông). Luật "khi nào bị coi là chưa
+> **Tin ngày không gửi tin đính chính riêng**: tin gửi / sửa khi sync đứng mang dòng "SỐ CHƯA ĐỦ" + cờ `the[<mã nhóm>].chuaDu`;
+> vòng rà 5 phút dựng lại tin tới khi sync đủ số thì cảnh báo tự hết (sửa tại chỗ, không chuông). Luật "khi nào bị coi là chưa
 > đủ" dưới đây vẫn dùng nguyên. Tin `🔄 ĐÍNH CHÍNH` chỉ còn cho lệnh chạy tay `node bot.js --report` / `--dinh-chinh`.
 
 Luật chốt 22/09/2026: **sync đứng thì vẫn gửi đúng khung giờ** (có nhãn "SỐ CHƯA ĐỦ"), **sync đủ số thì
@@ -204,12 +234,15 @@ Thêm:
 
 ## 7. Lệnh gõ trong nhóm (`commands.js`)
 
-Mọi lệnh chỉ trả số của **nước của nhóm** (gõ `/vandon sg` trong nhóm UAE vẫn ra UAE). Có dấu / không
-dấu, hoa / thường đều được. Chữ không bắt đầu bằng `/` bot bỏ qua.
+**Nhóm chung** (mọi thị trường một nhóm — cách đang dùng): ghi tên thị trường sau lệnh (`/vandon tw`, `/baocao sg homqua`,
+`/baocao việt nam Lộc`); `/baocao` trần đưa tin ngày xuống cuối nhóm; `/baocao tw` trần trả bản đủ của Đài kèm chi tiết camp;
+thiếu tên thị trường ở lệnh cần nó thì bot nhắc cách gõ. Nhóm chỉ một nước: mọi lệnh trả số của nước của nhóm, không cần tên
+nước. Có dấu / không dấu, hoa / thường đều được. Chữ không bắt đầu bằng `/` bot bỏ qua. Bảng dưới viết theo nhóm một nước.
 
 | Gõ | Bot trả |
 |---|---|
-| `/baocao` · `/bc` | Số đang chạy hôm nay, một tin |
+| `/baocao` · `/bc` | Đưa TIN NGÀY xuống cuối nhóm (về màn đầu) — tin cũ tự xoá |
+| `/baocao chitiet` | Bản đủ hôm nay kèm chi tiết từng camp, một tin rời |
 | `/baocao homqua` · `/baocao 14/09` | Số hôm qua · số một ngày |
 | `/baocao Lộc` · `/baocao homqua Lộc` | Số + camp của một người ở nước của nhóm |
 | `/baocao team` | Chỉ phần số đầu tin, không kèm camp |
@@ -219,7 +252,7 @@ dấu, hoa / thường đều được. Chữ không bắt đầu bằng `/` bot
 | `/phutrach` · `/phutrach bo` | Người gõ nhận / thôi nhận nhắc tên (@) trong tin vận đơn của nhóm (bot lưu mã người dùng Telegram — `zalo_bot_state → phuTrach`) |
 | `/bot` · `/lenh` · `/help` | Cách dùng |
 
-**Nút bấm dưới mỗi tin** (🔄 Cập nhật · 📅 Hôm qua · 📦 Vận đơn · 🔥 Camp đốt tiền; `bot_config.js → buttonsFor`) chạy đúng các lệnh trên — `bot_session.js → handleCallback`. Nhóm CHƯA chọn cho nước nào chỉ được trả lời `/start`, `/id` (tên + mã nhóm, không kèm con số).
+**Nút bấm**: nút của tin ngày (đổi màn) xem mục 3 — không chạy lệnh nào. Tin rời (trả lời lệnh gõ) mang một nút "📊 Báo cáo hôm nay ⬇️" = gõ `/baocao` (`bot_config.js → buttonsFor`, `bot_session.js → handleCallback`). Nhóm CHƯA chọn cho nước nào chỉ được trả lời `/start`, `/id` (tên + mã nhóm, không kèm con số).
 
 Lệnh lỗi → bot trả một dòng `⚠️ Chưa lấy được số lúc này (…)` / `⚠️ Sheet chưa có số ngày …`.
 
@@ -232,10 +265,10 @@ Lệnh lỗi → bot trả một dòng `⚠️ Chưa lấy được số lúc n�
 2. **Bot Token**: đã có bot báo Sale của AI Chatbot thì KHÔNG phải làm gì (dùng chung token đó); chưa có thì tạo ở
    @BotFather → `/newbot` rồi dán vào ô khoá. Máy gọi thử `getMe` rồi mới lưu; bot nhận ra token mới ở lượt nhặt
    việc kế tiếp (≤ 3 giây — trang gửi kèm dấu vân tay của token) và tự kết nối lại.
-3. **Thêm bot vào nhóm của từng nước** (bot ở sẵn trong nhóm thì gõ `/start` trong nhóm) → ~30 giây sau nhóm hiện trên trang.
-4. **Nhóm nhận tin từng nước**: chọn trong danh sách; chọn "chưa có nhóm" là nước đó thôi nhận. Nhóm đã chọn nhận báo cáo
-   THEO LỊCH từ mốc kế tiếp.
-5. **Gửi thử** từng nước — một tin "TIN THỬ" vào nhóm đã chọn; kết quả hiện ở "Việc gần đây".
+3. **Thêm bot vào nhóm nhận báo cáo** (bot ở sẵn trong nhóm thì gõ `/start` trong nhóm) → ~30 giây sau nhóm hiện trên trang.
+4. **Nhóm nhận báo cáo — chung cho tất cả thị trường**: MỘT ô chọn (yêu cầu `set_group` với `market: "ALL"`); chọn "chưa có
+   nhóm" là bot thôi gửi. Nhóm đã chọn nhận tin ngày THEO LỊCH từ mốc kế tiếp.
+5. **Gửi thử** (`send_test` với `market: "ALL"`) — một tin "TIN THỬ" kể tên các thị trường; kết quả hiện ở "Việc gần đây".
 
 Bên dưới: trang ghi yêu cầu vào bảng `zalo_requests` (`pair` = kết nối lại · `refresh_groups` · `set_group` · `send_test`),
 bot (`bot_control.js`) nhặt qua `/api/talpha/zalo/bot` (chìa nội bộ), làm rồi ghi kết quả + trạng thái vào `zalo_bot_status`
@@ -274,7 +307,7 @@ node bot.js --lenh "/baocao homqua" --nuoc TW   # như có người gõ lệnh �
 | Bảng | Giữ gì |
 |---|---|
 | `api_credentials` → `AI_TELEGRAM_BOT_TOKEN` | Bot Token (chung với bot báo Sale của AI Chatbot), MÃ HOÁ như mọi khoá kết nối |
-| `zalo_market_groups` | Nhóm Telegram nhận tin của từng nước (`market`, `group_id`, `group_name`, cách chọn) |
+| `zalo_market_groups` | Nhóm Telegram nhận tin (`market`, `group_id`, `group_name`, cách chọn): dòng `ALL` = nhóm chung của mọi nước (trang chỉ ghi dòng này); dòng mã nước = nhóm riêng của nước đó |
 | `zalo_bot_state` | Mỗi dòng một mục `(section, item)`: `moc`, `soMoc`, `dinhChinh`, `vanDonSang`, `vanDonNhac`, `gioTruoc`, `gioiThieu`, `nhomTuTrang`, `tgNhom` (nhóm bot đã gặp), `phuTrach` (người được nhắc tên) |
 | `zalo_session` | Phiên của bản Zalo — **không còn ai đọc** (giữ bảng để khỏi đổi cấu trúc kho) |
 

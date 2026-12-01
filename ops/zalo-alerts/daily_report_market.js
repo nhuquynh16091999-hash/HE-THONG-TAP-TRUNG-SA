@@ -115,7 +115,7 @@ async function buildMarketReport(cfg, dateStr, opts = {}) {
 
     return {
         dateStr, label, nuoc: n.ma, nguoi: rows.map((r) => r.mk),
-        // Số có cấu trúc — thẻ ngày (daily_card.js) tự trình bày, không cắt chữ từ tin đã dựng.
+        // Số có cấu trúc — tin ngày (daily_form.js) tự trình bày, không cắt chữ từ tin đã dựng.
         team: numbers.team, rows, khongGan: numbers.khongGan, coXepHang: numbers.nguoi !== null, camps, loiCamp: campaignError,
         canhBaoSo: staleWarning, chuaCoSoHomNay: sheetMissingToday(numbers.team, opts, dateStr),
         tinGop: renderMessage(camps),
@@ -193,13 +193,20 @@ function buildMarketMessage({ n, dateStr, so: numbers, rows, truoc: previous, ca
     return finish();
 }
 
+/** Camp "đốt tiền" của một nước: tiêu từ adsWasteSpend mà 0 tin nhắn (Meta trực tiếp). Một luật cho /canhbao và dòng 🔥 của tin ngày.
+ *  @returns { camps: mọi camp có tiêu của nước đó, burning: camp đốt tiền (tiêu nhiều trước), threshold } */
+function burningCamps(todayCamps, cfg, marketCode) {
+    const n = MARKETS[marketCode];
+    const camps = (todayCamps || []).filter((c) => (c.spend_vnd || 0) > 0 && campaignMarket(c.campaign_name).market === n.key);
+    const threshold = (cfg && cfg.adsWasteSpend) || 300000;
+    return { camps, threshold, burning: camps.filter((c) => c.spend_vnd >= threshold && !(c.messages > 0)).sort((a, b) => b.spend_vnd - a.spend_vnd) };
+}
+
 /** /canhbao trong nhóm một nước: camp của nước đó tiêu từ adsWasteSpend mà 0 tin nhắn (Meta trực tiếp). */
 function buildMarketAlert(todayCamps, cfg, marketCode, dateStr) {
     const n = MARKETS[marketCode];
-    const camps = (todayCamps || []).filter((c) => (c.spend_vnd || 0) > 0 && campaignMarket(c.campaign_name).market === n.key);
+    const { camps, burning, threshold } = burningCamps(todayCamps, cfg, marketCode);
     const total = camps.reduce((s, c) => s + (c.spend_vnd || 0), 0);
-    const threshold = cfg.adsWasteSpend || 300000;
-    const burning = camps.filter((c) => c.spend_vnd >= threshold && !(c.messages > 0)).sort((a, b) => b.spend_vnd - a.spend_vnd);
     const head = `${I(`${n.flag} ${n.ten} · hôm nay ${ddmm(dateStr)} · Meta trực tiếp`)}\n\n${F("💰", "Chi tiêu", `${fmt(Math.round(total))}đ · ${camps.length} camp`)}\n`;
     if (!burning.length) {
         return `✅ ${B("ADS — chưa thấy gì bất thường")}\n${head}${F("🔎", "Kết quả", `không camp nào tiêu từ ${fmt(threshold)}đ mà 0 tin nhắn.`)}`;
@@ -210,4 +217,4 @@ function buildMarketAlert(todayCamps, cfg, marketCode, dateStr) {
         + (burning.length > 12 ? `\n…và ${burning.length - 12} camp khác.` : "");
 }
 
-module.exports = { fetchMarketNumbers, buildMarketReport, buildMarketMessage, buildMarketAlert, headlineFields };
+module.exports = { fetchMarketNumbers, buildMarketReport, buildMarketMessage, buildMarketAlert, burningCamps, headlineFields };

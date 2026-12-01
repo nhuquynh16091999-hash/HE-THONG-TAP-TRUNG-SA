@@ -6,6 +6,10 @@
 
 // pair = kết nối lại bằng Bot Token đang lưu. "unpair" của bản Zalo đã bỏ: muốn ngắt thì bỏ Bot Token ở cùng tab.
 export const ZALO_ACTIONS = ["pair", "refresh_groups", "set_group", "send_test"] as const;
+/** NHÓM CHUNG (01/12/2026 — Sỹ Anh: "gộp lại thành 1 nhóm chung cho tất cả các thị trường"): trang chỉ chọn MỘT nhóm nhận báo
+ *  cáo của mọi nước, lưu ở dòng mang mã này trong zalo_market_groups (≡ ops/zalo-alerts/bot_config.js → SHARED_GROUP).
+ *  Nước nào không có dòng riêng thì nhận tin ở nhóm chung. */
+export const SHARED_GROUP_KEY = "ALL";
 export type ZaloAction = (typeof ZALO_ACTIONS)[number];
 export type ZaloRequestInput = { action: ZaloAction; payload: Record<string, string> };
 
@@ -33,10 +37,11 @@ export function parseZaloRequest(body: unknown, markets: string[]): ZaloRequestI
     const known = markets.map((m) => m.toUpperCase());
 
     if (action === "set_group" || action === "send_test") {
-        if (!known.includes(market)) return { error: `Nước lạ: ${market || "(trống)"} — bot phục vụ ${known.join(", ") || "(chưa có nước nào)"}` };
+        // market = SHARED_GROUP_KEY: nhóm chung của mọi nước (trang chỉ dùng mã này); mã nước: nhóm riêng của một nước.
+        if (market !== SHARED_GROUP_KEY && !known.includes(market)) return { error: `Nước lạ: ${market || "(trống)"} — bot phục vụ ${known.join(", ") || "(chưa có nước nào)"}` };
     }
     if (action === "set_group") {
-        // group_id rỗng = bỏ nhóm của nước đó (nước đó thôi nhận tin).
+        // group_id rỗng = bỏ nhóm (nhóm chung: bot thôi gửi; mã nước: nước đó thôi nhận tin ở nhóm riêng).
         const groupId = String(raw.group_id || "").trim();
         if (groupId && !GROUP_ID_RE.test(groupId)) return { error: "Mã nhóm Telegram không hợp lệ" };
         return { action, payload: { market, group_id: groupId } };

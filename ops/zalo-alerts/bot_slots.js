@@ -1,11 +1,11 @@
 // Mốc tự gửi của bot.js (tách 16/11/2026): vòng rà 5' xem mốc nào tới hạn, mốc nào đã gửi.
 const { slotAction } = require("./schedule");
 const {
-    DR, HOURLY_CFG, MARKET_CODES, HOURLY_MARKETS, log,
-    loadState, markState, vnDateStr, vnHHMM, inQuietHours, DAILY_AT, INTRADAY_SLOTS, hourlySlots,
+    DR, REFRESH_CFG, log,
+    loadState, markState, vnDateStr, vnHHMM, inQuietHours, DAILY_AT, refreshSlots,
 } = require("./bot_config");
-const { getMarketGroups } = require("./bot_session");
-const { sendDayCard, cardNeedsHeal } = require("./bot_card");
+const { boards } = require("./bot_session");
+const { sendBoardCard, cardNeedsHeal, hasCardToday } = require("./bot_card");
 
 // ─── Mốc tự gửi ───
 // Rà theo vòng 5' chứ không hẹn giờ: pm2 restart lúc 08:29 là mất sạch timer. Đổi lại vòng
@@ -30,34 +30,34 @@ async function runSlot(entryKey, slotTime, windowMin, job, { quaGioYen: ignoreQu
     }
 }
 
-// MỘT THẺ MỖI NGÀY (30/11/2026 — Sỹ Anh: gộp vận đơn vào báo cáo ads, các tin trong ngày thành một tin). Mọi mốc đều gọi
-// sendDayCard(mode "auto"): hôm nay chưa có thẻ thì GỬI (lần duy nhất trong ngày nhóm nghe chuông — thường là 08:30), có
-// rồi thì SỬA TẠI CHỖ, không ai bị báo. Trước đó mỗi nhóm nhận 6 tin một ngày, nhóm Nhật thêm 14 tin mỗi giờ.
-//   08:30                     thẻ đầu ngày: ads hôm qua (đã chốt) + ads hôm nay + vận đơn (khách cần gọi / nhắn)
-//   13:00 · 18:00 · 22:00     sửa thẻ + CHỤP số tại mốc để in ▲▼ (trưa / chiều so cùng mốc hôm qua, tối so cả ngày hôm qua)
-//   mỗi giờ (nước có moiGio)  sửa thẻ, không chụp — kể cả 23:05 (sửa tin không đánh thức ai nên giờ yên không chặn)
-// Khoá mốc mới "the:<nước>:<mốc>" — khoá cũ (ads:…, vandon:…, gio:…) của bản 6 tin một ngày không còn ai đọc.
-// Thẻ đang mang cờ "số chưa đủ" thì mỗi vòng rà dựng lại: sync chạy xong là thẻ tự sạch cảnh báo, không gửi tin đính chính.
+// MỘT TIN MỖI NGÀY (Sỹ Anh 30/11/2026: gộp vận đơn vào báo cáo ads, các tin trong ngày thành một tin; 01/12/2026: "cập nhật 1h
+// 1 lần" · "mỗi ngày nó gửi 1 lần và nó chỉ cập nhật theo giờ"). Lịch của một nhóm chỉ còn:
+//   08:30 (DAILY_AT)          GỬI tin ngày ở màn đầu (nhóm chung: 📊 Ads tổng) — lần duy nhất trong ngày nhóm nghe chuông
+//   mỗi giờ HH:30 (mọi nhóm)  SỬA tin tại chỗ, GIỮ màn người ta đang mở — kể cả 23:30 (sửa tin không đánh thức ai nên giờ yên
+//                             không chặn); hôm nay chưa có tin thì bỏ lượt (lượt mỗi giờ không bao giờ tự gửi tin).
+//                             bot_config.js → refreshSlots
+// Mỗi lượt đều kèm mốc giờ của nó → bot_card.js chụp số từng nước tại mốc đó, mai cùng giờ in ▲▼. Ba mốc 13:00 · 18:00 ·
+// 22:00 của bản trước (sửa + chụp số) đã bỏ: lượt mỗi giờ làm cả hai việc. Ngoài lịch này tin chỉ đổi khi có người bấm nút
+// đổi màn (bot_card.js → requestCardAction) — không có nút "Cập nhật".
+// Mốc đi theo BẢNG (một nhóm + mọi nước nhận tin ở nhóm đó — bot_session.js → boards), không theo nước: nhóm chung nhận
+// đúng MỘT tin. Khoá mốc "the:<mã nhóm>:<mốc>" — khoá cũ (the:<nước>:…, ads:…, vandon:…, gio:…) không còn ai đọc.
+// Tin đang mang cờ "số chưa đủ" thì mỗi vòng rà dựng lại: sync chạy xong là tin tự sạch cảnh báo, không gửi tin đính chính.
 async function checkSlots() {
-    const marketsWithGroup = MARKET_CODES.filter((m) => getMarketGroups()[m]);
-    for (const m of marketsWithGroup) {
-        await runSlot(`the:${m}:sang`, DAILY_AT, Number(DR.atCatchUpMinutes || 210), () => sendDayCard(m, { mode: "auto" }));
+    const all = boards();
+    for (const b of all) {
+        await runSlot(`the:${b.key}:sang`, DAILY_AT, Number(DR.atCatchUpMinutes || 210), () => sendBoardCard(b, { mode: "auto", slot: DAILY_AT }));
     }
-    for (const slot of INTRADAY_SLOTS) {
-        for (const m of marketsWithGroup) {
-            await runSlot(`the:${m}:${slot}`, slot, Number(DR.intradayCatchUpMinutes || 60), () => sendDayCard(m, { mode: "auto", slot }));
+    for (const slotTime of refreshSlots()) {
+        for (const b of all) {
+            await runSlot(`the:${b.key}:gio:${slotTime}`, slotTime, Number(REFRESH_CFG.catchUpMinutes || 25),
+                async () => (hasCardToday(b) ? sendBoardCard(b, { mode: "auto", slot: slotTime }) : { ghiChu: "chưa có tin hôm nay — mốc mỗi giờ không tự gửi tin" }), { quaGioYen: true });
         }
     }
-    for (const m of HOURLY_MARKETS.filter((x) => getMarketGroups()[x])) {
-        for (const slotTime of hourlySlots()) {
-            await runSlot(`the:${m}:gio:${slotTime}`, slotTime, Number(HOURLY_CFG.catchUpMinutes || 40), () => sendDayCard(m, { mode: "auto" }), { quaGioYen: true });
-        }
-    }
-    for (const m of marketsWithGroup.filter(cardNeedsHeal)) {
+    for (const b of all.filter(cardNeedsHeal)) {
         try {
-            const r = await sendDayCard(m, { mode: "auto" });
-            if (!r.chuaDu) log(`Thẻ ngày ${m}: sync đã đủ số — thẻ hết cảnh báo "số chưa đủ".`);
-        } catch (e) { log(`Dựng lại thẻ ${m} (số chưa đủ) lỗi — vòng sau thử lại:`, e.message); }
+            const r = await sendBoardCard(b, { mode: "auto" });
+            if (!r.chuaDu) log(`Tin ngày "${b.group.name}": sync đã đủ số — tin hết cảnh báo "số chưa đủ".`);
+        } catch (e) { log(`Dựng lại tin "${b.group.name}" (số chưa đủ) lỗi — vòng sau thử lại:`, e.message); }
     }
 }
 

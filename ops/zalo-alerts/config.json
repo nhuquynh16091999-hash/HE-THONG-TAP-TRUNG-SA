@@ -15,12 +15,13 @@
   "dailyReport": {
     "at": "08:30",
     "atCatchUpMinutes": 210,
-    "intradaySlots": [
-      "13:00",
-      "18:00",
-      "22:00"
-    ],
-    "intradayCatchUpMinutes": 60,
+    "_capNhatMoiGio_note": "Tin ngày của MỌI nhóm tự cập nhật mỗi giờ và CHỈ cập nhật theo lịch này (Sỹ Anh 01/12/2026: 'cập nhật 1h 1 lần' · 'mỗi ngày nó gửi 1 lần và nó chỉ cập nhật theo giờ'): gửi lúc `at`, rồi sửa tại chỗ lúc HH:<phut> từ giờ `tu` tới giờ `den` (giờ VN), không chuông. Mỗi lượt chụp số từng nước để mai cùng giờ in ▲▼ (ba mốc 13:00 · 18:00 · 22:00 của bản trước đã bỏ). Phút 30 vì số theo nước được ghi mỗi giờ lúc :20 (talpha-report.timer, xong trước :26) — sửa sớm hơn là in lại số của giờ trước. Hôm nay chưa có tin thì lượt đó bỏ (không tự gửi tin). Trễ quá catchUpMinutes thì bỏ lượt, chờ giờ sau.",
+    "capNhatMoiGio": {
+      "phut": 30,
+      "tu": 9,
+      "den": 23,
+      "catchUpMinutes": 25
+    },
     "staleWarnMinutes": 120,
     "dinhChinhHanGio": 24,
     "realtimeUrl": "/api/talpha/realtime",
@@ -32,7 +33,7 @@
     "recGoodAdsPct": 20
   },
   "nhomNuoc": {
-    "_note": "Mỗi nước một nhóm 'ADS + VẬN ĐƠN <nước>' (Sỹ Anh chốt 08/10/2026; Việt Nam thêm 11/11/2026 — nhóm 'ADS + VẬN ĐƠN VIETNAM'; UAE LDP thêm 27/11/2026 — nhóm 'ADS + VẬN ĐƠN UAE LDP'). Từ 30/11/2026 là nhóm TELEGRAM: chọn nhóm từng nước ở /admin → Khoá kết nối → Telegram (bảng zalo_market_groups).",
+    "_note": "Mỗi nước một nhóm 'ADS + VẬN ĐƠN <nước>' (Sỹ Anh chốt 08/10/2026; Việt Nam thêm 11/11/2026 — nhóm 'ADS + VẬN ĐƠN VIETNAM'; UAE LDP thêm 27/11/2026 — nhóm 'ADS + VẬN ĐƠN UAE LDP'). Từ 30/11/2026 là nhóm TELEGRAM; từ 01/12/2026 (Sỹ Anh: 'gộp lại thành 1 nhóm chung cho tất cả các thị trường') mọi nước ở đây nhận tin trong MỘT nhóm chung chọn ở /admin → Khoá kết nối → Telegram (dòng ALL của bảng zalo_market_groups) — danh sách này là thứ tự các nút thị trường dưới thẻ.",
     "markets": [
       "TW",
       "SG",
@@ -47,15 +48,10 @@
     ]
   },
   "moiGio": {
-    "_note": "Tin MỖI GIỜ (Sỹ Anh yêu cầu 09/10/2026): ads Meta + tin nhắn Pancake + đơn/doanh số POS theo page, gửi vào nhóm nước. Gửi phút `phut` mỗi giờ từ `tu` tới `den` (giờ VN) — phút 5 để kịp đơn của lượt sync phút :01. Giờ trùng bản tin thường (dailyReport.intradaySlots) thì bỏ — bản tin thường cùng giờ đã mang đủ số.",
+    "_note": "Số THEO PAGE (Sỹ Anh yêu cầu 09/10/2026 cho Nhật): nước ở đây có mục ⏰ Page trong thẻ ngày và lệnh /gio — ads Meta + tin nhắn Pancake + đơn/doanh số POS theo page. Lịch gửi riêng mỗi giờ (phút 5, 07h–23h) đã bỏ từ 01/12/2026: thẻ của mọi nhóm tự cập nhật mỗi giờ theo dailyReport.capNhatMoiGio.",
     "markets": [
       "JP"
     ],
-    "tu": 7,
-    "den": 23,
-    "phut": 5,
-    "catchUpMinutes": 40,
-    "boGioCoBanTin": true,
     "url": "/api/talpha/pancake-messages"
   },
   "vanDon": {
@@ -76,8 +72,8 @@
     "toiAt": "22:00",
     "toiCatchUpMinutes": 60,
     "maxMoiToi": 20,
-    "_maxTheNgay_note": "Thẻ ngày (30/11/2026) in tối đa chừng này khách phải gọi gấp nhất (tên · SĐT · hạn); danh sách đủ + câu nhắn soạn sẵn lấy bằng nút 📞.",
-    "maxTheNgay": 6,
+    "_maxTenTinNgay_note": "Tin ngày (mẫu cố định, 01/12/2026) in tên + SĐT của chừng này khách phải gọi gấp nhất ở mỗi thị trường — sáu thị trường phải vừa MỘT tin Telegram; danh sách đủ + câu nhắn soạn sẵn lấy bằng lệnh /vandon <nước>.",
+    "maxTenTinNgay": 3,
     "_phuTrach_note": "Tên in sau @ trong tin vận đơn khi CHƯA ai gõ /phutrach trong nhóm nước đó (chỉ là chữ). Người gõ /phutrach được nhắc tên thật — bot lưu mã người dùng Telegram vào trạng thái bot (phuTrach).",
     "phuTrach": {
       "ten": "Thương"

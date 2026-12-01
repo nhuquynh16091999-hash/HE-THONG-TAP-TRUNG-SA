@@ -4,10 +4,10 @@ const { buildMarketAlert } = require("./daily_report");
 const { parseCommand } = require("./commands");
 const { MARKETS } = require("./rules");
 const {
-    MARKET_CODES, SHIPMENT_MARKETS, HOURLY_MARKETS, MARKETER_LIST, log, ddmm, argAfter, vnDateStr, helpMessage, buttonsFor,
+    MARKET_CODES, SHIPMENT_MARKETS, HOURLY_MARKETS, MARKETER_LIST, log, ddmm, argAfter, vnDateStr, helpMessage, sharedHelp, buttonsFor,
 } = require("./bot_config");
 const { getRealtime } = require("./bot_sources");
-const { sendOne, sendBatch, enqueue, groupOf } = require("./bot_session");
+const { sendOne, sendBatch, enqueue, groupOf, marketHint } = require("./bot_session");
 const { buildReport, buildHourly, sendShipmentList } = require("./bot_reports");
 const { sendDayCard } = require("./bot_card");
 
@@ -17,25 +17,36 @@ const lastCommandAt = new Map();     // chữ lệnh → lúc nhận; cùng lệ
 // m: nước của nhóm lệnh được gõ (null = dòng lệnh, dùng --nuoc hoặc mọi nước). Mọi lệnh chỉ
 // trả số của ĐÚNG nước đó: nhóm Nhật không thấy số Đài, nhóm UAE không thấy SĐT khách Singapore.
 // onDuplicate: gọi NGAY (trước mọi await) khi lệnh bị bỏ vì vừa có người gõ / bấm y hệt — nút bấm dùng để báo người bấm.
-async function runCommand(text, sender = "dòng lệnh", m = null, { onDuplicate } = {}) {
+// chung: lệnh gõ ở NHÓM CHUNG (nhiều nước một nhóm) mà KHÔNG ghi tên nước — mảng các nước của nhóm, m là nước đầu. Khi đó
+//   /baocao trần đưa TIN NGÀY xuống cuối nhóm, /bot trả hướng dẫn nhóm chung, lệnh khác nhắc ghi tên nước ("/vandon tw").
+// rieng: lệnh gõ ở nhóm chung CÓ ghi tên nước (bot_session.js đã tách tên nước ra, m là nước đó) — "/baocao tw" trả số riêng
+//   của Đài thành một tin (bản đủ kèm camp), không đụng tin ngày.
+async function runCommand(text, sender = "dòng lệnh", m = null, { onDuplicate, chung: sharedMarkets = null, rieng: namedMarket = false } = {}) {
     const command = parseCommand(text, { today: vnDateStr(), nguoi: MARKETER_LIST });
     if (!command) return false;
     const markets = m ? [m] : (argAfter("--nuoc") ? [argAfter("--nuoc").toUpperCase()] : MARKET_CODES);
-    const entryKey = `${m || "cli"}:${String(text).trim().toLowerCase()}`;
+    const entryKey = `${sharedMarkets ? "chung" : m || "cli"}${namedMarket ? "*" : ""}:${String(text).trim().toLowerCase()}`;
     if (Date.now() - (lastCommandAt.get(entryKey) || 0) < 60000) { log(`Bỏ lệnh lặp "${entryKey}" từ ${sender}.`); if (onDuplicate) onDuplicate(); return true; }
     lastCommandAt.set(entryKey, Date.now());
-    log(`Lệnh "${String(text).trim()}" từ ${sender}${m ? ` (nhóm ${m})` : ""}.`);
+    log(`Lệnh "${String(text).trim()}" từ ${sender}${sharedMarkets ? " (nhóm chung, không ghi tên nước)" : m ? ` (nhóm ${m})` : ""}.`);
 
     for (const x of markets) {
         if (!MARKETS[x]) { log(`Bỏ nước lạ ${x}.`); continue; }
         const group = groupOf(x);
         if (!group) { log(`Bỏ ${x}: chưa có nhóm.`); continue; }
-        // /baocao trần (hôm nay, không lọc) = THẺ NGÀY: gửi thẻ mới xuống cuối nhóm rồi xoá thẻ cũ — vẫn một thẻ mỗi
+        // /baocao trần (hôm nay, không lọc) = TIN NGÀY: gửi tin mới xuống cuối nhóm rồi xoá tin cũ — vẫn một tin mỗi
         // ngày, chỉ đổi chỗ (30/11/2026). /vandon = danh sách khách đủ + câu nhắn soạn sẵn. Hai việc này tự xếp hàng gửi.
         const failed = (e) => enqueue(() => sendOne(command.lenh === "vandon"
             ? `⚠️ Chưa lấy được danh sách vận đơn lúc này (${e.message}). Lát nữa gõ lại.`
             : `⚠️ Chưa lấy được số lúc này (${e.message}). Lát nữa gõ lại.`, group)).catch((e2) => log("Không gửi được tin báo lỗi:", e2.message));
-        if (!command.loi && command.lenh === "baocao" && command.homNay && !command.loc) {
+        const bareReport = !command.loi && command.lenh === "baocao" && command.homNay && !command.loc && !namedMarket;
+        if (sharedMarkets && !bareReport) {
+            const head = String(text).trim().split(/\s+/)[0];
+            const reply = command.loi ? `⚠️ ${command.loi}` : command.lenh === "trogiup" ? sharedHelp(sharedMarkets) : marketHint(sharedMarkets, head);
+            await enqueue(() => sendOne(reply, group)).catch((e) => log("Không gửi được tin trả lời:", e.message));
+            continue;
+        }
+        if (bareReport) {
             try { log(`Đã trả lệnh ở ${x}: ${(await sendDayCard(x, { mode: "move" })).ghiChu}.`); }
             catch (e) { log(`Lệnh lỗi (${x}):`, e.message); await failed(e); }
             continue;

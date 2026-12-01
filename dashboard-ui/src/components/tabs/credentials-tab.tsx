@@ -40,7 +40,7 @@ const CREDENTIAL_GROUPS: { id: string; nhan: string; giai: string }[] = [
     { id: "ai_chatbot", nhan: "AI Chatbot", giai: "Khoá hãng AI để AI Chatbot đọc hiểu tin khách và soạn trả lời, cộng bot Telegram báo Sale. Chỉ cần khoá của hãng đang chọn ở AI Chatbot → Cài đặt AI → Model AI; chọn Gemini mà không nhập khoá riêng thì dùng khoá ở tab Gemini (AI)." },
     // 30/11/2026: bot báo cáo chuyển từ Zalo (nick phụ, quét QR) sang Telegram — dùng CHUNG bot với bot báo Sale của AI
     // Chatbot (Sỹ Anh chốt), nên ô Bot Token ở tab này chính là ô ở tab AI Chatbot (inGroup).
-    { id: "telegram", nhan: "Telegram (bot)", giai: "Một bot Telegram dùng chung: báo Sale cho AI Chatbot và gửi báo cáo ads + vận đơn vào nhóm từng nước (trả lời cả lệnh gõ / nút bấm trong nhóm). Bot Token ở đây chính là ô bot báo Sale bên tab AI Chatbot; thêm bot vào nhóm, chọn nhóm cho từng nước, gửi thử — tất cả ở đây." },
+    { id: "telegram", nhan: "Telegram (bot)", giai: "Một bot Telegram dùng chung: báo Sale cho AI Chatbot và gửi báo cáo ads + vận đơn của mọi thị trường vào MỘT nhóm chung (trả lời cả lệnh gõ / nút bấm trong nhóm). Bot Token ở đây chính là ô bot báo Sale bên tab AI Chatbot; thêm bot vào nhóm, chọn nhóm nhận báo cáo, gửi thử — tất cả ở đây." },
 ];
 
 /** Khoá thuộc tab nào. Bot Token Telegram (loại ai_chatbot) hiện thêm ở tab Telegram (bot) — một bot dùng cho cả hai việc. */

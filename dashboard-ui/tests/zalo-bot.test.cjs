@@ -31,6 +31,16 @@ t("gửi thử / chọn nhóm cho nước bot không phục vụ: từ chối", 
     assert.deepStrictEqual(Z.parseZaloRequest({ action: "send_test", payload: { market: "jp" } }, MARKETS),
         { action: "send_test", payload: { market: "JP" } });
 });
+t("nhóm chung (01/12/2026): market ALL được chọn nhóm / gửi thử / bỏ nhóm dù không phải mã nước", () => {
+    assert.strictEqual(Z.SHARED_GROUP_KEY, "ALL");
+    assert.deepStrictEqual(Z.parseZaloRequest({ action: "set_group", payload: { market: "all", group_id: "-1001234567890" } }, MARKETS),
+        { action: "set_group", payload: { market: "ALL", group_id: "-1001234567890" } });
+    assert.deepStrictEqual(Z.parseZaloRequest({ action: "set_group", payload: { market: "ALL" } }, MARKETS), { action: "set_group", payload: { market: "ALL", group_id: "" } });
+    assert.deepStrictEqual(Z.parseZaloRequest({ action: "send_test", payload: { market: "ALL" } }, MARKETS), { action: "send_test", payload: { market: "ALL" } });
+    assert.ok("error" in Z.parseZaloRequest({ action: "set_group", payload: { market: "ALL", group_id: "@nhom" } }, MARKETS));
+    const ops = Z.parseStoreOps([{ type: "group_set", market: "ALL", id: "-1001234567890", name: "BÁO CÁO CHUNG", method: "trang", chosen_at: null }, { type: "group_del", market: "ALL" }]);
+    assert.ok(Array.isArray(ops) && ops.length === 2, JSON.stringify(ops));
+});
 t("việc lạ / body hỏng: lỗi đọc được", () => {
     assert.ok("error" in Z.parseZaloRequest({ action: "xoa_het" }, MARKETS));
     assert.ok("error" in Z.parseZaloRequest(null, MARKETS));

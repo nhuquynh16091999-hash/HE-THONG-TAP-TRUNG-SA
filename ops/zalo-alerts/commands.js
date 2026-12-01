@@ -2,7 +2,7 @@
 // gửi "khi có ai đó yêu cầu". Hàm thuần — chữ người gõ → việc bot phải làm — không đụng
 // mạng, không đụng Telegram, để test được.
 //
-//   /baocao               số ĐANG CHẠY hôm nay, gộp trong MỘT tin
+//   /baocao               đưa TIN NGÀY (một tin nhiều màn, mọi thị trường) xuống cuối nhóm
 //   /baocao homqua        số hôm qua          /baocao 14/09   số ngày đó
 //   /baocao Lộc           chi tiết campaign của một người (ghép ngày: /baocao homqua Lộc)
 //   /baocao team          chỉ số TỔNG TEAM, không kèm campaign
@@ -133,39 +133,88 @@ function shipmentHelpMessage({ at, toi: eveningAt, nuoc: market, nguon: source }
 }
 
 /**
- * Tin hướng dẫn của nhóm "ADS + VẬN ĐƠN <nước>" (08/10/2026) — gửi MỘT lần khi bot gặp nhóm mới.
- * @param o { nuoc: {ten, flag, sapChay}, at, mocAds, vanDon: {at, toi, nguon} | null, nguoi }
+ * Tin hướng dẫn của nhóm MỘT nước — lệnh /bot và tin giới thiệu khi bot mới vào nhóm.
+ * @param o { nuoc: {ten, flag, sapChay}, at, capNhat (chữ lịch tự cập nhật | ""), coPage, vanDon: {at, toi, nguon} | null, nguoi }
  */
-function marketHelpMessage({ nuoc: market, at, mocAds: adsSlots, vanDon: shipmentCfg, nguoi: marketers = [], moiGio: hourlySlots = null } = {}) {
+function marketHelpMessage({ nuoc: market, at, vanDon: shipmentCfg, nguoi: marketers = [], coPage: hasPageView = false, capNhat: refresh = "" } = {}) {
     const example = marketers[0] ? marketers[0].ten : "Lộc";
     const marketTitle = market ? `${market.flag} ${market.ten}` : "";
     const lines = [
         `🤖 ${B(`BOT BÁO CÁO · ${marketTitle}`)}`,
-        I(`Nhóm này chỉ nhận số của ${marketTitle} — mỗi nước một nhóm.`),
+        I(`Nhóm này chỉ nhận số của ${marketTitle}.`),
         "",
-        B("🗓 MỖI NGÀY MỘT THẺ"),
+        B("🗓 MỖI NGÀY MỘT TIN"),
         `Một tin duy nhất gộp ${B("ads + vận đơn")} của ${marketTitle}: gửi ${at || "08:30"} (lần duy nhất trong ngày nhóm nghe chuông)`
-            + `${adsSlots ? `, tới ${adsSlots} bot ${B("sửa tại chỗ")}` : ""}${hourlySlots && hourlySlots.length ? " và mỗi giờ" : ""} — không bắn thêm tin.`,
-        F("📊", "Ads", `số hôm nay đang chạy${market && market.sapChay ? "" : ", xếp hạng từng người"}, ▲▼ tại từng mốc, kết quả hôm qua.`),
+            + `${refresh ? `, sau đó ${refresh} bot ${B("tự cập nhật tại chỗ")}` : ""} — không bắn thêm tin.`,
+        F("📊", "Ads", `số hôm nay đang chạy (▲▼ so cùng giờ hôm qua)${market && market.sapChay ? "" : ", xếp hạng từng người"}, kết quả hôm qua, camp đốt tiền.`),
     ];
     if (market && market.sapChay) lines.push(I(`${market.ten} chưa nối shop POS — tin chỉ có tiền ads và tin nhắn, chưa có đơn/doanh số.`));
     lines.push(shipmentCfg
-        ? F("📦", "Vận đơn", `số hôm qua · hôm nay, bao nhiêu khách phải gọi / nhắn, khách gấp nhất; trạng thái lấy từ ${shipmentCfg.nguon || "bảng đối tác + 17TRACK"}.`)
+        ? F("📦", "Vận đơn", `số hôm qua · hôm nay, bao nhiêu khách phải gọi / nhắn, vài khách gấp nhất; trạng thái lấy từ ${shipmentCfg.nguon || "bảng đối tác + 17TRACK"}.`)
         : `📦 ${I(`Vận đơn ${market ? market.ten : "nước này"} chưa theo dõi — làm khi có đơn và biết hãng giao.`)}`);
-    lines.push("", B("🔘 NÚT DƯỚI THẺ — bấm là CHÍNH thẻ đó đổi nội dung, không sinh tin mới"),
-        "• 🔄 Cập nhật mới nhất — lấy số ngay lúc bấm",
-        "• 📊 Tổng quan · 📋 Camp (chi tiết từng camp) · 📅 Hôm qua · 🔥 Đốt tiền");
-    if (shipmentCfg) lines.push("• 📞 Khách — danh sách đủ tên, SĐT, câu nhắn soạn sẵn; dài thì lật trang ◀ ▶");
-    if (hourlySlots && hourlySlots.length) lines.push("• ⏰ Page — ads, tin nhắn Pancake, đơn theo từng page");
-    lines.push("", B("⌨️ GÕ TRONG NHÓM — lệnh gõ (trừ /baocao) trả lời bằng một tin riêng"),
-        "• /baocao — đưa thẻ hôm nay xuống cuối nhóm (thẻ cũ tự xoá)",
-        "• /baocao 14/09 — số một ngày đã qua",
-        `• /baocao ${example} — chi tiết campaign của một người ở nước này · /baocao team — chỉ số tổng`);
-    if (shipmentCfg) lines.push("• /vandon — danh sách khách thành tin riêng (đứng yên, không đổi khi người khác bấm nút thẻ)",
-        "• /phutrach — thẻ nhắc tên (@) người gõ lệnh này ở phần vận đơn");
+    lines.push("", B("🔘 NÚT DƯỚI TIN — bấm là CHÍNH tin đó đổi màn, không sinh tin mới"),
+        `• 📊 Tổng quan${shipmentCfg ? " · 📦 Vận đơn (danh sách khách + câu nhắn soạn sẵn; dài thì lật trang ◀ ▶)" : ""} · 📋 Camp · 🔥 Đốt tiền · 📅 Hôm qua${hasPageView ? " · ⏰ Theo page" : ""}`);
+    lines.push("", B("⌨️ GÕ TRONG NHÓM — trả lời bằng một tin riêng, đứng yên khi người khác bấm nút"),
+        "• /baocao — đưa tin hôm nay xuống cuối nhóm (tin cũ tự xoá)",
+        "• /baocao chitiet — bản đủ kèm chi tiết từng camp · /baocao homqua · /baocao 14/09 — một ngày đã qua",
+        `• /baocao ${example} — chi tiết campaign của một người · /baocao team — chỉ số tổng`,
+        "• /canhbao — camp đốt tiền không ra tin nhắn");
+    if (shipmentCfg) lines.push("• /vandon — danh sách khách cần gọi, nhắn + câu nhắn soạn sẵn",
+        "• /phutrach — tin nhắc tên (@) người gõ lệnh này ở phần vận đơn");
+    if (hasPageView) lines.push("• /gio — ads, tin nhắn Pancake, đơn theo từng page");
     // Telegram chỉ coi chữ không dấu sau "/" là lệnh (và chỉ chuyển lệnh cho bot) — tên lệnh gõ không dấu; phần sau lệnh thì tuỳ.
     lines.push("", I("Số điện thoại, mã vận đơn, tên camp, câu nhắn khách: chạm vào là chép. Tên lệnh gõ không dấu (gõ / là hiện danh sách); phần sau lệnh có dấu hay không đều được."));
     return lines.join("\n");
 }
 
-module.exports = { parseCommand, adsHelpMessage, shipmentHelpMessage, marketHelpMessage, dayBefore, stripAccents };
+// ─── NHÓM CHUNG (01/12/2026): một nhóm nhận số của nhiều nước ───
+/**
+ * Tách tên nước khỏi lệnh gõ: "/vandon tw" → { nuoc: "TW", text: "/vandon" } · "/baocao việt nam homqua" → { nuoc: "VN", text: "/baocao homqua" }.
+ * Chỉ nhận nước có trong `codes` (các nước của nhóm); nhận mọi cách viết của talpha_rules.json (mã shop, tên, market_aliases).
+ * Không có tên nước → { nuoc: null, text: lệnh nguyên }.
+ */
+function splitMarket(text, codes = []) {
+    const words = String(text || "").trim().split(/\s+/);
+    const allowed = new Set(codes.map((c) => String(c).toUpperCase()));
+    for (const size of [2, 1]) {                       // hai chữ trước: "uae ldp", "việt nam" không bị bắt thành "uae", "việt"
+        for (let i = 1; i + size <= words.length; i++) {
+            const code = MARKET_BY_NAME[compact(words.slice(i, i + size).join(" "))];
+            if (code && allowed.has(code)) return { nuoc: code, text: [...words.slice(0, i), ...words.slice(i + size)].join(" ") };
+        }
+    }
+    return { nuoc: null, text: String(text || "").trim() };
+}
+
+/** Tin hướng dẫn của NHÓM CHUNG. @param o { cacNuoc: [{ma, ten, flag}], at, capNhat ("mỗi giờ (phút 30, …)" | ""), nguoi, coVanDon, coMoiGio } */
+function sharedHelpMessage({ cacNuoc: markets = [], at, capNhat: refresh = "", nguoi: marketers = [], coVanDon: hasShipments = true, coMoiGio: hasHourly = false } = {}) {
+    const example = marketers[0] ? marketers[0].ten : "Lộc";
+    const code = markets[0] ? markets[0].ma.toLowerCase() : "tw";
+    const lines = [
+        `🤖 ${B("BOT BÁO CÁO · TẤT CẢ THỊ TRƯỜNG")}`,
+        I(`Nhóm này nhận số của ${markets.length} thị trường: ${markets.map((n) => `${n.flag} ${n.ten}`).join(" · ")}.`),
+        "",
+        B("🗓 MỖI NGÀY MỘT TIN"),
+        `Một tin duy nhất gộp ${B("ads + vận đơn")} của mọi thị trường: gửi ${at || "08:30"} (lần duy nhất trong ngày nhóm nghe chuông)`
+            + `${refresh ? `, sau đó ${refresh} bot ${B("tự cập nhật tại chỗ")}` : ""} — không bắn thêm tin.`,
+        "",
+        B("🔘 NÚT DƯỚI TIN — bấm là CHÍNH tin đó đổi màn, không sinh tin mới"),
+        "• 📊 Ads tổng — số tổng của mọi thị trường: hôm nay (▲▼ so cùng giờ hôm qua) và hôm qua. Tin mở ở màn này mỗi sáng",
+        ...(hasShipments ? ["• 📦 Vận đơn tổng — số tổng: đơn giao / lấy xong, hàng đang đi, khách cần gọi (số sau tên thị trường trên nút = khách cần gọi)"] : []),
+        `• ${markets.slice(0, 3).map((n) => `${n.flag} ${n.ten}`).join(" · ")}${markets.length > 3 ? " …" : ""} — vào riêng một thị trường (số của từng thị trường chỉ nằm ở đây)`,
+        `• Trong một thị trường: 📊 Tổng quan${hasShipments ? " · 📦 Vận đơn (danh sách khách + câu nhắn soạn sẵn; dài thì lật trang ◀ ▶)" : ""} · 📋 Camp · 🔥 Đốt tiền · 📅 Hôm qua${hasHourly ? " · ⏰ Theo page" : ""}; ⬅️ Tổng để quay lại`,
+        I("Cả nhóm nhìn chung một tin: người này bấm sang màn khác thì người kia cũng thấy tin đổi. Cần một danh sách đứng yên thì gõ lệnh."),
+        "",
+        B("⌨️ GÕ TRONG NHÓM — trả lời bằng một tin riêng; thêm tên thị trường sau lệnh"),
+        "• /baocao — đưa tin hôm nay xuống cuối nhóm (tin cũ tự xoá)",
+        `• /baocao ${code} — bản đủ của một thị trường kèm chi tiết từng camp · /baocao ${code} homqua · /baocao ${code} 14/09`,
+        `• /baocao ${code} ${example} — chi tiết campaign của một người · /baocao ${code} team — chỉ số tổng`,
+        `• /canhbao ${code} — camp đốt tiền không ra tin nhắn`,
+    ];
+    if (hasShipments) lines.push(`• /vandon ${code} — danh sách khách cần gọi, nhắn + câu nhắn soạn sẵn`,
+        `• /phutrach ${code} — tin nhắc tên (@) người gõ lệnh ở phần vận đơn của thị trường đó`);
+    if (hasHourly) lines.push("• /gio jp — số theo từng page (thị trường có bật)");
+    lines.push("", I(`Tên thị trường gõ kiểu nào cũng được: ${markets.map((n) => n.ma.toLowerCase()).join(" · ")}, hoặc tên đầy đủ (đài loan, singapore…). Số điện thoại, tên camp, câu nhắn khách: chạm vào là chép.`));
+    return lines.join("\n");
+}
+
+module.exports = { parseCommand, adsHelpMessage, shipmentHelpMessage, marketHelpMessage, sharedHelpMessage, splitMarket, dayBefore, stripAccents };

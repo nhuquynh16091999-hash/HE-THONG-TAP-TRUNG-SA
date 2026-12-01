@@ -5,8 +5,10 @@
 // làm, rồi ghi kết quả + TRẠNG THÁI (POST /api/talpha/zalo/bot) — như nút "Cập nhật ngay" với lịch việc nền:
 //   pair            kết nối lại bằng Bot Token đang lưu trên trang (vừa nhập / vừa đổi token), đọc lại nhóm
 //   refresh_groups  soát lại danh sách nhóm bot đang ở
-//   set_group       chọn nhóm nhận tin của một nước (bảng zalo_market_groups)
-//   send_test       gửi một tin thử vào nhóm của một nước
+//   set_group       chọn nhóm nhận tin (bảng zalo_market_groups). market = "ALL" (01/12/2026 — Sỹ Anh: "gộp lại thành 1 nhóm
+//                   chung cho tất cả các thị trường"): NHÓM CHUNG của mọi nước — trang chỉ còn chọn nhóm này; chọn thì các
+//                   dòng nhóm riêng từng nước bị bỏ. market = mã nước: nhóm riêng của nước đó (trang không còn dùng).
+//   send_test       gửi một tin thử vào nhóm chung (market "ALL") / nhóm của một nước
 // Bot Token nhập ở cùng tab đó (bảng api_credentials) — không đi qua yêu cầu. Mỗi lượt nhặt, trang gửi kèm dấu vân
 // tay của token đang lưu: khác token bot đang dùng thì bot tự kết nối lại (đổi token không phải bấm gì thêm).
 // Nhóm / trạng thái nằm trong database qua bot_store.js — việc nào đổi chúng thì ĐỢI ghi xong mới báo "xong".
@@ -19,9 +21,11 @@ const { B } = require("./tg_text");
 const CONTROL_PATH = "/api/talpha/zalo/bot";
 const POLL_MS = 3000, HEARTBEAT_MS = 30_000;
 
+const SHARED_GROUP = "ALL";       // ≡ bot_config.js → SHARED_GROUP (file này không require bot_config để thử được bằng bản giả)
 const toGroupMap = (groups) => Object.fromEntries(Object.entries(groups || {})
     .filter(([, g]) => g && g.id).map(([m, g]) => [m, { id: String(g.id), name: g.name || "" }]));
 
+/** info: {flag, ten} của một nước; nhóm chung thì ten = "của N thị trường: …". */
 function testMessage(market, info, at) {
     const vn = new Date(at.getTime() + 7 * 3600000).toISOString();           // giờ VN: "HH:MM dd/mm"
     const when = `${vn.slice(11, 16)} ${vn.slice(8, 10)}/${vn.slice(5, 7)}`;
@@ -61,12 +65,15 @@ function createControl({ session, http, log, markets, marketInfo = {}, now = () 
         if (reportedLoginProblem && status.logged_in) { reportedLoginProblem = false; status.last_error = null; }
         return status;
     }
+    const sharedGroup = () => (session.getSharedGroup ? session.getSharedGroup() : null);
+    const sharedInfo = () => ({ ten: `của ${markets.length} thị trường: ${markets.map((m) => { const n = marketInfo[m] || {}; return `${n.flag ? n.flag + " " : ""}${n.ten || m}`; }).join(" · ")}` });
     async function pushStatus(patch = {}) {
         await http.post(CONTROL_PATH, { status: {
             ...loginStatus(),
             account_name: session.botName(),
             markets,
-            market_groups: toGroupMap(session.getMarketGroups()),
+            // Khoá "ALL" = nhóm chung (trang đọc để hiện nhóm đang chọn); các khoá mã nước = nhóm từng nước đang nhận tin.
+            market_groups: toGroupMap({ ...session.getMarketGroups(), ...(sharedGroup() ? { [SHARED_GROUP]: sharedGroup() } : {}) }),
             ...patch,
         } });
     }
@@ -95,7 +102,7 @@ function createControl({ session, http, log, markets, marketInfo = {}, now = () 
         await persisted("nhóm");
         const note = dropped.length ? ` · bỏ nhóm của ${dropped.join(", ")} (bot không ở trong)` : "";
         const message = `Đã kết nối bot ${session.botName()} · bot đang ở ${groups.length} nhóm${note}`;
-        await pushStatus({ groups, last_error: null, pairing: { stage: "done", message: `${message}. Chọn nhóm cho từng nước ở dưới.`, qr_png: null, at: now().toISOString() } });
+        await pushStatus({ groups, last_error: null, pairing: { stage: "done", message: `${message}. Chọn nhóm nhận báo cáo ở dưới.`, qr_png: null, at: now().toISOString() } });
         session.wakeUp();
         return message;
     }
@@ -111,31 +118,39 @@ function createControl({ session, http, log, markets, marketInfo = {}, now = () 
         },
 
         async set_group({ market, group_id: groupId }) {
-            if (!markets.includes(market)) throw new Error(`bot không phục vụ nước ${market}`);
+            const shared = market === SHARED_GROUP;
+            if (!shared && !markets.includes(market)) throw new Error(`bot không phục vụ nước ${market}`);
             session.markPageManaged();
-            if (!groupId) {                       // chọn "chưa có nhóm" → nước đó thôi nhận tin
+            const what = shared ? "nhóm nhận báo cáo" : `nhóm ${market}`;
+            // Nhóm chung thay MỌI nhóm riêng từng nước: cả sáu thị trường về đúng một nhóm (bỏ nhóm chung thì không gửi gì nữa).
+            const dropOwnGroups = () => { if (shared) for (const m of markets) store.removeGroup(m); };
+            if (!groupId) {                       // chọn "chưa có nhóm" → thôi nhận tin
+                dropOwnGroups();
                 store.removeGroup(market);
-                await persisted(`nhóm ${market}`);
+                await persisted(what);
                 session.loadGroups();
                 await pushStatus();
-                return `Bỏ nhóm ${market} — không gửi gì cho ${market}`;
+                return shared ? "Bỏ nhóm nhận báo cáo — bot không gửi gì nữa" : `Bỏ nhóm ${market} — không gửi gì cho ${market}`;
             }
             const groups = await session.listGroups();
             const group = groups.find((g) => String(g.id) === String(groupId));
             if (!group) throw new Error("bot không ở nhóm này — thêm bot vào nhóm (hoặc gõ /start trong nhóm) rồi tải lại danh sách");
+            dropOwnGroups();
             store.saveGroup(market, group, "trang");
             session.markIntroduced(group.id);     // không tự nhắn giới thiệu — muốn thì bấm "Gửi thử"
-            await persisted(`nhóm ${market}`);
+            await persisted(what);
             session.loadGroups();
             await pushStatus({ groups });
             session.wakeUp();
-            return `Nhóm ${market}: "${group.name}" — nhận thẻ ngày (ads + vận đơn) từ mốc giờ kế tiếp`;
+            return shared ? `Nhóm nhận báo cáo: "${group.name}" — mỗi ngày một tin gộp ${markets.length} thị trường (ads + vận đơn), từ mốc giờ kế tiếp`
+                : `Nhóm ${market}: "${group.name}" — nhận tin ngày (ads + vận đơn) từ mốc giờ kế tiếp`;
         },
 
         async send_test({ market }) {
-            const group = session.getMarketGroups()[market];
-            if (!group) throw new Error(`chưa chọn nhóm cho ${market}`);
-            await session.enqueue(() => session.sendOne(testMessage(market, marketInfo[market], now()), group));
+            const shared = market === SHARED_GROUP;
+            const group = shared ? sharedGroup() : session.getMarketGroups()[market];
+            if (!group) throw new Error(shared ? "chưa chọn nhóm nhận báo cáo" : `chưa chọn nhóm cho ${market}`);
+            await session.enqueue(() => session.sendOne(testMessage(market, shared ? sharedInfo() : marketInfo[market], now()), group));
             return `Đã gửi tin thử vào "${group.name}"`;
         },
     };
@@ -196,4 +211,4 @@ function startControl() {
     return control;
 }
 
-module.exports = { createControl, startControl, testMessage, CONTROL_PATH };
+module.exports = { createControl, startControl, testMessage, CONTROL_PATH, SHARED_GROUP };

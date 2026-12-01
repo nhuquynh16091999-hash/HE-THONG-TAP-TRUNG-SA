@@ -1,6 +1,6 @@
 // node commands.test.js   (không gọi mạng, không cần cài zca-js)
 const assert = require("assert");
-const { parseCommand, adsHelpMessage, dayBefore } = require("./commands");
+const { parseCommand, adsHelpMessage, dayBefore, splitMarket, sharedHelpMessage } = require("./commands");
 const { plainText } = require("./tg_text");
 
 const MARKETER_LIST = [
@@ -67,6 +67,26 @@ t("/baocao trần = thẻ hôm nay", parse("/baocao").loc, null);
 
 const helpText = plainText(adsHelpMessage({ at: "08:30", toi: "22:00", nguoi: MARKETER_LIST }));
 assert.ok(helpText.includes("Tự gửi 08:30 (kết quả hôm qua) và 22:00 (kết quả hôm nay)") && helpText.includes("/baocao homqua Lộc") && helpText.includes("/canhbao"), helpText);
+ok++;
+
+// 01/12/2026 — NHÓM CHUNG (nhiều nước một nhóm): tên nước ghi sau lệnh được tách ra, phần còn lại là lệnh như cũ.
+const CODES = ["TW", "SG", "AE", "JP", "VN", "AEL"];
+t("nhóm chung: /vandon tw", splitMarket("/vandon tw", CODES), { nuoc: "TW", text: "/vandon" });
+t("nhóm chung: tên đầy đủ có dấu, đứng giữa lệnh", splitMarket("/baocao việt nam homqua", CODES), { nuoc: "VN", text: "/baocao homqua" });
+t("nhóm chung: 'uae ldp' không bị bắt thành 'uae'", splitMarket("/baocao uae ldp Lộc", CODES), { nuoc: "AEL", text: "/baocao Lộc" });
+t("nhóm chung: 'uae' trần là UAE", splitMarket("/canhbao UAE", CODES), { nuoc: "AE", text: "/canhbao" });
+t("nhóm chung: cách viết của talpha_rules (sgp, nhật)", [splitMarket("/baocao 14/09 sgp team", CODES).nuoc, splitMarket("/gio nhật", CODES).nuoc], ["SG", "JP"]);
+t("nhóm chung: không ghi tên nước → lệnh nguyên", splitMarket("/baocao homqua Thái", CODES), { nuoc: null, text: "/baocao homqua Thái" });
+t("nhóm chung: nước không thuộc nhóm thì không nhận", splitMarket("/vandon tw", ["SG", "JP"]), { nuoc: null, text: "/vandon tw" });
+t("nhóm chung: lệnh sau khi tách vẫn đọc được", parse(splitMarket("/baocao tw homqua thuong", CODES).text), { lenh: "baocao", ngay: "2026-09-14", homNay: false, loc: "Thương" });
+const NUOC = [{ ma: "TW", ten: "Đài Loan", flag: "🇹🇼" }, { ma: "SG", ten: "Singapore", flag: "🇸🇬" }, { ma: "AE", ten: "UAE", flag: "🇦🇪" }, { ma: "JP", ten: "Nhật Bản", flag: "🇯🇵" }];
+const sharedHelp = plainText(sharedHelpMessage({ cacNuoc: NUOC, at: "08:30", capNhat: "mỗi giờ (phút 30, 09:30 → 23:30)", nguoi: MARKETER_LIST, coVanDon: true, coMoiGio: true }));
+assert.ok(sharedHelp.includes("Nhóm này nhận số của 4 thị trường: 🇹🇼 Đài Loan · 🇸🇬 Singapore · 🇦🇪 UAE · 🇯🇵 Nhật Bản")
+    && sharedHelp.includes("gửi 08:30 (lần duy nhất trong ngày nhóm nghe chuông), sau đó mỗi giờ (phút 30, 09:30 → 23:30) bot tự cập nhật tại chỗ — không bắn thêm tin.")
+    && sharedHelp.includes("• 📊 Ads tổng —") && sharedHelp.includes("• 📦 Vận đơn tổng —") && sharedHelp.includes("• 🇹🇼 Đài Loan · 🇸🇬 Singapore · 🇦🇪 UAE … — vào riêng một thị trường (số của từng thị trường chỉ nằm ở đây)")
+    && sharedHelp.includes("📊 Tổng quan · 📦 Vận đơn (danh sách khách + câu nhắn soạn sẵn; dài thì lật trang ◀ ▶) · 📋 Camp · 🔥 Đốt tiền · 📅 Hôm qua · ⏰ Theo page; ⬅️ Tổng để quay lại")
+    && sharedHelp.includes("/vandon tw") && sharedHelp.includes("/baocao tw Lộc") && sharedHelp.includes("/phutrach tw") && sharedHelp.includes("/gio jp")
+    && sharedHelp.includes("tw · sg · ae · jp") && !sharedHelp.includes("🔄"), sharedHelp);
 ok++;
 
 console.log(`commands.test.js: ${ok}/${ok} PASS`);

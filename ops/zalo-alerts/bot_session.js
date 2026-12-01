@@ -8,22 +8,25 @@ const tg = require("./telegram");
 const { B, C, M, plainText, splitMessage } = require("./tg_text");
 const { MARKETS, pickGroupsByName } = require("./rules");
 const { getStore } = require("./bot_store");
-const { DRY, ARGS, MARKET_CODES, sleep, log, loadState, markState, helpMessage, BOT_COMMANDS } = require("./bot_config");
+const { splitMarket } = require("./commands");
+const { DRY, ARGS, MARKET_CODES, SHARED_GROUP, sleep, log, loadState, markState, helpMessage, BOT_COMMANDS } = require("./bot_config");
 
 // ─── Kết nối ───
 // Telegram không có "phiên": mỗi lượt gọi mang Bot Token. "Đã kết nối" = token đang giữ đã gọi getMe được.
 let token = "";            // token của lần kết nối gần nhất (được hay hỏng) — để biết trang đã đổi token chưa
 let me = null;             // {id, username, name} của bot; null = chưa kết nối / token hỏng
 let marketGroups = {};     // mã nước → nhóm nhận tin; thiếu = không gửi gì cho nước đó
+let sharedGroup = null;    // nhóm CHUNG (01/12/2026) — nước nào không có nhóm riêng thì nhận tin ở đây
 let serviceMode = false;   // chạy dịch vụ thì mỗi lần kết nối đều bật bộ nhận lệnh
 let runCommand = null;     // runCommand của bot_commands.js — có khi bật dịch vụ
-let refreshCard = null;    // requestCardAction của bot_card.js — nút dưới thẻ ngày (cập nhật, đổi mục, lật trang)
+let refreshCard = null;    // requestCardAction của bot_card.js — nút dưới tin ngày (đổi màn, lật trang)
 let poller = null;
 
 function enableServiceMode(commandRunner, cardRefresher = null) { serviceMode = true; runCommand = commandRunner; refreshCard = cardRefresher; }
 const isLoggedIn = () => !!me;
 const botName = () => (me ? `@${me.username}` : null);
 const getMarketGroups = () => marketGroups;     // đọc lại mỗi lần: loadGroups() thay cả object
+const getSharedGroup = () => sharedGroup;
 /** Dấu vân tay của token (không lộ token) — trang gửi dấu của token đang lưu, khác là bot kết nối lại. */
 const fingerprint = (t) => (t ? crypto.createHash("sha256").update(String(t)).digest("hex").slice(0, 12) : "");
 const tokenFingerprint = () => fingerprint(token);
@@ -103,7 +106,7 @@ async function sendOne(text, group, { buttons } = {}) {
     }
 }
 
-// ─── Thẻ ngày: một tin, sửa tại chỗ (bot_card.js) ───
+// ─── Tin ngày: một tin nhiều màn, sửa tại chỗ (bot_card.js) ───
 /** Token hỏng lúc gọi Telegram → bỏ kết nối + ghi lỗi cho trang, rồi ném lại. */
 async function guarded(fn) {
     await connect();
@@ -152,9 +155,28 @@ async function sendBatch(texts, group, { buttons } = {}) {
     return sentCount;
 }
 
-// Nhóm của nước m; dry-run không cần nhóm thật (chỉ in) — đặt tên giả để dòng in ghi rõ nước.
-const groupOf = (m) => marketGroups[m] || (DRY ? { id: "", name: `ADS + VẬN ĐƠN ${m} (in thử)` } : null);
-const marketOfChat = (chatId) => Object.keys(marketGroups).find((x) => marketGroups[x] && String(marketGroups[x].id) === String(chatId)) || null;
+// Nhóm của nước m; dry-run không cần nhóm thật (chỉ in) — mọi nước in chung một nhóm giả.
+const DRY_GROUP = { id: "", name: "BÁO CÁO CHUNG (in thử)" };
+const groupOf = (m) => marketGroups[m] || (DRY ? DRY_GROUP : null);
+/** Các nước nhận tin ở nhóm này, đúng thứ tự config.json — từ hai nước trở lên là NHÓM CHUNG. */
+const marketsOfChat = (chatId) => MARKET_CODES.filter((x) => marketGroups[x] && String(marketGroups[x].id) === String(chatId));
+const marketOfChat = (chatId) => marketsOfChat(chatId)[0] || null;
+/** "Bảng" của nước m = nhóm nhận tin + MỌI nước cùng nhóm đó. Mỗi bảng MỘT thẻ ngày (bot_card.js), khoá = mã nhóm. */
+function boardOf(m) {
+    const group = groupOf(m);
+    if (!group) return null;
+    const markets = marketGroups[m] ? marketsOfChat(group.id) : MARKET_CODES.filter((x) => !marketGroups[x]);
+    return { key: String(group.id) || "in-thu", group, markets };
+}
+/** Mọi bảng đang có nhóm — vòng rà mốc giờ đi theo bảng, không theo nước (nhóm chung chỉ nhận MỘT thẻ). */
+function boards() {
+    const seen = new Set(), out = [];
+    for (const m of MARKET_CODES) {
+        const b = boardOf(m);
+        if (b && !seen.has(b.key)) { seen.add(b.key); out.push(b); }
+    }
+    return out;
+}
 
 // ─── Các nhóm bot đang ở ───
 // Telegram không cho bot hỏi "tôi ở nhóm nào": bot ghi lại nhóm mỗi khi được thêm vào / có tin tới (state.tgNhom),
@@ -180,7 +202,7 @@ async function listGroups() {
     await connect();
     const known = loadState()[KNOWN_KEY] || {};
     // Nhóm đã chọn cho một nước cũng soát (kể cả khi chưa nằm trong danh sách đã gặp — mã nhóm Zalo cũ sẽ rơi ở đây).
-    const ids = new Set([...Object.keys(known), ...Object.values(marketGroups).map((g) => String(g.id))]);
+    const ids = new Set([...Object.keys(known), ...Object.values(marketGroups).map((g) => String(g.id)), ...(sharedGroup ? [String(sharedGroup.id)] : [])]);
     const out = [];
     for (const id of ids) {
         try {
@@ -198,9 +220,9 @@ async function listGroups() {
 /** Telegram nâng nhóm thành "siêu nhóm" thì mã nhóm đổi — chuyển nhóm đã chọn + danh sách đã gặp sang mã mới. */
 function migrateGroup(oldId, newId) {
     const store = getStore();
-    for (const m of Object.keys(marketGroups)) {
-        const g = marketGroups[m];
-        if (String(g.id) === String(oldId)) { store.saveGroup(m, { id: String(newId), name: g.name }, g.method || "trang"); log(`Nhóm ${m} "${g.name}" đổi mã ${oldId} → ${newId} (Telegram nâng thành siêu nhóm).`); }
+    for (const m of [SHARED_GROUP, ...MARKET_CODES]) {          // theo từng dòng của kho — nhóm chung chỉ có MỘT dòng
+        const g = store.readGroup(m);
+        if (g && String(g.id) === String(oldId)) { store.saveGroup(m, { id: String(newId), name: g.name }, g.method || "trang"); log(`Nhóm ${groupLabel(m)} "${g.name}" đổi mã ${oldId} → ${newId} (Telegram nâng thành siêu nhóm).`); }
     }
     const known = (loadState()[KNOWN_KEY] || {})[String(oldId)];
     markState((s) => {
@@ -212,8 +234,10 @@ function migrateGroup(oldId, newId) {
 }
 
 // ─── Nhận lệnh: chữ gõ trong nhóm + nút bấm dưới tin ───
-// Chỉ nghe ĐÚNG các nhóm đã chọn cho một nước: gõ /baocao ở nhóm khác bot im, không lộ số ra ngoài. Nhóm chưa chọn
+// Chỉ nghe ĐÚNG các nhóm đã chọn nhận báo cáo: gõ /baocao ở nhóm khác bot im, không lộ số ra ngoài. Nhóm chưa chọn
 // chỉ được trả lời /start, /id (tên + mã nhóm, để chọn trên trang) — không kèm con số nào.
+// NHÓM CHUNG (nhiều nước một nhóm): lệnh cần biết nước thì người gõ ghi tên nước sau lệnh ("/vandon tw" — commands.js →
+// splitMarket) — runCommand nhận cờ `rieng`; không ghi thì nhận cờ `chung` và nhắc cách gõ, riêng /baocao trần vẫn đưa tin ngày xuống cuối nhóm.
 const senderName = (from) => (from ? [from.first_name, from.last_name].filter(Boolean).join(" ") || from.username || String(from.id) : "?");
 
 /** "/baocao@TenBot homqua" → "/baocao homqua". Gọi đích danh bot KHÁC → null (không phải việc của mình). */
@@ -243,31 +267,48 @@ async function handleMessage(msg) {
     if (!text || !text.startsWith("/")) return;
     // Lệnh gõ lúc bot tắt, bật lại mới tới tay: không trả lời muộn (người gõ đã thôi chờ, số đã khác).
     if (Date.now() / 1000 - Number(msg.date || 0) > 120) return;
-    const m = marketOfChat(msg.chat.id);
-    if (!m) {
+    const markets = marketsOfChat(msg.chat.id);
+    if (!markets.length) {
         if (!/^\/(start|id)\b/i.test(text)) return;
-        const where = msg.chat.type === "private" ? "Thêm bot vào nhóm của từng nước" : `Nhóm ${B(msg.chat.title || "này")} (mã ${C(String(msg.chat.id))}) chưa được chọn cho nước nào`;
-        await enqueue(() => sendOne(`🤖 ${B("Bot báo cáo TALPHA")}\n${where} — vào Quản trị → Khoá kết nối → Telegram, bấm "Tải lại danh sách nhóm" rồi chọn nhóm cho từng nước.`, { id: msg.chat.id, name: msg.chat.title || "riêng" }));
+        const where = msg.chat.type === "private" ? "Thêm bot vào nhóm nhận báo cáo" : `Nhóm ${B(msg.chat.title || "này")} (mã ${C(String(msg.chat.id))}) chưa được chọn nhận báo cáo`;
+        await enqueue(() => sendOne(`🤖 ${B("Bot báo cáo TALPHA")}\n${where} — vào Quản trị → Khoá kết nối → Telegram, bấm "Tải lại danh sách nhóm" rồi chọn nhóm nhận báo cáo.`, { id: msg.chat.id, name: msg.chat.title || "riêng" }));
         return;
     }
-    if (/^\/phutrach\b/i.test(text)) { await enqueue(() => setOwner(m, msg.from || {}, text, marketGroups[m])); return; }
-    await runCommand(text, senderName(msg.from), m);
+    const { market, command, opts } = routeCommand(text, markets);
+    if (/^\/phutrach\b/i.test(command)) {
+        const group = marketGroups[markets[0]];
+        await enqueue(() => (opts.chung ? sendOne(marketHint(markets, "/phutrach"), group) : setOwner(market, msg.from || {}, command, group)));
+        return;
+    }
+    await runCommand(command, senderName(msg.from), market, opts);
 }
+
+/** Lệnh gõ / bấm trong nhóm → nước nào chạy. Nhóm một nước: nước đó. Nhóm chung: tên nước ghi sau lệnh (cờ `rieng`); không ghi → cờ `chung`. */
+function routeCommand(text, markets) {
+    if (markets.length < 2) return { market: markets[0], command: text, opts: {} };
+    const { nuoc, text: command } = splitMarket(text, markets);
+    // /bot luôn trả hướng dẫn của NHÓM CHUNG, kể cả khi gõ kèm tên nước (hướng dẫn nhóm một nước ghi "mỗi nước một nhóm").
+    return nuoc && !/^\/(bot|lenh|help)\b/i.test(command) ? { market: nuoc, command, opts: { rieng: true } } : { market: markets[0], command: nuoc ? command : text, opts: { chung: markets } };
+}
+/** Nhóm chung, lệnh cần biết nước mà người gõ không ghi: nhắc cách gõ. */
+const marketHint = (markets, command) => `ℹ️ Nhóm này có ${markets.length} thị trường — thêm tên thị trường sau lệnh, ví dụ ${C(`${command} ${markets[0].toLowerCase()}`)}.\n`
+    + `Mã: ${markets.map((x) => `${MARKETS[x].flag} ${x.toLowerCase()}`).join(" · ")}`;
 
 async function handleCallback(q) {
     const chat = q.message && q.message.chat;
     const data = String(q.data || "");
-    const m = chat ? marketOfChat(chat.id) : null;
-    if (!m) { await tg.answerCallback(token, q.id, "Nhóm này chưa được chọn cho nước nào."); return; }
-    if (data.startsWith("the:") && refreshCard) {         // nút của thẻ ngày: CHÍNH tin đó đổi nội dung, không gửi tin mới
-        const { answer, done } = refreshCard(m, q.message.message_id, senderName(q.from), data);
+    const markets = chat ? marketsOfChat(chat.id) : [];
+    if (!markets.length) { await tg.answerCallback(token, q.id, "Nhóm này chưa được chọn nhận báo cáo."); return; }
+    if (data.startsWith("the:") && refreshCard) {         // nút của tin ngày: CHÍNH tin đó đổi màn, không gửi tin mới
+        const { answer, done } = refreshCard(markets[0], q.message.message_id, senderName(q.from), data);
         await tg.answerCallback(token, q.id, answer);
         await done;
         return;
     }
     if (!data.startsWith("/")) { await tg.answerCallback(token, q.id); return; }
     let duplicate = false;
-    const done = runCommand(data, `${senderName(q.from)} (bấm nút)`, m, { onDuplicate: () => { duplicate = true; } });
+    const { market, command, opts } = routeCommand(data, markets);
+    const done = runCommand(command, `${senderName(q.from)} (bấm nút)`, market, { ...opts, onDuplicate: () => { duplicate = true; } });
     await tg.answerCallback(token, q.id, duplicate ? "Vừa có người bấm lệnh này — xem tin ngay bên dưới ⬇️" : "⏳ Đang lấy số…");
     await done;
 }
@@ -310,8 +351,13 @@ const PAGE_MANAGED_KEY = "nhomTuTrang";
 const pageManaged = () => !!loadState()[PAGE_MANAGED_KEY];
 function markPageManaged() { markState((s) => { s[PAGE_MANAGED_KEY] = new Date().toISOString(); }); }
 
+// NHÓM CHUNG (01/12/2026 — Sỹ Anh: "gộp lại thành 1 nhóm chung cho tất cả các thị trường"): trang chỉ chọn MỘT nhóm, lưu ở
+// dòng SHARED_GROUP của kho. Nước nào không có dòng riêng thì nhận tin ở nhóm chung — nước mới thêm ở /admin → Thị trường
+// vào nhóm chung ngay, không phải chọn lại.
+const groupLabel = (m) => (m === SHARED_GROUP ? "chung" : m);
 function loadGroups() {
-    marketGroups = Object.fromEntries(MARKET_CODES.map((m) => [m, getStore().readGroup(m)]).filter(([, g]) => g));
+    sharedGroup = getStore().readGroup(SHARED_GROUP);
+    marketGroups = Object.fromEntries(MARKET_CODES.map((m) => [m, getStore().readGroup(m) || sharedGroup]).filter(([, g]) => g));
     syncCommands();
 }
 
@@ -348,16 +394,16 @@ async function seedSaleChat() {
     wakeUp();
 }
 
-/** Bỏ nhóm của nước mà bot KHÔNG còn ở trong (bị gỡ khỏi nhóm; mã nhóm Zalo còn lại từ bản cũ). Trả mã các nước vừa bỏ. */
+/** Bỏ nhóm mà bot KHÔNG còn ở trong (bị gỡ khỏi nhóm; mã nhóm Zalo còn lại từ bản cũ). Trả mã các nước vừa bỏ (nhóm chung: "tất cả thị trường"). */
 function pruneGroups(groups) {
     const ids = new Set((groups || []).map((g) => String(g.id)));
     const dropped = [];
-    for (const m of MARKET_CODES) {
+    for (const m of [SHARED_GROUP, ...MARKET_CODES]) {
         const g = getStore().readGroup(m);
         if (g && !ids.has(String(g.id))) {
             getStore().removeGroup(m);
-            dropped.push(m);
-            log(`Bỏ nhóm ${m} "${g.name}" — bot Telegram không ở nhóm này.`);
+            dropped.push(m === SHARED_GROUP ? "tất cả thị trường" : m);
+            log(`Bỏ nhóm ${groupLabel(m)} "${g.name}" — bot Telegram không ở nhóm này.`);
         }
     }
     if (dropped.length) loadGroups();
@@ -401,8 +447,8 @@ async function autoAssignGroups() {
 }
 
 module.exports = {
-    enableServiceMode, isLoggedIn, botName, getMarketGroups, getLoginProblem, tokenFingerprint, fingerprint,
-    connect, sendOne, sendCard, editCard, deleteCard, clearCardButtons, enqueue, sendBatch, groupOf, keepSessionAlive, introduceNewGroups, loadGroups, autoAssignGroups,
+    enableServiceMode, isLoggedIn, botName, getMarketGroups, getSharedGroup, getLoginProblem, tokenFingerprint, fingerprint,
+    connect, sendOne, sendCard, editCard, deleteCard, clearCardButtons, enqueue, sendBatch, groupOf, marketsOfChat, boardOf, boards, keepSessionAlive, introduceNewGroups, loadGroups, autoAssignGroups,
     resetSession, waitOrWake, wakeUp, pageManaged, markPageManaged, pruneGroups, pruneStaleGroups, markIntroduced,
-    listGroups, knownChatsSignature, rememberChat, forgetChat, migrateGroup, normalizeCommand, handleUpdate, marketOfChat,
+    listGroups, knownChatsSignature, rememberChat, forgetChat, migrateGroup, normalizeCommand, handleUpdate, marketOfChat, marketHint,
 };

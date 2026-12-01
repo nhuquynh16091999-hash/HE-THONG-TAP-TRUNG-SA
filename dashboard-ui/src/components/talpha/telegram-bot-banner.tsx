@@ -55,7 +55,7 @@ export default function TelegramBotBanner() {
     if (justRecovered && data.online && status.logged_in) {
         return (
             <div className="flex items-start justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-                <span>✅ Bot Telegram đã kết nối lại{status.account_name ? ` (${status.account_name})` : ""}. Các nhóm ads + vận đơn nhận tin lại từ mốc kế tiếp.</span>
+                <span>✅ Bot Telegram đã kết nối lại{status.account_name ? ` (${status.account_name})` : ""}. Nhóm báo cáo nhận tin lại từ mốc kế tiếp.</span>
                 <button onClick={() => setJustRecovered(false)} className="shrink-0 rounded p-1 hover:bg-emerald-100 dark:hover:bg-emerald-900" aria-label="Đóng"><X className="h-4 w-4" /></button>
             </div>
         );
@@ -64,7 +64,7 @@ export default function TelegramBotBanner() {
     if (!data.online) {
         return (
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                ⚠️ <b>Bot báo cáo Telegram không chạy</b> — lần cuối báo về lúc {vnTime(status.heartbeat_at)}. Các nhóm ads + vận đơn không nhận tin.
+                ⚠️ <b>Bot báo cáo Telegram không chạy</b> — lần cuối báo về lúc {vnTime(status.heartbeat_at)}. Nhóm báo cáo ads + vận đơn không nhận tin.
                 Kiểm tra máy chủ: pm2 <code>talpha-zalo-alerts</code> (Docker: <code>docker compose --profile zalo up -d zalo</code>).
             </div>
         );
@@ -75,9 +75,9 @@ export default function TelegramBotBanner() {
     return (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
             <div className="min-w-0">
-                <b>🔴 Bot báo cáo chưa kết nối được Telegram</b> — các nhóm ads + vận đơn đang không nhận tin.
+                <b>🔴 Bot báo cáo chưa kết nối được Telegram</b> — nhóm báo cáo ads + vận đơn đang không nhận tin.
                 {status.last_error && <span className="block text-xs opacity-80">{status.last_error}</span>}
-                <span className="block text-xs opacity-70">Bot báo cáo dùng chung bot Telegram báo Sale của AI Chatbot: kiểm Bot Token, thêm bot vào nhóm từng nước rồi chọn nhóm.</span>
+                <span className="block text-xs opacity-70">Bot báo cáo dùng chung bot Telegram báo Sale của AI Chatbot: kiểm Bot Token, thêm bot vào nhóm nhận báo cáo rồi chọn nhóm.</span>
             </div>
             <Link href={SETUP_HREF} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-red-600 px-3 py-2 font-medium text-white hover:bg-red-700">
                 <KeyRound className="h-4 w-4" /> Mở cài đặt bot Telegram

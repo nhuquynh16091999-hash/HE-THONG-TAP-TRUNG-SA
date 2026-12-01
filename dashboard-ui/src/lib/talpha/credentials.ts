@@ -216,7 +216,7 @@ export function listCredentials(): CredentialDef[] {
             // AI Chatbot chỉ GỬI tin; nghe lệnh gõ + nút bấm trong nhóm chỉ có bot báo cáo — mỗi token một nơi nghe là đủ.
             // Ô này hiện ở cả tab AI Chatbot lẫn tab Telegram (bot) — credentials-tab.tsx → inGroup.
             ten: TELEGRAM_TOKEN_VAR, nhan: "Bot Telegram — báo Sale + báo cáo ads / vận đơn", ai: "telegram", loai: "ai_chatbot",
-            dung_cho: "Một bot dùng chung: AI không trả lời được thì báo nhóm Sale (Chat ID nhập ở AI Chatbot → Cài đặt AI), và gửi báo cáo ads + vận đơn vào nhóm từng nước (chọn nhóm ở tab Telegram (bot)). Tạo bot bằng @BotFather rồi thêm bot vào các nhóm đó",
+            dung_cho: "Một bot dùng chung: AI không trả lời được thì báo nhóm Sale (Chat ID nhập ở AI Chatbot → Cài đặt AI), và gửi báo cáo ads + vận đơn của mọi thị trường vào một nhóm chung (chọn nhóm ở tab Telegram (bot)). Tạo bot bằng @BotFather rồi thêm bot vào các nhóm đó",
         },
     );
     return out;
@@ -389,7 +389,7 @@ async function verifyAiChatbot(d: CredentialDef, value: string): Promise<VerifyR
     if (d.ai === "telegram") {
         const me = await telegramGetMe((u, i) => fetch(u, i), value, TIMEOUT_MS);
         if (!me.ok) throw new Error(me.detail);
-        return { ok: true, chi_tiet: `${me.detail} — bot này báo Sale (Chat ID ở AI Chatbot → Cài đặt AI) và gửi báo cáo ads + vận đơn (thêm bot vào nhóm từng nước rồi chọn nhóm ở tab Telegram (bot))` };
+        return { ok: true, chi_tiet: `${me.detail} — bot này báo Sale (Chat ID ở AI Chatbot → Cài đặt AI) và gửi báo cáo ads + vận đơn (thêm bot vào nhóm nhận báo cáo rồi chọn nhóm ở tab Telegram (bot))` };
     }
     if (!d.ai) throw new Error("Khoá AI Chatbot thiếu hãng AI để gọi thử");
     const models = await DRIVERS[d.ai].listModels(value, (u, i) => fetch(u, i), TIMEOUT_MS);
