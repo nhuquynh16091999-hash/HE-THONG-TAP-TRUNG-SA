@@ -532,5 +532,56 @@ const FEE_OK = [
         assert.strictEqual(st.fee_lines[0].ship_fee, 27);
     });
 
+    console.log("── Sao kê NHẬT 27/11/2026: nhãn phải nhận gõ nhầm '本期应退金额 USD' ──");
+    // Số thật của kỳ: COD 22.498 yên − phí yên → −12.471 yên × 0,041595 − 864¥ = −1.382,73¥ × 3.875.
+    // Bộ đọc cũ chỉ dò chữ VND → phải nhận trống → màn ghi "File thiếu sheet TỔNG" + ước +3.599.680đ.
+    async function jp27Book(lastLabel) {
+        const wb = new ExcelJS.Workbook();
+        const s = wb.addWorksheet("总 TỔNG");
+        [["NAZA供应链", "NAZA供应链", "NAZA供应链"],
+            ["回款金额（JPY）", "Số tiền thu hộ (JPY)", 22498],
+            ["代引手续费JPY", "Phí thu hộ COD (JPY)", -11790],
+            ["退款手续费JPY", "Phí xử lý hoàn tiền (JPY)", -14179],
+            ["拒签退件费JPY", "Phí hoàn hàng do người nhận từ chối nhận hàng (JPY)", -2400],
+            ["转寄运费JPY", "Phí vận chuyển chuyển tiếp (JPY)", -6600],
+            ["偏远费JPY", "Phí vùng sâu vùng xa (JPY)", 0],
+            ["应退日币", "Số tiền cần hoàn (JPY)", -12471],
+            ["汇率", "Tỷ giá", 0.041595],
+            ["日本折合人民币", "Quy đổi sang Nhân dân tệ (CNY)", -518.731245],
+            ["速递运费RMB", "Phí vận chuyển(RMB)", -864],
+            ["应退金额（RMB）", "Tổng số tiền cần hoàn (RMB)", -1382.731245],
+            ["汇率", "Tỷ giá", 3875],
+            [lastLabel, "COD cần hoàn trả kỳ này (USD)", -5358083.574375],
+        ].forEach((r) => s.addRow(r));
+        const c = wb.addWorksheet(" COD对账 ĐỐI SOÁT COD");
+        c.addRow(["COD结算清单"]);
+        c.addRow(["收货日期 ngày nhận hàng ", "原单号 mã đơn hệ thống", "客户单号 mã đơn khách hàng ", "客户姓名tên khách hàng ",
+            "转单号mã tracking ", "产品名称", "国家名称", "COD金额（JPY）giá cod ", "回款金额（JPY）cod thu về "]);
+        c.addRow(["2026-10-23 10:31:20", "20261022-628442460-961", "J1068", "A", "256500684576", "日本COD专线-P", "日本", 9999, 9999]);
+        c.addRow(["2026-10-23 10:31:05", "20261022-951446172-1621", "J1067", "A", "256500682605", "日本COD专线-P", "日本", 12499, 12499]);
+        const f = wb.addWorksheet("速递运费 PHÍ VẬN CHUYỂN( RMB)");
+        f.addRow(["序号 STT", "出货日期 Ngày xuất kho ", null, "原单号 Mã đơn ", "转单号 mã tracking ", "运输方式 phương thức vận chuyển ",
+            "目的国家 quốc gia ", "货物类型", "件数 số kiện ", "实重", "材积重", "中文品名", "计费重", "速递运费 phí vận chuyển ", "操作费 phí thao tác  ", "总 Tổng "]);
+        f.addRow([1, "2026-11-17 13:54:47", "20261116-207010059-149", "J1091", "490692883015", "日本COD专线-P", "日本", "包裹", 1, 0.043, 0.09, "项链;", 0.5, 45, 3, 48]);
+        return Buffer.from(await wb.xlsx.writeBuffer());
+    }
+    await t("nhãn 'USD' (NAZA gõ nhầm) — vẫn đọc ra phải nhận −5.358.083,57đ, KHÔNG lấy nhầm dòng tệ", async () => {
+        const st = await N.parseNazaStatement(await jp27Book("本期应退金额 USD"), "A.SỸ ANH ĐỐI SOÁT COD NHẬT 2026-11-27.xlsx");
+        assert.strictEqual(st.summary.payable_vnd, -5358083.574375);
+        assert.strictEqual(st.summary.rate_rmb_vnd, 3875);
+        assert.strictEqual(st.cod_lines.length, 2);
+    });
+    await t("nhãn VND đúng như mọi kỳ — kết quả y như cũ", async () => {
+        const st = await N.parseNazaStatement(await jp27Book("本期应退金额 VND "), "x.xlsx");
+        assert.strictEqual(st.summary.payable_vnd, -5358083.574375);
+    });
+    await t("dòng VND thắng mọi dòng khác; chỉ có dòng tệ thì KHÔNG đem số tệ làm số phải nhận", () => {
+        assert.deepStrictEqual(N.payableVndLine([
+            { zh: "本期应退金额 USD", so: 1 }, { zh: "本期应退金额 VND", so: 2 },
+        ]), { zh: "本期应退金额 VND", so: 2 });
+        assert.strictEqual(N.payableVndLine([{ zh: "本期应退金额RMB", so: 1932 }, { zh: "应退金额（RMB）", so: 5 }]), null);
+        assert.strictEqual(N.payableVndLine([{ zh: "本期应退金额 USD", so: null }]), null);
+    });
+
     console.log(`\n${pass} phép thử — tất cả đạt.`);
 })().catch((e) => { console.error("\n✗ HỎNG:", e.message); process.exit(1); });

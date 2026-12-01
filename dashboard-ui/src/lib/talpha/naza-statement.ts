@@ -75,6 +75,24 @@ export function rowMarket(country: string, channel: string): NazaMarket {
 // Đọc file (bảng chữ của từng sheet: naza-statement-cells.ts → toGrids)
 // ─────────────────────────────────────────────────────────────────────────
 
+/**
+ * Dòng PHẢI NHẬN (tiền Việt) của sheet TỔNG — '本期应退金额 VND', dòng cuối ở mọi mẫu (Đài, Sing, Nhật).
+ *
+ * Kỳ Nhật 27/11/2026 NAZA gõ nhầm nhãn thành '本期应退金额 USD' trong khi số vẫn là tiền Việt
+ * (−1.382,73¥ × 3.875 = −5.358.083,57). Chỉ dò chữ VND thì trượt → kỳ hiện "File thiếu sheet TỔNG" và
+ * màn ƯỚC +3.599.680đ (22.498 yên × tỷ giá khai) cho một kỳ thật ra ÂM 5.358.084đ.
+ * Nên: ưu tiên dòng ghi VND; không có thì lấy dòng 本期应退金额 cuối cùng không mang tên tiền tệ hay
+ * tiền nước (RMB · JPY · TWD…). Luồng tiền trên màn vẫn soát lại số này bằng tệ × tỷ giá
+ * (cod-market-ledger.ts → "Phép tính trong file"), nên nhận nhầm một dòng khác là thấy lệch ngay.
+ */
+export function payableVndLine(lines: { zh: string; so: number | null }[]): { zh: string; so: number } | null {
+    const key = (zh: string) => String(zh ?? "").replace(/\s+/g, "");
+    const payable = lines.filter((x) => x.so != null && key(x.zh).includes("本期应退金额"));
+    const line = payable.find((x) => /VND/i.test(key(x.zh)))
+        ?? [...payable].reverse().find((x) => !/RMB|人民币|JPY|日币|TWD|台币|SGD|AED/i.test(key(x.zh)));
+    return line ? { zh: String(line.zh).trim(), so: line.so as number } : null;
+}
+
 /** Sheet TỔNG là bảng hai cột nhãn + một cột số. Đọc bằng nhãn tiếng Trung ở
  *  cột A, vì cột B (tiếng Việt) đổi cách gọi gần như mỗi kỳ. */
 function readSummary(grid: Grid): NazaSummary {
@@ -130,7 +148,7 @@ function readSummary(grid: Grid): NazaSummary {
         // trên màn hình không cộng trừ ra được "phải nhận".
         purchase_vnd: pickIf((l) => !l.includes("新加坡"), "采购费"),
         purchase_sg_vnd: pickIf((l) => l.includes("新加坡"), "采购费"),
-        payable_vnd: pick("本期应退金额VND"),
+        payable_vnd: payableVndLine(grid.map((row) => ({ zh: cellText((row || [])[0]), so: toNumber((row || [])[2]) })))?.so ?? null,
         fees_combined: combined,
     };
 }

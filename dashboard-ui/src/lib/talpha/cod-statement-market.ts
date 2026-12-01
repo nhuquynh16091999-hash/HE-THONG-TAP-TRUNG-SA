@@ -18,7 +18,7 @@
  */
 import { RULES } from "./rules";
 import { reconcile, parseAmount, parseDelimited, type PosOrder, type StatementRow } from "./cod-recon";
-import { isSgFile, matchChannel, normTracking, toIsoDate, type NazaStatement } from "./naza-statement";
+import { isSgFile, matchChannel, normTracking, payableVndLine, toIsoDate, type NazaStatement } from "./naza-statement";
 import type { CodOrder } from "./cod-market";
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -229,6 +229,8 @@ export function pickNazaRows(naza: NazaStatement, code: string, filename: string
             warnings.push(`Chi tiết COD cộng ra ${numStr(detailSum)}${hasReceived ? "¥" : ""} nhưng sheet TỔNG ghi ${numStr(s.cod_twd)}${hasReceived ? "¥" : ""} — hỏi lại bên giao hàng.`);
         }
     }
+    const payLine = caFile ? payableVndLine(naza.summary_lines || []) : null;
+    if (payLine && !/VND/i.test(payLine.zh)) warnings.push(payableLabelWarning(payLine));
     const rate = picked.find((l) => l.ty_gia_rmb != null)?.ty_gia_rmb ?? null;
     const hasRates = picked.length > 0 && picked.every((l) => l.ty_gia_rmb != null);
     const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -284,6 +286,25 @@ export type MarketStatement = {
     naza?: NazaMarketPart;
     canh_bao: string[];
 };
+
+/** NAZA ghi nhãn dòng phải nhận không phải VND (Nhật 27/11/2026: '本期应退金额 USD') — nói rõ số được đọc thế nào. */
+function payableLabelWarning(line: { zh: string; so: number }): string {
+    return `Dòng phải nhận ở sheet TỔNG ghi nhãn “${line.zh}” (NAZA gõ nhầm) — số ${Math.round(line.so).toLocaleString("vi-VN")} ` +
+        "được đọc là tiền Việt; mục “Phép tính trong file” soát lại bằng tệ × tỷ giá.";
+}
+
+/**
+ * Kỳ tải lên TRƯỚC bản sửa 01/12/2026 mà sheet TỔNG ghi nhãn phải nhận lạ (Nhật 27/11/2026: '本期应退金额 USD')
+ * đã lưu `phai_nhan_vnd = null` — trong khi `tong_dong` vẫn giữ đủ dòng đó. Đọc lại từ `tong_dong` lúc mở màn
+ * để kỳ khỏi kẹt ở "File thiếu sheet TỔNG" + số ước, không bắt người dùng tải lại file.
+ */
+export function withPayableFromSummary(s: MarketStatement): MarketStatement {
+    const n = s.naza;
+    if (!n || n.phai_nhan_vnd != null || !n.tong_dong?.length) return s;
+    const line = payableVndLine(n.tong_dong);
+    if (!line) return s;
+    return { ...s, naza: { ...n, phai_nhan_vnd: line.so }, canh_bao: [...(s.canh_bao || []), payableLabelWarning(line)] };
+}
 
 export const statementStoreName = (code: string) => `cod_statements_${code.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
 /** Kho việc người làm (tiền về ngân hàng, đã hỏi / bỏ qua) của một nước — như `cod_actions` của Đài. */

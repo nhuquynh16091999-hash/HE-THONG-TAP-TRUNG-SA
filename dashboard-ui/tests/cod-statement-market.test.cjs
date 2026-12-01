@@ -409,6 +409,69 @@ t("Nhật: máy soát kỳ mới nhất — phép tính tự khớp, phí 855 + 
     assert.strictEqual(c["Chi tiết cộng ra đúng số tổng"].ok, true, c["Chi tiết cộng ra đúng số tổng"].chi_tiet);
     assert.ok(/912/.test(c["Chi tiết cộng ra đúng số tổng"].chi_tiet));
 });
+// Kỳ 27/11/2026: NAZA ghi nhãn dòng cuối '本期应退金额 USD' (số vẫn là tiền Việt). Bản tải lên trước bản sửa
+// lưu phai_nhan_vnd = null → màn ghi "File thiếu sheet TỔNG" và ƯỚC 22.498 yên × 160 = +3.599.680đ, trong
+// khi kỳ thật ÂM 5.358.084đ (NAZA trừ vào kỳ sau).
+const jp27Stored = {
+    id: "jp27", filename: "A.SỸ ANH ĐỐI SOÁT COD NHẬT 2026-11-27.xlsx", uploaded_at: "2026-12-01T09:00:00Z", kieu: "naza", ngay: "2026-11-27", canh_bao: [],
+    rows: [
+        { tracking: "256500684576", order_id: "20261022-628442460-961", amount: 9999, fee: 0, paid_date: "2026-10-23", status: "paid" },
+        { tracking: "256500682605", order_id: "20261022-951446172-1621", amount: 12499, fee: 0, paid_date: "2026-10-23", status: "paid" },
+    ],
+    naza: {
+        cod_local: 22498, ty_gia_rmb: 0.041595, ty_gia_vnd: 3875, phi_rmb: 864, don_phi: 18, tien_hang_vnd: null, phai_nhan_vnd: null,
+        sheets: {}, quy_te_rmb: null, ve_rmb: 22498, thu_ho: [],
+        tong_dong: [
+            { zh: "回款金额（JPY）", vi: "Số tiền thu hộ (JPY)", so: 22498 },
+            { zh: "代引手续费JPY", vi: "Phí thu hộ COD (JPY)", so: -11790 },
+            { zh: "退款手续费JPY", vi: "Phí xử lý hoàn tiền (JPY)", so: -14179 },
+            { zh: "拒签退件费JPY", vi: "Phí hoàn hàng do người nhận từ chối nhận hàng (JPY)", so: -2400 },
+            { zh: "转寄运费JPY", vi: "Phí vận chuyển chuyển tiếp (JPY)", so: -6600 },
+            { zh: "偏远费JPY", vi: "Phí vùng sâu vùng xa (JPY)", so: 0 },
+            { zh: "应退日币", vi: "Số tiền cần hoàn (JPY)", so: -12471 },
+            { zh: "汇率", vi: "Tỷ giá", so: 0.041595 },
+            { zh: "日本折合人民币", vi: "Quy đổi sang Nhân dân tệ (CNY)", so: -518.731245 },
+            { zh: "速递运费RMB", vi: "Phí vận chuyển(RMB)", so: -864 },
+            { zh: "应退金额（RMB）", vi: "Tổng số tiền cần hoàn (RMB)", so: -1382.731245 },
+            { zh: "汇率", vi: "Tỷ giá", so: 3875 },
+            { zh: "本期应退金额 USD", vi: "COD cần hoàn trả kỳ này (USD)", so: -5358083.574375 },
+        ],
+        phi_dong: Array.from({ length: 18 }, (_, i) => ({ tracking: "JPH" + i, order_id: "JH" + i, kg: 0.5, ship: 45, first_leg: 0, op: 3 })),
+        trung_phi: [],
+    },
+};
+t("Nhật 27/11 (bản lưu cũ, nhãn 'USD'): đọc lại phải nhận từ dòng sheet TỔNG đã lưu — kỳ ÂM, không còn ước +3,6 triệu", () => {
+    const healed = S2.withPayableFromSummary(jp27Stored);
+    assert.strictEqual(healed.naza.phai_nhan_vnd, -5358083.574375);
+    assert.ok(healed.canh_bao.some((c) => /本期应退金额 USD/.test(c)), healed.canh_bao.join(" | "));
+    assert.strictEqual(jp27Stored.naza.phai_nhan_vnd, null, "không sửa vào bản lưu gốc");
+    const kho = [healed, jp06, jp23];
+    const k = S2.matchMarketStatements([], kho, 160, []);
+    const ky = k.ky.find((x) => x.id === "jp27");
+    assert.strictEqual(ky.uoc_vnd, null, "có số phải nhận thì thôi ước");
+    assert.strictEqual(ky.tinh_vao_da_gui, false, "kỳ âm không cộng vào 'đã gửi về'");
+    assert.strictEqual(Math.round(k.da_gui_ve.vnd), 32926269, "chỉ còn kỳ 06/11 dương");
+    const x = N.buildCodMarketLedger({ code: "JP", currency: "JPY", symbol: "¥", rateVnd: 160, don: [], kho, k,
+        actions: { bank: {}, done: {} }, asOf: "2026-12-01" });
+    const p = x.ky.find((y) => y.id === "jp27");
+    assert.strictEqual(p.trang_thai, "am");
+    assert.strictEqual(p.trang_thai_chu, "Âm · trừ kỳ sau");
+    assert.strictEqual(p.luong.chenh_vnd, 0);
+    const c = Object.fromEntries(x.checks.map((y) => [y.ten, y]));
+    assert.strictEqual(c["Phép tính trong file"].ok, true, c["Phép tính trong file"].chi_tiet);
+});
+t("bản lưu đã có số phải nhận (nhãn VND) thì giữ nguyên, không thêm cảnh báo", () => {
+    assert.strictEqual(S2.withPayableFromSummary(jp06), jp06);
+});
+t("tải file mới nhãn 'USD': pickNazaRows lấy số + ghi cảnh báo nhãn lạ", () => {
+    const c = S2.pickNazaRows({
+        cod_lines: jp27Stored.rows.map((r) => ({ recv_date: r.paid_date, order_id: r.order_id, tracking: r.tracking, channel: "日本COD专线-P", cod_twd: r.amount, market: "TW", ve_rmb: r.amount })),
+        fee_lines: [], summary: { payable_vnd: -5358083.574375, rate_rmb_vnd: 3875, rate_twd_rmb: 0.041595, cod_twd: null },
+        summary_lines: jp27Stored.naza.tong_dong, sheets: {}, fee_audit: { duplicates: [] },
+    }, "JP", jp27Stored.filename);
+    assert.strictEqual(c.tong.phai_nhan_vnd, -5358083.574375);
+    assert.ok(c.canh_bao.some((w) => /USD/.test(w) && /tiền Việt/.test(w)), c.canh_bao.join(" | "));
+});
 t("Sing vẫn so phí với MỘT dòng 速递运费 gộp (ship + chặng đầu + thao tác)", () => {
     assert.ok(N.isFeeLine("速递运费  RMB") && N.isFeeLine("操作费 RMB") && !N.isFeeLine("转寄运费JPY") && !N.isFeeLine("本期应退金额RMB"));
 });

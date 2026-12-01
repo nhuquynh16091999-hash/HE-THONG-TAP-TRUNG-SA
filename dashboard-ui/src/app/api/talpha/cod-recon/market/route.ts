@@ -10,6 +10,7 @@ import {
 import { parseNazaStatement, xlsxToTables } from "@/lib/talpha/naza-statement";
 import {
     pickNazaRows, pickStatementSheet, parseStatementCsv, matchMarketStatements, periodDate, statementStoreName, actionStoreName, replaceSamePeriod,
+    withPayableFromSummary,
     type StatementColumns, type MarketStatement,
 } from "@/lib/talpha/cod-statement-market";
 import { buildCodMarketLedger } from "@/lib/talpha/cod-market-ledger";
@@ -124,13 +125,15 @@ export async function GET(req: NextRequest) {
         // Kỳ Đài có gộp phần Sing (24/09/2026): khoản âm của kỳ Sing cùng ngày đã trừ ở đó.
         const twMergedDates = (twStatementStore?.statements || []).filter((s) => s.naza?.sg_gop)
             .map((s) => statementDateFromName(s.filename.normalize("NFC"))).filter((d): d is string => !!d);
-        const k = matchMarketStatements(orders, statementStore.statements, m.rate_vnd, twMergedDates);
+        // Kỳ lưu trước 01/12/2026 với nhãn phải nhận lạ ('本期应退金额 USD') → đọc lại số từ dòng sheet TỔNG đã lưu.
+        const statements = statementStore.statements.map(withPayableFromSummary);
+        const k = matchMarketStatements(orders, statements, m.rate_vnd, twMergedDates);
         // Sổ dựng đúng các khối của màn Đài (08/10/2026): tiền về · việc hôm nay · các kỳ + ngân hàng ·
         // luồng tiền + máy soát · tỷ giá. Mốc "hôm nay" theo ?to= như màn Đài, mặc định hôm nay.
         const to = req.nextUrl.searchParams.get("to");
         const ledger = buildCodMarketLedger({
             code: m.code, currency: m.currency, symbol: m.symbol, rateVnd: m.rate_vnd,
-            don: orders, kho: statementStore.statements, k, actions,
+            don: orders, kho: statements, k, actions,
             asOf: to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : new Date().toISOString().slice(0, 10),
         });
         return NextResponse.json({
