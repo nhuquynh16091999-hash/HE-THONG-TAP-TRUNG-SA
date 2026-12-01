@@ -3,7 +3,7 @@ import { PHONE_RULES, DISABLED_MARKETS, SHOP2MKT } from "@/lib/talpha/rules";
 import { todayVn, filterByOrderDate } from "@/lib/talpha/order-ledger";
 import { buildAlerts, countByStatus, planRegister, trackMarket, TRACK_CFG, TRACK_MARKETS } from "@/lib/talpha/tracking";
 import { hasApiKey } from "@/lib/talpha/track17";
-import { orderConfirmationMessage, waLink } from "@/lib/talpha/whatsapp";
+import { shipmentWaInput, shipmentWaLink } from "@/lib/talpha/whatsapp";
 import { getAccess } from "@/lib/talpha/access";
 import { canMarket } from "@/lib/talpha/access-rules";
 import { envWithCredentials } from "@/lib/talpha/credentials";
@@ -64,16 +64,14 @@ export async function GET(req: NextRequest) {
         const today = todayVn();
         const sixtyDaysAgo = new Date(Date.parse(today) - 60 * 86_400_000).toISOString().slice(0, 10);
         const { shipments: raw, store, lastImport } = await loadShipments(mk, from < sixtyDaysAgo ? from : sixtyDaysAgo, to);
-        // Nút WhatsApp kèm tin xác nhận đơn (29/09/2026, chỉ nước bật whatsapp — UAE) — gắn TRƯỚC
-        // buildAlerts để cảnh báo mang theo luôn.
+        // Nút WhatsApp (29/09/2026, chỉ nước bật whatsapp — UAE, UAE LDP) kèm tin soạn sẵn THEO
+        // TRẠNG THÁI GIAO (01/12/2026; trước đó luôn là tin xác nhận đơn) — gắn TRƯỚC buildAlerts để
+        // cảnh báo mang theo luôn. Cùng hàm với Sổ đơn hàng → hai màn mở cùng một câu.
         const phoneRule = PHONE_RULES[mk.code];
-        const allShipments = raw.map((s) => ({
-            ...s,
-            wa: phoneRule ? waLink(s.phone, phoneRule, orderConfirmationMessage({
-                customer: s.customer, cod: s.cod_local, currency: mk.currency,
-                address: s.address || s.city, tracking: s.track17_code,
-            })) : null,
-        }));
+        const allShipments = raw.map((s) => {
+            const wa = phoneRule ? shipmentWaLink(s.phone, phoneRule, shipmentWaInput(s, mk.currency), { tzOffset: mk.weship?.tz_offset }) : null;
+            return { ...s, wa: wa?.href ?? null, wa_kind: wa?.kind ?? null };
+        });
         const alerts = buildAlerts(allShipments, new Date(), { staleDays: mk.stale_days });
         const shipments = filterByOrderDate(allShipments, from, to, today);
         return NextResponse.json({

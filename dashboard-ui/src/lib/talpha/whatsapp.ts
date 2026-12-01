@@ -87,3 +87,205 @@ export function orderConfirmationMessage(o: {
     lines.push("", "Please reply YES to confirm, and tell us a good time for delivery. Thank you!");
     return lines.join("\n");
 }
+
+// ─── Tin soạn sẵn THEO TRẠNG THÁI GIAO (Sỹ Anh yêu cầu 01/12/2026) ──────────────────────────
+// "ở mỗi trạng thái của đơn vị vận chuyển tao muốn mày soạn sẵn tin nhắn cho khách … trong nút
+// whatsapp". Trước đó nút luôn mở tin XÁC NHẬN ĐƠN, kể cả đơn đã giao hỏng ba lần.
+//
+// Câu cho lý do chung (từ chối / không nghe máy / sai địa chỉ / hẹn lại) theo bộ câu UAE Sỹ Anh
+// duyệt 01/10/2026 (ops/zalo-alerts/shipment_customer_messages.js → aeCustomerMessage), thêm nhắc
+// số tiền mặt phải trả. Lý do riêng WeShip mới ghi từ 28/11/2026 (ngoài vùng giao, số không gọi
+// được, đòi mở hàng, chưa chuẩn bị tiền, đổi địa điểm, đơn trùng, vắng mặt) có câu riêng — câu
+// chung nói "không tìm được địa chỉ" với khách ngoài vùng giao là xin sai thứ.
+
+export type WaShipmentInput = {
+    customer?: string | null; status?: string | null; sub_status?: string | null;
+    /** Ô Current Status của hãng. */
+    raw_status?: string | null;
+    /** "Lý do tiếng Việt · “chữ gốc của hãng”" — weship.ts → weshipTrack. */
+    last_event?: string | null; last_event_time?: string | null;
+    fail_count?: number | null; tracking?: string | null;
+    product?: string | null; quantity?: number | null;
+    cod?: number | null; currency?: string | null; address?: string | null;
+};
+/** `kind` = loại tin bằng tiếng Việt, hiện ở nút cho anh em biết sẽ gửi gì. */
+export type WaMessage = { kind: string; text: string };
+
+/** Lý do giao hỏng đọc từ chữ gốc của hãng — câu nào khớp trước thắng. */
+const FAIL_REASONS: { key: string; re: RegExp }[] = [
+    { key: "out_of_area", re: /out\s*of\s*(delivery\s*)?area/i },
+    { key: "location_changed", re: /location\s*chang/i },
+    { key: "phone_not_working", re: /not\s*working|(wrong|invalid)\s*(no\b|num|phone|mobile)/i },
+    { key: "cod_not_ready", re: /cod\s*not\s*ready/i },
+    { key: "open_package", re: /open\s*package/i },
+    { key: "duplicate", re: /duplicate/i },
+    { key: "not_available", re: /not\s*available|unavailable/i },
+];
+
+/** Chữ gốc trong ngoặc “…” của last_event (phần tiếng Việt phía trước không đem so). */
+const originalText = (lastEvent?: string | null) => {
+    const t = String(lastEvent || "");
+    const m = /“([^”]*)”/.exec(t);
+    return m ? m[1] : t;
+};
+
+function failReasonKey(s: WaShipmentInput): string {
+    // Ô Current Status trước (cùng thứ tự weshipTrack chọn luật), rồi hoạt động mới nhất: Current
+    // Status ghi "REFUSED" chung chung còn hoạt động ghi "Open Package Request" → lấy câu riêng.
+    for (const text of [s.raw_status, originalText(s.last_event)]) {
+        const hit = FAIL_REASONS.find((r) => r.re.test(String(text || "")));
+        if (hit) return hit.key;
+    }
+    const sub = String(s.sub_status || "");
+    if (/InvalidAddress/.test(sub)) return "bad_address";
+    if (/NoResponse/.test(sub)) return "no_response";
+    if (/NoBody/.test(sub)) return "not_available";
+    if (/Rescheduled/.test(sub)) return "rescheduled";
+    if (/Rejected/.test(sub)) return "refused";
+    return "other";
+}
+
+const FAIL_KIND: Record<string, string> = {
+    out_of_area: "ngoài vùng giao — xin địa chỉ khác",
+    location_changed: "khách đổi địa điểm — xin địa chỉ mới",
+    bad_address: "sai / thiếu địa chỉ — xin địa chỉ đủ",
+    phone_not_working: "số không gọi được — xin số khác",
+    no_response: "không nghe máy — nhắc mở máy",
+    not_available: "khách vắng mặt — hỏi giờ nhận",
+    cod_not_ready: "chưa có tiền mặt — nhắc chuẩn bị tiền",
+    rescheduled: "hẹn giao lại — chốt giờ giao",
+    open_package: "đòi mở hàng — gửi ảnh hàng",
+    duplicate: "báo đơn trùng — hỏi giữ đơn nào",
+    refused: "từ chối nhận — hỏi lý do, còn lấy không",
+    other: "chưa giao được — nhắc mở máy, hỏi giờ",
+};
+
+/** Ngày giao = ngày của mốc "scheduled on next day" + 1, theo giờ nước giao ("+04:00"). */
+function nextDayLabel(eventTime: string | null | undefined, tzOffset: string | undefined): string | null {
+    const ms = Date.parse(String(eventTime || ""));
+    const m = /^([+-])(\d{2}):(\d{2})$/.exec(String(tzOffset || ""));
+    if (!Number.isFinite(ms) || !m) return null;
+    const offsetMs = (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 60_000;
+    const d = new Date(ms + offsetMs + 86_400_000);
+    // Tự ghép chữ — toLocaleDateString ra "Wednesday 2 December" hay "Wednesday, 2 December" tuỳ bản ICU của máy.
+    return `${WEEKDAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS_EN[d.getUTCMonth()]}`;
+}
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/**
+ * Tin WhatsApp gửi khách hợp với trạng thái giao hiện tại của đơn. Tiếng Anh như tin xác nhận
+ * (khách UAE phần lớn người Philippines). Người gửi vẫn đọc và sửa được trong WhatsApp trước khi bấm
+ * gửi — link wa.me chỉ điền sẵn, không tự gửi.
+ *
+ *   chưa gửi hàng / đã lên đơn      → xác nhận đơn (orderConfirmationMessage)
+ *   đang trung chuyển / hẹn ngày giao / đang đi giao → báo sắp giao, nhắc mở máy + chuẩn bị tiền
+ *   giao hỏng                        → câu theo lý do; hỏng từ lần 2 thì nói rõ sắp bị hoàn
+ *   đã giao                          → cảm ơn
+ *   đang hoàn / đã hoàn / huỷ        → hỏi khách còn muốn nhận không
+ */
+export function shipmentWaMessage(s: WaShipmentInput, opt: { tzOffset?: string } = {}): WaMessage {
+    const name = String(s.customer || "").trim().split(/\s+/)[0] || "there";
+    const awb = String(s.tracking || "").trim();
+    const order = awb ? `your order (parcel ${awb})` : "your order";
+    const amount = s.cod && s.cod > 0 ? `${Math.round(s.cod * 100) / 100} ${s.currency || ""}`.trim() : null;
+    const haveCash = amount ? ` and have ${amount} ready in cash` : "";
+    const st = String(s.status || "");
+    const sub = String(s.sub_status || "");
+
+    if (!st || st === "InfoReceived" || st === "NotFound" || st === "Pending") {
+        return {
+            kind: "Xác nhận đơn",
+            text: orderConfirmationMessage({ customer: s.customer, product: s.product, quantity: s.quantity, cod: s.cod, currency: s.currency, address: s.address, tracking: awb || null }),
+        };
+    }
+    if (st === "Delivered") {
+        return {
+            kind: "Cảm ơn khách đã nhận hàng",
+            text: `Hi ${name}, ${order} has been delivered — thank you so much for shopping with us! We hope you love it. If anything isn't right, just message us here and we'll help.`,
+        };
+    }
+    if (st === "Cancelled") {
+        return {
+            kind: "Đơn huỷ — hỏi khách còn lấy không",
+            text: `Hi ${name}, ${order} was cancelled. If you'd still like it, just reply with a good time for delivery and we'll set it up again for you. Thank you!`,
+        };
+    }
+    if (st === "Returned" || st === "Expired" || st === "Destroyed" || (st === "Exception" && /Return/i.test(sub))) {
+        const returned = st === "Exception" && !/Returned/i.test(sub) ? "is being returned to us" : "has been returned to us";
+        return {
+            kind: "Đơn hoàn — hỏi khách còn lấy không",
+            text: `Hi ${name}, we're sorry — the courier couldn't deliver ${order} and it ${returned}. If you'd still like it, just reply with your full address and a good time for delivery, and we'll send it again. Thank you!`,
+        };
+    }
+    const keepPhoneOn = `Please keep your phone on and answer calls from the delivery driver${haveCash}.`;
+    if (st === "OutForDelivery") {
+        return { kind: "Đang đi giao — nhắc mở máy, chuẩn bị tiền", text: `Hi ${name}, ${order} is out for delivery! ${keepPhoneOn} Thank you!` };
+    }
+    if (st === "InTransit") {
+        if (/Scheduled/.test(sub) || /scheduled/i.test(String(s.raw_status || ""))) {
+            const day = nextDayLabel(s.last_event_time, opt.tzOffset);
+            return {
+                kind: "Hẹn ngày giao — báo khách ngày giao",
+                text: `Hi ${name}, ${order} is scheduled for delivery ${day ? `on ${day}` : "on the next working day"}. ${keepPhoneOn} If that day doesn't suit you, just reply with a better time. Thank you!`,
+            };
+        }
+        return {
+            kind: "Đang trung chuyển — báo sắp giao",
+            text: `Hi ${name}, good news — ${order} is now with the courier and will be delivered soon, usually within 1–2 days. ${keepPhoneOn} Thank you!`,
+        };
+    }
+    if (st === "DeliveryFailure") {
+        const key = failReasonKey(s);
+        const times = Number(s.fail_count) || 0;
+        const urgent = times >= 2 ? ` The courier has already tried ${times} times — if it can't be delivered soon, the order will be returned.` : "";
+        const payNote = amount ? ` The payment is ${amount} in cash.` : "";
+        const body: Record<string, string> = {
+            out_of_area: `the courier told us your address is outside their delivery area, so they couldn't deliver ${order}. Could you send us another address where you can receive it (for example your workplace or a nearby building), or your location pin, plus a good time for delivery?`,
+            location_changed: `the courier said your delivery location has changed, so they couldn't deliver ${order}. Please reply with your current full address (building, flat number, area) or your location pin, plus a good time for delivery.`,
+            bad_address: `the courier couldn't find your address for ${order}. Please reply with your full address (building, flat number, area) or send your location pin, plus a good time for delivery.`,
+            phone_not_working: `the courier tried to deliver ${order} but couldn't get through to the phone number on your order. Please reply with a phone number the driver can call (and keep it on), plus a good time for delivery.`,
+            no_response: `the courier tried to deliver ${order} but couldn't reach you by phone. Please check for missed calls or messages from the delivery driver and call them back, or reply to us with a good time for delivery. Please keep your phone on${haveCash}.`,
+            not_available: `the courier came to deliver ${order} but you weren't available. Please reply with a day and time when you (or someone for you) can receive it.${payNote}`,
+            cod_not_ready: amount
+                ? `the courier said the cash payment wasn't ready when they came with ${order}. The total is ${amount} (cash on delivery). Please reply with a day and time when you'll have it ready, and we'll deliver again.`
+                : `the courier said the cash payment wasn't ready when they came with ${order}. Please reply with a day and time when you'll have the cash ready, and we'll deliver again.`,
+            rescheduled: `the delivery of ${order} has been rescheduled. Please check for missed calls or messages from the delivery driver and contact them to confirm a delivery time, or reply to us with a good time. Please keep your phone on${haveCash}.`,
+            open_package: `the courier told us you wanted to open the parcel before paying, so ${order} wasn't delivered. We're happy to send you photos or a video of your item(s) right now so you can see exactly what you'll receive. Do you still want the order? If yes, just reply with a good time and we'll deliver it again.`,
+            duplicate: `the courier told us you said ${order} is a duplicate. Could you check for us — do you want to receive this parcel? If you ordered twice by mistake, just tell us which order to keep.`,
+            refused: `the courier told us ${order} was refused at delivery. Was there a problem with the order? If you still want it, just reply with a good time and we'll deliver it again.`,
+            other: `the courier couldn't complete the delivery of ${order} and will try again. Please keep your phone on and answer calls from the delivery driver, or reply to us with a good time for delivery.${payNote}`,
+        };
+        return {
+            kind: `Giao hỏng${times >= 2 ? ` lần ${times}` : ""} · ${FAIL_KIND[key]}`,
+            text: `Hi ${name}, ${body[key]}${urgent} Thank you!`,
+        };
+    }
+    // Sự cố khác (Exception không phải hoàn), "đợi khách lấy", trạng thái lạ: hỏi lại địa chỉ + giờ.
+    return {
+        kind: "Sự cố giao — hỏi lại địa chỉ, giờ nhận",
+        text: `Hi ${name}, the courier reported a delivery issue with ${order}. Please reply with your full address and a good time for delivery so we can sort it out quickly. Thank you!`,
+    };
+}
+
+/** Kiện hàng (khuôn Shipment của Theo dõi vận đơn) → đầu vào của shipmentWaMessage. Sổ đơn và
+ *  Theo dõi vận đơn cùng đi qua đây — hai màn mở cùng một câu cho cùng một đơn. */
+export function shipmentWaInput(s: {
+    customer?: string | null; status?: string | null; sub_status?: string | null; raw_status?: string | null;
+    last_event?: string | null; last_event_time?: string | null; fail_count?: number | null;
+    track17_code?: string | null; cod_local?: number | null; address?: string | null; city?: string | null;
+}, currency?: string | null): WaShipmentInput {
+    return {
+        customer: s.customer, status: s.status, sub_status: s.sub_status, raw_status: s.raw_status,
+        last_event: s.last_event, last_event_time: s.last_event_time, fail_count: s.fail_count,
+        tracking: s.track17_code, cod: Number(s.cod_local) || 0, currency, address: s.address || s.city,
+    };
+}
+
+/** Link WhatsApp + loại tin cho một kiện — null khi số không chắc (như waLink). */
+export function shipmentWaLink(raw: string | null | undefined, r: PhoneRule | null | undefined, s: WaShipmentInput, opt: { tzOffset?: string } = {}): { href: string; kind: string } | null {
+    if (!waNumber(raw, r)) return null;
+    const msg = shipmentWaMessage(s, opt);
+    const href = waLink(raw, r, msg.text);
+    return href ? { href, kind: msg.kind } : null;
+}

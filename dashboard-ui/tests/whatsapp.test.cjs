@@ -104,6 +104,85 @@ t("link kèm tin: mã hoá URL, mở đúng số", () => {
     assert.strictEqual(l, "https://wa.me/971563086727?text=Hi%20Ann%2C%0ATotal%3A%20119%20AED");
 });
 
+console.log("── Tin theo trạng thái giao (01/12/2026) ──");
+// Chữ gốc WeShip lấy đúng như trên đơn UAE LDP ngày 01/12/2026 (ô Current Status + hoạt động mới nhất).
+const fail = (raw, activity, sub, o = {}) => W.shipmentWaMessage({
+    customer: "Jinson Dela Cruz", status: "DeliveryFailure", sub_status: sub, raw_status: raw,
+    last_event: `lý do · “${activity}”`, fail_count: 1, tracking: "VS1082141", cod: 109, currency: "AED", ...o,
+});
+t("ngoài vùng giao → xin địa chỉ KHÁC / định vị, không nói 'không tìm được địa chỉ'", () => {
+    const m = fail("OUT OF DELIVERY AREA", "OUT OF DELIVERY AREA", "DeliveryFailure_InvalidAddress");
+    assert.strictEqual(m.kind, "Giao hỏng · ngoài vùng giao — xin địa chỉ khác");
+    assert.ok(m.text.startsWith("Hi Jinson, the courier told us your address is outside their delivery area"), m.text);
+    assert.ok(m.text.includes("parcel VS1082141") && m.text.includes("location pin"), m.text);
+    assert.ok(!/couldn't find your address/.test(m.text), m.text);
+});
+t("số không gọi được → xin số khác cho tài xế", () => {
+    const m = fail("NOT WORKING NO", "NOT WORKING NO", "DeliveryFailure_NoResponse");
+    assert.match(m.kind, /số không gọi được/);
+    assert.ok(m.text.includes("couldn't get through to the phone number") && m.text.includes("phone number the driver can call"), m.text);
+});
+t("Current Status 'REFUSED' + hoạt động 'Open Package Request' → câu đòi mở hàng (gửi ảnh), không câu từ chối chung", () => {
+    const m = fail("REFUSED", "Open Package Request", "DeliveryFailure_Rejected", { fail_count: 2 });
+    assert.strictEqual(m.kind, "Giao hỏng lần 2 · đòi mở hàng — gửi ảnh hàng");
+    assert.ok(m.text.includes("open the parcel before paying") && m.text.includes("photos or a video"), m.text);
+    assert.ok(m.text.includes("already tried 2 times — if it can't be delivered soon, the order will be returned."), m.text);
+});
+t("chưa chuẩn bị tiền → nói rõ số tiền mặt", () => {
+    const m = fail("COD NOT READY", "COD NOT READY", "DeliveryFailure_Rescheduled");
+    assert.match(m.kind, /chưa có tiền mặt/);
+    assert.ok(m.text.includes("The total is 109 AED (cash on delivery)"), m.text);
+});
+t("không nghe máy · hẹn lại · từ chối không lý do → câu chung đã duyệt + nhắc tiền mặt (trừ từ chối)", () => {
+    const nr = fail("NO RESPONSE", "NO RESPONSE", "DeliveryFailure_NoResponse");
+    assert.ok(nr.text.includes("couldn't reach you by phone") && nr.text.includes("have 109 AED ready in cash"), nr.text);
+    const rs = fail("Rescheduled", "Rescheduled", "DeliveryFailure_Rescheduled");
+    assert.match(rs.kind, /hẹn giao lại/);
+    assert.ok(rs.text.includes("has been rescheduled") && rs.text.includes("have 109 AED ready in cash"), rs.text);
+    const rf = fail("REFUSED", "Cancel without reason", "DeliveryFailure_Rejected");
+    assert.ok(rf.text.includes("was refused at delivery. Was there a problem with the order?"), rf.text);
+    assert.ok(!rf.text.includes("already tried"), "hỏng lần 1 thì chưa doạ hoàn");
+});
+t("'RSD TO NOV 13', đổi địa điểm, đơn trùng, vắng mặt → đúng loại", () => {
+    assert.match(fail("RSD TO NOV 13", "RSD TO NOV 13", "DeliveryFailure_Rescheduled").kind, /hẹn giao lại/);
+    assert.match(fail("LOCATION CHANGED", "LOCATION CHANGED", "DeliveryFailure_InvalidAddress").kind, /đổi địa điểm/);
+    assert.match(fail("REFUSED", "Duplicate Order", "DeliveryFailure_Rejected").kind, /đơn trùng/);
+    assert.match(fail("PERSON NOT AVAILABLE", "PERSON NOT AVAILABLE", "DeliveryFailure_NoBody").kind, /vắng mặt/);
+});
+t("'Return to Hub' (giao hỏng không lý do) → câu chung 'sẽ giao lại'", () => {
+    const m = fail("Return to Hub", "OUT FOR DELIVERY", null);
+    assert.match(m.kind, /chưa giao được/);
+    assert.ok(m.text.includes("will try again") && m.text.includes("The payment is 109 AED in cash."), m.text);
+});
+t("đang trung chuyển / hẹn ngày giao / đang đi giao → báo trước, nhắc mở máy + tiền mặt", () => {
+    const base = { customer: "Ann", tracking: "VS9", cod: 109, currency: "AED" };
+    const it = W.shipmentWaMessage({ ...base, status: "InTransit", raw_status: "Check-in process done at hub" });
+    assert.ok(it.text.includes("is now with the courier") && it.text.includes("have 109 AED ready in cash"), it.text);
+    // Mốc 20:30 UTC ngày 30/11 = 00:30 giờ UAE ngày 01/12 → giao 02/12 (tính theo giờ UAE, không theo UTC).
+    const sc = W.shipmentWaMessage({ ...base, status: "InTransit", sub_status: "InTransit_Scheduled",
+        raw_status: "DELIVERY SCHEDULED ON NEXT DAY", last_event_time: "2026-11-30T20:30:00Z" }, { tzOffset: "+04:00" });
+    assert.ok(sc.text.includes("is scheduled for delivery on Wednesday, 2 December"), sc.text);
+    const noTz = W.shipmentWaMessage({ ...base, status: "InTransit", sub_status: "InTransit_Scheduled", last_event_time: "2026-11-30T20:30:00Z" });
+    assert.ok(noTz.text.includes("on the next working day"), noTz.text);
+    const ofd = W.shipmentWaMessage({ ...base, status: "OutForDelivery" });
+    assert.strictEqual(ofd.text, "Hi Ann, your order (parcel VS9) is out for delivery! Please keep your phone on and answer calls from the delivery driver and have 109 AED ready in cash. Thank you!");
+});
+t("đã giao → cảm ơn; đang hoàn / đã hoàn → hỏi còn lấy không", () => {
+    const base = { customer: "Ann", tracking: "VS9" };
+    assert.match(W.shipmentWaMessage({ ...base, status: "Delivered" }).text, /has been delivered — thank you/);
+    assert.match(W.shipmentWaMessage({ ...base, status: "Exception", sub_status: "Exception_Returning" }).text, /is being returned to us/);
+    assert.match(W.shipmentWaMessage({ ...base, status: "Returned" }).text, /has been returned to us. If you'd still like it/);
+});
+t("không bao giờ in 'undefined' / 'null' — thiếu tên, mã, tiền", () => {
+    for (const status of [null, "InfoReceived", "InTransit", "OutForDelivery", "DeliveryFailure", "Delivered", "Returned", "Cancelled", "Exception", "Lạ"]) {
+        for (const sub of [null, "DeliveryFailure_Rejected", "DeliveryFailure_InvalidAddress", "DeliveryFailure_Rescheduled"]) {
+            const m = W.shipmentWaMessage({ status, sub_status: sub });
+            assert.ok(m.kind && m.text, `${status}/${sub}`);
+            assert.ok(!/undefined|null|NaN|\(parcel \)/.test(m.text + m.kind), `${status}/${sub}: ${m.text}`);
+        }
+    }
+});
+
 console.log("── Sổ đơn Singapore / UAE ──");
 const NOW = new Date("2026-09-29T08:00:00Z");
 const ship = (o = {}) => ({
@@ -117,15 +196,31 @@ const buildLedger = (shipments, products = new Map()) =>
     L.buildMarketLedger(shipments, products, require("../.test-build/tracking.js").buildAlerts(shipments, NOW, { staleDays: 4 }),
         { rateVnd: 7000, phone: AE, carrier: "WeShip", currency: "AED" });
 
-t("giao hỏng → đèn đỏ kèm lý do, có link WhatsApp", () => {
-    const [r] = buildLedger([ship({ status: "DeliveryFailure", sub_status: "DeliveryFailure_Rejected", last_event: "Khách từ chối nhận (lần 2)", fail_count: 2 })]);
+t("giao hỏng → đèn đỏ kèm lý do, link WhatsApp mở câu THEO LÝ DO (không phải tin xác nhận đơn)", () => {
+    const [r] = buildLedger([ship({ status: "DeliveryFailure", sub_status: "DeliveryFailure_Rejected", last_event: "Khách từ chối nhận (lần 2) · “Cancel without reason”", fail_count: 2 })]);
     assert.strictEqual(r.light, "do");
     assert.match(r.light_note, /Giao không thành công/);
     assert.strictEqual(r.status_vi, "Giao hỏng, chờ giao lại");
     assert.ok(r.wa.startsWith("https://wa.me/971563086727?text=Hi%20Maria"), r.wa);
-    assert.ok(decodeURIComponent(r.wa).includes("Total: 119 AED"), r.wa);
+    const text = decodeURIComponent(r.wa);
+    assert.ok(text.includes("was refused at delivery") && text.includes("parcel VS1"), text);
+    assert.ok(text.includes("already tried 2 times"), text);
+    assert.ok(!text.includes("reply YES to confirm"), text);
+    assert.strictEqual(r.wa_kind, "Giao hỏng lần 2 · từ chối nhận — hỏi lý do, còn lấy không");
     assert.strictEqual(r.cod_vnd, 833000);
     assert.strictEqual(r.carrier, "WeShip");
+});
+t("chưa gửi hàng → vẫn là tin xác nhận đơn, kèm hàng của đơn", () => {
+    const [r] = buildLedger([ship({ tracking: "DON-31", track17_code: null, status: "InfoReceived", order_id: "31" })],
+        new Map([["31", { sku: "Gold Cross Necklace", quantity: 1 }]]));
+    const text = decodeURIComponent(r.wa);
+    assert.strictEqual(r.wa_kind, "Xác nhận đơn");
+    assert.ok(text.includes("- Item: Gold Cross Necklace") && text.includes("- Total: 119 AED (cash on delivery)") && text.includes("reply YES"), text);
+});
+t("số sai → không link, không loại tin", () => {
+    const [r] = buildLedger([ship({ phone: "12345" })]);
+    assert.strictEqual(r.wa, null);
+    assert.strictEqual(r.wa_kind, null);
 });
 t("đã giao → vàng (tiền còn ở bên giao hàng, chưa có sao kê), KHÔNG xanh", () => {
     const [r] = buildLedger([ship({ status: "Delivered" })]);

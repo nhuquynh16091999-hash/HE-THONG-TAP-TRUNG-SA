@@ -19,7 +19,7 @@ type Row = {
     key: string; order_no: string; order_date: string | null; ship_date: string | null;
     tracking: string; carrier: string; status: string | null; status_vi: string; raw_status: string | null;
     last_event: string | null; last_event_time: string | null; fail_count: number | null;
-    sku: string; quantity: number | null; customer: string; phone: string; wa: string | null;
+    sku: string; quantity: number | null; customer: string; phone: string; wa: string | null; wa_kind?: string | null;
     city: string; address: string; note: string; marketer: string; cod_local: number; cod_vnd: number | null;
     light: Light; light_note: string;
 };
@@ -207,7 +207,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                     <thead>
                         <tr className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
                             {pinTh("#", 0, 34, true)}
-                            {hasWa && pinTh("Xác nhận khách", 34, WA_W)}
+                            {hasWa && pinTh("Nhắn khách", 34, WA_W)}
                             {hasWa && HANDLING_HEADS.map(plainTh)}
                             {pinTh("Mã đơn · trạng thái", orderColLeft)}
                             {!hasWa && HANDLING_HEADS.map(plainTh)}
@@ -230,7 +230,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                                 <td className={cn("sticky left-0 z-20 w-[34px] min-w-[34px] border-b border-border bg-card px-1.5 py-[3px] text-right tabular-nums text-muted-foreground/60", PIN_TINT[r.light])}>{i + 1}</td>
                                 {hasWa && (
                                     <td style={{ left: 34, width: WA_W, minWidth: WA_W }} className={cn("sticky z-20 border-b border-border bg-card px-1.5 py-1", PIN_TINT[r.light])}>
-                                        {r.wa ? <WaLink href={r.wa} /> : <span className={cn("text-[10.5px]", C.faint)} title="Số điện thoại không đúng dạng — sửa trên POS">số sai</span>}
+                                        {r.wa ? <WaLink href={r.wa} kind={r.wa_kind} /> : <span className={cn("text-[10.5px]", C.faint)} title="Số điện thoại không đúng dạng — sửa trên POS">số sai</span>}
                                     </td>
                                 )}
                                 {hasWa && handlingCells}
@@ -311,7 +311,7 @@ function MarketOrderCard({ r, tien: formatAmount, xuLy: handlingControls }: { r:
             dong={<>{r.customer || "(chưa có tên)"}{r.city ? ` · ${r.city}` : ""} · lên đơn {d6(r.order_date)}</>}
             ghiChu={r.light_note}
             nhan={r.marketer ? <span className={cn("rounded-full px-1.5 py-px text-[10.5px] font-semibold", mkCls(r.marketer))}>{r.marketer}</span> : undefined}
-            nut={<div className="flex flex-wrap items-center gap-2">{r.wa && <WaLink href={r.wa} />}{handlingControls}</div>}
+            nut={<div className="flex flex-wrap items-center gap-2">{r.wa && <WaLink href={r.wa} kind={r.wa_kind} />}{handlingControls}</div>}
             chiTiet={[
                 ["Sự kiện cuối", r.last_event ? `${r.last_event}${r.last_event_time ? ` · ${shortTime(r.last_event_time)}` : ""}` : null],
                 ["Điện thoại", r.phone ? <a href={`tel:${r.phone}`} className="font-mono text-violet-600 dark:text-violet-300">{r.phone}</a> : null],

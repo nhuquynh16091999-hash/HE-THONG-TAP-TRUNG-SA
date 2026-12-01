@@ -13,8 +13,10 @@ export type Shipment = {
     pickup_code?: string | null;
     track17_code?: string | null;
     city?: string | null; fail_count?: number | null;
-    /** Link WhatsApp kèm tin xác nhận đơn, dựng ở máy chủ — chỉ UAE (29/09/2026); còn lại null. */
+    /** Link WhatsApp kèm tin soạn sẵn theo trạng thái giao (01/12/2026; trước đó luôn là tin xác
+     *  nhận đơn), dựng ở máy chủ — chỉ UAE, UAE LDP; còn lại null. `wa_kind` = loại tin. */
     wa?: string | null;
+    wa_kind?: string | null;
 };
 export type Alert = {
     level: "gap" | "canh_bao" | "nhac";

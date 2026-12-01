@@ -88,6 +88,7 @@ export async function GET(req: NextRequest) {
             phone: PHONE_RULES[code] ?? null,
             carrier: tm.provider === "weship" ? "WeShip" : tm.provider === "pos" ? "J&T" : undefined,
             currency: m.currency,
+            tzOffset: tm.weship?.tz_offset,
         });
         // `hang` = trạng thái giao hàng lấy của AI — tên ở hàng ô "Theo hãng vận chuyển" (30/11/2026).
         // `tra_duoc`: hãng tra thẳng được bất cứ lúc nào (WeShip: không khoá, không quota) → sổ có nút

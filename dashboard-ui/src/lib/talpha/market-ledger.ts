@@ -15,7 +15,7 @@
  * Hàm thuần — để test được.
  */
 import { TERMINAL, type Shipment, type TrackAlert } from "./tracking";
-import { orderConfirmationMessage, waLink, type PhoneRule } from "./whatsapp";
+import { shipmentWaInput, shipmentWaLink, type PhoneRule } from "./whatsapp";
 
 export type Light = "xanh" | "vang" | "do" | "xam";
 
@@ -37,8 +37,11 @@ export type MarketLedgerRow = {
     quantity: number | null;
     customer: string;
     phone: string;
-    /** Link WhatsApp kèm tin xác nhận đơn soạn sẵn — chỉ nước bật whatsapp (UAE); còn lại null. */
+    /** Link WhatsApp kèm tin soạn sẵn THEO TRẠNG THÁI GIAO (01/12/2026; trước đó luôn là tin xác nhận
+     *  đơn) — chỉ nước bật whatsapp (UAE, UAE LDP); còn lại null. */
     wa: string | null;
+    /** Loại tin trong `wa`, tiếng Việt ("Giao hỏng lần 2 · ngoài vùng giao — xin địa chỉ khác"). */
+    wa_kind: string | null;
     city: string;
     address: string;
     note: string;
@@ -86,7 +89,7 @@ export function buildMarketLedger(
     shipments: Shipment[],
     products: Map<string, ProductInfo>,
     alerts: TrackAlert[],
-    opt: { rateVnd: number; phone?: PhoneRule | null; carrier?: string; currency?: string },
+    opt: { rateVnd: number; phone?: PhoneRule | null; carrier?: string; currency?: string; tzOffset?: string },
 ): MarketLedgerRow[] {
     const alertByTracking = new Map<string, TrackAlert>();
     for (const a of alerts) {
@@ -97,6 +100,9 @@ export function buildMarketLedger(
     const rows = shipments.map((s): MarketLedgerRow => {
         const a = alertByTracking.get(s.tracking);
         const p = products.get(String(s.order_id || ""));
+        const wa = shipmentWaLink(s.phone, opt.phone, {
+            ...shipmentWaInput(s, opt.currency), product: p?.sku, quantity: p?.quantity,
+        }, { tzOffset: opt.tzOffset });
         let light: Light, note: string;
         if (isReturned(s)) {
             light = "xam"; note = "Hoàn / huỷ — không có tiền về";
@@ -126,10 +132,8 @@ export function buildMarketLedger(
             quantity: p?.quantity ?? null,
             customer: s.customer || "",
             phone: s.phone || "",
-            wa: waLink(s.phone, opt.phone, orderConfirmationMessage({
-                customer: s.customer, product: p?.sku, quantity: p?.quantity,
-                cod: Number(s.cod_local) || 0, currency: opt.currency, address: s.address || s.city,
-            })),
+            wa: wa?.href ?? null,
+            wa_kind: wa?.kind ?? null,
             city: s.city || "",
             address: s.address || "",
             note: s.note || "",

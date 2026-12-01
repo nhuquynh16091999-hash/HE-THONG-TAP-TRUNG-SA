@@ -40,7 +40,7 @@ export function ShipmentTable({ shipments, money, posSource }: {
                                 <td className="px-3 py-2">
                                     <div className="max-w-[160px] truncate">{s.customer || "—"}</div>
                                     <div className="text-xs text-muted-foreground">{s.phone}</div>
-                                    {s.wa && <WaLink href={s.wa} className="mt-1" />}
+                                    {s.wa && <WaLink href={s.wa} kind={s.wa_kind} className="mt-1" />}
                                 </td>
                                 <td className={cn("px-3 py-2", !s.sale && "text-muted-foreground")}>{s.sale || "—"}</td>
                                 <td className="px-3 py-2 text-xs text-muted-foreground">

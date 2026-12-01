@@ -53,6 +53,8 @@ export type Shipment = {
     fail_count?: number | null;
     /** Link WhatsApp của khách (lib/talpha/whatsapp.ts); null = số không chắc hoặc nước không bật. */
     wa?: string | null;
+    /** Loại tin soạn sẵn trong `wa` theo trạng thái giao (01/12/2026). */
+    wa_kind?: string | null;
     /** Cột SKU + số lượng của bảng đối tác (Singapore, Nhật) — chỉ nguồn "partner" có. */
     sku?: string | null;
     quantity?: number | null;

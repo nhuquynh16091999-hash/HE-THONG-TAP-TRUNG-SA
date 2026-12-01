@@ -388,7 +388,7 @@ export default function TALPHATrackingTab({ dateRange }: Props) {
 
                                                 {/* UAE: nút WhatsApp to ngay dưới thông tin khách — mở chat kèm tin xác
                                                     nhận đơn soạn sẵn (Sỹ Anh 29/09/2026). */}
-                                                {s.wa && <div className="mt-2"><WaLink href={s.wa} size="lg" /></div>}
+                                                {s.wa && <div className="mt-2"><WaLink href={s.wa} kind={s.wa_kind} size="lg" /></div>}
 
                                                 {/* Tin nhắn soạn sẵn — sale chỉ việc chép và dán. Điện thoại: tin trên,
                                                     nút dưới — đặt cạnh nhau thì tin bị ép thành cột hẹp dài cả màn. */}
