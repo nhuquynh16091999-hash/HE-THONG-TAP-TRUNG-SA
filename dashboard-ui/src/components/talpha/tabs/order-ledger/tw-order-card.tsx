@@ -3,8 +3,9 @@ import { cn } from "../../utils";
 import { TWD, VND, RMB, d6, statusCls, mkCls, type LedgerRowUI } from "../ledger-shared";
 import { OrderCard } from "../order-ledger-shared-ui";
 
-/** Thẻ một đơn Đài cho điện thoại — cùng dữ liệu với một dòng bảng, xếp dọc. */
-export function TwOrderCard({ r }: { r: LedgerRowUI }) {
+/** Thẻ một đơn Đài cho điện thoại — cùng dữ liệu với một dòng bảng, xếp dọc. `nut` = hai ô "Xử lý" + ghi chú,
+ *  luôn hiện (không phải mở thẻ). */
+export function TwOrderCard({ r, nut: action }: { r: LedgerRowUI; nut?: ReactNode }) {
     // "Kỳ chờ" chỉ có nghĩa với đơn ĐÃ GIAO mà TIỀN CHƯA VỀ — cùng luật với cột trong bảng.
     const awaitingPayment = r.paid_twd === null && /thành công/i.test(r.status_raw || "");
     const badges: ReactNode[] = [];
@@ -28,6 +29,7 @@ export function TwOrderCard({ r }: { r: LedgerRowUI }) {
             dong={<>{r.contact_name || "(chưa có tên)"} · lên đơn {d6(r.order_date)}</>}
             ghiChu={r.light_note}
             nhan={badges.length ? <>{badges}</> : undefined}
+            nut={action}
             chiTiet={[
                 ["Còn lại", r.net_vnd === null ? null : (
                     <span className={cn("font-semibold", r.net_vnd < 0 ? "text-rose-600 dark:text-rose-400"

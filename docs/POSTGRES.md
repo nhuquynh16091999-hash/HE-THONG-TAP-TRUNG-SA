@@ -190,6 +190,7 @@ khoá thật: `docker compose down -v && docker compose up -d`.
 | `users` | `config/users.json` / `USERS_JSON` | `lib/users.ts` |
 | `api_credentials` | `dashboard-ui/.env.khoa.local` — MÃ HOÁ (pgcrypto) bằng `TALPHA_ENCRYPTION_KEY` | `lib/talpha/credentials.ts`, `sync/core/credentials.py` |
 | `file_imports` | — sổ file cũ nào đã chép vào kho | `sync/core/file_import.py` |
+| `order_handling` | — (migration 0016, 01/12/2026) cột “Xử lý” + “Ghi chú xử lý” của Sổ đơn hàng, khoá mã nước + mã đơn | `/api/talpha/order-handling` (`lib/talpha/order-handling.ts`) |
 | `job_runs` · `refresh_requests` | — sổ lượt việc nền + yêu cầu "Cập nhật ngay" | `ops/docker/scheduler.py` (Docker) · `ops/deploy/refresh_request.py` (máy chủ VPS, chỉ lượt "Cập nhật ngay" — 28/11/2026) qua `sync/core/job_log.py`; dashboard đọc ở `/api/talpha/refresh` |
 | `zalo_bot_status` · `zalo_requests` | — (migration 0002) trạng thái bot Zalo + yêu cầu bấm ở /admin → Khoá kết nối → Zalo | bot `ops/zalo-alerts/bot_control.js` qua `/api/talpha/zalo/bot`; trang qua `/api/talpha/zalo` (`lib/talpha/zalo-bot.ts`) |
 

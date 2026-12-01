@@ -224,6 +224,9 @@ export const API_RULES: Record<string, ApiRule> = {
     // để ghi "đã nhắn NAZA"; việc kế toán trong đó route tự chặn thêm bằng canWriteCodAction().
     "/api/talpha/order-ledger": { tabs: ["order-ledger", "cod-recon"], market: "TW" },
     "/api/talpha/order-ledger/market": { tabs: ["order-ledger"], market: "param" },
+    // Hai cột nhập tay "Xử lý" + "Ghi chú xử lý" của Sổ đơn (01/12/2026) — mọi nước kể cả Đài đi qua ?market=;
+    // ai thấy Sổ đơn của nước đó (sale · vận đơn, leader) thì đọc và ghi được.
+    "/api/talpha/order-handling": { tabs: ["order-ledger"], market: "param" },
     "/api/talpha/cod-recon": { tabs: ["cod-recon"], market: "TW" },
     "/api/talpha/cod-recon/market": { tabs: ["cod-recon"], market: "param" },
     // Việt Nam (13/11/2026): kỳ đối soát J&T VIP kéo bằng token người dùng dán — route chỉ nhận market=VN.

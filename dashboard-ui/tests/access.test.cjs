@@ -177,6 +177,17 @@ t("route chưa khai = chỉ giám đốc (thêm route mới mà quên khai thì 
     assert.ok(!A.checkApi(loc, "/api/talpha/route-moi-chua-khai", q("")).ok);
     assert.ok(A.checkApi(sanh, "/api/talpha/route-moi-chua-khai", q("")).ok);
 });
+t("cột Xử lý / Ghi chú xử lý của Sổ đơn (order-handling): ai thấy Sổ đơn của nước đó thì ghi được, nước khác thì không", () => {
+    assert.ok(A.checkApi(loc, "/api/talpha/order-handling", q("market=AE")).ok);
+    assert.ok(!A.checkApi(loc, "/api/talpha/order-handling", q("market=AEL")).ok);   // UAE LDP thuộc team Thái
+    assert.ok(!A.checkApi(loc, "/api/talpha/order-handling", q("market=TW")).ok);
+    assert.ok(!A.checkApi(loc, "/api/talpha/order-handling", q("")).ok);             // không ghi nước = từ chối
+    assert.ok(A.checkApi(thai, "/api/talpha/order-handling", q("market=AEL")).ok);
+    assert.ok(A.checkApi(thai, "/api/talpha/order-handling", q("market=sg")).ok);
+    for (const m of ["TW", "SG", "AE", "AEL", "JP", "VN"]) assert.ok(A.checkApi(thuong, "/api/talpha/order-handling", q(`market=${m}`)).ok, m);   // sale · vận đơn mọi team
+    const mkt = A.accessForUser({ id: "9", name: "Marketer", role: "marketer", teams: ["trung_dong"] });
+    assert.ok(!A.checkApi(mkt, "/api/talpha/order-handling", q("market=AE")).ok);    // marketer không có tab Sổ đơn
+});
 t("tiền tố dài nhất thắng: order-ledger/market khác order-ledger", () => {
     assert.deepStrictEqual(A.apiRule("/api/talpha/order-ledger/market").market, "param");
     assert.deepStrictEqual(A.apiRule("/api/talpha/order-ledger").market, "TW");

@@ -29,6 +29,8 @@ PRIVATE_TABLES = ("app_documents", "market_overrides", "market_monthly_reports",
               "pancake_pages", "pancake_conversations", "pancake_messages", "pancake_sync_runs",
               "inbox_tags", "inbox_assignments", "inbox_conversation_tags", "inbox_events",
               "attendance_settings", "attendance_punches",
+              # Sổ đơn hàng: cột "Xử lý" + "Ghi chú xử lý" người dùng nhập (migration 0016, 01/12/2026).
+              "order_handling",
               # AI Chatbot (migration 0009, 25/11/2026) — nội dung chat, câu trả lời, cài đặt, hàng đợi.
               "ai_bot_settings", "ai_bot_pages", "ai_kb_entries", "ai_kb_revisions", "ai_bot_pos_rules", "ai_bot_jobs",
               "ai_bot_locks", "ai_bot_conversation_state", "ai_bot_runs", "ai_bot_provider_calls", "ai_bot_outbox",

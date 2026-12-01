@@ -15,6 +15,7 @@ import { CardList, FixTasksPanel, LedgerToolbar, StageBar, useNarrowScreen, type
 import { C, Tick, Th, Td } from "./order-ledger/table-cells";
 import { NazaChasePanel } from "./order-ledger/naza-chase-panel";
 import { TwOrderCard } from "./order-ledger/tw-order-card";
+import { HandlingNoteCell, HandlingStatusCell, handlingStamp, useOrderHandling } from "./order-ledger/handling-cells";
 
 interface Props { dateRange?: { from: Date; to: Date }; projectId?: string }
 
@@ -96,6 +97,8 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
     const [rateVnd, setRateVnd] = useState(0);
     const narrow = useNarrowScreen();
     const [q, setQ] = useState("");
+    // Hai cột nhập tay "Xử lý" + "Ghi chú xử lý" (01/12/2026) — cùng khối với sổ các nước khác, lưu theo mã đơn.
+    const handling = useOrderHandling("TW");
 
     // Sổ chỉ giữ đơn LÊN ĐƠN trong khoảng đang chọn (27/10/2026). Không có `from` thì máy chủ
     // trả mọi đơn — đường của màn Tiền COD về.
@@ -125,23 +128,26 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
         const nd = q.trim().toLowerCase();
         return rows.filter((r) =>
             (stage === null || deliveryStage(r.status, r.status_raw) === stage) &&
-            (!nd || [r.order_no, r.tracking, r.track17_code, r.contact_name, r.phone, r.sku, r.marketer]
+            (!nd || [r.order_no, r.tracking, r.track17_code, r.contact_name, r.phone, r.sku, r.marketer, handling.items[r.order_no]?.note]
                 .some((v) => String(v || "").toLowerCase().includes(nd))));
-    }, [rows, stage, q]);
+    }, [rows, stage, q, handling.items]);
 
     const exportCsv = () => {
-        const head = ["Đèn", "Mã đơn", "Trạng thái", "Đối soát (tay)", "Ngày lên đơn", "Ngày xuất kho",
+        const head = ["Đèn", "Mã đơn", "Trạng thái", "Xử lý", "Ghi chú xử lý", "Đối soát (tay)", "Ngày lên đơn", "Ngày xuất kho",
             "Kỳ chờ", "PTVC", "Vận đơn", "Mã đơn hoàn", "Mã 17TRACK", "SKU", "SL", "Tên khách",
             "Điện thoại", "Marketer", "COD (NT$)", "3PL trả (NT$)", "Lệch (NT$)", "Kỳ sao kê",
-            "Ngày về tiền", "Phí ship (¥)", "Phí thao tác (¥)", "Giá vốn (đ)", "Còn lại (đ)", "Ghi chú"];
+            "Ngày về tiền", "Phí ship (¥)", "Phí thao tác (¥)", "Giá vốn (đ)", "Còn lại (đ)", "Ghi chú", "Xử lý — sửa gần nhất"];
         const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-        const body = shown.map((r) => [r.light, r.order_no, r.status_raw, r.recon_manual,
-            r.order_date, r.ship_date, r.ky_da_qua, r.ship_method, r.tracking, r.return_order_no,
-            r.track17_code, r.sku, r.quantity, r.contact_name, r.phone, r.marketer,
-            r.cod_twd, r.paid_twd ?? "", r.diff_twd ?? "", r.paid_period, r.paid_date,
-            r.ship_fee_rmb ?? "", r.op_fee_rmb ?? "", r.cogs_vnd ?? "",
-            r.net_vnd === null ? "" : Math.round(r.net_vnd),
-            r.net_before_cogs ? "chưa trừ giá vốn" : r.light_note].map(esc).join(","));
+        const body = shown.map((r) => {
+            const h = handling.items[r.order_no];
+            return [r.light, r.order_no, r.status_raw, h?.done ? "Đã xử lý" : "Chưa xử lý", h?.note ?? "", r.recon_manual,
+                r.order_date, r.ship_date, r.ky_da_qua, r.ship_method, r.tracking, r.return_order_no,
+                r.track17_code, r.sku, r.quantity, r.contact_name, r.phone, r.marketer,
+                r.cod_twd, r.paid_twd ?? "", r.diff_twd ?? "", r.paid_period, r.paid_date,
+                r.ship_fee_rmb ?? "", r.op_fee_rmb ?? "", r.cogs_vnd ?? "",
+                r.net_vnd === null ? "" : Math.round(r.net_vnd),
+                r.net_before_cogs ? "chưa trừ giá vốn" : r.light_note, handlingStamp(h)].map(esc).join(",");
+        });
         const blob = new Blob(["﻿" + [head.map(esc).join(","), ...body].join("\n")],
             { type: "text/csv;charset=utf-8" });
         const a = document.createElement("a");
@@ -149,10 +155,17 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
         URL.revokeObjectURL(a.href);
     };
 
+    // "Tải lại" / "Thử lại" đọc lại cả sổ lẫn hai cột nhập tay — người khác vừa ghi gì cũng thấy.
+    const reloadAll = () => { load(); handling.reload(); };
     if (loading && !rows.length) return <div className="space-y-4">{marketSwitcher}<TabSkeleton cards={0} rows={12} showChart={false} /></div>;
-    if (error) return <div className="space-y-4">{marketSwitcher}<ErrorState message={error} onRetry={load} /></div>;
+    if (error) return <div className="space-y-4">{marketSwitcher}<ErrorState message={error} onRetry={reloadAll} /></div>;
 
     const sheetStale = isSheetStale(partnerImport);
+    const tasks: Note[] = handling.loadError ? [...notes, {
+        id: "loi-xu-ly", level: "canh_bao", title: "Chưa đọc được hai cột Xử lý / Ghi chú xử lý",
+        detail: `${handling.loadError}. Hai cột đang khoá để không ghi đè thứ người khác đã ghi — bấm Tải lại; vẫn lỗi thì báo kỹ thuật. Đơn và tiền không ảnh hưởng.`,
+    }] : notes;
+    const handlingLock = handling.loadError ? "Chưa đọc được cột xử lý — bấm Tải lại" : handling.ready ? "" : "Đang đọc…";
 
     return (
         <div className="space-y-3 md:space-y-4">
@@ -163,7 +176,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                     + "cần ngay thì bấm “Đọc bảng đối tác” ở tab Theo dõi vận đơn. Đơn quá hạn thì đòi ở khung “Đòi tiền NAZA”; "
                     + "tiền về từng kỳ sao kê xem ở Kế toán → Tiền COD về."}
                 q={q} setQ={setQ} placeholder="Tìm mã đơn, vận đơn, tên, SĐT, SKU…"
-                onTaiLai={load} dangTai={loading} onCsv={exportCsv}
+                onTaiLai={reloadAll} dangTai={loading} onCsv={exportCsv}
             />
             {/* Bảng đối tác đã cũ → vẫn khung đỏ to như trước: số trên màn KHÔNG phải của hôm nay. */}
             {sheetStale && <PartnerSheetImporter n={partnerImport} anMaTrung />}
@@ -179,11 +192,15 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
 
             <NazaChasePanel ds={unpaidOrders.filter((p) => p.qua_han)} canNhan={!!chaseTask} chiTiet={chaseTask?.chi_tiet || ""} onXong={load} />
 
-            <FixTasksPanel viec={notes} hep={narrow} />
+            <FixTasksPanel viec={tasks} hep={narrow} />
 
             {narrow ? (
                 <CardList key={`${stage}|${q}`} ds={shown} tong={rows.length}
-                    khoa={(r) => r.tracking + r.order_no} ve={(r) => <TwOrderCard r={r} />} />
+                    khoa={(r) => r.tracking + r.order_no} ve={(r) => <TwOrderCard r={r} nut={<div className="flex flex-wrap items-center gap-2">
+                        <HandlingStatusCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} />
+                        <HandlingNoteCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save}
+                            className="w-full basis-full border-border py-1 text-[12.5px]" />
+                    </div>} />} />
             ) : (<>
             {/* Cuộn CẢ HAI chiều, dựng HẾT mọi dòng — không phân trang.
                 Tiêu đề ghim trên, cột mã đơn ghim trái: cuộn kiểu gì cũng biết
@@ -194,6 +211,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                     <thead>
                         <tr className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground/70">
                             <th className="sticky left-0 top-0 z-40 bg-muted px-1.5 py-[5px] text-left" colSpan={2}></th>
+                            <th className="sticky top-0 z-30 border-l border-border bg-muted px-1.5 py-[5px] text-left" colSpan={2}>Sale · vận đơn</th>
                             <th className="sticky top-0 z-30 border-l border-border bg-muted px-1.5 py-[5px] text-left" colSpan={3}>Thời gian</th>
                             <th className="sticky top-0 z-30 border-l border-border bg-muted px-1.5 py-[5px] text-left" colSpan={4}>Vận chuyển</th>
                             <th className="sticky top-0 z-30 border-l border-border bg-muted px-1.5 py-[5px] text-left" colSpan={2}>Hàng</th>
@@ -204,6 +222,8 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                         <tr className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
                             <Th pin stt>#</Th>
                             <Th pinAfter>Mã đơn · trạng thái</Th>
+                            <Th grp title="Bấm để đánh dấu sale · vận đơn đã xử lý đơn này; bấm lần nữa là bỏ">Xử lý</Th>
+                            <Th title="Đã làm gì với đơn — gõ xong bấm Enter là lưu">Ghi chú xử lý</Th>
                             <Th grp>Lên đơn</Th><Th>Xuất kho</Th>
                             <Th num title="Đã qua bao nhiêu KỲ SAO KÊ kể từ khi giao mà tiền chưa về. Từ 2 kỳ là phải đòi. Đơn đã nhận tiền thì để trống.">Kỳ chờ</Th>
                             <Th grp>PTVC</Th><Th>Vận đơn</Th><Th>Mã hoàn</Th><Th>17TRACK</Th>
@@ -238,6 +258,12 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                                             </span>
                                             {r.recon_manual && <span className={cn("ml-1 text-[9.5px]", C.faint)}>{r.recon_manual}</span>}
                                         </span>
+                                    </Td>
+                                    <Td grp>
+                                        <HandlingStatusCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} />
+                                    </Td>
+                                    <Td>
+                                        <HandlingNoteCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} className="w-[210px]" />
                                     </Td>
                                     <Td grp className={C.dt}>{d6(r.order_date)}</Td>
                                     <Td className={C.dt2}>{d6(r.ship_date)}</Td>
@@ -301,7 +327,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                             );
                         })}
                         {!shown.length && (
-                            <tr><td colSpan={24} className="px-3 py-12 text-center text-muted-foreground">Không có đơn nào trong nhóm này.</td></tr>
+                            <tr><td colSpan={26} className="px-3 py-12 text-center text-muted-foreground">Không có đơn nào trong nhóm này.</td></tr>
                         )}
                     </tbody>
                 </table>
@@ -313,6 +339,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                 <span><i className="mr-1.5 inline-block h-3 w-[3px] rounded-sm bg-amber-400 align-[-2px]" />đang chờ</span>
                 <span><i className="mr-1.5 inline-block h-3 w-[3px] rounded-sm bg-emerald-500 align-[-2px]" />xong</span>
                 <span><i className="mr-1.5 inline-block h-3 w-[3px] rounded-sm bg-slate-300 align-[-2px] dark:bg-slate-600" />không đòi</span>
+                <span><b className="text-foreground">Xử lý</b> = bấm để đánh dấu sale · vận đơn đã xử lý đơn; ghi chú gõ xong bấm Enter là lưu</span>
                 <span><b className="text-foreground">Kỳ chờ</b> = đã qua mấy kỳ sao kê mà tiền chưa về; từ 2 kỳ là phải đòi</span>
                 <span><b className="text-foreground">Còn lại</b> vàng = chưa trừ giá vốn, số đang cao hơn thật</span>
                 <span className="ml-auto font-mono">{formatNumber(shown.length)} / {formatNumber(rows.length)} đơn — không phân trang</span>

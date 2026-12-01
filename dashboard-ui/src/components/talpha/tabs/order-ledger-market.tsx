@@ -8,6 +8,7 @@ import WaLink from "@/components/talpha/wa-link";
 import { formatNumber, cn } from "../utils";
 import { VND, d6, STRIPE, PIN_TINT, rowCls, statusCls, mkCls, countDeliveryStages, deliveryStage, type DeliveryStage, type Light } from "./ledger-shared";
 import { CardList, FixTasksPanel, OrderCard, LedgerToolbar, StageBar, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
+import { HandlingNoteCell, HandlingStatusCell, handlingStamp, useOrderHandling } from "./order-ledger/handling-cells";
 
 /**
  * Sổ đơn hàng Singapore / UAE (Sỹ Anh yêu cầu 29/09/2026). Đọc /api/talpha/order-ledger/market —
@@ -60,6 +61,8 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     const [checkMsg, setCheckMsg] = useState("");
     const [q, setQ] = useState("");
     const narrow = useNarrowScreen();
+    // Hai cột nhập tay "Xử lý" + "Ghi chú xử lý" (01/12/2026) — lưu riêng theo mã đơn, không nằm trong dữ liệu sổ.
+    const handling = useOrderHandling(code);
     // Chỉ đơn LÊN ĐƠN trong khoảng đang chọn ở thanh trên (27/10/2026) — máy chủ lọc, nên ô đếm,
     // và CSV cùng một tập đơn.
     const from = dateRange?.from ? format(dateRange.from, "yyyy-MM-dd") : "";
@@ -101,12 +104,14 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
         const nd = q.trim().toLowerCase();
         return rows.filter((r) =>
             (stage === null || deliveryStage(r.status, r.status_vi, !!r.tracking) === stage) &&
-            (!nd || [r.order_no, r.tracking, r.customer, r.phone, r.sku, r.marketer, r.city]
+            (!nd || [r.order_no, r.tracking, r.customer, r.phone, r.sku, r.marketer, r.city, handling.items[r.order_no]?.note]
                 .some((v) => String(v || "").toLowerCase().includes(nd))));
-    }, [rows, stage, q]);
+    }, [rows, stage, q, handling.items]);
 
+    // "Tải lại" / "Thử lại" đọc lại cả sổ lẫn hai cột nhập tay — người khác vừa ghi gì cũng thấy.
+    const reloadAll = () => { load(); handling.reload(); };
     if (loading && !d) return <div className="space-y-4">{marketSwitcher}<TabSkeleton cards={0} rows={12} showChart={false} /></div>;
-    if (err || !d) return <div className="space-y-4">{marketSwitcher}<ErrorState message={err || "Không dựng được sổ"} onRetry={load} /></div>;
+    if (err || !d) return <div className="space-y-4">{marketSwitcher}<ErrorState message={err || "Không dựng được sổ"} onRetry={reloadAll} /></div>;
 
     const m = d.market;
     const formatAmount = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString("vi-VN")} ${m.symbol}`;
@@ -118,13 +123,16 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     const orderColLeft = 34 + (hasWa ? WA_W : 0);
 
     const exportCsv = () => {
-        const head = ["Đèn", "Mã đơn", "Trạng thái", "Ngày lên đơn", "Ngày gửi", "Hãng", "Vận đơn",
+        const head = ["Đèn", "Mã đơn", "Trạng thái", "Xử lý", "Ghi chú xử lý", "Ngày lên đơn", "Ngày gửi", "Hãng", "Vận đơn",
             "Sự kiện cuối", "Hàng", "SL", "Tên khách", "Điện thoại", "Khu vực", "Địa chỉ", "Marketer",
-            `COD (${m.currency})`, "Quy VND", "Ghi chú đơn", "Việc cần làm"];
+            `COD (${m.currency})`, "Quy VND", "Ghi chú đơn", "Việc cần làm", "Xử lý — sửa gần nhất"];
         const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-        const body = shown.map((r) => [r.light, r.order_no, r.status_vi, r.order_date, r.ship_date, r.carrier,
-            r.tracking, r.last_event, r.sku, r.quantity, r.customer, r.phone, r.city, r.address, r.marketer,
-            r.cod_local, r.cod_vnd ?? "", r.note, r.light_note].map(esc).join(","));
+        const body = shown.map((r) => {
+            const h = handling.items[r.order_no];
+            return [r.light, r.order_no, r.status_vi, h?.done ? "Đã xử lý" : "Chưa xử lý", h?.note ?? "", r.order_date, r.ship_date, r.carrier,
+                r.tracking, r.last_event, r.sku, r.quantity, r.customer, r.phone, r.city, r.address, r.marketer,
+                r.cod_local, r.cod_vnd ?? "", r.note, r.light_note, handlingStamp(h)].map(esc).join(",");
+        });
         const blob = new Blob(["﻿" + [head.map(esc).join(","), ...body].join("\n")], { type: "text/csv;charset=utf-8" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob); a.download = `so-don-hang_${m.code}${from ? `_${from}` : ""}${to ? `_${to}` : ""}.csv`; a.click();
@@ -136,6 +144,11 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
         id: "loi-hang", level: "canh_bao", title: d.canh_bao,
         detail: "Bấm Tải lại; vẫn lỗi thì báo kỹ thuật — số đơn và tiền vẫn đúng, chỉ thiếu tên hàng.",
     }] : [];
+    if (handling.loadError) tasks.push({
+        id: "loi-xu-ly", level: "canh_bao", title: "Chưa đọc được hai cột Xử lý / Ghi chú xử lý",
+        detail: `${handling.loadError}. Hai cột đang khoá để không ghi đè thứ người khác đã ghi — bấm Tải lại; vẫn lỗi thì báo kỹ thuật. Đơn và trạng thái giao hàng không ảnh hưởng.`,
+    });
+    const handlingLock = handling.loadError ? "Chưa đọc được cột xử lý — bấm Tải lại" : handling.ready ? "" : "Đang đọc…";
 
     return (
         <div className="space-y-3 md:space-y-4">
@@ -145,7 +158,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                 nguonGiaiThich={"Cùng nguồn với tab Theo dõi vận đơn. Chưa có sao kê của bên giao hàng nên sổ chưa có cột tiền về; "
                     + "xem tiền còn ở đâu ở Kế toán → Tiền COD về."}
                 q={q} setQ={setQ} placeholder="Tìm mã đơn, vận đơn, tên, SĐT, hàng…"
-                onTaiLai={load} dangTai={loading} onCsv={exportCsv}
+                onTaiLai={reloadAll} dangTai={loading} onCsv={exportCsv}
             />
 
             <StageBar
@@ -168,7 +181,11 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
 
             {narrow ? (
                 <CardList key={`${stage}|${q}`} ds={shown} tong={rows.length} khoa={(r) => r.key}
-                    ve={(r) => <MarketOrderCard r={r} tien={formatAmount} />} />
+                    ve={(r) => <MarketOrderCard r={r} tien={formatAmount} xuLy={<>
+                        <HandlingStatusCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} />
+                        <HandlingNoteCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save}
+                            className="w-full basis-full border-border py-1 text-[12.5px]" />
+                    </>} />} />
             ) : (<>
             <div className="overflow-auto rounded-xl border border-border bg-card shadow-sm" style={{ maxHeight: "min(70vh, 760px)" }}>
                 <table className="border-separate border-spacing-0 whitespace-nowrap text-[11.5px]">
@@ -178,7 +195,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                                 <th key={h} style={{ left, ...(i === 0 ? { width: 34, minWidth: 34 } : h === "Xác nhận khách" ? { width: WA_W, minWidth: WA_W } : {}) }}
                                     className={cn("sticky top-0 z-40 bg-muted px-1.5 py-[6px]", i === 0 ? "text-right" : "text-left")}>{h}</th>
                             ))}
-                            {["Lên đơn", "Gửi hàng", "Hãng", "Vận đơn", "Sự kiện cuối", "Hàng", "SL",
+                            {["Xử lý", "Ghi chú xử lý", "Lên đơn", "Gửi hàng", "Hãng", "Vận đơn", "Sự kiện cuối", "Hàng", "SL",
                                 "Tên khách", "Điện thoại", "Khu vực · địa chỉ", "MKT", "COD", "Quy VND", "Ghi chú đơn"].map((h) => (
                                 <th key={h} className={cn("sticky top-0 z-30 bg-muted/95 px-1.5 py-[6px] backdrop-blur",
                                     ["SL", "COD", "Quy VND"].includes(h) ? "text-right" : "text-left")}>{h}</th>
@@ -202,6 +219,12 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                                             {r.status_vi}{r.fail_count && r.fail_count > 1 ? ` · lần ${r.fail_count}` : ""}
                                         </span>
                                     </span>
+                                </td>
+                                <td className="border-b border-border px-1.5 py-[3px]">
+                                    <HandlingStatusCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} />
+                                </td>
+                                <td className="border-b border-border px-1 py-[2px]">
+                                    <HandlingNoteCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} className="w-[210px]" />
                                 </td>
                                 <td className={cn("border-b border-l border-border px-1.5 py-[3px]", C.dt)}>{d6(r.order_date)}</td>
                                 <td className={cn("border-b border-border px-1.5 py-[3px]", C.dt2)}>{d6(r.ship_date)}</td>
@@ -237,7 +260,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                             </tr>
                         ))}
                         {!shown.length && (
-                            <tr><td colSpan={hasWa ? 17 : 16} className="px-3 py-12 text-center text-muted-foreground">Không có đơn nào trong nhóm này.</td></tr>
+                            <tr><td colSpan={hasWa ? 19 : 18} className="px-3 py-12 text-center text-muted-foreground">Không có đơn nào trong nhóm này.</td></tr>
                         )}
                     </tbody>
                 </table>
@@ -248,6 +271,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                 <span><i className="mr-1.5 inline-block h-3 w-[3px] rounded-sm bg-rose-500 align-[-2px]" />phải xử — giao hỏng, đứng im, chưa gửi hàng</span>
                 <span><i className="mr-1.5 inline-block h-3 w-[3px] rounded-sm bg-amber-400 align-[-2px]" />đang chờ — đang đi, hoặc đã giao chờ tiền về</span>
                 <span><i className="mr-1.5 inline-block h-3 w-[3px] rounded-sm bg-slate-300 align-[-2px] dark:bg-slate-600" />không đòi — hoàn, huỷ</span>
+                <span><b className="text-foreground">Xử lý</b> = bấm để đánh dấu sale · vận đơn đã xử lý đơn (bấm lần nữa là bỏ); <b className="text-foreground">Ghi chú xử lý</b> gõ xong bấm Enter là lưu</span>
                 {hasWa && <span><b className="text-emerald-700 dark:text-emerald-300">WhatsApp</b> = mở chat với khách kèm tin xác nhận đơn soạn sẵn (hàng, tiền, địa chỉ) — sửa được trước khi gửi</span>}
                 <span className="ml-auto font-mono">{formatNumber(shown.length)} / {formatNumber(rows.length)} đơn — không phân trang</span>
             </div>
@@ -257,8 +281,8 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
 }
 
 /** Thẻ một đơn Singapore / UAE cho điện thoại. Nút WhatsApp (UAE) luôn hiện — xác nhận đơn là
- *  việc hằng ngày, không bắt mở thẻ mới thấy. */
-function MarketOrderCard({ r, tien: formatAmount }: { r: Row; tien: (n: number) => string }) {
+ *  việc hằng ngày, không bắt mở thẻ mới thấy. Hai ô "Xử lý" + ghi chú (`xuLy`) cũng luôn hiện, cùng hàng với nút. */
+function MarketOrderCard({ r, tien: formatAmount, xuLy: handlingControls }: { r: Row; tien: (n: number) => string; xuLy: ReactNode }) {
     return (
         <OrderCard
             light={r.light} ma={r.order_no}
@@ -268,7 +292,7 @@ function MarketOrderCard({ r, tien: formatAmount }: { r: Row; tien: (n: number) 
             dong={<>{r.customer || "(chưa có tên)"}{r.city ? ` · ${r.city}` : ""} · lên đơn {d6(r.order_date)}</>}
             ghiChu={r.light_note}
             nhan={r.marketer ? <span className={cn("rounded-full px-1.5 py-px text-[10.5px] font-semibold", mkCls(r.marketer))}>{r.marketer}</span> : undefined}
-            nut={r.wa ? <WaLink href={r.wa} /> : undefined}
+            nut={<div className="flex flex-wrap items-center gap-2">{r.wa && <WaLink href={r.wa} />}{handlingControls}</div>}
             chiTiet={[
                 ["Sự kiện cuối", r.last_event ? `${r.last_event}${r.last_event_time ? ` · ${shortTime(r.last_event_time)}` : ""}` : null],
                 ["Điện thoại", r.phone ? <a href={`tel:${r.phone}`} className="font-mono text-violet-600 dark:text-violet-300">{r.phone}</a> : null],
