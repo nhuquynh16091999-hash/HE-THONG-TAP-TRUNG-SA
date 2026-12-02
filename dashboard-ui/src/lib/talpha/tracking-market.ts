@@ -133,8 +133,8 @@ export async function loadPosMarketShipments<S extends MarketStoreBase>(
     const shipments = rows.map((r) => {
         const marketer = posOrderMarketerDisplay(r.marketer, [r.resolved_ad_id, r.resolved_adset_id], r.p_utm_campaign, adidOwner)
             ?? (r.marketer || null);
-        // Việt Nam: trạng thái J&T đi kèm đơn POS — không có sổ tra riêng.
-        if (mk.provider === "pos") return posJtShipment(r, mk.status_rules, marketer);
+        // Việt Nam (J&T), Saudi (kho D&T): trạng thái đi kèm đơn POS — không có sổ tra riêng.
+        if (mk.provider === "pos") return posJtShipment(r, mk.status_rules, marketer, { carrier: mk.carrier_name, posFallback: mk.pos_status_fallback });
         const awb = awbFromPartner(r.partner);
         // Tính lại trạng thái đã lưu bằng luật hiện hành (02/12/2026) — sửa luật có tác dụng ngay, không chờ lượt tra WeShip.
         const saved = awb ? statuses[awb] : undefined;

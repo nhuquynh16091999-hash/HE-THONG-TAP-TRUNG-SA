@@ -9,8 +9,9 @@ chat-sale + COD ở **ba nước — Đài Loan, Singapore, UAE** (từ 15/09/20
 trường riêng — shop POS 101122738, khoá `UAELDP`, mã shop `AEL`, camp ghi ô đầu `UAELDP`; mượn phí D&T, WeShip,
 giá vốn của UAE bằng `same_as` — `market-config.ts → resolveSameAs`, chi tiết ở `DASHBOARD_MAP.md`), và **Ả Rập Saudi** (mở
 01/12/2026: shop POS 1022150309 bán qua landing page, kho D&T — khoá `Saudi`, mã shop `SA`, SAR 7.025đ ÷100, camp ghi ô đầu
-`SAUDI`; bảng phí D&T RIÊNG `shipping_fees.SA` (ship có VAT, thu hộ cố định — `lib/talpha/dnt-fees.ts`); CHƯA khai giá vốn
-và vận đơn — chi tiết ở `DASHBOARD_MAP.md`). Mỗi nước một shop POS Poscake (`config/talpha_rules.json → markets`); tài
+`SAUDI`; team riêng `saudi`; bảng phí D&T RIÊNG `shipping_fees.SA` (ship có VAT, thu hộ cố định — `lib/talpha/dnt-fees.ts`);
+Sổ đơn đọc đơn POS + trạng thái đơn POS (`tracking.markets.SA`, `pos_status_fallback` — chưa nối hãng giao); CHƯA khai giá
+vốn — chi tiết ở `DASHBOARD_MAP.md`). Mỗi nước một shop POS Poscake (`config/talpha_rules.json → markets`); tài
 khoản quảng cáo Meta TỰ ĐỘNG — mọi TKQC các token Meta đọc được (bảng `ad_accounts`, `/admin` → TKQC), chạy chung
 cho mọi nước.
 

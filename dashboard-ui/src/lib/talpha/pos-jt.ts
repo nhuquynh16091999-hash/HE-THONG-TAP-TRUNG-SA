@@ -7,6 +7,10 @@
  * Chữ trạng thái J&T → trạng thái chuẩn qua tracking.markets.VN.status_rules (regex, luật trên
  * thắng), áp lên "<trạng thái> — <ghi chú>" để lý do giao hỏng ("Không liên lạc được Khách
  * hàng/khóa máy", "Người mua hẹn lại ngày nhận", "Từ chối…") ra đúng sub_status.
+ *
+ * Ả Rập Saudi (02/12/2026) đi chung đường này: shop POS do kho D&T vận hành, chưa biết hãng giao nên chưa
+ * có trang tra — tracking.markets.SA bật pos_status_fallback: đơn KHÔNG có nhật ký hãng thì lấy trạng thái
+ * đơn trên POS (POS_STATUS_FALLBACK). Tên hãng hiện trên màn lấy ở carrier_name, không gõ "J&T" ở đây.
  */
 import type { Shipment, StatusRule } from "./tracking";
 import type { PosOrderRow } from "./weship";
@@ -106,12 +110,36 @@ export function parsePartnerJt(partner: unknown): { awb: string | null; events: 
 
 const eventText = (e: JtEvent) => (e.note ? `${e.status} — ${e.note}` : e.status);
 
-/** Đơn POS Việt Nam → Shipment (khuôn chung màn Theo dõi vận đơn + bot Zalo). */
-export function posJtShipment(row: PosOrderRow, rules: StatusRule[], marketer: string | null = null): Shipment {
+/**
+ * Trạng thái ĐƠN trên POS (status_name của Poscake) → trạng thái chuẩn, chỉ dùng cho nước bật
+ * pos_status_fallback và chỉ khi đơn không có nhật ký của hãng. Trạng thái trước khi gửi hàng (submitted,
+ * packing, pending, waitting…) không có ở đây: đơn đó vẫn là "chưa gửi hàng" như cũ.
+ */
+export const POS_STATUS_FALLBACK: Record<string, { status: string; sub_status: string | null; vi: string }> = {
+    shipped: { status: "InTransit", sub_status: null, vi: "Đã gửi hàng" },
+    delivered: { status: "Delivered", sub_status: null, vi: "Đã giao" },
+    received_money: { status: "Delivered", sub_status: null, vi: "Đã giao, đã thu tiền" },
+    returning: { status: "Exception", sub_status: "Exception_Returning", vi: "Đang hoàn" },
+    returned: { status: "Returned", sub_status: null, vi: "Đã hoàn về" },
+};
+
+export type PosShipmentOptions = {
+    /** Tên hãng / kho giao hiện ở cột Hãng (tracking.markets.<mã>.carrier_name) — mặc định "J&T" (Việt Nam). */
+    carrier?: string | null;
+    /** Đơn không có nhật ký hãng thì lấy trạng thái đơn trên POS (tracking.markets.<mã>.pos_status_fallback). */
+    posFallback?: boolean;
+};
+
+/** Đơn POS (Việt Nam, Saudi) → Shipment (khuôn chung màn Theo dõi vận đơn + bot). */
+export function posJtShipment(row: PosOrderRow, rules: StatusRule[], marketer: string | null = null, opt: PosShipmentOptions = {}): Shipment {
+    const carrier = String(opt.carrier || "").trim() || "J&T";
     const { awb, events } = parsePartnerJt(row.partner);
     const latest = events[events.length - 1] || null;
     const rule = latest ? mapWeshipStatus(eventText(latest), rules) : null;
-    const status = rule?.status || (awb ? "InfoReceived" : null);
+    // Không có nhật ký hãng + nước bật pos_status_fallback → theo trạng thái đơn trên POS.
+    const posName = String(row.status_name || "").trim().toLowerCase();
+    const byPos = !latest && opt.posFallback ? POS_STATUS_FALLBACK[posName] || null : null;
+    const status = rule?.status || byPos?.status || (awb ? "InfoReceived" : null);
     // Lần đầu vào trạng thái hiện tại: lùi qua các sự kiện liền trước cùng trạng thái.
     let since = latest?.at || null;
     for (let i = events.length - 2; i >= 0 && rule; i--) {
@@ -131,16 +159,17 @@ export function posJtShipment(row: PosOrderRow, rules: StatusRule[], marketer: s
         order_date: orderDate,
         customer: String(row.customer || ""),
         phone: String(row.phone || ""),
-        store_name: "", store_code: "", ship_method: "J&T",
+        store_name: "", store_code: "", ship_method: carrier,
         marketer,
         sale: null,
         cod_local: Number(row.cod) || 0,
         status,
-        sub_status: rule?.sub_status ?? null,
+        sub_status: rule?.sub_status ?? byPos?.sub_status ?? null,
         status_since: since || anchor,
         last_event_time: latest?.at || anchor,
         last_event: latest ? (rule ? `${rule.vi} · ${eventText(latest)}` : eventText(latest))
-            : awb ? "Có mã J&T, chưa có cập nhật" : `Chưa có mã vận đơn — POS: ${String(row.status_name || row.status_category || "?")}`,
+            : byPos ? `Theo đơn POS: ${byPos.vi} — chưa có cập nhật của hãng`
+                : awb ? `Có mã ${carrier}, chưa có cập nhật` : `Chưa có mã vận đơn — POS: ${String(row.status_name || row.status_category || "?")}`,
         registered: !!awb,
         source: "pos",
         // Chữ J&T chưa khai luật → để nguyên văn (màn hình liệt kê "trạng thái lạ" để khai thêm).

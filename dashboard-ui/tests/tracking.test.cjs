@@ -494,7 +494,8 @@ t("SG khai trong rules: sổ riêng, J&T Express (SG) 100229, SGD, đứng im 7 
     assert.strictEqual(SG.provider, "17track");
     assert.strictEqual(SG.source, "partner");
     // UAE (28/09/2026) theo dõi qua trang WeShip — test riêng ở weship.test.cjs.
-    assert.deepStrictEqual(T.TRACK_MARKETS.map((m) => m.code), ["TW", "SG", "AE", "JP", "AEL", "VN"]);
+    // Saudi (SA, 02/12/2026) đọc đơn POS như Việt Nam — test riêng ở pos-jt.test.cjs.
+    assert.deepStrictEqual(T.TRACK_MARKETS.map((m) => m.code), ["TW", "SG", "AE", "JP", "AEL", "VN", "SA"]);
 });
 t("UAE LDP (AEL, 27/11/2026): mượn nguyên cấu hình WeShip của UAE, chỉ khác sổ + shop", () => {
     const AE = T.trackMarket("AE"), AEL = T.trackMarket("ael");

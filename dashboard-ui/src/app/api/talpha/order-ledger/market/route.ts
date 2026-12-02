@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { MARKETS_PUBLIC, PHONE_RULES } from "@/lib/talpha/rules";
-import { buildAlerts, trackMarket, TRACK_MARKETS } from "@/lib/talpha/tracking";
+import { buildAlerts, posSourceLabel, trackMarket, TRACK_MARKETS } from "@/lib/talpha/tracking";
 import { loadMarketShipments, partnerSourceLabel } from "@/lib/talpha/tracking-market";
 import { buildMarketLedger, type ProductInfo } from "@/lib/talpha/market-ledger";
 import { todayVn, filterByOrderDate } from "@/lib/talpha/order-ledger";
@@ -86,7 +86,7 @@ export async function GET(req: NextRequest) {
         const rows = buildMarketLedger(inRange, products.map, alerts, {
             rateVnd: m.rate_vnd,
             phone: PHONE_RULES[code] ?? null,
-            carrier: tm.provider === "weship" ? "WeShip" : tm.provider === "pos" ? "J&T" : undefined,
+            carrier: tm.provider === "weship" ? "WeShip" : tm.provider === "pos" ? (tm.carrier_name || "J&T") : undefined,
             currency: m.currency,
             tzOffset: tm.weship?.tz_offset,
         });
@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
         const nguon = tm.provider === "weship"
             ? { nhan: "Đơn POS + trạng thái tra ở WeShip", cap_nhat: store.last_sync?.ok ? store.last_sync.at : null, loai: "tra" as const, hang: "WeShip", tra_duoc: true }
             : tm.provider === "pos"
-                ? { nhan: "Đơn POS + trạng thái J&T đi kèm đơn", cap_nhat: null, loai: "nap" as const, hang: "J&T (theo đơn POS)", tra_duoc: false }
+                ? { ...posSourceLabel(tm), cap_nhat: null, loai: "nap" as const, tra_duoc: false }
                 : {
                     nhan: partnerSourceLabel(shipments, store as { last_sync?: { register_rejected?: number } }), cap_nhat: lastImport, loai: "nap" as const,
                     hang: shipments.some((s) => s.registered) ? `${tm.partner_label} + 17TRACK` : `bảng đơn ${tm.partner_label}`, tra_duoc: false,

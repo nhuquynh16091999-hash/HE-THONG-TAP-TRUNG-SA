@@ -21,7 +21,7 @@ export {
 } from "./tracking-config";
 export type { StatusRule, TrackMarket, RegisterScope, MainStatus } from "./tracking-config";
 export type { Shipment, AlertLevel, AlertCode, TrackAlert } from "./tracking-types";
-export { carrierFor, TRACK_MARKETS, trackMarket, mapMarketStatus, partnerOrderShipment } from "./tracking-market-config";
+export { carrierFor, TRACK_MARKETS, trackMarket, mapMarketStatus, partnerOrderShipment, posSourceLabel } from "./tracking-market-config";
 export type { PartnerOrderRow, SavedTrack } from "./tracking-market-config";
 
 // ─────────────────────────────────────────────────────────────────────────

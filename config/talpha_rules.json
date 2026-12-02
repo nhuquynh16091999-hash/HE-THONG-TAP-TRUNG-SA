@@ -221,7 +221,7 @@
       "_orders_from_note": "Đơn đầu tiên của shop tạo ngày 01/12/2026 — không có đơn nào trước bị bỏ.",
       "_sample_price_note": "Giá bán mẫu điền sẵn ở tab 🧮 Tính biên lợi nhuận (99 SAR — bảng ước tính D&T 28/11/2026); trước khi mở shop số này nằm ở margin_calculator.extra_markets.SA.",
       "_product_costs_note": "CHƯA khai giá vốn: món đầu tiên của shop tên 'Jewelry - 01' nhưng mang mã vạch '1-1' — ở shop UAE mã vạch 1-1 là 'Jewelry - 02' (Gold Bracelet 001) còn tên 'Jewelry - 01' là Lucky Bracelet 003 (mã vạch 3-1). Tên và mã vạch chỉ sang hai món khác nhau nên KHÔNG mượn bảng UAE (product_costs_same_as) — chờ Sỹ Anh xác nhận từng món của shop Saudi rồi khai product_costs_vnd ở đây. Trong lúc đó P&L ghi thiếu giá vốn cho đơn Saudi.",
-      "_tracking_note": "CHƯA theo dõi vận đơn (không có tracking.markets.SA, bot không có mục 📦 cho Saudi): đơn đầu tiên chưa được D&T gán hãng giao nên chưa biết hãng / dạng mã vận đơn / trang tra. Có đơn đã gửi thì khai tracking.markets.SA (nếu vẫn là WeShip như UAE: same_as AE) và thêm SA vào ops/zalo-alerts/config.json → vanDon.markets.",
+      "_tracking_note": "Vận đơn: tới 02/12/2026 chưa đơn Saudi nào được gửi đi nên chưa biết D&T giao qua hãng nào. Sổ đơn hàng + Theo dõi vận đơn đọc đơn thẳng từ POS và lấy trạng thái đơn trên POS (tracking.markets.SA: provider pos + pos_status_fallback, mở 02/12/2026 vì Sỹ Anh mở Sổ đơn không thấy Saudi). Bot chưa có màn Vận đơn cho Saudi (ops/zalo-alerts/config.json → vanDon.markets), Lãi lỗ chưa có nguồn kiện — có mã vận đơn thật đầu tiên thì khai hãng rồi mở.",
       "_camp_note": "Camp Saudi ghi Ô ĐẦU là SAUDI (nhận thêm KSA, SA). Trước khi khai mục này camp 'SAUDI/…' không có ô nào là nước nên tiền ads rơi về Đài Loan (primary_market): 01/12/2026 khoảng 215 nghìn đồng."
     }
   },
@@ -1330,6 +1330,7 @@
         "source": "pos",
         "pos_market": "VN",
         "provider": "pos",
+        "carrier_name": "J&T",
         "currency": "VND",
         "carrier": null,
         "_source_note": "Mở 11/11/2026: shop POS 'VIỆT NAM' (1329125435) nối THẲNG J&T Express Việt Nam — mã vận đơn ở partner.extend_code, nhật ký trạng thái J&T ở partner.extend_update (status + note lý do). talpha-sync nạp sale_order mỗi giờ nên không cần 17TRACK (quota hết) hay tra trang hãng. Code: dashboard-ui/src/lib/talpha/pos-jt.ts.",
@@ -1403,6 +1404,21 @@
           }
         ],
         "_status_rules_note": "Áp lên '<trạng thái J&T> — <ghi chú>' của sự kiện mới nhất, luật trên thắng. Chữ thật đo 11/11/2026 trên 159 đơn: Chờ vận chuyển lấy hàng · Đã lấy hàng thành công · Kiện hàng đến kho trung chuyển · Xuất kho trung chuyển · Đang giao hàng · Giao kiện thành công | Ký nhận · Giao hàng không thành công (+ note: Không liên lạc được Khách hàng/khóa máy · Người mua hẹn lại ngày nhận · Từ chối-Không đặt hàng) · Chuyển hoàn · Chuyển hoàn không thành công/ Lý do · Chuyển hoàn thành công | Ký nhận · Đơn đã hủy. Chữ lạ hiện nguyên văn ở mục 'trạng thái chưa khai'."
+      },
+      "SA": {
+        "label": "Saudi",
+        "store": "tracking_sa",
+        "source": "pos",
+        "pos_market": "SA",
+        "provider": "pos",
+        "carrier_name": "D&T",
+        "pos_status_fallback": true,
+        "currency": "SAR",
+        "carrier": null,
+        "_source_note": "Ả Rập Saudi (mở 01/12/2026, Sổ đơn mở 02/12/2026 — Sỹ Anh mở Sổ đơn hàng không thấy Saudi). Shop POS 'D&T314 x LDP-ANTALO | SAUDI FULFILLMENT' (1022150309) do kho D&T vận hành; tới 02/12/2026 CHƯA đơn nào được gửi đi nên chưa biết D&T giao Saudi qua hãng nào, có trang tra hay không. Vì vậy đọc đơn thẳng từ POS như Việt Nam (provider 'pos': mã vận đơn ở partner.extend_code, nhật ký của hãng ở partner.extend_update nếu POS có ghi) và pos_status_fallback = true: đơn KHÔNG có nhật ký hãng thì lấy trạng thái đơn trên POS (shipped → đang đi, delivered → đã giao, returning / returned → hoàn) thay vì đứng mãi ở 'Đã tạo vận đơn'. Trạng thái POS của shop D&T có thể chậm hơn hãng (UAE 28/09/2026: 3 đơn khách từ chối, POS vẫn ghi shipped) — có mã vận đơn Saudi thật đầu tiên thì xem hãng nào rồi đổi sang tra thẳng hãng (kiểu WeShip của UAE) và khai status_rules.",
+        "stale_days": 4,
+        "_stale_note": "Lấy theo UAE (cùng kho D&T): 4 ngày không có cập nhật là đơn kẹt — đo lại khi có đơn Saudi giao xong.",
+        "status_rules": []
       }
     },
     "code_fixes": [

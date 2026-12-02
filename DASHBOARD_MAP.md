@@ -50,9 +50,14 @@ khác ở `/admin` → Người dùng → team Saudi. **Camp ghi ô đầu `SAUD
 `SAUDI/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12` trước khi khai mã rơi về Đài Loan. Nút WhatsApp bật (+966,
 số trên đơn dạng 05xxxxxxxx). **CHƯA có** (đừng tưởng là lỗi): (1) giá vốn — `markets.Saudi` chưa khai
 `product_costs_vnd` vì món 'Jewelry - 01' (mã vạch `1-1`) trùng mã với bảng giá UAE, chờ Sỹ Anh xác nhận là món nào →
-P&L / Lãi lỗ ghi "thiếu giá vốn"; (2) vận đơn — chưa biết hãng giao của D&T ở Saudi nên chưa có `tracking.markets.SA`:
-không có tab Theo dõi vận đơn / màn 📦 của bot cho Saudi, Lãi lỗ báo "chưa có nguồn kiện cho SA" (lãi để trống, không
-bịa). Có mã vận đơn thật đầu tiên thì khai hãng rồi mở hai phần đó.
+P&L / Lãi lỗ ghi "thiếu giá vốn"; (2) hãng giao — tới 02/12/2026 chưa đơn nào được gửi đi nên chưa biết D&T giao
+Saudi qua hãng nào: bot chưa có màn 📦 cho Saudi, Lãi lỗ báo "chưa có nguồn kiện cho SA" (lãi để trống, không bịa).
+**Sổ đơn hàng + Theo dõi vận đơn Saudi có từ 02/12/2026** (Sỹ Anh mở Sổ đơn không thấy Saudi): `tracking.markets.SA`
+đọc đơn thẳng từ POS như Việt Nam (`provider: "pos"`, `lib/talpha/pos-jt.ts`) + `pos_status_fallback`: đơn không có
+nhật ký của hãng thì lấy trạng thái ĐƠN trên POS (shipped → đang đi, delivered → đã giao, returning / returned → hoàn);
+tên hãng trên màn lấy ở `carrier_name` ("D&T"; Việt Nam "J&T" — không gõ cứng trong code nữa), dòng nguồn số ghi rõ
+"chưa nối hãng giao" (`posSourceLabel`). Trạng thái POS của shop D&T có thể chậm hơn hãng — có mã vận đơn Saudi thật
+đầu tiên thì xem hãng nào rồi đổi sang tra thẳng hãng (kiểu WeShip của UAE), mở màn 📦 của bot và Lãi lỗ.
 
 **Đơn landing page nối về quảng cáo bằng MÃ CÓ THẬT, không tin vị trí ô UTM** (27/11/2026 — Việt Nam + UAE LDP).
 `vw_orders_std.resolved_ad_id` từng lấy thẳng `p_utm_term` làm mã quảng cáo; mẫu UTM của landing mỗi camp một kiểu

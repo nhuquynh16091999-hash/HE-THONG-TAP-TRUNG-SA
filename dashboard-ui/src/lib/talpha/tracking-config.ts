@@ -35,6 +35,7 @@ export type MarketCfgRaw = {
     label?: string; store?: string; partner_market?: string; currency?: string;
     carrier?: number | null; stale_days?: number; status_map?: Record<string, string>;
     source?: string; pos_market?: string; provider?: string; partner_label?: string;
+    carrier_name?: string; pos_status_fallback?: boolean;
     weship?: { url?: string; tz_offset?: string; concurrency?: number; timeout_ms?: number };
     status_rules?: { match: string; status: string; sub_status?: string; vi?: string }[];
 };
@@ -55,8 +56,12 @@ export type TrackMarket = {
     currency: string; carrier: number | null; stale_days: number;
     status_map: Record<string, string>;
     source: "partner" | "pos";
-    /** "pos" (Việt Nam, 11/11/2026): trạng thái J&T nằm sẵn trong đơn POS — lib/talpha/pos-jt.ts. */
+    /** "pos" (Việt Nam 11/11/2026, Saudi 02/12/2026): trạng thái của hãng nằm sẵn trong đơn POS — lib/talpha/pos-jt.ts. */
     provider: "17track" | "weship" | "pos";
+    /** Tên hãng / kho giao của nước provider "pos" (Việt Nam "J&T", Saudi "D&T") — hiện ở cột Hãng và dòng nguồn số. */
+    carrier_name: string | null;
+    /** provider "pos": đơn KHÔNG có nhật ký của hãng thì lấy trạng thái đơn trên POS (Saudi — chưa biết hãng giao). */
+    pos_status_fallback: boolean;
     /** Mã nước trong vw_orders_std.market (source "pos"). */
     pos_market: string | null;
     /** Tên bên giao hàng nắm bảng đối tác của nước này (tracking.partner_label, mặc định cho mọi nước source "partner"). */

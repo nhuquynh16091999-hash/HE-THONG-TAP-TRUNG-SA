@@ -122,9 +122,9 @@ export async function POST(req: NextRequest) {
     if (!ok) return NextResponse.json({ error: "from/to phải dạng YYYY-MM-DD" }, { status: 400 });
     const mk = trackMarket(req.nextUrl.searchParams.get("market"));
     if (mk.provider === "weship") return syncWeship(mk, from, to);
-    // Việt Nam: trạng thái J&T về cùng đơn POS mỗi lượt talpha-sync — không có gì để tra thêm.
+    // Việt Nam (J&T), Saudi (kho D&T): trạng thái về cùng đơn POS mỗi lượt talpha-sync — không có gì để tra thêm.
     if (mk.provider === "pos") {
-        return NextResponse.json({ ok: true, provider: "pos", registered: 0, message: "Trạng thái J&T lấy thẳng từ POS — cập nhật mỗi giờ theo lượt đồng bộ." });
+        return NextResponse.json({ ok: true, provider: "pos", registered: 0, message: `Trạng thái ${mk.carrier_name || "J&T"} lấy thẳng từ POS — cập nhật mỗi giờ theo lượt đồng bộ.` });
     }
     return sync17Track(mk, from, to);
 }

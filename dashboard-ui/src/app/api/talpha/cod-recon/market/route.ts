@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { MARKETS_PUBLIC } from "@/lib/talpha/rules";
-import { trackMarket } from "@/lib/talpha/tracking";
+import { posSourceLabel, trackMarket } from "@/lib/talpha/tracking";
 import { loadMarketShipments, partnerSourceLabel } from "@/lib/talpha/tracking-market";
 import { trackingFromLink } from "@/lib/talpha/cod-recon";
 import {
@@ -77,7 +77,7 @@ async function loadOrders(code: string): Promise<{ don: CodOrder[]; nguon: DataS
         });
         // Việt Nam (11/11/2026): POS nối thẳng J&T — trạng thái đọc ngay trong đơn POS, không tra WeShip.
         source = isPos && tm.provider === "pos"
-            ? { loai: "pos", nhan: "Đơn POS + trạng thái J&T trong POS", cap_nhat: null }
+            ? { loai: "pos", nhan: posSourceLabel(tm).nhan, cap_nhat: null }
             : isPos
             ? { loai: "weship", nhan: "Đơn POS + trạng thái tra ở WeShip", cap_nhat: store.last_sync?.ok ? store.last_sync.at : null }
             : { loai: "doi_tac", nhan: partnerSourceLabel(shipments, store as { last_sync?: { register_rejected?: number } }), cap_nhat: lastImport };

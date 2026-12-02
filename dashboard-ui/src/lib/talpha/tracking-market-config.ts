@@ -39,6 +39,7 @@ const TW_MARKET: TrackMarket = {
     code: "TW", label: "Đài Loan", store: "tracking", partner_market: null,
     currency: "NT$", carrier: TRACK_CFG.carrier, stale_days: TRACK_CFG.stale_days, status_map: {},
     source: "partner", provider: "17track", pos_market: null, partner_label: TRACK_CFG.partner_label, weship: null, status_rules: [],
+    carrier_name: null, pos_status_fallback: false,
 };
 
 /** Luật khai sai (regex hỏng, thiếu trạng thái) thì bỏ luật đó chứ không làm sập cả màn. */
@@ -64,6 +65,8 @@ export const TRACK_MARKETS: TrackMarket[] = [TW_MARKET, ...Object.entries(RAW_MA
     source: m.source === "pos" ? "pos" : "partner",
     provider: m.provider === "weship" ? "weship" : m.provider === "pos" ? "pos" : "17track",
     pos_market: m.pos_market || null,
+    carrier_name: String(m.carrier_name || "").trim() || null,
+    pos_status_fallback: m.pos_status_fallback === true,
     partner_label: String(m.partner_label || "").trim() || TRACK_CFG.partner_label,
     weship: m.provider === "weship" ? {
         url: m.weship?.url || "https://portal.weshipme.com/tracking",
@@ -78,6 +81,18 @@ export const TRACK_MARKETS: TrackMarket[] = [TW_MARKET, ...Object.entries(RAW_MA
 export function trackMarket(code?: string | null): TrackMarket {
     const c = String(code || "").toUpperCase();
     return TRACK_MARKETS.find((m) => m.code === c) || TW_MARKET;
+}
+
+/**
+ * Nhãn nguồn số của nước provider "pos" — dùng chung Sổ đơn hàng, Theo dõi vận đơn, Đối soát COD.
+ * Việt Nam: J&T ghi nhật ký ngay trong đơn POS. Saudi (pos_status_fallback): chưa nối hãng giao, đang theo
+ * trạng thái đơn trên POS — nói thẳng ra để người xem biết số này chậm hơn hãng.
+ */
+export function posSourceLabel(mk: TrackMarket): { nhan: string; hang: string } {
+    const c = mk.carrier_name || "J&T";
+    return mk.pos_status_fallback
+        ? { nhan: `Đơn POS + trạng thái đơn trên POS (chưa nối hãng giao của ${c})`, hang: `${c} (theo đơn POS)` }
+        : { nhan: `Đơn POS + trạng thái ${c} đi kèm đơn`, hang: `${c} (theo đơn POS)` };
 }
 
 /** Chữ trạng thái của đối tác → trạng thái chuẩn; không khai thì null (hiện nguyên văn). */
