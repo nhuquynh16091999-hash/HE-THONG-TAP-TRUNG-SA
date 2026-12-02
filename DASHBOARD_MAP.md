@@ -404,7 +404,7 @@ trong chuỗi) bị từ chối; vai `talpha_readonly_market` của họ cũng c
 | `realtime` | Meta + POS live, dựng số Ads Command Center | Giao diện, bot WA |
 | `inventory` | Tồn kho POS live; POS chết → snapshot kho số | Giao diện, bot WA |
 | `order-ledger` | Sổ đơn Đài: mỗi đơn một dòng, khách + tiền + vòng đời (bảng NAZA + sao kê). `?from&to` (27/10/2026): `rows` chỉ còn đơn lên trong khoảng (`filterByOrderDate`); kỳ sao kê, Đòi tiền NAZA, cảnh báo vẫn tính mọi đơn. Không có `from` (Tiền COD về) = mọi đơn | Giao diện |
-| `order-ledger/market?market=SG\|AE` | Sổ đơn Singapore, UAE (29/09/2026): đơn + khách + hàng + trạng thái giao + đèn việc phải làm; `&from&to` (27/10/2026) chỉ giữ đơn lên trong khoảng đang chọn — ô đếm, tỉ lệ giao/hoàn theo đó; cùng nguồn `loadMarketShipments` với Theo dõi vận đơn và Tiền COD về. Hàng: Sing ở cột SKU bảng đối tác, UAE ở `order_items`. `nguon.hang` + `nguon.tra_duoc` (30/11/2026) cho hàng ô “Theo hãng vận chuyển” và nút “Tra WeShip ngay”. Chưa có sao kê nên chưa có cột tiền về | Giao diện (nút Đài Loan / Singapore / UAE) |
+| `order-ledger/market?market=SG\|AE` | Sổ đơn Singapore, UAE (29/09/2026): đơn + khách + hàng + trạng thái giao + đèn việc phải làm; `&from&to` (27/10/2026) chỉ giữ đơn lên trong khoảng đang chọn — ô đếm, tỉ lệ giao/hoàn theo đó; cùng nguồn `loadMarketShipments` với Theo dõi vận đơn và Tiền COD về. Hàng: Sing ở cột SKU bảng đối tác, UAE ở `order_items`. `nguon.hang` + `nguon.tra_duoc` (30/11/2026) cho hàng ô “Theo hãng vận chuyển” và nút “Tra WeShip ngay”. Đơn “Mới” trên POS nạp thêm (02/12/2026, `loadPosDraftShipments`, nhãn “Chưa xác nhận”; đọc hỏng → `canh_bao_don_moi`). Chưa có sao kê nên chưa có cột tiền về | Giao diện (nút Đài Loan / Singapore / UAE) |
 | `cod-recon` | Khớp sao kê 3PL với đơn đã giao | Giao diện |
 | `cod-recon/market?market=SG\|AE` | Tiền COD về nước ngoài Đài, bước 1 (26/09/2026): tiền còn ở đâu — đã giao / chưa giao / hoàn-huỷ. SG đọc bảng đối tác + 17TRACK, UAE (từ 28/09/2026) đọc đơn POS + trạng thái tra ở WeShip — cả hai chung `lib/talpha/tracking-market.ts` với Theo dõi vận đơn. Bước 2 (08/10/2026): POST tải sao kê / DELETE xoá kỳ, kho riêng `cod_statements_<sg|ae>` (bảng `app_documents`), nhận file NAZA hoặc bảng .xlsx/.csv có mã vận đơn + tiền COD, khớp từng đơn (`lib/talpha/cod-statement-market.ts`); sổ cùng bố cục Đài — việc hôm nay, ngân hàng, luồng tiền, máy soát, tỷ giá (`lib/talpha/cod-market-ledger.ts`, ghi việc qua `cod-recon/market/actions`) — xem `docs/COD_RECONCILIATION.md` | Giao diện (nút Đài Loan / Singapore / UAE, nút “Tải sao kê …”) |
 | `tracking` · `tracking/import` | 17TRACK + nạp bảng đơn đối tác. `?market=SG`: Singapore sổ riêng (kho `tracking_sg`), đơn đọc từ bảng `partner_orders`. `?market=AE` (28/09/2026): UAE không có bảng đối tác, 17TRACK không có hãng — đơn đọc từ POS (mã AWB ở `sale_order.partner → extend_code`), POST tra thẳng trang WeShip `portal.weshipme.com/tracking` (`lib/talpha/weship.ts`, miễn phí, không quota), sổ `tracking_ae`; `?market=AEL` (27/11/2026) UAE LDP y hệt, sổ `tracking_ael`. Chữ trạng thái của hãng → trạng thái chuẩn khai ở `tracking.markets.AE.status_rules` (AEL mượn); soát lại trên đơn thật 28/11/2026: "RETURN TO ORIGIN" = đã hoàn, còn "Return to Hub" là giao chưa xong, hàng về lại kho hãng chờ giao tiếp → xếp giao hỏng, tiền COD vẫn tính chờ về (trước đó xếp nhầm "đang hoàn") | Giao diện (nút Đài Loan / Singapore / UAE, nút “Tra WeShip”) · `talpha-tracking.timer` 6h + 21:30 (nạp bảng Đài + đồng bộ từng nước) · bot Zalo 08:30 + 22:00 (mỗi nước một tin, vào nhóm "ADS + VẬN ĐƠN" của nước đó) |
@@ -553,10 +553,21 @@ ngay trên thẻ đơn. Lưu ở bảng `order_handling` (migration 0016, bảng
 đơn của nước đó thì ghi được (`API_RULES`). Luật soát đầu vào + test: `lib/talpha/order-handling.ts`, `tests/order-handling.test.cjs`;
 giao diện: `tabs/order-ledger/handling-cells.tsx`. Hai cột KHÔNG đổi đèn / chặng của đơn và chưa nối sang tab Theo dõi vận đơn hay bot.
 
+**Đơn “Mới” trên POS hiện ở Sổ đơn hàng (nước ngoài Đài) từ 02/12/2026** (Sỹ Anh: POS Saudi 3 đơn mà sổ hiện 1 → “Có, hiện
+đơn Mới”). Trước đó sổ (như mọi màn) bỏ đơn `status_category = DON_THO` (POS trạng thái `new`, chưa xác nhận). Nay route
+`order-ledger/market` nạp THÊM các đơn này bằng `loadPosDraftShipments` (`lib/talpha/tracking-market.ts` — mọi nước có shop POS, kể cả
+Sing / Nhật đọc bảng NAZA: đơn Mới chưa sang NAZA) → `posDraftShipment` (`market-ledger.ts`): mã trạng thái `DRAFT_STATUS` = `"Draft"`,
+nhãn **“Chưa xác nhận”** (màu cam), ô chặng riêng `chua_xac_nhan` (sau “Chờ gửi hàng”, trước “Huỷ” — tiền đơn Mới không cộng vào ô nào
+khác), đèn vàng, khoá dòng `MOI-<mã đơn>`, hàng lấy ở `order_items` của chính đơn, nút WhatsApp soạn tin xác nhận đơn. Đơn Mới KHÔNG đi
+qua `buildAlerts`. **Chỉ Sổ đơn** đọc đơn Mới — Theo dõi vận đơn, Đối soát COD / Tiền COD về, bot, báo cáo, Lãi lỗ vẫn bỏ chúng (chưa phải
+đơn chốt). Đọc đơn Mới hỏng thì sổ vẫn hiện đơn đã chốt + báo `canh_bao_don_moi`. Đo 02/12/2026: đơn Mới phần lớn 0 tiền, chưa có hàng,
+có cả đơn thử (“TEST ORDER…”) — sale huỷ trên POS là sổ sạch. Sổ Đài (bảng NAZA) chưa hiện đơn Mới — Đài không có đơn Mới nào từ 25/10/2026.
+
 **Hàng ô “Theo hãng vận chuyển” ở Sổ đơn hàng** (Sỹ Anh yêu cầu 30/11/2026: “các trạng thái theo WeShip đổ lên
 đây, tương tự NAZA cho Nhật, Đài, Sing”). Sổ vốn đã đọc trạng thái hãng cho từng đơn, nhưng đầu sổ chỉ đếm theo ĐÈN việc
 phải làm. Nay đầu sổ có một hàng ô đếm đơn + cộng tiền (quy VND) theo MƯỜI chặng dùng chung mọi nước: Giao thành
-công · Hoàn · Giao hỏng · Sự cố · Đang giao · Đợi khách lấy · Đang trung chuyển · Đã lên đơn · Chờ gửi hàng · Huỷ (chặng không
+công · Hoàn · Giao hỏng · Sự cố · Đang giao · Đợi khách lấy · Đang trung chuyển · Đã lên đơn · Chờ gửi hàng · (từ 02/12/2026:
+Chưa xác nhận — đơn Mới trên POS) · Huỷ (chặng không
 có đơn thì ẩn, trừ hai ô đầu). Bấm một ô là lọc danh sách theo chặng đó. **Hàng ô đếm theo đèn (Tất cả · Phải xử ·
 Đang chờ · Xong sạch · Không đòi) + hai ô tỉ lệ giao thành công / hoàn nằm trên hàng này đã BỎ 01/12/2026** (Sỹ Anh: “chỗ này là
 sao, tao chưa hiểu… xoá đi”; lúc đó ô tỉ lệ — chia trên đơn đã có kết quả — ghi UAE LDP 96,2% ngay trên ô cùng tên “Giao thành

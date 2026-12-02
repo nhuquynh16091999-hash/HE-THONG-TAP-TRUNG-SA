@@ -103,8 +103,22 @@ t("17TRACK ngừng theo dõi (Expired) mà đối tác chưa ghi kết quả →
     assert.strictEqual(D.deliveryOutcome("Expired", "Đang trung chuyển"), null);
 });
 
+console.log("── Đơn Mới trên POS (chưa xác nhận, 02/12/2026) ──");
+t("Draft → ô 'Chưa xác nhận' (không lẫn Chờ gửi hàng), không phải giao / hoàn / huỷ; ô đứng sau Chờ gửi hàng, trước Huỷ", () => {
+    assert.strictEqual(D.DRAFT_STATUS, "Draft");
+    assert.strictEqual(D.deliveryStage("Draft", "Chưa xác nhận", false), "chua_xac_nhan");
+    assert.strictEqual(D.deliveryStage("Draft", "Chưa xác nhận"), "chua_xac_nhan");
+    assert.strictEqual(D.deliveryOutcome("Draft", "Chưa xác nhận"), null);
+    const ids = D.DELIVERY_STAGES.map((x) => x.id);
+    assert.strictEqual(ids.indexOf("chua_xac_nhan"), ids.indexOf("chua_gui") + 1);
+    assert.strictEqual(ids.indexOf("huy"), ids.indexOf("chua_xac_nhan") + 1);
+    assert.strictEqual(D.DELIVERY_STAGES.find((x) => x.id === "chua_xac_nhan").label, "Chưa xác nhận");
+    const s = L.posDraftShipment({ order_id: 5, order_date: "2026-12-02", status_name: "new", cod: 0 });
+    assert.strictEqual(stageOfShipment(s), "chua_xac_nhan");
+});
+
 console.log("── Đếm ──");
-t("đủ mười chặng theo thứ tự, cộng đúng tiền, tổng bằng số đơn; ô nhận / hoàn khớp deliveryOutcome", () => {
+t("đủ mọi chặng theo thứ tự, cộng đúng tiền, tổng bằng số đơn; ô nhận / hoàn khớp deliveryOutcome", () => {
     const rows = [
         { status: "Delivered", text: "Giao thành công", has: true, money: 800000 },
         { status: "Delivered", text: "Giao thành công", has: true, money: 700000 },
@@ -114,6 +128,7 @@ t("đủ mười chặng theo thứ tự, cộng đúng tiền, tổng bằng s�
         { status: "InfoReceived", text: "Đã lên đơn", has: true, money: 300000 },
         { status: null, text: "Chờ gửi hàng", has: false, money: null },
         { status: "Cancelled", text: "Đã huỷ", has: true, money: 100000 },
+        { status: "Draft", text: "Chưa xác nhận", has: false, money: 1046725 },
     ];
     const c = D.countDeliveryStages(rows, (r) => ({ status: r.status, text: r.text, hasTracking: r.has, money: r.money }));
     assert.deepStrictEqual(c.map((x) => x.id), D.DELIVERY_STAGES.map((x) => x.id));
@@ -123,6 +138,8 @@ t("đủ mười chặng theo thứ tự, cộng đúng tiền, tổng bằng s�
     assert.deepStrictEqual([by.giao_hut.n, by.dang_giao.n, by.da_len_don.n, by.chua_gui.n, by.huy.n], [1, 1, 1, 1, 1]);
     assert.deepStrictEqual([by.su_co.n, by.cho_lay.n, by.dang_di.n], [0, 0, 0]);
     assert.strictEqual(by.chua_gui.money, 0);
+    // Tiền đơn Mới nằm riêng ở ô của nó — không cộng vào Chờ gửi hàng hay ô nào khác.
+    assert.deepStrictEqual([by.chua_xac_nhan.n, by.chua_xac_nhan.money], [1, 1046725]);
     assert.strictEqual(c.reduce((a, x) => a + x.n, 0), rows.length);
     const giao = rows.filter((r) => D.deliveryOutcome(r.status, r.text) === "giao").length;
     const hoan = rows.filter((r) => D.deliveryOutcome(r.status, r.text) === "hoan").length;

@@ -24,6 +24,7 @@ import {
     type PosOrderRow, type WeshipEvent, type WeshipSaved,
 } from "./weship";
 import { posJtShipment } from "./pos-jt";
+import { mergePosItems, posDraftShipment } from "./market-ledger";
 
 /** Tối thiểu một sổ vận đơn phải có để ghép trạng thái. */
 export type MarketStoreBase = {
@@ -89,13 +90,10 @@ type WeshipStore = MarketStoreBase & {
 const emptyWeship = (): WeshipStore => ({ registered: {}, statuses: {} });
 
 /**
- * Đơn của thị trường source "pos": mọi đơn POS của nước đó từ register_from_date, trừ đơn huỷ
- * và đơn thô (chưa có hàng đi đường). Đọc kho số hỏng thì NÉM lỗi — như bảng đối tác.
+ * Đơn POS của một nước từ register_from_date + chủ quảng cáo của từng đơn. `drafts` = chỉ đơn "Mới" (DON_THO — chưa xác
+ * nhận, Sổ đơn 02/12/2026); không thì mọi đơn trừ huỷ và đơn Mới.
  */
-export async function loadPosMarketShipments<S extends MarketStoreBase>(
-    mk: TrackMarket, emptyStore: () => S,
-): Promise<{ shipments: Shipment[]; store: S; lastImport: string | null }> {
-    const store = await readStoreFresh<S>(mk.store, emptyStore());
+async function readPosOrders(posMarket: string, drafts: boolean): Promise<{ rows: PosOrderRow[]; marketerOf: (r: PosOrderRow) => string | null }> {
     const registerFromDate = TRACK_CFG.register_from_date;
     // NULLS LAST giữ thứ tự BigQuery (NULL cuối khi xếp giảm). Mã đơn không phải số (hoặc dài quá
     // bigint) thì coi là NULL như SAFE_CAST cũ, không làm chết câu.
@@ -112,11 +110,11 @@ export async function loadPosMarketShipments<S extends MarketStoreBase>(
          LEFT JOIN sale_order o
                 ON v.shop_id = o.shop_id AND v.order_id = o.id
          WHERE v.market = @m
-           AND v.status_category NOT IN ('HUY', 'DON_THO')
+           AND ${drafts ? "v.status_category = 'DON_THO'" : "v.status_category NOT IN ('HUY', 'DON_THO')"}
            ${registerFromDate ? "AND v.order_date >= @tu::date" : ""}
          ORDER BY v.order_date DESC NULLS LAST,
                   CASE WHEN v.order_id ~ '^-?[0-9]{1,18}$' THEN v.order_id::bigint END DESC NULLS LAST`,
-        registerFromDate ? { m: mk.pos_market || mk.code, tu: registerFromDate } : { m: mk.pos_market || mk.code },
+        registerFromDate ? { m: posMarket, tu: registerFromDate } : { m: posMarket },
     );
     // Chủ quảng cáo theo mã — đơn landing page (UAE LDP, Việt Nam) phần lớn không có tag POS (27/11/2026).
     // Mã nhóm quảng cáo cũng tra (X9); trùng mã thì bản quảng cáo thắng, như tab Marketing.
@@ -129,10 +127,25 @@ export async function loadPosMarketShipments<S extends MarketStoreBase>(
                          FROM fb_adset_data WHERE adset_id IS NOT NULL GROUP BY 1`),
     ]);
     const adidOwner = { ...buildAdidOwner(adsetRows), ...buildAdidOwner(adRows) };
+    const marketerOf = (r: PosOrderRow) =>
+        posOrderMarketerDisplay(r.marketer, [r.resolved_ad_id, r.resolved_adset_id], r.p_utm_campaign, adidOwner) ?? (r.marketer || null);
+    return { rows, marketerOf };
+}
+
+/**
+ * Đơn của thị trường source "pos": mọi đơn POS của nước đó từ register_from_date, trừ đơn huỷ
+ * và đơn thô (chưa có hàng đi đường). Đọc kho số hỏng thì NÉM lỗi — như bảng đối tác.
+ */
+export async function loadPosMarketShipments<S extends MarketStoreBase>(
+    mk: TrackMarket, emptyStore: () => S,
+): Promise<{ shipments: Shipment[]; store: S; lastImport: string | null }> {
+    const [store, { rows, marketerOf }] = await Promise.all([
+        readStoreFresh<S>(mk.store, emptyStore()),
+        readPosOrders(mk.pos_market || mk.code, false),
+    ]);
     const statuses = store.statuses as Record<string, WeshipSaved>;
     const shipments = rows.map((r) => {
-        const marketer = posOrderMarketerDisplay(r.marketer, [r.resolved_ad_id, r.resolved_adset_id], r.p_utm_campaign, adidOwner)
-            ?? (r.marketer || null);
+        const marketer = marketerOf(r);
         // Việt Nam (J&T), Saudi (kho D&T): trạng thái đi kèm đơn POS — không có sổ tra riêng.
         if (mk.provider === "pos") return posJtShipment(r, mk.status_rules, marketer, { carrier: mk.carrier_name, posFallback: mk.pos_status_fallback });
         const awb = awbFromPartner(r.partner);
@@ -142,6 +155,28 @@ export async function loadPosMarketShipments<S extends MarketStoreBase>(
     });
     // Không có "bảng đối tác" để báo tuổi — tuổi số là lần tra WeShip, nằm ở last_sync.
     return { shipments, store, lastImport: null };
+}
+
+/**
+ * Đơn "Mới" trên POS (chưa xác nhận) của một nước — CHỈ Sổ đơn đọc (Sỹ Anh chốt 02/12/2026: "Có, hiện đơn Mới").
+ * Mọi nước có shop POS, kể cả nước đọc bảng đối tác (Sing, Nhật: đơn Mới chưa sang NAZA nên bảng đối tác không có).
+ * Theo dõi vận đơn, Đối soát COD, bot, báo cáo KHÔNG gọi hàm này — đơn Mới chưa phải đơn chốt.
+ */
+export async function loadPosDraftShipments(mk: TrackMarket): Promise<Shipment[]> {
+    const posMarket = mk.pos_market || mk.code;
+    const [{ rows, marketerOf }, itemRows] = await Promise.all([
+        readPosOrders(posMarket, true),
+        query<{ order_id: string; product_name: string | null; variation_name: string | null; quantity: number | null }>(
+            `SELECT i.order_id, i.product_name, i.variation_name, i.quantity
+             FROM order_items i
+             JOIN (SELECT DISTINCT shop_id, order_id FROM vw_orders_std WHERE market = @m AND status_category = 'DON_THO') v
+               ON v.shop_id = i.shop_id AND v.order_id = i.order_id
+             ORDER BY i.order_id, i.product_name`,
+            { m: posMarket },
+        ),
+    ]);
+    const items = mergePosItems(itemRows);
+    return rows.map((r) => posDraftShipment(r, marketerOf(r), items.get(String(r.order_id ?? ""))));
 }
 
 /**

@@ -42,6 +42,8 @@ export const PIN_TINT: Record<Light, string> = {
 /** Trạng thái giao hàng tô theo NHÓM ý nghĩa, không phải mỗi trạng thái một
  *  màu — mười hai màu thì mắt không nhớ nổi cái nào là cái nào. */
 const STATUS_STYLE: { m: RegExp; c: string }[] = [
+    // Đơn "Mới" trên POS (02/12/2026) — màu riêng: chưa phải đơn chốt, khác "Chờ gửi hàng".
+    { m: /chưa xác nhận/i, c: "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300" },
     // "Giao hàng không thành công" (chữ thô đối tác Sing/Nhật) chứa "thành công" — phải bắt trước.
     { m: /không thành công/i, c: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" },
     { m: /thành công/i, c: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" },

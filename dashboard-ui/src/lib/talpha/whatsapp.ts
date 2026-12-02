@@ -192,7 +192,8 @@ export function shipmentWaMessage(s: WaShipmentInput, opt: { tzOffset?: string }
     const st = String(s.status || "");
     const sub = String(s.sub_status || "");
 
-    if (!st || st === "InfoReceived" || st === "NotFound" || st === "Pending") {
+    // "Draft" = đơn Mới trên POS chưa xác nhận (Sổ đơn, 02/12/2026) — đúng lúc nhắn khách xác nhận đơn.
+    if (!st || st === "InfoReceived" || st === "NotFound" || st === "Pending" || st === "Draft") {
         return {
             kind: "Xác nhận đơn",
             text: orderConfirmationMessage({ customer: s.customer, product: s.product, quantity: s.quantity, cod: s.cod, currency: s.currency, address: s.address, tracking: awb || null }),

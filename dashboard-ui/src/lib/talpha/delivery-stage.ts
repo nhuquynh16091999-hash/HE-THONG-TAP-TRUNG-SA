@@ -30,9 +30,16 @@ export function deliveryOutcome(status?: string | null, statusText?: string | nu
     return null;
 }
 
+/**
+ * Mã trạng thái riêng của Sổ đơn cho đơn "Mới" trên POS (status_category DON_THO — chưa xác nhận). Sỹ Anh chốt
+ * 02/12/2026: "Có, hiện đơn Mới" (POS Saudi 3 đơn mà sổ hiện 1, đơn 5 trạng thái Mới bị ẩn). CHỈ Sổ đơn nạp các đơn
+ * này (`loadPosDraftShipments`) — Theo dõi vận đơn, Đối soát COD, bot, báo cáo vẫn bỏ đơn Mới: chưa phải đơn chốt.
+ */
+export const DRAFT_STATUS = "Draft";
+
 export type DeliveryStage =
     | "da_nhan" | "hoan" | "giao_hut" | "su_co" | "dang_giao"
-    | "cho_lay" | "dang_di" | "da_len_don" | "chua_gui" | "huy";
+    | "cho_lay" | "dang_di" | "da_len_don" | "chua_gui" | "chua_xac_nhan" | "huy";
 
 /** Thứ tự hiện trên màn: kết quả trước (nhận, hoàn), rồi việc phải gọi khách, rồi hàng đang đi
  *  từ gần khách nhất tới xa nhất. Tên ô dùng ĐÚNG chữ của nhãn trạng thái trên từng dòng sổ
@@ -47,6 +54,7 @@ export const DELIVERY_STAGES: { id: DeliveryStage; label: string; hint: string }
     { id: "dang_di", label: "Đang trung chuyển", hint: "Hàng đang trên đường hoặc trong kho của hãng." },
     { id: "da_len_don", label: "Đã lên đơn", hint: "Đã có vận đơn, hãng chưa lấy hàng đi." },
     { id: "chua_gui", label: "Chờ gửi hàng", hint: "Đơn đã chốt nhưng chưa có vận đơn bên hãng." },
+    { id: "chua_xac_nhan", label: "Chưa xác nhận", hint: "Đơn còn trạng thái \"Mới\" trên POS — chưa phải đơn chốt, kho chưa gửi. Gọi khách rồi xác nhận (hoặc huỷ) đơn trên POS; xác nhận xong, lần nạp sau đơn sang ô Chờ gửi hàng." },
     { id: "huy", label: "Huỷ", hint: "Đơn huỷ — không tính vào tỉ lệ giao / hoàn." },
 ];
 
@@ -58,6 +66,7 @@ export const DELIVERY_STAGES: { id: DeliveryStage; label: string; hint: string }
  *                     nào cũng là mã vận đơn) thì đọc theo mã trạng thái: "Đã lên đơn" là có.
  */
 export function deliveryStage(status?: string | null, statusText?: string | null, hasTracking?: boolean): DeliveryStage {
+    if (status === DRAFT_STATUS) return "chua_xac_nhan";
     const outcome = deliveryOutcome(status, statusText);
     if (outcome === "giao") return "da_nhan";
     if (outcome === "hoan") return "hoan";
@@ -86,7 +95,7 @@ export function deliveryStage(status?: string | null, statusText?: string | null
 export type StageCount = { id: DeliveryStage; label: string; hint: string; n: number; money: number };
 
 /**
- * Đếm đơn + cộng tiền theo chặng, đủ mười chặng theo đúng thứ tự DELIVERY_STAGES (chặng không
+ * Đếm đơn + cộng tiền theo chặng, đủ mọi chặng theo đúng thứ tự DELIVERY_STAGES (chặng không
  * có đơn vẫn trả n = 0 — màn hình tự quyết ẩn hay hiện).
  * @param get  lấy [mã trạng thái, chữ trạng thái, có mã vận đơn?, tiền của đơn] từ một dòng sổ
  */

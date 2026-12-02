@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { MARKETS_PUBLIC, PHONE_RULES } from "@/lib/talpha/rules";
 import { buildAlerts, posSourceLabel, trackMarket, TRACK_MARKETS } from "@/lib/talpha/tracking";
-import { loadMarketShipments, partnerSourceLabel } from "@/lib/talpha/tracking-market";
-import { buildMarketLedger, type ProductInfo } from "@/lib/talpha/market-ledger";
+import { loadMarketShipments, loadPosDraftShipments, partnerSourceLabel } from "@/lib/talpha/tracking-market";
+import { buildMarketLedger, mergePosItems, type ProductInfo } from "@/lib/talpha/market-ledger";
+import type { Shipment } from "@/lib/talpha/tracking";
 import { todayVn, filterByOrderDate } from "@/lib/talpha/order-ledger";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,8 @@ export const dynamic = "force-dynamic";
 //   • Singapore: bảng đối tác (partner_orders) + 17TRACK;
 //   • UAE: đơn POS + trạng thái tra ở WeShip.
 // Hàng của đơn đọc thêm: Singapore ở cột SKU của bảng đối tác, UAE ở dòng hàng POS (order_items).
+// Đơn "Mới" trên POS (chưa xác nhận) nạp THÊM, riêng sổ này (02/12/2026 — Sỹ Anh: "Có, hiện đơn Mới"): loadPosDraftShipments,
+// không đi qua buildAlerts. Đọc hỏng thì sổ vẫn hiện đơn chốt + báo `canh_bao_don_moi`.
 // Đài Loan KHÔNG đi qua đây: sổ Đài là /api/talpha/order-ledger (bảng NAZA + sao kê NAZA).
 // ═══════════════════════════════════════════════════════════════════
 
@@ -49,17 +52,7 @@ async function loadOrderProducts(code: string, partnerMarket: string | null): Pr
                  ORDER BY i.order_id, i.product_name`,
                 { m: code },
             );
-            const merged = new Map<string, { ten: string[]; sl: number }>();
-            for (const r of rows) {
-                const k = String(r.order_id || "");
-                const g = merged.get(k) || { ten: [], sl: 0 };
-                const qty = Number(r.quantity) || 0;
-                const label = [r.product_name, r.variation_name].filter(Boolean).join(" · ") || "(không tên)";
-                g.ten.push(qty > 1 ? `${label} ×${qty}` : label);
-                g.sl += qty;
-                merged.set(k, g);
-            }
-            for (const [k, g] of merged) map.set(k, { sku: g.ten.join(", "), quantity: g.sl || null });
+            for (const [k, p] of mergePosItems(rows)) map.set(k, p);
         }
         return { map, loi: null };
     } catch (e) {
@@ -78,11 +71,21 @@ export async function GET(req: NextRequest) {
         }, { status: 400 });
     }
     try {
-        const { shipments, store, lastImport } = await loadMarketShipments(tm, (): Empty => ({ registered: {}, statuses: {} }));
+        const [{ shipments, store, lastImport }, draftRead] = await Promise.all([
+            loadMarketShipments(tm, (): Empty => ({ registered: {}, statuses: {} })),
+            loadPosDraftShipments(tm).then(
+                (ds) => ({ ds, loi: null as string | null }),
+                (e) => {
+                    console.warn("order-ledger/market: không đọc được đơn Mới:", e);
+                    return { ds: [] as Shipment[], loi: "Không đọc được đơn Mới (chưa xác nhận) trên POS — sổ đang thiếu các đơn này." };
+                },
+            ),
+        ]);
+        // Cảnh báo chỉ tính trên đơn đã chốt — đơn Mới chưa gửi hàng, không có gì để "đứng im".
         const alerts = buildAlerts(shipments, new Date(), { staleDays: tm.stale_days });
         const products = await loadOrderProducts(code, tm.source === "partner" ? tm.partner_market : null);
         const sp = req.nextUrl.searchParams;
-        const inRange = filterByOrderDate(shipments, sp.get("from"), sp.get("to"), todayVn());
+        const inRange = filterByOrderDate([...shipments, ...draftRead.ds], sp.get("from"), sp.get("to"), todayVn());
         const rows = buildMarketLedger(inRange, products.map, alerts, {
             rateVnd: m.rate_vnd,
             phone: PHONE_RULES[code] ?? null,
@@ -105,6 +108,7 @@ export async function GET(req: NextRequest) {
             market: { code: m.code, display: m.display, currency: m.currency, symbol: m.symbol, rate_vnd: m.rate_vnd },
             nguon,
             canh_bao: products.loi,
+            canh_bao_don_moi: draftRead.loi,
             rows,
         });
     } catch (e) {

@@ -264,4 +264,59 @@ t("ghép hàng của đơn theo mã đơn; mới nhất lên đầu", () => {
     assert.strictEqual(rs[1].sku, "");
 });
 
+console.log("── Đơn Mới trên POS (chưa xác nhận) — Sổ đơn hiện thêm từ 02/12/2026 ──");
+// Đúng dạng đơn 5 của shop Saudi (02/12/2026): trạng thái "new", 0 SAR, chưa có hàng — có tên, SĐT, địa chỉ (số giả).
+const draftRow = {
+    order_id: 5, order_date: "2026-12-02", status_name: "new", status_category: "DON_THO", cod: 0,
+    customer: "Ahmed Ali", phone: "0551234567", province: "Riyadh", district: "Al Olaya", address: "  King Fahd   Rd ", note: "",
+};
+t("posDraftShipment: nhãn Chưa xác nhận, khoá MOI- (không đè dòng DON- của bảng đối tác), không mã vận đơn", () => {
+    const s = L.posDraftShipment(draftRow, "SAnh", { sku: "Cross Necklace", quantity: 1 });
+    assert.strictEqual(s.status, "Draft");
+    assert.strictEqual(s.tracking, "MOI-5");
+    assert.strictEqual(s.track17_code, null);
+    assert.strictEqual(s.order_id, "5");
+    assert.strictEqual(s.order_date, "2026-12-02");
+    assert.strictEqual(s.marketer, "SAnh");
+    assert.strictEqual(s.city, "Al Olaya, Riyadh");
+    assert.strictEqual(s.address, "King Fahd Rd");
+    assert.strictEqual(s.raw_status, "new");
+    assert.strictEqual(L.ledgerStatusLabel(s), "Chưa xác nhận");
+    // Chưa có hàng (đơn 5 thật) → cột Hàng trống, không vỡ.
+    const bare = L.posDraftShipment(draftRow);
+    assert.strictEqual(bare.sku, null);
+    assert.strictEqual(bare.quantity, null);
+});
+t("sổ: đơn Mới đèn vàng + câu 'xác nhận trên POS'; hàng lấy ở CHÍNH đơn (không lấy nhầm bảng đối tác trùng mã); WhatsApp soạn tin xác nhận đơn", () => {
+    const s = L.posDraftShipment({ ...draftRow, cod: 149 }, null, { sku: "Cross Necklace ×2", quantity: 2 });
+    const [r] = L.buildMarketLedger([s], new Map([["5", { sku: "Hàng NAZA của đơn 5 khác", quantity: 9 }]]), [],
+        { rateVnd: 7025, phone: R.PHONE_RULES.SA, carrier: "D&T", currency: "SAR" });
+    assert.strictEqual(r.light, "vang");
+    assert.match(r.light_note, /chưa xác nhận/);
+    assert.match(r.light_note, /POS/);
+    assert.strictEqual(r.status_vi, "Chưa xác nhận");
+    assert.strictEqual(r.sku, "Cross Necklace ×2");
+    assert.strictEqual(r.quantity, 2);
+    assert.strictEqual(r.tracking, "");
+    assert.strictEqual(r.cod_vnd, 149 * 7025);
+    assert.strictEqual(r.wa_kind, "Xác nhận đơn");
+    assert.ok(r.wa.startsWith("https://wa.me/966551234567?text="), r.wa);
+    assert.ok(decodeURIComponent(r.wa).includes("- Item: Cross Necklace ×2"), r.wa);
+});
+t("đơn Mới xếp cùng đơn đã chốt theo ngày lên đơn (mới trước), không đổi nhãn của đơn đã chốt", () => {
+    const chot = ship({ tracking: "DON-6", track17_code: null, status: "InfoReceived", order_id: "6", order_date: "2026-12-02" });
+    const cu = ship({ tracking: "DON-2", track17_code: null, status: "InfoReceived", order_id: "2", order_date: "2026-12-01" });
+    const rs = L.buildMarketLedger([cu, chot, L.posDraftShipment(draftRow)], new Map(), [], { rateVnd: 7025, phone: null, currency: "SAR" });
+    assert.deepStrictEqual(rs.map((r) => [r.order_no, r.status_vi]), [["6", "Chờ gửi hàng"], ["5", "Chưa xác nhận"], ["2", "Chờ gửi hàng"]]);
+});
+t("mergePosItems: gộp dòng hàng POS theo mã đơn, ×SL khi >1, cộng số lượng", () => {
+    const m = L.mergePosItems([
+        { order_id: "5", product_name: "Cross", variation_name: "Gold", quantity: 2 },
+        { order_id: "5", product_name: "Ring", variation_name: null, quantity: 1 },
+        { order_id: 6, product_name: null, variation_name: null, quantity: 0 },
+    ]);
+    assert.deepStrictEqual(m.get("5"), { sku: "Cross · Gold ×2, Ring", quantity: 3 });
+    assert.deepStrictEqual(m.get("6"), { sku: "(không tên)", quantity: null });
+});
+
 console.log(`\n${pass} phép thử — tất cả đạt.`);

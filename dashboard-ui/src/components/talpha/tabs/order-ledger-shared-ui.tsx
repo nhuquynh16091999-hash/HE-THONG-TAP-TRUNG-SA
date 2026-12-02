@@ -89,6 +89,7 @@ const STAGE_STYLE: Record<DeliveryStage, { so: string; cham: string; chon: strin
     dang_di: { so: "text-foreground", cham: "bg-sky-400", chon: "border-sky-400 bg-sky-50 dark:bg-sky-500/10" },
     da_len_don: { so: "text-foreground", cham: "bg-violet-500", chon: "border-violet-400 bg-violet-50 dark:bg-violet-500/10" },
     chua_gui: { so: "text-amber-600 dark:text-amber-400", cham: "bg-amber-400", chon: "border-amber-400 bg-amber-50 dark:bg-amber-500/10" },
+    chua_xac_nhan: { so: "text-orange-600 dark:text-orange-400", cham: "bg-orange-500", chon: "border-orange-400 bg-orange-50 dark:bg-orange-500/10" },
     huy: { so: "text-muted-foreground", cham: "bg-slate-300 dark:bg-slate-600", chon: "border-slate-400 bg-slate-100 dark:bg-slate-500/15" },
 };
 

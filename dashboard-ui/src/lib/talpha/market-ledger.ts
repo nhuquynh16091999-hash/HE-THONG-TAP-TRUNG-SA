@@ -12,10 +12,15 @@
  *   xám  = không đòi (hoàn, huỷ);
  *   xanh = tiền đã về — chưa có dòng nào cho tới khi có sao kê.
  *
+ * Đơn "Mới" trên POS (chưa xác nhận) hiện thêm ở sổ từ 02/12/2026 — Sỹ Anh: "Có, hiện đơn Mới". Chúng đi riêng
+ * (posDraftShipment, mã trạng thái DRAFT_STATUS), không qua buildAlerts, đèn vàng, ô chặng "Chưa xác nhận".
+ *
  * Hàm thuần — để test được.
  */
 import { TERMINAL, type Shipment, type TrackAlert } from "./tracking";
 import { shipmentWaInput, shipmentWaLink, type PhoneRule } from "./whatsapp";
+import { DRAFT_STATUS } from "./delivery-stage";
+import type { PosOrderRow } from "./weship";
 
 export type Light = "xanh" | "vang" | "do" | "xam";
 
@@ -54,6 +59,66 @@ export type MarketLedgerRow = {
 
 export type ProductInfo = { sku: string; quantity: number | null };
 
+/** Dòng hàng POS (order_items) → mã đơn → "Tên · biến thể ×SL, …" + tổng số lượng. Sổ UAE / Việt Nam / Saudi và đơn Mới
+ *  của mọi nước gộp hàng cùng một cách. */
+export function mergePosItems(
+    rows: { order_id: string | number | null; product_name: string | null; variation_name: string | null; quantity: number | null }[],
+): Map<string, ProductInfo> {
+    const merged = new Map<string, { ten: string[]; sl: number }>();
+    for (const r of rows) {
+        const k = String(r.order_id ?? "");
+        const g = merged.get(k) || { ten: [], sl: 0 };
+        const qty = Number(r.quantity) || 0;
+        const label = [r.product_name, r.variation_name].filter(Boolean).join(" · ") || "(không tên)";
+        g.ten.push(qty > 1 ? `${label} ×${qty}` : label);
+        g.sl += qty;
+        merged.set(k, g);
+    }
+    const map = new Map<string, ProductInfo>();
+    for (const [k, g] of merged) map.set(k, { sku: g.ten.join(", "), quantity: g.sl || null });
+    return map;
+}
+
+/**
+ * Đơn "Mới" trên POS (DON_THO — chưa xác nhận) → Shipment của Sổ đơn. Mã trạng thái DRAFT_STATUS: sổ ghi "Chưa xác nhận",
+ * ô chặng riêng, nút WhatsApp soạn tin xác nhận đơn. Khoá dòng "MOI-<mã đơn>" — không đè dòng "DON-<mã>" của nước đọc bảng
+ * đối tác (Sing, Nhật: mã đơn NAZA và mã đơn POS là hai dãy số khác nhau). Hàng của đơn đi kèm (`items`) vì nước đọc bảng
+ * đối tác lấy cột Hàng ở bảng đối tác — đơn Mới chưa có ở đó.
+ */
+export function posDraftShipment(row: PosOrderRow, marketer: string | null = null, items?: ProductInfo | null): Shipment {
+    const orderDate = row.order_date ? String(row.order_date).slice(0, 10) : null;
+    const anchor = orderDate ? `${orderDate}T00:00:00Z` : null;
+    const place = [...new Set([row.district, row.province].map((x) => String(x || "").trim()).filter(Boolean))].join(", ");
+    return {
+        tracking: `MOI-${row.order_id ?? "?"}`,
+        track17_code: null,
+        order_uid: null,
+        order_id: String(row.order_id ?? ""),
+        order_date: orderDate,
+        customer: String(row.customer || ""),
+        phone: String(row.phone || ""),
+        store_name: "", store_code: "", ship_method: "",
+        marketer,
+        sale: null,
+        cod_local: Number(row.cod) || 0,
+        status: DRAFT_STATUS,
+        sub_status: null,
+        status_since: anchor,
+        last_event_time: anchor,
+        last_event: "Đơn Mới trên POS — chưa xác nhận",
+        registered: false,
+        source: "pos",
+        raw_status: String(row.status_name || "").trim() || null,
+        ship_date: null,
+        note: String(row.note || "").trim() || null,
+        city: place || null,
+        address: String(row.address || "").replace(/\s+/g, " ").trim() || null,
+        fail_count: null,
+        sku: items?.sku || null,
+        quantity: items?.quantity ?? null,
+    };
+}
+
 const isReturned = (s: Shipment) =>
     (!!s.status && TERMINAL.has(s.status) && s.status !== "Delivered")
     || (s.status === "Exception" && /Return/i.test(String(s.sub_status || "")));
@@ -61,6 +126,7 @@ const isReturned = (s: Shipment) =>
 /** Chữ trạng thái cho sổ — ngắn, và rơi đúng nhóm màu của statusCls. */
 export function ledgerStatusLabel(s: Shipment): string {
     const st = s.status;
+    if (st === DRAFT_STATUS) return "Chưa xác nhận";
     if (st === "Delivered") return "Giao thành công";
     if (st === "Returned" || st === "Expired") return "Đã hoàn";
     if (st === "Cancelled") return "Đã huỷ";
@@ -99,12 +165,16 @@ export function buildMarketLedger(
     }
     const rows = shipments.map((s): MarketLedgerRow => {
         const a = alertByTracking.get(s.tracking);
-        const p = products.get(String(s.order_id || ""));
+        const draft = s.status === DRAFT_STATUS;
+        // Đơn Mới mang sẵn hàng (dòng hàng POS) — bảng hàng `products` của Sing / Nhật là bảng đối tác, chưa có đơn này.
+        const p = draft ? { sku: s.sku || "", quantity: s.quantity ?? null } : products.get(String(s.order_id || ""));
         const wa = shipmentWaLink(s.phone, opt.phone, {
             ...shipmentWaInput(s, opt.currency), product: p?.sku, quantity: p?.quantity,
         }, { tzOffset: opt.tzOffset });
         let light: Light, note: string;
-        if (isReturned(s)) {
+        if (draft) {
+            light = "vang"; note = "Đơn Mới trên POS — chưa xác nhận: gọi khách rồi xác nhận (hoặc huỷ) đơn trên POS";
+        } else if (isReturned(s)) {
             light = "xam"; note = "Hoàn / huỷ — không có tiền về";
         } else if (a) {
             light = "do"; note = `${a.title}${a.detail ? ` — ${a.detail}` : ""}`;

@@ -13,7 +13,8 @@ import { HandlingNoteCell, HandlingStatusCell, handlingStamp, useOrderHandling }
 /**
  * Sổ đơn hàng Singapore / UAE (Sỹ Anh yêu cầu 29/09/2026). Đọc /api/talpha/order-ledger/market —
  * cùng nguồn đơn với Theo dõi vận đơn và Đối soát COD. Chưa có sao kê của bên giao hàng nên
- * sổ chưa có cột tiền về; vạch màu đầu mỗi dòng nói đơn nào phải làm gì.
+ * sổ chưa có cột tiền về; vạch màu đầu mỗi dòng nói đơn nào phải làm gì. Đơn "Mới" trên POS hiện thêm với nhãn
+ * "Chưa xác nhận" + ô chặng riêng (02/12/2026 — Sỹ Anh: "Có, hiện đơn Mới").
  */
 type Row = {
     key: string; order_no: string; order_date: string | null; ship_date: string | null;
@@ -28,6 +29,8 @@ type Data = {
     /** `hang` = trạng thái giao hàng lấy của ai (WeShip, NAZA + 17TRACK…); `tra_duoc` = có nút tra hãng ngay. */
     nguon: { nhan: string; cap_nhat: string | null; loai: "tra" | "nap"; hang?: string; tra_duoc?: boolean };
     canh_bao: string | null;
+    /** Không đọc được đơn Mới (chưa xác nhận) trên POS — sổ vẫn đủ đơn đã chốt (02/12/2026). */
+    canh_bao_don_moi?: string | null;
     rows: Row[];
 };
 
@@ -159,6 +162,10 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
         id: "loi-hang", level: "canh_bao", title: d.canh_bao,
         detail: "Bấm Tải lại; vẫn lỗi thì báo kỹ thuật — số đơn và tiền vẫn đúng, chỉ thiếu tên hàng.",
     }] : [];
+    if (d.canh_bao_don_moi) tasks.push({
+        id: "loi-don-moi", level: "canh_bao", title: d.canh_bao_don_moi,
+        detail: "Bấm Tải lại; vẫn lỗi thì báo kỹ thuật — các đơn đã xác nhận trong sổ vẫn đủ và đúng.",
+    });
     if (handling.loadError) tasks.push({
         id: "loi-xu-ly", level: "canh_bao", title: "Chưa đọc được hai cột Xử lý / Ghi chú xử lý",
         detail: `${handling.loadError}. Hai cột đang khoá để không ghi đè thứ người khác đã ghi — bấm Tải lại; vẫn lỗi thì báo kỹ thuật. Đơn và trạng thái giao hàng không ảnh hưởng.`,
@@ -290,6 +297,9 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                 <span><i className="mr-1.5 inline-block h-3 w-[3px] rounded-sm bg-rose-500 align-[-2px]" />phải xử — giao hỏng, đứng im, chưa gửi hàng</span>
                 <span><i className="mr-1.5 inline-block h-3 w-[3px] rounded-sm bg-amber-400 align-[-2px]" />đang chờ — đang đi, hoặc đã giao chờ tiền về</span>
                 <span><i className="mr-1.5 inline-block h-3 w-[3px] rounded-sm bg-slate-300 align-[-2px] dark:bg-slate-600" />không đòi — hoàn, huỷ</span>
+                {rows.some((r) => r.status === "Draft") && (
+                    <span><b className="text-orange-700 dark:text-orange-300">Chưa xác nhận</b> = đơn còn trạng thái &quot;Mới&quot; trên POS — xác nhận (hoặc huỷ) trên POS, lần nạp sau sổ tự đổi</span>
+                )}
                 <span><b className="text-foreground">Xử lý</b> = bấm để đánh dấu sale · vận đơn đã xử lý đơn (bấm lần nữa là bỏ); <b className="text-foreground">Ghi chú xử lý</b> gõ xong bấm Enter là lưu</span>
                 {hasWa && <span><b className="text-emerald-700 dark:text-emerald-300">WhatsApp</b> = mở chat với khách kèm tin xác nhận đơn soạn sẵn (hàng, tiền, địa chỉ) — sửa được trước khi gửi</span>}
                 <span className="ml-auto font-mono">{formatNumber(shown.length)} / {formatNumber(rows.length)} đơn — không phân trang</span>
