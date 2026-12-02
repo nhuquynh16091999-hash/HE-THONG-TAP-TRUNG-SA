@@ -31,9 +31,11 @@ t("mười một kiểu chữ WeShip đo trên đơn thật 30/11 rơi đúng ch
     };
     assert.strictEqual(stageOfRaw("Delivered"), "da_nhan");
     assert.strictEqual(stageOfRaw("RETURN TO ORIGIN"), "hoan");
-    for (const raw of ["REFUSED", "Return to Hub", "Rescheduled", "COD NOT READY", "NOT WORKING NO", "LOCATION CHANGED", "OUT OF DELIVERY AREA"]) {
+    for (const raw of ["REFUSED", "Return to Hub", "Rescheduled", "COD NOT READY", "NOT WORKING NO", "LOCATION CHANGED"]) {
         assert.strictEqual(stageOfRaw(raw), "giao_hut", raw);
     }
+    // OUT OF DELIVERY AREA là đang giao vùng ngoài tuyến, không phải giao hụt (02/12/2026 — FFM UAE; 4/4 đơn cũ giao được).
+    assert.strictEqual(stageOfRaw("OUT OF DELIVERY AREA"), "dang_di");
     assert.strictEqual(stageOfRaw("Dispatched"), "dang_giao");
     assert.strictEqual(stageOfRaw("In Transit"), "dang_di");
     assert.strictEqual(stageOfRaw("DELIVERY SCHEDULED ON NEXT DAY"), "dang_di");

@@ -13,6 +13,7 @@
  * Hàm thuần trừ fetchWeship — để test được.
  */
 import type { Shipment, StatusRule } from "./tracking";
+import { TERMINAL } from "./tracking-config";
 
 export type WeshipEvent = {
     /** ISO UTC; null nếu chữ ngày giờ lạ. */
@@ -188,7 +189,30 @@ export type WeshipSaved = {
     status: string | null; sub_status?: string | null; status_since?: string | null;
     last_event_time?: string | null; last_event?: string | null; source?: string | null;
     raw_status?: string | null; fail_count?: number | null;
+    /** 15 hoạt động mới nhất của bảng History, mới trước (sync lưu kèm — `syncWeshipMarket`). */
+    events?: WeshipEvent[] | null;
 };
+
+/**
+ * Trạng thái đã lưu → tính lại bằng luật HIỆN HÀNH từ chính lịch sử đã lưu (02/12/2026). Sổ chỉ đổi
+ * khi có lượt tra WeShip mới, nên trước đây sửa luật (vd OUT OF DELIVERY AREA: giao hỏng → đang giao)
+ * phải chờ lượt tra kế tiếp — mà hôm đó trang WeShip không vào được. Giữ nguyên bản lưu khi: đơn đã
+ * kết thúc (đã giao / hoàn / huỷ — không cần xử lý nữa; tính lại chỉ làm đổi số lần hỏng của đơn cũ lưu
+ * bằng luật tháng 9), không có lịch sử, lịch sử đã bị cắt ở 15 dòng (đếm lần hỏng không còn đủ), hoặc luật
+ * mới không khớp gì.
+ */
+export function remapWeshipSaved<T extends WeshipSaved>(saved: T, rules: StatusRule[]): T {
+    const events = saved.events;
+    if (saved.source !== "weship" || (saved.status && TERMINAL.has(saved.status)) || !events?.length || events.length >= 15) return saved;
+    const t = weshipTrack({ found: true, awb: "", ref: null, status_text: saved.raw_status ?? null, to_city: null, events, weight: null, pieces: null }, rules);
+    if (!t.status) return saved;
+    return {
+        ...saved,
+        status: t.status, sub_status: t.sub_status,
+        status_since: t.status === saved.status ? (saved.status_since ?? t.status_time) : t.status_time,
+        last_event: t.last_event, fail_count: t.fail_count,
+    };
+}
 
 const toIsoMidnight = (d?: string | null) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${d.slice(0, 10)}T00:00:00Z` : null);
 

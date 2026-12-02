@@ -94,9 +94,10 @@ export function orderConfirmationMessage(o: {
 //
 // Câu cho lý do chung (từ chối / không nghe máy / sai địa chỉ / hẹn lại) theo bộ câu UAE Sỹ Anh
 // duyệt 01/10/2026 (ops/zalo-alerts/shipment_customer_messages.js → aeCustomerMessage), thêm nhắc
-// số tiền mặt phải trả. Lý do riêng WeShip mới ghi từ 28/11/2026 (ngoài vùng giao, số không gọi
-// được, đòi mở hàng, chưa chuẩn bị tiền, đổi địa điểm, đơn trùng, vắng mặt) có câu riêng — câu
-// chung nói "không tìm được địa chỉ" với khách ngoài vùng giao là xin sai thứ.
+// số tiền mặt phải trả. Lý do riêng WeShip mới ghi từ 28/11/2026 (số không gọi được, đòi mở hàng,
+// chưa chuẩn bị tiền, đổi địa điểm, đơn trùng, vắng mặt) có câu riêng.
+// OUT OF DELIVERY AREA KHÔNG phải giao hỏng (02/12/2026 — FFM UAE: "là đang giao"; 4/4 đơn cũ mang
+// chữ này đều giao được 1–3 ngày sau): luật xếp nó vào InTransit, tin báo khách chờ thêm vài ngày.
 
 export type WaShipmentInput = {
     customer?: string | null; status?: string | null; sub_status?: string | null;
@@ -113,7 +114,6 @@ export type WaMessage = { kind: string; text: string };
 
 /** Lý do giao hỏng đọc từ chữ gốc của hãng — câu nào khớp trước thắng. */
 const FAIL_REASONS: { key: string; re: RegExp }[] = [
-    { key: "out_of_area", re: /out\s*of\s*(delivery\s*)?area/i },
     { key: "location_changed", re: /location\s*chang/i },
     { key: "phone_not_working", re: /not\s*working|(wrong|invalid)\s*(no\b|num|phone|mobile)/i },
     { key: "cod_not_ready", re: /cod\s*not\s*ready/i },
@@ -146,7 +146,6 @@ function failReasonKey(s: WaShipmentInput): string {
 }
 
 const FAIL_KIND: Record<string, string> = {
-    out_of_area: "ngoài vùng giao — xin địa chỉ khác",
     location_changed: "khách đổi địa điểm — xin địa chỉ mới",
     bad_address: "sai / thiếu địa chỉ — xin địa chỉ đủ",
     phone_not_working: "số không gọi được — xin số khác",
@@ -223,6 +222,13 @@ export function shipmentWaMessage(s: WaShipmentInput, opt: { tzOffset?: string }
         return { kind: "Đang đi giao — nhắc mở máy, chuẩn bị tiền", text: `Hi ${name}, ${order} is out for delivery! ${keepPhoneOn} Thank you!` };
     }
     if (st === "InTransit") {
+        // WeShip "OUT OF DELIVERY AREA": vùng ngoài tuyến giao thường, hãng xếp chuyến sau — vẫn giao.
+        if (/out\s*of\s*(delivery\s*)?area/i.test(`${s.raw_status || ""} ${originalText(s.last_event)}`)) {
+            return {
+                kind: "Vùng ngoài tuyến — báo khách chờ thêm 1–3 ngày",
+                text: `Hi ${name}, ${order} is on its way to you! Deliveries to your area can take 1–3 extra days, so please bear with us. ${keepPhoneOn} Thank you!`,
+            };
+        }
         if (/Scheduled/.test(sub) || /scheduled/i.test(String(s.raw_status || ""))) {
             const day = nextDayLabel(s.last_event_time, opt.tzOffset);
             return {
@@ -241,7 +247,6 @@ export function shipmentWaMessage(s: WaShipmentInput, opt: { tzOffset?: string }
         const urgent = times >= 2 ? ` The courier has already tried ${times} times — if it can't be delivered soon, the order will be returned.` : "";
         const payNote = amount ? ` The payment is ${amount} in cash.` : "";
         const body: Record<string, string> = {
-            out_of_area: `the courier told us your address is outside their delivery area, so they couldn't deliver ${order}. Could you send us another address where you can receive it (for example your workplace or a nearby building), or your location pin, plus a good time for delivery?`,
             location_changed: `the courier said your delivery location has changed, so they couldn't deliver ${order}. Please reply with your current full address (building, flat number, area) or your location pin, plus a good time for delivery.`,
             bad_address: `the courier couldn't find your address for ${order}. Please reply with your full address (building, flat number, area) or send your location pin, plus a good time for delivery.`,
             phone_not_working: `the courier tried to deliver ${order} but couldn't get through to the phone number on your order. Please reply with a phone number the driver can call (and keep it on), plus a good time for delivery.`,

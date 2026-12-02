@@ -115,12 +115,17 @@ const fail = (raw, activity, sub, o = {}) => W.shipmentWaMessage({
     customer: "Jinson Dela Cruz", status: "DeliveryFailure", sub_status: sub, raw_status: raw,
     last_event: `lý do · “${activity}”`, fail_count: 1, tracking: "VS1082141", cod: 109, currency: "AED", ...o,
 });
-t("ngoài vùng giao → xin địa chỉ KHÁC / định vị, không nói 'không tìm được địa chỉ'", () => {
-    const m = fail("OUT OF DELIVERY AREA", "OUT OF DELIVERY AREA", "DeliveryFailure_InvalidAddress");
-    assert.strictEqual(m.kind, "Giao hỏng · ngoài vùng giao — xin địa chỉ khác");
-    assert.ok(m.text.startsWith("Hi Jinson, the courier told us your address is outside their delivery area"), m.text);
-    assert.ok(m.text.includes("parcel VS1082141") && m.text.includes("location pin"), m.text);
-    assert.ok(!/couldn't find your address/.test(m.text), m.text);
+t("OUT OF DELIVERY AREA là ĐANG GIAO (02/12/2026, FFM UAE) → báo khách chờ thêm, KHÔNG xin địa chỉ khác", () => {
+    // Luật thật trong talpha_rules.json: chữ này ra InTransit (không phải giao hỏng, không sub_status).
+    const rule = require("../.test-build/weship.js").mapWeshipStatus("OUT OF DELIVERY AREA", require("../.test-build/tracking.js").trackMarket("AEL").status_rules);
+    assert.strictEqual(rule.status, "InTransit");
+    assert.ok(!rule.sub_status);
+    const m = W.shipmentWaMessage({ customer: "Jinson Dela Cruz", status: "InTransit", raw_status: "OUT OF DELIVERY AREA",
+        last_event: `${rule.vi} · “OUT OF DELIVERY AREA”`, tracking: "VS1082141", cod: 109, currency: "AED" });
+    assert.strictEqual(m.kind, "Vùng ngoài tuyến — báo khách chờ thêm 1–3 ngày");
+    assert.ok(m.text.startsWith("Hi Jinson, your order (parcel VS1082141) is on its way to you!"), m.text);
+    assert.ok(m.text.includes("1–3 extra days") && m.text.includes("have 109 AED ready in cash"), m.text);
+    assert.ok(!/address|location pin|couldn't deliver/.test(m.text), m.text);
 });
 t("số không gọi được → xin số khác cho tài xế", () => {
     const m = fail("NOT WORKING NO", "NOT WORKING NO", "DeliveryFailure_NoResponse");

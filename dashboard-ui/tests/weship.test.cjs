@@ -163,7 +163,8 @@ t("ô tóm tắt 'Return to Hub' + lần giao cuối NO RESPONSE: giao hỏng t�
 t("chữ mới ở ô tóm tắt — trước đó không khớp luật nào, đơn rơi khỏi cảnh báo", () => {
     assert.deepStrictEqual(st("COD NOT READY"), ["DeliveryFailure", "DeliveryFailure_Rescheduled"]);
     assert.deepStrictEqual(st("LOCATION CHANGED"), ["DeliveryFailure", "DeliveryFailure_InvalidAddress"]);
-    assert.deepStrictEqual(st("OUT OF DELIVERY AREA"), ["DeliveryFailure", "DeliveryFailure_InvalidAddress"]);
+    // OUT OF DELIVERY AREA là ĐANG GIAO, không phải giao hỏng (02/12/2026 — phép thử riêng bên dưới).
+    assert.deepStrictEqual(st("OUT OF DELIVERY AREA"), ["InTransit", null]);
     assert.deepStrictEqual(st("NOT WORKING NO"), ["DeliveryFailure", "DeliveryFailure_NoResponse"]);
     // "OUT OF DELIVERY AREA" có chữ DELIVERY nhưng không phải đang đi giao.
     assert.deepStrictEqual(st("Out for Delivery"), ["OutForDelivery", null]);
@@ -202,6 +203,53 @@ t("UAE LDP (shop 101122738) dùng đúng bộ luật này — sổ riêng tracki
         const a = W.mapWeshipStatus(x, AEL.status_rules);
         assert.deepStrictEqual([a.status, a.sub_status], st(x), x);
     }
+});
+
+console.log("── OUT OF DELIVERY AREA = đang giao (02/12/2026) ──");
+// Lịch sử THẬT đã lưu trong kho máy chủ (tracking_ael · tracking_ae → statuses.*.events), mới trước.
+const ev = (at, activity, location = "MAIN OFFICE") => ({ at, location, activity });
+const DON_40 = [   // VS1081312 — sổ cũ ghi "Địa chỉ ngoài vùng giao (lần 3)", nút WhatsApp xin khách địa chỉ khác
+    ev("2026-12-01T06:48:00.000Z", "OUT OF DELIVERY AREA"),
+    ev("2026-11-30T07:04:00.000Z", "Rescheduled"),
+    ev("2026-11-28T06:55:00.000Z", "OUT OF DELIVERY AREA"),
+    ev("2026-11-27T09:21:00.000Z", "Check-in process done at hub", "123456789"),
+    ev("2026-11-27T07:43:00.000Z", "Shipment at Collection Point", "Customer Location"),
+];
+t("đơn 40: đang giao vùng ngoài tuyến, chỉ 1 lần hỏng thật (Rescheduled) — không phải 'lần 3'", () => {
+    const k = W.weshipTrack({ found: true, awb: "VS1081312", ref: null, status_text: "OUT OF DELIVERY AREA", to_city: null, events: DON_40, weight: null, pieces: null }, AE.status_rules);
+    assert.deepStrictEqual([k.status, k.sub_status, k.fail_count], ["InTransit", null, 1]);
+    assert.match(k.last_event, /^Vùng ngoài tuyến — hãng xếp chuyến giao sau .*“OUT OF DELIVERY AREA”$/);
+});
+t("4 đơn UAE cũ mang chữ này đều giao được 1–3 ngày sau — ví dụ VS1078667: không đếm là giao hỏng", () => {
+    const k = W.weshipTrack({ found: true, awb: "VS1078667", ref: null, status_text: "Delivered", to_city: null, weight: null, pieces: null, events: [
+        ev("2026-11-14T13:14:00.000Z", "Delivered", "Receiver Destination"),
+        ev("2026-11-14T06:14:00.000Z", "OUT FOR DELIVERY"),
+        ev("2026-11-13T06:58:00.000Z", "DELIVERY SCHEDULED"),
+        ev("2026-11-12T06:48:00.000Z", "OUT OF DELIVERY AREA"),
+        ev("2026-11-11T08:52:00.000Z", "Check-in process done at hub", "123456789"),
+    ] }, AE.status_rules);
+    assert.deepStrictEqual([k.status, k.fail_count], ["Delivered", 0]);
+});
+t("bản lưu theo luật cũ được tính lại bằng luật mới lúc nạp — không chờ lượt tra WeShip", () => {
+    const saved = { source: "weship", status: "DeliveryFailure", sub_status: "DeliveryFailure_InvalidAddress", status_since: "2026-11-28T06:55:00.000Z",
+        last_event_time: "2026-12-01T06:48:00.000Z", last_event: "Địa chỉ ngoài vùng giao (lần 3) · “OUT OF DELIVERY AREA”",
+        raw_status: "OUT OF DELIVERY AREA", fail_count: 3, events: DON_40, ref: "AF101122738O40" };
+    const r = W.remapWeshipSaved(saved, AE.status_rules);
+    assert.deepStrictEqual([r.status, r.sub_status, r.fail_count], ["InTransit", null, 1]);
+    assert.strictEqual(r.status_since, "2026-12-01T06:48:00.000Z");   // trạng thái đổi → mốc vào trạng thái mới
+    assert.strictEqual(r.ref, "AF101122738O40");                        // ô khác giữ nguyên
+    assert.match(r.last_event, /Vùng ngoài tuyến/);
+    // Không có lịch sử / lịch sử đã cắt 15 dòng / không phải WeShip → giữ nguyên bản lưu.
+    assert.strictEqual(W.remapWeshipSaved({ ...saved, events: undefined }, AE.status_rules).status, "DeliveryFailure");
+    assert.strictEqual(W.remapWeshipSaved({ ...saved, events: Array(15).fill(DON_40[0]) }, AE.status_rules).status, "DeliveryFailure");
+    assert.strictEqual(W.remapWeshipSaved({ ...saved, source: "pos" }, AE.status_rules).status, "DeliveryFailure");
+    // Đơn đã kết thúc giữ nguyên bản lưu, kể cả số lần hỏng (đo 02/12/2026: tính lại làm 25 đơn đã giao / hoàn đổi
+    // số lần hỏng vì lịch sử tháng 9 lưu bằng luật cũ — không ai cần xử lý các đơn đó nữa).
+    const done = { ...saved, status: "Delivered", sub_status: null, fail_count: 0 };
+    assert.strictEqual(W.remapWeshipSaved(done, AE.status_rules), done);
+    // Trạng thái không đổi → giữ mốc cũ.
+    const same = W.remapWeshipSaved({ ...saved, status: "InTransit", status_since: "2026-11-30T00:00:00.000Z" }, AE.status_rules);
+    assert.strictEqual(same.status_since, "2026-11-30T00:00:00.000Z");
 });
 
 console.log("── Trạng thái một đơn ──");

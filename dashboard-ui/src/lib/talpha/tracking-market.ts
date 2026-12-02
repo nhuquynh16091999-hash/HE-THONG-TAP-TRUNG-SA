@@ -20,7 +20,7 @@ import {
     type PartnerOrderRow, type SavedTrack, type Shipment, type TrackMarket,
 } from "./tracking";
 import {
-    awbFromPartner, fetchWeship, mapPool, posWeshipShipment, weshipTrack,
+    awbFromPartner, fetchWeship, mapPool, posWeshipShipment, remapWeshipSaved, weshipTrack,
     type PosOrderRow, type WeshipEvent, type WeshipSaved,
 } from "./weship";
 import { posJtShipment } from "./pos-jt";
@@ -136,7 +136,9 @@ export async function loadPosMarketShipments<S extends MarketStoreBase>(
         // Việt Nam: trạng thái J&T đi kèm đơn POS — không có sổ tra riêng.
         if (mk.provider === "pos") return posJtShipment(r, mk.status_rules, marketer);
         const awb = awbFromPartner(r.partner);
-        return posWeshipShipment(r, awb ? statuses[awb] : undefined, marketer);
+        // Tính lại trạng thái đã lưu bằng luật hiện hành (02/12/2026) — sửa luật có tác dụng ngay, không chờ lượt tra WeShip.
+        const saved = awb ? statuses[awb] : undefined;
+        return posWeshipShipment(r, saved ? remapWeshipSaved(saved, mk.status_rules) : undefined, marketer);
     });
     // Không có "bảng đối tác" để báo tuổi — tuổi số là lần tra WeShip, nằm ở last_sync.
     return { shipments, store, lastImport: null };
