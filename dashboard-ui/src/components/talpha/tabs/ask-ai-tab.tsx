@@ -11,6 +11,9 @@
 // Khoá AI riêng (16/11/2026): khoá mặc định hết lượt thì người hỏi dán khoá Gemini khác ở nút "Khoá AI".
 // Khoá chỉ nằm trong localStorage của TRÌNH DUYỆT NÀY (máy khác / trình duyệt khác không thấy, không
 // dùng chung), gửi kèm từng câu hỏi; xoá đi là quay về khoá mặc định. Xem lib/talpha/gemini-key.ts.
+//
+// DeepSeek (03/12/2026): khoá mặc định có thể là DeepSeek (Quản trị → Khoá kết nối → tab Hỏi AI) — câu không kèm khoá
+// Gemini riêng thì máy chủ hỏi DeepSeek trước, lỗi thì Gemini dự phòng và trả kèm `canh_bao` (hiện dưới câu trả lời).
 // ═══════════════════════════════════════════════════════════════════
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { format } from "date-fns";
@@ -31,6 +34,8 @@ type Turn = {
     queries?: string[];
     model?: string;
     nguon_khoa?: GeminiKeySource;
+    /** DeepSeek lỗi, câu này trả lời bằng Gemini dự phòng — lý do. */
+    canh_bao?: string;
     loi?: string;
 };
 
@@ -87,7 +92,7 @@ function AiKeyPanel({ khoa: apiKey, onDoi: onChange, onDong: onClose }: { khoa: 
                     <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
                         Khoá mặc định hết lượt thì dán khoá Gemini khác vào đây. Khoá <b className="font-medium text-foreground">chỉ lưu trên
                         trình duyệt này</b> — máy khác, trình duyệt khác không thấy và không dùng chung. Có khoá ở đây thì mọi câu hỏi
-                        dùng khoá này; xoá đi thì dùng lại khoá mặc định. Hạn mức Google tính theo project: khoá mới tạo trong
+                        dùng khoá này, kể cả khi hệ thống đã có khoá DeepSeek; xoá đi thì dùng lại khoá mặc định. Hạn mức Google tính theo project: khoá mới tạo trong
                         cùng project vẫn hết lượt.
                     </p>
                 </div>
@@ -163,7 +168,7 @@ const STEPS: [number, string][] = [
     [0, "Đang hiểu câu hỏi…"],
     [4, "Đang truy vấn kho số…"],
     [14, "Đang đọc kết quả, soạn câu trả lời…"],
-    [35, "Gemini đang chậm — máy đang thử model khác…"],
+    [35, "AI đang chậm — máy đang thử model khác…"],
 ];
 const stepAt = (seconds: number) => [...STEPS].reverse().find(([s]) => seconds >= s)?.[1] ?? STEPS[0][1];
 
@@ -319,7 +324,7 @@ export default function AskAiTab({ dateRange }: { dateRange?: { from: Date; to: 
             const seconds = Math.round((Date.now() - startedAt) / 1000);
             const keySource: GeminiKeySource = j.key_source || (apiKey ? "trinh_duyet" : "mac_dinh");
             if (!r.ok) updateTurn({ trang_thai: "loi", loi: j.error || `HTTP ${r.status}`, giay: seconds, nguon_khoa: keySource });
-            else updateTurn({ trang_thai: "xong", tra_loi: j.answer || "", queries: j.queries || [], model: j.model, giay: seconds, nguon_khoa: keySource });
+            else updateTurn({ trang_thai: "xong", tra_loi: j.answer || "", queries: j.queries || [], model: j.model, giay: seconds, nguon_khoa: keySource, canh_bao: j.canh_bao });
         } catch {
             updateTurn({ trang_thai: "loi", loi: "Không gửi được — kiểm mạng rồi hỏi lại.", giay: Math.round((Date.now() - startedAt) / 1000) });
         } finally {
@@ -339,12 +344,12 @@ export default function AskAiTab({ dateRange }: { dateRange?: { from: Date; to: 
                     <p className="mt-0.5 max-w-2xl text-sm text-muted-foreground">
                         Hỏi bằng tiếng Việt — AI tự truy vấn kho số (chỉ đọc) rồi trả lời. Câu hỏi không nói ngày thì tính theo
                         khoảng đang chọn ở góc trên{rangeLabel ? <> (<b className="font-medium text-foreground">{rangeLabel}</b>)</> : null}.
-                        Đổi model ở Quản trị → Khoá kết nối → tab Gemini.
+                        Khoá và model AI ở Quản trị → Khoá kết nối → tab Hỏi AI.
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1">
                     <button type="button" onClick={() => (keyPanelOpen ? setKeyPanelOpen(false) : openKeyPanel())} aria-expanded={keyPanelOpen}
-                        title={browserKey ? "Đang hỏi bằng khoá Gemini riêng lưu trên trình duyệt này" : "Đang hỏi bằng khoá Gemini mặc định của hệ thống"}
+                        title={browserKey ? "Đang hỏi bằng khoá Gemini riêng lưu trên trình duyệt này" : "Đang hỏi bằng khoá mặc định của hệ thống (DeepSeek nếu đã nhập, không thì Gemini)"}
                         className={cn("flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
                             browserKey
                                 ? "bg-indigo-500/10 text-indigo-600 hover:bg-indigo-500/15 dark:text-indigo-300"
@@ -427,6 +432,7 @@ export default function AskAiTab({ dateRange }: { dateRange?: { from: Date; to: 
                                     {x.trang_thai === "xong" && (
                                         <>
                                             <AnswerView text={x.tra_loi || "Chưa lấy được câu trả lời — thử hỏi cụ thể hơn."} />
+                                            {x.canh_bao && <p className="mt-2 text-[11px] text-amber-600 dark:text-amber-400">{x.canh_bao}</p>}
                                             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
                                                 {x.model && <span className="font-mono">{x.model}</span>}
                                                 {x.nguon_khoa && <span>{x.nguon_khoa === "trinh_duyet" ? "khoá riêng" : "khoá mặc định"}</span>}

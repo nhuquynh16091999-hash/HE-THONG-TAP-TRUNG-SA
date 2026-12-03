@@ -7,23 +7,30 @@ import { checkSql, cleanSql } from "@/lib/talpha/ceo-ask-sql";
 import { getCredential } from "@/lib/talpha/credentials";
 import { modelFallbackOrder } from "@/lib/talpha/gemini-models";
 import { GEMINI_KEY_HEADER, isValidGeminiKey, type GeminiKeySource } from "@/lib/talpha/gemini-key";
+import {
+    ASK_AI_DEEPSEEK_KEY_VAR, deepseekErrorMessage, deepseekModelOrder, runDeepseekAgent, tryNextModel,
+} from "@/lib/talpha/ceo-ask-deepseek";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Google Gemini. Model chọn ở Quản trị → Khoá kết nối → tab Gemini; chưa chọn thì tự lấy model "flash"
+// Google Gemini. Model chọn ở Quản trị → Khoá kết nối → tab Hỏi AI (trước 03/12/2026 tên "Gemini (AI)"); chưa chọn thì tự lấy model "flash"
 // mới nhất khoá đó dùng được (lib/talpha/gemini-models.ts — 15/11/2026, trước gõ cứng gemini-2.5-flash
 // và chết khi Google khai tử model). Hết quota / quá tải / model bị gỡ thì thử model kế tiếp.
 //
 // Khoá (16/11/2026): trình duyệt có khoá RIÊNG (dán ở trang Hỏi AI, lưu localStorage, gửi kèm header
 // x-gemini-key) thì dùng khoá đó cho câu hỏi này; không có thì khoá mặc định của hệ thống. Khoá riêng
 // không lưu, không ghi log — xem lib/talpha/gemini-key.ts.
+//
+// DeepSeek (03/12/2026): có khoá ASK_AI_DEEPSEEK_API_KEY (Quản trị → Khoá kết nối → tab Hỏi AI) thì câu hỏi KHÔNG
+// kèm khoá Gemini riêng đi DeepSeek trước (lib/talpha/ceo-ask-deepseek.ts); DeepSeek lỗi mà có khoá Gemini mặc định
+// thì câu đó trả lời bằng Gemini và báo kèm lý do (`canh_bao`).
 
 /** Chỗ người hỏi đổi khoá, theo khoá đang dùng — để câu báo lỗi chỉ đúng nút. */
 const CHANGE_KEY_HINT: Record<GeminiKeySource, string> = {
     trinh_duyet: "bấm “Khoá AI” ở đầu trang Hỏi AI để dán khoá khác (hoặc xoá để quay về khoá mặc định)",
     mac_dinh: "dán khoá Gemini riêng ở nút “Khoá AI” đầu trang Hỏi AI (chỉ lưu trên trình duyệt của bạn), " +
-        "hoặc giám đốc đổi khoá mặc định ở Quản trị → Khoá kết nối → tab Gemini",
+        "hoặc giám đốc đổi khoá mặc định ở Quản trị → Khoá kết nối → tab Hỏi AI",
 };
 const KEY_LABEL: Record<GeminiKeySource, string> = { trinh_duyet: "Khoá Gemini riêng trên trình duyệt này", mac_dinh: "Khoá Gemini mặc định của hệ thống" };
 
@@ -70,6 +77,8 @@ function quotaErrorMessage(m: string, keySource: GeminiKeySource): string {
 const CALL_TIMEOUT_MS = 30_000;
 /** Cả câu hỏi tối đa chừng này (mọi lượt gọi, mọi model). */
 const QUESTION_TIMEOUT_MS = 100_000;
+/** DeepSeek đời mới suy nghĩ trước khi trả lời — chừa rộng hơn Gemini một chút. */
+const DEEPSEEK_CALL_TIMEOUT_MS = 45_000;
 /** Model vừa treo / vừa bị gỡ / hết quota: bỏ qua 30 phút để câu hỏi sau khỏi chờ lại (nhớ trong tiến
  *  trình). Khoá "<vân tay khoá>|<model>": hạn mức là của từng khoá — khoá riêng của một người hết lượt
  *  không được làm người khác (khoá mặc định) bỏ model đó, và ngược lại. */
@@ -102,6 +111,39 @@ async function runSql(rawSql: string): Promise<{ rows?: any[]; error?: string }>
     } catch (e: any) {
         return { error: e?.message || String(e) };
     }
+}
+
+/** Kết quả truy vấn đưa lại cho model (chung Gemini + DeepSeek). */
+async function sqlResultText(sql: string): Promise<string> {
+    const r = await runSql(sql);
+    return r.error ? `Lỗi: ${r.error}` : JSON.stringify(r.rows);
+}
+
+/** Hỏi DeepSeek: thử lần lượt model của khoá (flash trước); model bị gỡ / treo / quá tải thì sang model kế. */
+async function askDeepseek(apiKey: string, question: string, from: string, to: string): Promise<{ answer: string; queries: string[]; model: string }> {
+    const fetchFn = (u: string, i?: RequestInit) => fetch(u, { ...i, cache: "no-store" });
+    const fp = keyFingerprint(apiKey);
+    const models = await deepseekModelOrder(fetchFn, apiKey, fp);
+    const isCoolingDown = (m: string) => (modelCooldowns.get(`deepseek|${fp}|${m}`) ?? 0) > Date.now();
+    const order = [...models.filter((m) => !isCoolingDown(m)), ...models.filter(isCoolingDown)];
+    const startedAt = Date.now();
+    let lastErr: unknown;
+    for (const model of order) {
+        if (Date.now() - startedAt > QUESTION_TIMEOUT_MS) break;
+        try {
+            const r = await runDeepseekAgent({
+                fetch: fetchFn, apiKey, model, system: systemPrompt(from, to), question,
+                runSql: sqlResultText, cleanSql, maxSqlCalls: MAX_SQL_CALLS, callTimeoutMs: DEEPSEEK_CALL_TIMEOUT_MS,
+            });
+            return { ...r, model };
+        } catch (e) {
+            lastErr = e;
+            if (!tryNextModel(e)) throw e;
+            modelCooldowns.set(`deepseek|${fp}|${model}`, Date.now() + 5 * 60_000);
+            console.warn(`ceo-ask (DeepSeek): ${model} — ${String((e as Error)?.message || e).slice(0, 200)}, thử model kế tiếp`);
+        }
+    }
+    throw lastErr || new Error("Không model DeepSeek nào trả lời");
 }
 
 // System prompt SINH TỰ ĐỘNG từ config/talpha_rules.json (A5) — đừng chép rule
@@ -204,8 +246,7 @@ async function runAgent(ai: GoogleGenAI, model: string, question: string, from: 
             if (queriesRun.length > MAX_SQL_CALLS) {
                 resultStr = "Đã đạt giới hạn số truy vấn. Hãy trả lời với dữ liệu đã có.";
             } else {
-                const r = await runSql(sql);
-                resultStr = r.error ? `Lỗi: ${r.error}` : JSON.stringify(r.rows);
+                resultStr = await sqlResultText(sql);
             }
             responseParts.push({
                 functionResponse: {
@@ -233,21 +274,14 @@ async function runAgent(ai: GoogleGenAI, model: string, question: string, from: 
 
 export async function POST(request: Request) {
     // Khoá riêng của trình duyệt (header) thắng khoá mặc định. Khoá mặc định nhập ở Quản trị → Khoá kết
-    // nối → tab Gemini (bảng api_credentials, 15/11/2026); getCredential() còn đọc GEMINI_API_KEY trong .env.local.
+    // nối → tab Hỏi AI (bảng api_credentials, 15/11/2026); getCredential() còn đọc GEMINI_API_KEY trong .env.local.
     const browserKey = (request.headers.get(GEMINI_KEY_HEADER) || "").trim();
     if (browserKey && !isValidGeminiKey(browserKey)) {
         return NextResponse.json({ error: `Khoá Gemini riêng trên trình duyệt này không đúng dạng — ${CHANGE_KEY_HINT.trinh_duyet}.` }, { status: 400 });
     }
     const keySource: GeminiKeySource = browserKey ? "trinh_duyet" : "mac_dinh";
+    let deepseekFailed = "";
     try {
-        const apiKey = browserKey || getCredential("GEMINI_API_KEY") || getCredential("GOOGLE_API_KEY");
-        if (!apiKey) {
-            return NextResponse.json(
-                { error: "Chưa có khoá Gemini mặc định — giám đốc nhập ở Quản trị → Khoá kết nối → tab Gemini, hoặc dán khoá riêng ở nút “Khoá AI” đầu trang Hỏi AI. Lấy khoá ở aistudio.google.com/apikey." },
-                { status: 400 }
-            );
-        }
-        const cooldownKey = (m: string) => `${keyFingerprint(apiKey)}|${m}`;
         const { question, from, to } = await request.json();
         if (!question || !String(question).trim()) {
             return NextResponse.json({ error: "Thiếu câu hỏi" }, { status: 400 });
@@ -256,10 +290,32 @@ export async function POST(request: Request) {
         const toDate = to || new Date().toISOString().slice(0, 10);
         const q = String(question).trim();
 
+        const apiKey = browserKey || getCredential("GEMINI_API_KEY") || getCredential("GOOGLE_API_KEY");
+        // DeepSeek trước (khoá mặc định của Hỏi AI) — trừ khi trình duyệt này dán khoá Gemini riêng.
+        const deepseekKey = browserKey ? "" : getCredential(ASK_AI_DEEPSEEK_KEY_VAR);
+        if (deepseekKey) {
+            try {
+                const r = await askDeepseek(deepseekKey, q, fromDate, toDate);
+                const answer = r.answer || "Xin lỗi, tôi chưa lấy được câu trả lời. Thử hỏi lại cụ thể hơn nhé.";
+                return NextResponse.json({ answer, queries: r.queries, model: r.model, key_source: keySource, hang: "deepseek" });
+            } catch (e) {
+                deepseekFailed = deepseekErrorMessage(e);
+                console.error("ceo-ask (DeepSeek):", String((e as Error)?.message || e).slice(0, 500));
+                if (!apiKey) return NextResponse.json({ error: deepseekFailed }, { status: 503 });
+            }
+        }
+        if (!apiKey) {
+            return NextResponse.json(
+                { error: "Chưa có khoá AI mặc định — giám đốc nhập khoá DeepSeek hoặc Gemini ở Quản trị → Khoá kết nối → tab Hỏi AI, hoặc dán khoá Gemini riêng ở nút “Khoá AI” đầu trang Hỏi AI." },
+                { status: 400 }
+            );
+        }
+        const cooldownKey = (m: string) => `${keyFingerprint(apiKey)}|${m}`;
+
         const ai = new GoogleGenAI({ apiKey });
         const MODELS = await modelFallbackOrder(apiKey);
         if (!MODELS.length) {
-            return NextResponse.json({ error: `Không lấy được danh sách model của ${KEY_LABEL[keySource].charAt(0).toLowerCase() + KEY_LABEL[keySource].slice(1)} — khoá có thể sai hoặc đã bị thu hồi; ${CHANGE_KEY_HINT[keySource]}.` }, { status: 400 });
+            return fail({ error: `Không lấy được danh sách model của ${KEY_LABEL[keySource].charAt(0).toLowerCase() + KEY_LABEL[keySource].slice(1)} — khoá có thể sai hoặc đã bị thu hồi; ${CHANGE_KEY_HINT[keySource]}.`, status: 400 });
         }
 
         // Fallback chain: thử lần lượt từng model; hết quota/quá tải (transient) thì
@@ -288,24 +344,34 @@ export async function POST(request: Request) {
         if (!result) throw lastErr || new Error("Không model nào khả dụng");
 
         const answer = result.answer || "Xin lỗi, tôi chưa lấy được câu trả lời. Thử hỏi lại cụ thể hơn nhé.";
-        return NextResponse.json({ answer, queries: result.queries, model: usedModel, key_source: keySource });
+        return NextResponse.json({
+            answer, queries: result.queries, model: usedModel, key_source: keySource, hang: "gemini",
+            ...(deepseekFailed ? { canh_bao: `${deepseekFailed} Câu này trả lời bằng Gemini (dự phòng).` } : {}),
+        });
     } catch (e: any) {
         console.error(`ceo-ask error (${keySource === "trinh_duyet" ? "khoá trình duyệt" : "khoá mặc định"}):`, String(e?.message || e).slice(0, 500));
-        if (isInvalidKey(e)) {
-            return NextResponse.json({
-                error: `${KEY_LABEL[keySource]} bị Google từ chối (sai, hết hạn hoặc project chưa bật Gemini API) — ${CHANGE_KEY_HINT[keySource]}.`,
-            }, { status: 400 });
-        }
-        if (isModelUnavailable(e)) {
-            return NextResponse.json({
-                error: /HET_GIO_MODEL|DEADLINE/i.test(String(e?.message || e))
-                    ? "Gemini không trả lời kịp — thử lại, hoặc chọn model khác (vd gemini-3.5-flash) ở Quản trị → Khoá kết nối → tab Gemini."
-                    : "Model Gemini đang chọn không còn dùng được — chọn model khác ở Quản trị → Khoá kết nối → tab Gemini.",
-            }, { status: 503 });
-        }
-        if (isTransient(e)) {
-            return NextResponse.json({ error: quotaErrorMessage(String(e?.message || e), keySource) }, { status: 503 });
-        }
-        return NextResponse.json({ error: e?.message || "Internal error" }, { status: 500 });
+        return fail(geminiError(e, keySource));
     }
+
+    /** Trả lỗi; DeepSeek đã hỏng trước đó thì nói lý do của DeepSeek trước, rồi tới lỗi của Gemini dự phòng. */
+    function fail({ error, status }: { error: string; status: number }) {
+        return NextResponse.json({ error: deepseekFailed ? `${deepseekFailed} Gemini dự phòng cũng lỗi: ${error}` : error }, { status });
+    }
+}
+
+/** Câu báo lỗi Gemini theo kiểu lỗi. */
+function geminiError(e: any, keySource: GeminiKeySource): { error: string; status: number } {
+    if (isInvalidKey(e)) {
+        return { error: `${KEY_LABEL[keySource]} bị Google từ chối (sai, hết hạn hoặc project chưa bật Gemini API) — ${CHANGE_KEY_HINT[keySource]}.`, status: 400 };
+    }
+    if (isModelUnavailable(e)) {
+        return {
+            error: /HET_GIO_MODEL|DEADLINE/i.test(String(e?.message || e))
+                ? "Gemini không trả lời kịp — thử lại, hoặc chọn model khác (vd gemini-3.5-flash) ở Quản trị → Khoá kết nối → tab Hỏi AI."
+                : "Model Gemini đang chọn không còn dùng được — chọn model khác ở Quản trị → Khoá kết nối → tab Hỏi AI.",
+            status: 503,
+        };
+    }
+    if (isTransient(e)) return { error: quotaErrorMessage(String(e?.message || e), keySource), status: 503 };
+    return { error: e?.message || "Internal error", status: 500 };
 }

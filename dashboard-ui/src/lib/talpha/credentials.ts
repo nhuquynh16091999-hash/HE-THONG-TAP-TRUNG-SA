@@ -33,6 +33,7 @@ import { TRACK_MARKETS } from "./tracking";
 // File thuần của AI Chatbot (không import credentials.ts) — import thẳng không vòng lặp module.
 import { DRIVERS, PROVIDER_KEY_VARS, PROVIDER_LABELS } from "@/lib/ai-chatbot/providers";
 import { TELEGRAM_TOKEN_VAR, telegramGetMe } from "@/lib/ai-chatbot/telegram";
+import { ASK_AI_DEEPSEEK_KEY_VAR } from "./ceo-ask-deepseek";
 import type { ProviderName } from "@/lib/ai-chatbot/settings";
 
 const REFRESH_INTERVAL_MS = 5 * 60_000;
@@ -192,8 +193,17 @@ export function listCredentials(): CredentialDef[] {
     out.push({
         ten: "GEMINI_API_KEY",
         nhan: "Khoá Gemini (AI)",
-        dung_cho: "Ô “Hỏi dashboard” ở Báo cáo → Tổng quan (chỉ giám đốc thấy). Lấy miễn phí ở aistudio.google.com/apikey",
+        dung_cho: "Trang Hỏi AI (chỉ giám đốc thấy) — dự phòng khi có khoá DeepSeek bên dưới. Lấy miễn phí ở aistudio.google.com/apikey",
         loai: "gemini",
+    });
+    // Khoá DeepSeek cho Hỏi AI (03/12/2026, Sỹ Anh dán) — TÁCH khỏi khoá DeepSeek của AI Chatbot để hai việc không chung
+    // số dư. Có khoá này thì Hỏi AI hỏi DeepSeek trước, Gemini thành dự phòng (lib/talpha/ceo-ask-deepseek.ts).
+    out.push({
+        ten: ASK_AI_DEEPSEEK_KEY_VAR,
+        nhan: "Khoá DeepSeek cho Hỏi AI",
+        dung_cho: "Có khoá này thì trang Hỏi AI trả lời bằng DeepSeek (Gemini thành dự phòng khi DeepSeek lỗi). Lấy ở platform.deepseek.com → API keys",
+        loai: "gemini",
+        ai: "deepseek",
     });
     // Khoá AI Chatbot (28/11/2026) — trước nhập ở AI Chatbot → Cài đặt AI và trang đó hiện khoá đã che; Sỹ Anh muốn khoá
     // không lộ ra ngoài trang Quản trị (chỉ giám đốc) nên gom về đây. Tên khoá giữ nguyên → khoá đã lưu vẫn chạy.
@@ -208,7 +218,7 @@ export function listCredentials(): CredentialDef[] {
         },
         {
             ten: PROVIDER_KEY_VARS.gemini[0], nhan: "Khoá Gemini riêng cho AI Chatbot (tuỳ chọn)", ai: "gemini", loai: "ai_chatbot",
-            dung_cho: "Trống = AI Chatbot dùng chung khoá ở tab Gemini (AI). Nhập khi muốn tách hạn mức / chi phí khỏi trang Hỏi AI",
+            dung_cho: "Trống = AI Chatbot dùng chung khoá Gemini ở tab Hỏi AI. Nhập khi muốn tách hạn mức / chi phí khỏi trang Hỏi AI",
         },
         {
             // 30/11/2026 — Sỹ Anh chốt "dùng cái Tele của bot báo Sale luôn": bot báo cáo ads + vận đơn (ops/zalo-alerts) dùng
@@ -384,7 +394,7 @@ async function verifyTrack17(key: string): Promise<VerifyResult> {
     return { ok: true, chi_tiet: `Còn ${q.remain.toLocaleString("vi-VN")}/${q.total.toLocaleString("vi-VN")} lượt đăng ký mã` };
 }
 
-/** Khoá AI Chatbot: liệt kê model (miễn phí, không tốn token) / getMe của bot Telegram. */
+/** Khoá AI Chatbot (và khoá DeepSeek của Hỏi AI): liệt kê model (miễn phí, không tốn token) / getMe của bot Telegram. */
 async function verifyAiChatbot(d: CredentialDef, value: string): Promise<VerifyResult> {
     if (d.ai === "telegram") {
         const me = await telegramGetMe((u, i) => fetch(u, i), value, TIMEOUT_MS);
@@ -403,7 +413,8 @@ export async function verifyCredential(d: CredentialDef, value: string): Promise
         if (d.loai === "meta") return await verifyMeta(value, d.ten);
         if (d.loai === "pos") return await verifyPos(d, value);
         if (d.loai === "pancake") return await verifyPancake(value);
-        if (d.loai === "gemini") return await verifyGemini(value);
+        // Tab Hỏi AI có cả khoá DeepSeek (d.ai) — gọi thử như khoá AI Chatbot (liệt kê model).
+        if (d.loai === "gemini") return d.ai ? await verifyAiChatbot(d, value) : await verifyGemini(value);
         if (d.loai === "ai_chatbot") return await verifyAiChatbot(d, value);
         return await verifyTrack17(value);
     } catch (e) {

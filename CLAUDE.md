@@ -121,7 +121,10 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   `process.env` thẳng cho khoá**; Python gọi `load_credentials_to_env()` (`sync/core/credentials.py`) lúc bắt đầu.
   Ngoại lệ có chủ đích (16/11/2026): trang Hỏi AI cho dán khoá Gemini RIÊNG, chỉ lưu localStorage của trình
   duyệt đó, gửi kèm từng câu hỏi (header `x-gemini-key`) và thắng khoá mặc định — máy chủ không lưu, không
-  ghi log khoá này (`lib/talpha/gemini-key.ts`).
+  ghi log khoá này (`lib/talpha/gemini-key.ts`). Hỏi AI bằng DeepSeek (03/12/2026): có khoá `ASK_AI_DEEPSEEK_API_KEY`
+  (tab "Hỏi AI" của Khoá kết nối — trước tên "Gemini (AI)", id `gemini` giữ nguyên; TÁCH khỏi `AI_DEEPSEEK_API_KEY` của AI
+  Chatbot) thì câu không kèm khoá Gemini riêng đi DeepSeek trước, lỗi thì Gemini mặc định dự phòng (`canh_bao`) —
+  `lib/talpha/ceo-ask-deepseek.ts`. DeepSeek đời mới suy nghĩ: lượt gọi tool phải gửi lại `reasoning_content`.
 * **Thị trường trên trang** (04/11/2026): `/admin` → Thị trường thêm nước, sửa tỷ giá, tắt / bật nước.
   Lưu ở bảng `market_overrides` (15/11/2026), PHỦ lên `talpha_rules.json` ở cả dashboard
   (`lib/talpha/market-config.ts`), sync / Sheet / view (`sync/core/market_config.py`) và bot

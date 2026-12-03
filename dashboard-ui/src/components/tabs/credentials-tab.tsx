@@ -35,9 +35,10 @@ const CREDENTIAL_GROUPS: { id: string; nhan: string; giai: string }[] = [
     { id: "pos", nhan: "POS Poscake", giai: "Mỗi nước một shop, một key — lấy ở POS → Cài đặt → Nâng cao → Kết nối bên thứ ba → Webhook/API. Sửa được cả ở Quản trị → Thị trường." },
     { id: "pancake", nhan: "Pancake", giai: "Đếm tin nhắn ở nước Meta không báo số tin nhắn (Nhật) và hộp thư tab Tin nhắn. Mỗi tài khoản Pancake một token; token sống khoảng 90 ngày." },
     { id: "track17", nhan: "17TRACK", giai: "Theo dõi hành trình vận đơn Đài, Singapore, Nhật. Nhiều tài khoản thì quota cộng dồn." },
-    { id: "gemini", nhan: "Gemini (AI)", giai: "Ô “Hỏi dashboard” ở Báo cáo → Tổng quan, chỉ giám đốc thấy. Câu hỏi và kết quả truy vấn được gửi sang Google để trả lời." },
+    // 03/12/2026: thêm khoá DeepSeek cho Hỏi AI → đổi tên tab "Gemini (AI)" thành "Hỏi AI" (id giữ "gemini" — link ?tab=gemini cũ vẫn mở đúng).
+    { id: "gemini", nhan: "Hỏi AI", giai: "Trang Hỏi AI, chỉ giám đốc thấy. Có khoá DeepSeek thì Hỏi AI dùng DeepSeek, khoá Gemini thành dự phòng khi DeepSeek lỗi; không có thì dùng Gemini. Câu hỏi và kết quả truy vấn được gửi sang hãng AI đó để trả lời." },
     // 28/11/2026: khoá AI Chatbot chuyển từ AI Chatbot → Cài đặt AI về đây — trang đó không còn ô nhập hay hiện khoá.
-    { id: "ai_chatbot", nhan: "AI Chatbot", giai: "Khoá hãng AI để AI Chatbot đọc hiểu tin khách và soạn trả lời, cộng bot Telegram báo Sale. Chỉ cần khoá của hãng đang chọn ở AI Chatbot → Cài đặt AI → Model AI; chọn Gemini mà không nhập khoá riêng thì dùng khoá ở tab Gemini (AI)." },
+    { id: "ai_chatbot", nhan: "AI Chatbot", giai: "Khoá hãng AI để AI Chatbot đọc hiểu tin khách và soạn trả lời, cộng bot Telegram báo Sale. Chỉ cần khoá của hãng đang chọn ở AI Chatbot → Cài đặt AI → Model AI; chọn Gemini mà không nhập khoá riêng thì dùng khoá Gemini ở tab Hỏi AI." },
     // 30/11/2026: bot báo cáo chuyển từ Zalo (nick phụ, quét QR) sang Telegram — dùng CHUNG bot với bot báo Sale của AI
     // Chatbot (Sỹ Anh chốt), nên ô Bot Token ở tab này chính là ô ở tab AI Chatbot (inGroup).
     { id: "telegram", nhan: "Telegram (bot)", giai: "Một bot Telegram dùng chung: báo Sale cho AI Chatbot và gửi báo cáo ads + vận đơn của mọi thị trường vào MỘT nhóm chung (trả lời cả lệnh gõ / nút bấm trong nhóm). Bot Token ở đây chính là ô bot báo Sale bên tab AI Chatbot; thêm bot vào nhóm, chọn nhóm nhận báo cáo, gửi thử — tất cả ở đây." },
@@ -194,7 +195,7 @@ export default function CredentialsTab() {
                     const groupKeys = credentials.filter((k) => inGroup(k, n.id));
                     const hasFailed = groupKeys.some((k) => checks[k.ten] && !checks[k.ten].ok && k.nguon !== "thieu");
                     // Meta: token 2, 3 là tuỳ chọn — chỉ báo thiếu khi không có token nào. POS: mỗi nước một key, thiếu là thiếu.
-                    // AI Chatbot: không báo thiếu — chọn Gemini thì chạy bằng khoá tab Gemini; "Việc cần làm" ở Cài đặt AI báo đúng hãng đang chọn.
+                    // AI Chatbot: không báo thiếu — chọn Gemini thì chạy bằng khoá Gemini ở tab Hỏi AI; "Việc cần làm" ở Cài đặt AI báo đúng hãng đang chọn.
                     const missing = n.id === "pos" ? groupKeys.some((k) => k.nguon === "thieu")
                         : n.id !== "ai_chatbot" && groupKeys.length > 0 && groupKeys.every((k) => k.nguon === "thieu");
                     return (
