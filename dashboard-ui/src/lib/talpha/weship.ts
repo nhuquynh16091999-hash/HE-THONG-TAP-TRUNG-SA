@@ -129,9 +129,29 @@ export type WeshipTrack = {
     fail_count: number;
 };
 
+/** Trạng thái "đang trên đường" chung chung — ô Current Status mang chúng thì KHÔNG đè được một lần giao hỏng. */
+const PROGRESS_STATUSES = new Set(["InfoReceived", "InTransit"]);
+
+/**
+ * Chọn luật cho một trang: ô Current Status trước, không khớp thì hoạt động mới nhất — TRỪ khi ô Current
+ * Status chỉ là chữ đang trên đường (In Transit, Submitted…) mà hoạt động mới nhất là một lần giao hỏng: lấy
+ * lần giao hỏng (04/12/2026). Đo trên trang thật VS1082115 (đơn UAE 642): History mới nhất "NO RESPONSE" 11:16
+ * sau hai lần đi giao, ô Current Status "In Transit On 04/12 1:05 PM" — hàng giao không xong đang về lại kho
+ * hãng, như "Return to Hub" (luật 28/11). Luật cũ hiện "Đã vào kho hãng", đơn rơi khỏi danh sách giao hụt
+ * cần gọi khách (4 đơn ngày 04/12: UAE 642, UAE LDP 101 · 133 · 147). Ngược lại KHÔNG đổi: "Return to Hub"
+ * (giao hỏng) + hoạt động mới nhất "Out for Delivery" vẫn là giao hỏng (11 đơn đã lưu như vậy).
+ */
+function pickWeshipRule(page: WeshipPage, rules: StatusRule[]): StatusRule | null {
+    const fromBox = mapWeshipStatus(page.status_text, rules);
+    const fromLatest = mapWeshipStatus(page.events[0]?.activity, rules);
+    if (fromBox && PROGRESS_STATUSES.has(fromBox.status) && fromLatest?.status === "DeliveryFailure") return fromLatest;
+    return fromBox || fromLatest;
+}
+
 /**
  * Trang đã đọc → trạng thái chuẩn.
- *   • Trạng thái: ô Current Status; không khớp luật nào thì lấy hoạt động mới nhất.
+ *   • Trạng thái: ô Current Status; không khớp luật nào thì lấy hoạt động mới nhất; ô ghi đang trên đường
+ *     mà hoạt động mới nhất là giao hỏng thì giao hỏng thắng (pickWeshipRule).
  *   • Mốc vào trạng thái: đi từ sự kiện mới nhất lùi về, còn cùng trạng thái thì lùi tiếp —
  *     "hẹn lại 28/09, hẹn lại 26/09" là giao hỏng TỪ 26/09, không phải từ lượt tra.
  *   • Ô "Delivered On" của trang ghi sai giờ (lấy giờ OUT FOR DELIVERY) → không dùng nó
@@ -139,7 +159,7 @@ export type WeshipTrack = {
  */
 export function weshipTrack(page: WeshipPage, rules: StatusRule[]): WeshipTrack {
     const latest = page.events[0];
-    const rule = mapWeshipStatus(page.status_text, rules) || mapWeshipStatus(latest?.activity, rules);
+    const rule = pickWeshipRule(page, rules);
     const status = rule?.status ?? null;
     let since: string | null = null;
     if (status) {

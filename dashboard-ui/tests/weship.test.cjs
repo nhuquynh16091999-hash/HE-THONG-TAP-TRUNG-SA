@@ -252,6 +252,47 @@ t("bản lưu theo luật cũ được tính lại bằng luật mới lúc nạ
     assert.strictEqual(same.status_since, "2026-11-30T00:00:00.000Z");
 });
 
+console.log("── Ô 'In Transit' + lần giao hỏng mới nhất = giao hụt (04/12/2026) ──");
+// Trang THẬT VS1082115 (đơn UAE 642) ngày 04/12/2026: ô Current Status "In Transit On 04/12 1:05 PM".
+const DON_642 = [
+    ev("2026-12-04T07:16:00.000Z", "NO RESPONSE", "Dubai"),
+    ev("2026-12-01T13:30:00.000Z", "NO RESPONSE"),
+    ev("2026-12-01T05:18:00.000Z", "Shipment out for delivery", "At Office"),
+    ev("2026-11-30T10:28:00.000Z", "Check-in process done at hub", "123456789"),
+    ev("2026-11-30T08:26:00.000Z", "Shipment at Collection Point", "Customer Location"),
+];
+const page642 = (status_text, events = DON_642) => ({ found: true, awb: "VS1082115", ref: null, status_text, to_city: null, events, weight: null, pieces: null });
+t("đơn 642: ô 'In Transit' nhưng lần mới nhất khách không nghe máy → giao hụt lần 2, không phải 'Đã vào kho hãng'", () => {
+    const k = W.weshipTrack(page642("In Transit"), AE.status_rules);
+    assert.deepStrictEqual([k.status, k.sub_status, k.fail_count], ["DeliveryFailure", "DeliveryFailure_NoResponse", 2]);
+    assert.strictEqual(k.last_event, "Khách không nghe máy (lần 2) · “NO RESPONSE”");
+    assert.strictEqual(k.status_time, "2026-12-01T13:30:00.000Z");   // giao hụt TỪ lần gọi đầu
+    assert.strictEqual(k.raw_status, "In Transit");                  // chữ gốc của ô giữ nguyên
+});
+t("ô 'Submitted' (hãng đã nhận đơn) + lần mới nhất giao hỏng → cũng là giao hụt", () => {
+    assert.strictEqual(W.weshipTrack(page642("Submitted"), AE.status_rules).status, "DeliveryFailure");
+});
+t("ô đang trên đường + lần mới nhất KHÔNG phải giao hỏng → giữ ô như cũ", () => {
+    const k = W.weshipTrack(page642("In Transit", DON_642.slice(2)), AE.status_rules);
+    assert.deepStrictEqual([k.status, k.fail_count], ["InTransit", 0]);
+});
+t("ngược lại không đổi: ô 'Return to Hub' + lần mới nhất 'Out for Delivery' vẫn là giao hụt (11 đơn đã lưu như vậy)", () => {
+    const k = W.weshipTrack(page642("Return to Hub", [ev("2026-12-03T05:20:00.000Z", "Out for Delivery"), ...DON_642]), AE.status_rules);
+    assert.strictEqual(k.status, "DeliveryFailure");
+    // Ô nói rõ trạng thái (Delivered, OUT FOR DELIVERY…) thắng như cũ.
+    assert.strictEqual(W.weshipTrack(page642("OUT FOR DELIVERY"), AE.status_rules).status, "OutForDelivery");
+    assert.strictEqual(W.weshipTrack(page642("Delivered"), AE.status_rules).status, "Delivered");
+});
+t("bản đã lưu của 4 đơn được tính lại ngay lúc nạp — không chờ lượt tra WeShip", () => {
+    const saved = { source: "weship", status: "InTransit", sub_status: null, status_since: "2026-12-04T09:05:00.000Z",
+        last_event_time: "2026-12-04T07:16:00.000Z", last_event: "Đã vào kho hãng · “NO RESPONSE”",
+        raw_status: "In Transit", fail_count: 2, events: DON_642 };
+    const r = W.remapWeshipSaved(saved, AE.status_rules);
+    assert.deepStrictEqual([r.status, r.sub_status, r.fail_count], ["DeliveryFailure", "DeliveryFailure_NoResponse", 2]);
+    assert.strictEqual(r.status_since, "2026-12-01T13:30:00.000Z");
+    assert.match(r.last_event, /^Khách không nghe máy \(lần 2\)/);
+});
+
 console.log("── Trạng thái một đơn ──");
 t("đã giao: mốc giao lấy ở History, KHÔNG lấy ô 'Delivered On' (ghi sai giờ)", () => {
     const k = W.weshipTrack(W.parseWeshipPage(DELIVERED, "VS1068057", TZ), AE.status_rules);
