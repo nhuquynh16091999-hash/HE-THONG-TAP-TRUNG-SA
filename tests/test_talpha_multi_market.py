@@ -220,6 +220,100 @@ class TestOrderCampaignFromUtm:
 
 
 
+class TestLandingCampOfMarketWithShop:
+    """07/12/2026 — camp landing page của nước ĐÃ có shop ghi ô đầu "<NƯỚC> LDP" (JAPAN LDP từ 03/12, SING LDP từ
+    04/12, SAUDI LDP từ 01/12). Máy so NGUYÊN Ô nên các camp này rơi về Đài Loan (mặc định): ngày 06/12 có 6,49tr
+    tiền ads Nhật + Sing nằm ở dòng Đài, Nhật 47 đơn mà ads 0đ, 45 đơn landing Nhật + 1 đơn Sing rơi "(không gán)".
+    Đơn của các camp này đổ vào đúng shop POS của nước → "<NƯỚC> LDP" là CHÍNH nước đó (khác UAE LDP — shop riêng).
+    Tên camp dưới đây là tên thật chạy ngày 06/12/2026."""
+
+    JP = "JAPAN LDP/THƯƠNG/PHI/THÁNH GIÁ 2/Luxeora Gold Jewelry/5-12"
+    SG = "SING LDP/THƯƠNG/PHI/THÁNH GIÁ 2/Luxeora Gold Jewelry/6-12"
+    SA = "SAUDI LDP/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12"
+
+    def _report_data(self):
+        import pytest
+        pytest.importorskip("psycopg")
+        import report_data
+        return report_data
+
+    def test_first_segment_is_the_market_itself(self):
+        assert campaign_market(self.JP) == ("Japan", "o_dau")
+        assert campaign_market(self.SG) == ("Singapore", "o_dau")
+        assert campaign_market(self.SA) == ("Saudi", "o_dau")
+        assert campaign_market("jp ldp/thuong/x") == ("Japan", "o_dau") and campaign_market("JAPAN-LDP/THUONG/x")[0] == "Japan"
+        assert campaign_market("SG LDP/THAI/x")[0] == "Singapore" and campaign_market("SGP LDP/THAI/x")[0] == "Singapore"
+        assert campaign_market("KSA LDP/S.ANH/x")[0] == "Saudi" and campaign_market("TW LDP/S.ANH/x") == ("Taiwan", "o_dau")
+
+    def test_uae_ldp_stays_its_own_market(self):
+        # UAE là nước DUY NHẤT landing có shop POS riêng → vẫn là thị trường riêng, không gộp về UAE.
+        assert campaign_market("UAE LDP/THÁI/PHI/SET 9/Noura Gold UAE/02-12") == ("UAELDP", "o_dau")
+
+    def test_ads_go_to_the_market_and_its_owner(self):
+        rd = self._report_data()
+        assert rd.parse_camp(self.JP)[:2] == ("Japan", "Thuong") and rd.parse_camp(self.SG)[:2] == ("Singapore", "Thuong")
+        assert rd.parse_camp(self.SA)[:2] == ("Saudi", "SAnh")
+        # Thương ngừng chạy từ 01/10/2026 (marketers.Thuong.inactive_from) → số về người cầm nước.
+        assert credited_marketer("Thuong", "Japan", "2026-12-06") == "SAnh"
+        assert credited_marketer("Thuong", "Singapore", "2026-12-06") == "Thai"
+
+    def test_landing_order_follows_its_camp(self):
+        # Đơn shop Nhật từ landing: không tag POS, không page / ad_id, UTM mang TÊN camp. Trước khi khai mã,
+        # camp "khác nước" với shop (Đài ≠ Nhật) nên đơn rơi "(không gán)".
+        import collections
+        rd = self._report_data()
+        Order = collections.namedtuple(
+            "Order", "shop_label d nm page_id page_name ad_id adset_id p_utm_campaign p_utm_content p_utm_term p_utm_id cod cod_gtc")
+        orders = [
+            Order("JP", "2026-12-06", None, None, None, None, None, self.JP, "120253219781490701", "120253219781490702", None, 9999, 0),
+            Order("SG", "2026-12-06", None, None, None, None, None, self.SG, None, None, None, 6900, 0),
+        ]
+        cell = collections.defaultdict(lambda: {"spend": 0.0, "msg": 0, "pur": 0, "orders": 0, "cod": 0.0, "cod_gtc": 0.0})
+        rd._add_orders(orders, {"trang": {}, "o_khac": {}}, {}, {}, {}, set(), {}, set(), cell, {}, {})
+        assert {(nv, mkt) for nv, mkt, _, _ in cell} == {("Thuong", "Japan"), ("Thuong", "Singapore")}
+        merged, _ = rd._reassign_cross_market(cell)
+        assert {(nv, mkt): c["orders"] for (nv, mkt, _, _), c in merged.items()} == {("SAnh", "Japan"): 1, ("Thai", "Singapore"): 1}
+
+
+class TestRenamedCampaignUsesCurrentName:
+    """Camp đổi tên thì kho giữ cả hai tên (ngày trước hôm đổi mang tên cũ). Bảng tra mã → tên phải ra tên MỚI
+    NHẤT. Trước 07/12/2026 là SELECT DISTINCT không xếp thứ tự: hai camp landing UAE đổi "UAE/THÁI/…" →
+    "UAE LDP/THÁI/…" hôm 30/11 ra tên cũ → 12/40 đơn UAE LDP ngày 06/12 rơi "(không gán)" (Thái 26 đơn, sổ 38)."""
+
+    OLD = "UAE/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11"
+    NEW = "UAE LDP/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11"
+
+    def _query(self, id_column):
+        """Kho giả: không ORDER BY thì trả đúng thứ tự Postgres trả ngày 07/12/2026 (tên mới trước, tên cũ sau)."""
+        import collections
+        import datetime
+        Row = collections.namedtuple("Row", f"{id_column} campaign_name last_day")
+        rows = [Row("52513604828201", self.NEW, datetime.date(2026, 12, 7)),
+                Row("52513604828201", self.OLD, datetime.date(2026, 11, 29))]
+
+        def query(sql):
+            ordered = "MAX(date) last_day" in sql and "ORDER BY 3, 2" in sql
+            return sorted(rows, key=lambda r: (r.last_day, r.campaign_name)) if ordered else rows
+        return query
+
+    def test_campaign_id_resolves_to_latest_name(self):
+        import pytest
+        pytest.importorskip("psycopg")
+        import report_data as rd
+        ids = rd._campaign_ids(self._query("cid"), "2026-12-01", "2026-12-31")
+        assert ids == {"52513604828201": self.NEW}
+        # Đơn thật 06/12: UTM còn tên cũ lúc khách bấm, utm_id là mã camp → ra tên mới → cùng nước với shop AEL.
+        camp = rd.campaign_from_utm(self.OLD, "ad", "adset", ids, {}, "52513604828201")
+        assert camp == self.NEW and campaign_market(camp)[0] == "UAELDP"
+
+    def test_ad_lookup_resolves_to_latest_name(self):
+        import pytest
+        pytest.importorskip("psycopg")
+        import report_data as rd
+        _, _, ad2camp = rd._ad_owner_lookup(self._query("ad_id"), "2026-12-01", "2026-12-31")
+        assert ad2camp == {"52513604828201": self.NEW}
+
+
 class TestMarketTabTakesAllPosOrders:
     """Tab NƯỚC của file TỔNG TEAM = mọi đơn đã chốt của shop POS nước đó, kể cả đơn "(không gán)"
     (Sỹ Anh chốt 29/11/2026: "theo thị trường không cần có tag mkt mới đẩy doanh số lên, lấy hết doanh số

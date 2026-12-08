@@ -150,9 +150,11 @@ def _ad_owner_lookup(query, date_from: str, date_to: str) -> tuple[dict, set, di
     # X9 (06/08): POS không phải lúc nào cũng ghi ad_id vào ô `ad_id` — 999 đơn/10.634 (9,4%)
     # mang ADSET id ở ô đó. Nạp CẢ adset vào chung bảng tra; ad_id nạp SAU để đè lên adset
     # nếu trùng (bản ad chính xác hơn). Trượt cả hai mới coi là không gán được.
+    # Camp ĐỔI TÊN giữa tháng thì một mã mang hai tên trong kho (ngày cũ giữ tên cũ): xếp theo ngày chạy
+    # gần nhất để tên MỚI NHẤT đọc sau cùng và thắng — xem _campaign_ids.
     ad2nv={}; test_ads=set(); ad2camp={}   # ad/adset → tên campaign — dự phòng khi nguồn đơn không khớp
     for _tbl,_col in (("fb_adset_data","adset_id"), ("fb_ads_data","ad_id")):
-        for r in query(f"SELECT DISTINCT {_col} ad_id, campaign_name FROM {_tbl} WHERE date BETWEEN '{date_from}' AND '{date_to}' AND {_col} IS NOT NULL"):
+        for r in query(f"SELECT {_col} ad_id, campaign_name, MAX(date) last_day FROM {_tbl} WHERE date BETWEEN '{date_from}' AND '{date_to}' AND {_col} IS NOT NULL GROUP BY 1, 2 ORDER BY 3, 2"):
             _m,_nv,_p=parse_camp(r.campaign_name)
             # Người đã nghỉ không vào bảng tra — nếu không, đơn không tag lại theo ad_id
             # chui ngược vào ô của họ, đúng thứ vừa bỏ đi.
@@ -163,10 +165,16 @@ def _ad_owner_lookup(query, date_from: str, date_to: str) -> tuple[dict, set, di
 
 
 def _campaign_ids(query, date_from: str, date_to: str) -> dict:
-    """campaign_id → tên campaign (60 ngày trước đầu tháng → cuối khoảng) — tra ID camp ghi ở UTM."""
+    """campaign_id → tên campaign HIỆN TẠI (60 ngày trước đầu tháng → cuối khoảng) — tra ID camp ghi ở UTM.
+    Camp đổi tên thì kho giữ CẢ hai tên (ngày trước hôm đổi vẫn mang tên cũ). Trước 07/12/2026 câu này là
+    SELECT DISTINCT không xếp thứ tự: tên nào đọc sau thì thắng, tuỳ Postgres. Đo 06/12/2026: hai camp landing
+    UAE (52513604828201, 52513809789401 — đổi 'UAE/THÁI/…' → 'UAE LDP/THÁI/…' hôm 30/11) ra tên CŨ → camp
+    'khác nước' với shop UAE LDP → 12/40 đơn của Thái ngày đó rơi '(không gán)', 01–06/12 là 48/153 đơn.
+    Xếp theo ngày chạy gần nhất của từng tên: tên mới nhất đọc sau cùng nên thắng."""
     return {r.cid: r.campaign_name for r in query(
-        f"SELECT DISTINCT campaign_id cid, campaign_name FROM fb_ads_data "
-        f"WHERE date BETWEEN DATE '{date_from}' - 60 AND DATE '{date_to}' AND campaign_id IS NOT NULL") if r.cid}
+        f"SELECT campaign_id cid, campaign_name, MAX(date) last_day FROM fb_ads_data "
+        f"WHERE date BETWEEN DATE '{date_from}' - 60 AND DATE '{date_to}' AND campaign_id IS NOT NULL "
+        f"GROUP BY 1, 2 ORDER BY 3, 2") if r.cid}
 
 
 def campaign_from_utm(utm_campaign, utm_content, utm_term, campaign_ids: dict, ad2camp: dict, utm_id=None):

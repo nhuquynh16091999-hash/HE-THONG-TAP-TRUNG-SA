@@ -71,6 +71,16 @@ của nước đọc POS (UAE, UAE LDP, VN) gán người theo cùng đường: 
 trang /admin → Thị trường giữ nguyên mã nhiều chữ khi lưu (`market-config.ts → parseTokenInput` — trước đó mở form
 Việt Nam rồi bấm Lưu là "VIỆT NAM" thành hai mã mới "VIỆT" + "NAM").
 
+**Camp landing `<NƯỚC> LDP` + camp đổi tên** (07/12/2026 — Sỹ Anh báo số Tổng quan ngày 06/12 "không đồng nhất": dòng
+Tổng 40 đơn / 38,5tr trong khi các nước cộng lại 100 đơn / 127,8tr, Nhật 47 đơn ads 0đ, Đài 0 đơn ads 6,49tr). Hai lỗi:
+(1) camp `JAPAN LDP/…`, `SING LDP/…`, `SAUDI LDP/…` chưa có mã → tính về Đài, đơn landing của chúng rơi "(không gán)"
+— nay `<NƯỚC> LDP` là chính nước đó (`market_aliases`, `docs/CAMPAIGN_NAMING.md`); chỉ UAE LDP là thị trường riêng vì có
+shop riêng. (2) Bảng tra mã camp → tên (`report_data._campaign_ids`, `_ad_owner_lookup`) đọc `SELECT DISTINCT` không
+xếp thứ tự nên camp ĐỔI TÊN (kho giữ cả tên cũ ở ngày cũ) có lúc ra tên cũ → đơn UAE LDP nối về camp "UAE/…" khác nước
+→ "(không gán)" (06/12: Thái 26 đơn, sổ 38); nay tên chạy gần nhất thắng. Hai thứ CHƯA đụng, chờ Sỹ Anh chốt: Thương
+(đang `inactive_from` 01/10 → số camp `…/THƯƠNG/…` về người cầm nước) và người mới `TUÂN` (chưa có trong
+`camp_marketer_tokens` → camp `TW/TUÂN/…` bị vòng báo cáo bỏ, 580.811đ ngày 04–06/12).
+
 **Token Meta hỏng không còn làm TKQC rơi im lặng** (27/11/2026). Một token hỏi `/me/adaccounts` lỗi mà token khác
 vẫn sống thì TKQC của token hỏng (thấy trong 7 ngày) vẫn vào vòng kéo → lỗi đúng tên qua "TKQC BỎ QUA" → bot Zalo
 nhắc (`sync/core/ad_accounts.py`). Trước đó: 23–27/11 token `_3` bị Meta chặn ("API access blocked"), 5 TKQC

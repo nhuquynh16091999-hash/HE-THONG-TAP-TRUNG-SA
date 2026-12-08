@@ -62,6 +62,20 @@ Máy không nhìn được camp chạy về landing hay về tin nhắn — nó 
 Trình quản lý quảng cáo là được: vòng kéo lại tháng tự chuyển chi tiêu CẢ THÁNG ĐÓ theo tên mới
 (đổi trước khi hết tháng — tháng đã qua không kéo lại).
 
+**Camp landing của nước KHÁC UAE: `<NƯỚC> LDP` là chính nước đó (07/12/2026).** Nhật, Singapore, Saudi, Đài
+chạy landing thì đơn vẫn đổ vào shop POS sẵn có của nước — không có thị trường "Nhật LDP" riêng. Máy nhận
+`JAPAN LDP` · `JAPAN-LDP` · `JP LDP` → Nhật, `SING LDP` · `SING-LDP` · `SG LDP` · `SGP LDP` · `SINGAPORE LDP` →
+Singapore, `SAUDI LDP` · `SAUDI-LDP` · `KSA LDP` → Saudi, `TW LDP` · `TAIWAN LDP` → Đài:
+
+```
+JAPAN LDP/THƯƠNG/PHI/THÁNH GIÁ 2/Luxeora Gold Jewelry/5-12
+```
+
+Trước 07/12/2026 các mã này chưa khai: máy so NGUYÊN Ô nên `JAPAN LDP` không phải `JAPAN`, cả camp tính về
+Đài. Đo 01–06/12/2026: 9,44tr tiền ads Nhật / Sing / Saudi nằm ở dòng Đài Loan, Nhật 71 đơn mà ads gần 0đ, và
+đơn landing mang tên camp đó ở UTM rơi "(không gán)" (camp "khác nước" với shop). Nước nào mở shop landing riêng
+(như UAE) thì chuyển mã LDP của nước đó sang thị trường mới ở `talpha_rules.json → market_aliases`.
+
 **Camp chạy về landing page: tham số URL (UTM) phải mang MÃ SỐ.** Đơn landing không có page / ad_id — máy nối
 đơn về quảng cáo bằng mã ghi ở UTM, mã nào nằm ô nào cũng được (máy tra mã có thật, không tin vị trí), nhưng
 phải có ít nhất một mã. Mẫu nên dùng cho mọi quảng cáo landing (ô "Tham số URL" của quảng cáo):
