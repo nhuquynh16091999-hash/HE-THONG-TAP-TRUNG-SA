@@ -1,10 +1,13 @@
 // node tests/margin-calc.test.cjs (chạy qua npm test — tsc dựng .test-build trước)
 // Tính biên lợi nhuận (28/11/2026): công thức một combo COD + số mặc định từng nước đọc từ talpha_rules.json.
 // 29/11/2026 (Sỹ Anh): đơn hoàn = đóng hàng + phí ship đơn hoàn, KHÔNG mất phí ship của đơn giao thành công (+ VAT).
+// 08/12/2026 (Sỹ Anh gửi báo giá NAZA Nhật): Nhật có bảng phí THEO CÂN — cước tệ bậc 0,5 kg + thu hộ theo bậc tiền COD,
+// đơn hoàn vẫn mất cước + thu hộ, cộng phí từ chối nhận 800¥.
 const assert = require("assert");
 const M = require("../.test-build/margin-calc.js");
 const { RULES } = require("../.test-build/rules.js");
 const D = require("../.test-build/dnt-fees.js");
+const JP = require("../.test-build/jp-shipping-fee.js");
 
 let ok = 0;
 const t = (name, fn) => { try { fn(); ok++; console.log("  ✓", name); } catch (e) { console.error("  ✗", name); throw e; } };
@@ -26,7 +29,9 @@ t("đơn thành công khớp bảng ước tính của D&T: 5 + 18 + VAT 1,8 + t
 });
 t("đơn hoàn KHÔNG mất ship chiều đi: đóng hàng 5 + ship hoàn 6 = 11 SAR = 77.275đ — khớp bảng ước tính D&T, chi phí / COD 21,47%", () => {
     const r = M.computeMargin(base());
-    assert.deepStrictEqual(Object.keys(r.returned), ["packing", "return_ship", "total"]);
+    assert.deepStrictEqual(Object.keys(r.returned), ["packing", "ship", "ship_vat", "cod_fee", "return_ship", "total"]);
+    // bảng phí kho trong nước (D&T): đơn hoàn không dính ship chiều đi, VAT, thu hộ — ba ô đó luôn 0
+    assert.deepStrictEqual([r.returned.ship, r.returned.ship_vat, r.returned.cod_fee], [0, 0, 0]);
     near(r.returned.packing, 5);
     near(r.returned.return_ship, 6);
     near(r.returned.total, 11);
@@ -207,14 +212,142 @@ t("Việt Nam: phí J&T cố định một đơn — giao hay hoàn đều mất
     near(M.computeMargin(base({ price: 200000, rate_vnd: 1, fees: withReturn })).returned.total, f.packing + 9000);
     assert.strictEqual(M.feesFromShippingBlock({ ...f, return_delivery: 0 }, "VND").return_ship, 0);
 });
-t("nước 3PL tính theo cân bằng RMB (Đài, Singapore, Nhật): không điền phí, có ghi chú để tự nhập", () => {
-    for (const code of ["TW", "SG", "JP"]) {
+t("nước 3PL tính theo cân bằng RMB chưa đọc được bảng (Đài, Singapore): không điền phí, có ghi chú để tự nhập", () => {
+    for (const code of ["TW", "SG"]) {
         const m = by(code);
         assert.ok(m, code);
         assert.strictEqual(m.fees, null, code);
+        assert.strictEqual(m.weight_fees, null, code);
         assert.ok(/RMB/.test(m.fee_note) && m.fee_note.includes(m.currency), `${code}: ${m.fee_note}`);
         assert.deepStrictEqual(m.packing_tiers, []);
     }
+    for (const code of ["AE", "AEL", "SA", "VN"]) assert.strictEqual(by(code).weight_fees, null, code);   // nước phí cố định không có bảng theo cân
+});
+
+console.log("── Nhật Bản: bảng phí NAZA theo cân (báo giá Sỹ Anh gửi 08/12/2026) ──");
+const jp = by("JP"), W = jp.weight_fees, FJP = RULES.shipping_fees.JP;
+// Một combo Nhật: cân (kg), giá bán (¥), loại hàng — tỷ giá lấy theo luật (3.860đ/tệ, 160đ/¥) trừ khi truyền khác.
+const jpFees = (o = {}) => M.weightMarketFees(W, {
+    weight_kg: 0, price: 5980, kind_key: "thuong", freight_rate_vnd: W.freight_rate_vnd, rate_vnd: jp.rate_vnd,
+    refusal_fee: W.refusal_fee, remote_share: 0, ...o,
+});
+t("Nhật đọc được bảng phí theo cân từ shipping_fees.JP: cước tệ hai loại hàng, 4 bậc thu hộ, từ chối nhận 800¥, vùng xa 1.600¥, thể tích ÷ 8000", () => {
+    assert.ok(jp && !jp.planned);
+    assert.strictEqual(jp.fees, null);                       // không quy được về phí cố định một đơn
+    assert.strictEqual(jp.currency, "JPY");
+    assert.strictEqual(jp.partner, "NAZA");
+    assert.strictEqual(W.freight_currency, "RMB");
+    assert.strictEqual(W.freight_rate_vnd, RULES.cost_rate_rmb_vnd);
+    assert.strictEqual(W.step_kg, 0.5);
+    assert.deepStrictEqual(W.kinds, [
+        { key: "thuong", label: "Hàng thường", first: 45, extra: 9 },
+        { key: "dac_thu", label: "Mỹ phẩm · thiết bị làm đẹp", first: 55, extra: 13.5 },
+    ]);
+    assert.deepStrictEqual(W.cod_tiers, [
+        { max_cod: 9999, fee: 480 }, { max_cod: 29999, fee: 570 }, { max_cod: 99999, fee: 810 }, { max_cod: 299999, fee: 1335 },
+    ]);
+    assert.strictEqual(W.refusal_fee, 800);
+    assert.strictEqual(W.remote_surcharge, 1600);
+    assert.strictEqual(W.remote_areas, "Hokkaido, Okinawa, Kagoshima");
+    assert.strictEqual(W.volumetric_divisor, 8000);
+    assert.ok(/NAZA/.test(jp.fee_note) && !/nhập phí bình quân/.test(jp.fee_note), jp.fee_note);   // hết ghi chú "tự nhập"
+});
+t("cước theo cân làm tròn LÊN bậc 0,5 kg, tối thiểu 1 bậc: 0 / 0,3 / 0,5 kg → 45 tệ · 0,51 kg → 54 · 1,2 kg → 63 · mỹ phẩm 1,2 kg → 82", () => {
+    const thuong = W.kinds[0], dacThu = W.kinds[1];
+    for (const [kg, steps, rmb] of [[0, 1, 45], [0.3, 1, 45], [0.5, 1, 45], [0.51, 2, 54], [1, 2, 54], [1.2, 3, 63], [1.5, 3, 63], [15, 30, 306]]) {
+        const f = M.freightByWeight(kg, thuong, 0.5);
+        assert.deepStrictEqual([f.steps, f.amount], [steps, rmb], `${kg} kg`);
+        near(f.charged_kg, steps * 0.5);
+        near(f.amount, JP.jpFreightRmb(steps, FJP));          // cùng số với P&L (jp-shipping-fee.ts)
+    }
+    near(M.freightByWeight(1.2, dacThu, 0.5).amount, 55 + 2 * 13.5);
+    near(M.freightByWeight(0.1 + 0.2 + 0.2, thuong, 0.5).steps, 1);   // 0,5000000000000001 không nhảy lên bậc 2
+    assert.strictEqual(M.freightByWeight("rác", thuong, 0.5).amount, 45);
+    assert.strictEqual(M.freightByWeight(1, null, 0.5).amount, 0);
+});
+t("phí ủy thác thu hộ theo bậc tiền COD — cùng bậc với P&L; vượt bậc cuối thì tạm lấy bậc cao nhất và báo", () => {
+    for (const [cod, fee, index] of [[0, 480, 0], [5980, 480, 0], [9999, 480, 0], [10000, 570, 1], [29999, 570, 1], [30000, 810, 2], [99999, 810, 2], [100000, 1335, 3], [299999, 1335, 3]]) {
+        const c = M.codTierFee(cod, W.cod_tiers);
+        assert.deepStrictEqual([c.fee, c.index, c.over], [fee, index, false], `${cod}¥`);
+        assert.strictEqual(c.fee, JP.jpCodFee(cod, FJP), `${cod}¥`);
+    }
+    assert.deepStrictEqual(M.codTierFee(300000, W.cod_tiers), { fee: 1335, index: 3, over: true });
+    assert.strictEqual(JP.jpCodFee(300000, FJP), null);       // P&L không đoán — bảng tính thì cần một con số
+    assert.deepStrictEqual(M.codTierFee(5000, []), { fee: 0, index: -1, over: false });
+});
+t("một combo Nhật 5.980¥, kiện 0,5 kg, hàng thường: đơn thành công = cước 45 tệ (1.085,625¥) + thu hộ 480¥; đơn HOÀN mất thêm 800¥ từ chối nhận", () => {
+    const f = jpFees();
+    near(f.freight, 45);
+    near(f.freight_local, 45 * 3860 / 160);                  // 1.085,625¥
+    assert.deepStrictEqual([f.steps, f.charged_kg, f.cod_fee, f.cod_tier_index, f.cod_over, f.remote_local], [1, 0.5, 480, 0, false, 0]);
+    assert.deepStrictEqual(f.fees, {
+        packing: 0, ship: 1085.625, ship_vat_pct: 0, cod_flat: 480, cod_pct: 0, return_ship: 800, ship_on_return: true, cod_on_return: true,
+    });
+    const r = M.computeMargin({ price: 5980, rate_vnd: 160, goods_vnd: 0, fees: f.fees, delivery_rate: 0.65, ads_vnd: 0 });
+    near(r.success.total, 1565.625);                         // 250.500đ
+    near(r.success.total * 160, 45 * 3860 + 480 * 160);
+    near(r.returned.ship, 1085.625);                         // cước TQ → Nhật trả lúc gửi: hoàn vẫn mất
+    near(r.returned.cod_fee, 480);                           // "thu dù khách có ký nhận hay không"
+    near(r.returned.return_ship, 800);
+    near(r.returned.total, 2365.625);                        // 378.500đ
+    // cùng số tiền một đơn với P&L (jpShippingFeeVnd: cước + thu hộ) cho đơn giao được
+    near(r.success.total * 160, JP.jpShippingFeeVnd(5980, 1, 160, 3860, FJP));
+});
+t("biên lợi nhuận Nhật: 5.980¥, giao 65%, tiền hàng 100.000đ → lãi 261.620đ / đơn gửi đi, biên 42,07%; hoà vốn ở tỷ lệ giao 38,43%", () => {
+    const r = M.computeMargin({ price: 5980, rate_vnd: 160, goods_vnd: 100000, fees: jpFees().fees, delivery_rate: 0.65, ads_vnd: 0 });
+    near(r.price_vnd, 956800);
+    near(r.revenue_vnd, 621920);
+    near(r.goods_vnd, 65000);
+    near(r.ffm_success_vnd, 0.65 * 250500, 1e-6);            // 162.825
+    near(r.ffm_return_vnd, 0.35 * 378500, 1e-6);             // 132.475
+    near(r.profit_vnd, 621920 - 65000 - 162825 - 132475, 1e-6);   // 261.620
+    near(r.margin, 261620 / 621920, 1e-9);
+    assert.strictEqual((r.margin * 100).toFixed(2), "42.07");
+    near(r.ffm_per_cod, (0.65 * 1565.625 + 0.35 * 2365.625) / 5980, 1e-12);
+    // hoà vốn: tính lại ở đúng tỷ lệ đó thì lợi nhuận = 0
+    const again = M.computeMargin({ price: 5980, rate_vnd: 160, goods_vnd: 100000, fees: jpFees().fees, delivery_rate: r.breakeven_delivery_rate, ads_vnd: 0 });
+    near(again.profit_vnd, 0, 1e-6);
+    near(r.breakeven_delivery_rate, 378500 / (956800 - 100000 - 250500 + 378500), 1e-12);
+    assert.strictEqual((r.breakeven_delivery_rate * 100).toFixed(2), "38.43");
+});
+t("combo nặng hơn / giá cao hơn đổi phí của riêng combo đó: 1,2 kg → 63 tệ; giá 12.800¥ → thu hộ 570¥; mỹ phẩm → 55 tệ", () => {
+    near(jpFees({ weight_kg: 1.2 }).freight, 63);
+    near(jpFees({ weight_kg: 1.2 }).fees.ship, 63 * 3860 / 160);
+    assert.strictEqual(jpFees({ price: 12800 }).fees.cod_flat, 570);
+    near(jpFees({ kind_key: "dac_thu" }).freight, 55);
+    near(jpFees({ kind_key: "không-có" }).freight, 45);       // loại lạ (bản lưu cũ) → loại đầu
+    // đổi tỷ giá tệ / yên trên trang thì cước quy ra yên đổi theo; phí yên (thu hộ, từ chối nhận) đứng yên
+    const f = jpFees({ freight_rate_vnd: 3900, rate_vnd: 165, refusal_fee: 900 });
+    near(f.fees.ship, 45 * 3900 / 165);
+    assert.deepStrictEqual([f.fees.cod_flat, f.fees.return_ship], [480, 900]);
+    assert.strictEqual(jpFees({ rate_vnd: 0 }).fees.ship, 0);                // chưa có tỷ giá yên: không chia 0
+});
+t("phụ thu vùng xa tính bình quân theo % đơn: 10% × 1.600¥ = 160¥ cộng vào cả đơn giao được lẫn đơn hoàn", () => {
+    const f = jpFees({ remote_share: 0.1 });
+    near(f.remote_local, 160);
+    near(f.fees.ship, 1085.625 + 160);
+    const r = M.computeMargin({ price: 5980, rate_vnd: 160, goods_vnd: 0, fees: f.fees, delivery_rate: 0.65, ads_vnd: 0 });
+    near(r.success.total, 1565.625 + 160);
+    near(r.returned.total, 2365.625 + 160);
+    near(jpFees({ remote_share: 5 }).remote_local, 1600);     // gõ quá 100% → chặn ở 100%
+});
+t("khối phí theo cân chỉ nhận khi nước bán bằng yên và có tỷ giá tệ; thiếu bậc thu hộ / cước → null (tự nhập như cũ)", () => {
+    assert.ok(M.weightFeesFromShippingBlock(FJP, "JPY", 3860));
+    assert.strictEqual(M.weightFeesFromShippingBlock(FJP, "TWD", 3860), null);
+    assert.strictEqual(M.weightFeesFromShippingBlock(FJP, "JPY", 0), null);
+    assert.strictEqual(M.weightFeesFromShippingBlock({ ...FJP, cod_fee_jpy_tiers: [] }, "JPY", 3860), null);
+    assert.strictEqual(M.weightFeesFromShippingBlock({ ...FJP, first_half_kg: undefined }, "JPY", 3860), null);
+    assert.strictEqual(M.weightFeesFromShippingBlock(RULES.shipping_fees.TW, "TWD", 3860), null);
+    assert.strictEqual(M.weightFeesFromShippingBlock(null, "JPY", 3860), null);
+    // thiếu cost_rate_rmb_vnd trong luật → Nhật quay về ghi chú tự nhập, trang không vỡ
+    const r = JSON.parse(JSON.stringify(RULES));
+    delete r.cost_rate_rmb_vnd;
+    const noRate = by("JP", M.buildMarginPresets(r));
+    assert.strictEqual(noRate.weight_fees, null);
+    assert.ok(/RMB/.test(noRate.fee_note));
+    // thiếu tên loại hàng → lấy mã làm tên
+    const noLabel = M.weightFeesFromShippingBlock({ ...FJP, goods_kind_labels: undefined }, "JPY", 3860);
+    assert.deepStrictEqual(noLabel.kinds.map((k) => k.label), ["thuong", "dac_thu"]);
 });
 t("người xem theo team chỉ nhận nước của team + nước đang cân nhắc; nước đã tắt không hiện", () => {
     // Nước đang cân nhắc (chưa có shop) khai ở margin_calculator.extra_markets — từ 01/12/2026 danh sách đó trống

@@ -19,6 +19,13 @@
 // miễn phí, J&T Việt Nam 16.000đ) — đơn giao được phải gánh. Đơn hoàn KHÔNG mất phí ship của đơn giao thành công:
 // Sỹ Anh chốt 29/11/2026 (bản sáng cùng ngày cộng thêm ship chiều đi + VAT vào đơn hoàn là sai, đã bỏ).
 //
+// BẢNG PHÍ THEO CÂN — NAZA Nhật (Sỹ Anh gửi báo giá 08/12/2026): hàng gửi từ TQ sang nên đơn hoàn KHÁC kho trong nước:
+//   phí đơn thành công = cước theo cân (tệ, bậc 0,5 kg) + phụ thu vùng xa bình quân + phí ủy thác thu hộ (bậc tiền COD, yên)
+//   phí đơn HOÀN       = cước + phụ thu vùng xa + phí ủy thác thu hộ ("thu dù khách có ký nhận hay không") + phí từ chối nhận
+// Cước và thu hộ đổi theo TỪNG combo (cân, giá bán) → weightMarketFees() dựng MarginFees cho từng combo, bật hai cờ
+// ship_on_return + cod_on_return; computeMargin() vẫn là một công thức cho mọi nước. Cùng cách tab Lãi lỗ tính kiện Nhật
+// (income-statement-sources.ts) và cùng bậc với jp-shipping-fee.ts (P&L) — test giữ hai bên khớp nhau.
+//
 // QUẢNG CÁO nhập một trong hai cách (Sỹ Anh yêu cầu 30/11/2026):
 //   • tiền quảng cáo cho một đơn gửi đi (ads_vnd), hoặc
 //   • TỈ LỆ ADS GTC = quảng cáo ÷ doanh thu giao thành công (ads_gtc_ratio) → quảng cáo = tỉ lệ × doanh thu thực thu.
@@ -44,6 +51,13 @@ export type MarginFees = {
     cod_pct: number;
     /** Phí ship một đơn HOÀN phải trả — toàn bộ, không cộng thêm `ship` (Saudi: 6 SAR; UAE: 0; J&T Việt Nam: bằng phí đơn giao). */
     return_ship: number;
+    /**
+     * Đơn hoàn CŨNG mất `ship` (+ VAT) — hàng gửi từ nước ngoài sang, cước trả lúc gửi chứ không chờ giao được (NAZA Nhật:
+     * cước TQ → Nhật). Không khai = false: kho trong nước kiểu D&T chỉ tính ship đơn giao thành công.
+     */
+    ship_on_return?: boolean;
+    /** Đơn hoàn CŨNG mất phí thu hộ COD — NAZA Nhật thu phí ủy thác thu hộ "dù khách có ký nhận hay không". Không khai = false. */
+    cod_on_return?: boolean;
 };
 
 export type MarginInput = {
@@ -69,8 +83,11 @@ export type MarginResult = {
     price_vnd: number;
     /** Phí một đơn GIAO THÀNH CÔNG, tiền nước bán. */
     success: { packing: number; ship: number; ship_vat: number; cod_fee: number; total: number };
-    /** Phí một đơn HOÀN, tiền nước bán: đóng hàng + phí ship đơn hoàn. */
-    returned: { packing: number; return_ship: number; total: number };
+    /**
+     * Phí một đơn HOÀN, tiền nước bán: đóng hàng + phí ship đơn hoàn. `ship` / `ship_vat` / `cod_fee` chỉ khác 0 ở bảng phí
+     * khai đơn hoàn cũng mất cước chiều đi / phí thu hộ (ship_on_return, cod_on_return — NAZA Nhật).
+     */
+    returned: { packing: number; ship: number; ship_vat: number; cod_fee: number; return_ship: number; total: number };
     /** Bình quân một đơn gửi đi, VNĐ. */
     revenue_vnd: number;
     goods_vnd: number;
@@ -133,7 +150,11 @@ export function computeMargin(input: MarginInput): MarginResult {
     const codFee = nonNeg(f.cod_flat) + price * nonNeg(f.cod_pct);
     const successTotal = packing + ship + shipVat + codFee;
     const returnShip = nonNeg(f.return_ship);
-    const returnTotal = packing + returnShip;
+    // Mặc định đơn hoàn không dính phí của đơn giao được; bảng phí gửi từ nước ngoài (NAZA Nhật) mới bật hai cờ này.
+    const returnOutbound = f.ship_on_return ? ship : 0;
+    const returnOutboundVat = f.ship_on_return ? shipVat : 0;
+    const returnCod = f.cod_on_return ? codFee : 0;
+    const returnTotal = packing + returnOutbound + returnOutboundVat + returnCod + returnShip;
 
     const priceVnd = price * rate;
     const revenue = p * priceVnd;
@@ -162,7 +183,7 @@ export function computeMargin(input: MarginInput): MarginResult {
     return {
         price_vnd: priceVnd,
         success: { packing, ship, ship_vat: shipVat, cod_fee: codFee, total: successTotal },
-        returned: { packing, return_ship: returnShip, total: returnTotal },
+        returned: { packing, ship: returnOutbound, ship_vat: returnOutboundVat, cod_fee: returnCod, return_ship: returnShip, total: returnTotal },
         revenue_vnd: revenue,
         goods_vnd: goodsExpected,
         ffm_success_vnd: ffmSuccess,
@@ -184,6 +205,109 @@ export function computeMargin(input: MarginInput): MarginResult {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// Bảng phí THEO CÂN (NAZA Nhật): cước bằng tiền khác tiền bán, thu hộ theo bậc tiền COD.
+// ═══════════════════════════════════════════════════════════════════
+
+/** Một loại hàng của bảng cước: bậc đầu + mỗi bậc tiếp theo, bằng tiền của bảng cước (tệ). */
+export type WeightKind = { key: string; label: string; first: number; extra: number };
+/** Một bậc phí thu hộ: tiền COD tới `max_cod` (tiền nước bán) thì thu `fee`. */
+export type CodTier = { max_cod: number; fee: number };
+
+export type WeightFees = {
+    /** Tiền của bảng cước ("RMB") và tỷ giá quy VNĐ (talpha_rules.json → cost_rate_rmb_vnd). */
+    freight_currency: string;
+    freight_rate_vnd: number;
+    /** Một bậc cân của bảng cước, kg (NAZA Nhật: 0,5). */
+    step_kg: number;
+    kinds: WeightKind[];
+    /** Cân thể tích = D × R × C (cm) ÷ số này; null = bảng giá không ghi. */
+    volumetric_divisor: number | null;
+    /** Phí thu hộ theo bậc tiền COD, tiền nước bán — thu cả đơn hoàn. */
+    cod_tiers: CodTier[];
+    /** Phí từ chối nhận một đơn hoàn, tiền nước bán. */
+    refusal_fee: number;
+    /** Phụ thu một kiện giao vùng xa, tiền nước bán, và tên các vùng đó. */
+    remote_surcharge: number;
+    remote_areas: string;
+};
+
+/** Số bậc cân tính cước: làm tròn LÊN từng bậc, tối thiểu 1 bậc (kiện nhẹ mấy cũng trả bậc đầu). */
+export function weightSteps(kg: unknown, stepKg: number): number {
+    const step = stepKg > 0 ? stepKg : 0.5;
+    return Math.max(1, Math.ceil(nonNeg(kg) / step - 1e-9));
+}
+
+/** Cước một kiện theo cân: bậc đầu + (số bậc − 1) × mỗi bậc tiếp theo, bằng tiền của bảng cước. */
+export function freightByWeight(kg: unknown, kind: Pick<WeightKind, "first" | "extra"> | null | undefined, stepKg: number):
+    { steps: number; charged_kg: number; amount: number } {
+    const steps = weightSteps(kg, stepKg);
+    const step = stepKg > 0 ? stepKg : 0.5;
+    return { steps, charged_kg: steps * step, amount: kind ? nonNeg(kind.first) + (steps - 1) * nonNeg(kind.extra) : 0 };
+}
+
+/**
+ * Phí thu hộ theo bậc tiền COD. Tiền COD vượt bậc cuối của bảng → tạm lấy bậc cao nhất và báo `over` (bảng tính cần một
+ * con số để ra biên; P&L thì không đoán — jp-shipping-fee.ts → jpCodFee trả null).
+ */
+export function codTierFee(cod: unknown, tiers: CodTier[]): { fee: number; index: number; over: boolean } {
+    const sorted = [...(tiers || [])].sort((a, b) => a.max_cod - b.max_cod);
+    if (!sorted.length) return { fee: 0, index: -1, over: false };
+    const c = nonNeg(cod);
+    const index = sorted.findIndex((t) => c <= t.max_cod);
+    return index >= 0 ? { fee: sorted[index].fee, index, over: false } : { fee: sorted[sorted.length - 1].fee, index: sorted.length - 1, over: true };
+}
+
+export type WeightFeeInput = {
+    /** Cân tính cước của kiện, kg (cân thật hoặc cân thể tích, số lớn hơn) — hàm tự làm tròn lên bậc. */
+    weight_kg: number;
+    /** Giá bán = tiền COD của đơn, tiền nước bán — chọn bậc phí thu hộ. */
+    price: number;
+    /** Loại hàng (key của WeightFees.kinds); không khớp → loại đầu. */
+    kind_key: string;
+    /** 1 đơn vị tiền bảng cước (tệ) = bao nhiêu VNĐ; 1 đơn vị tiền nước bán = bao nhiêu VNĐ. */
+    freight_rate_vnd: number;
+    rate_vnd: number;
+    /** Phí từ chối nhận người dùng đang nhập, tiền nước bán. */
+    refusal_fee: number;
+    /** Phần đơn giao vùng xa, 0–1 (0 = chưa tính phụ thu). */
+    remote_share: number;
+};
+
+export type WeightFeeResult = {
+    /** Đưa thẳng vào computeMargin(): ship = cước + phụ thu vùng xa (tiền nước bán), thu hộ cố định theo bậc, đơn hoàn mất cả hai. */
+    fees: MarginFees;
+    kind: WeightKind | null;
+    steps: number;
+    charged_kg: number;
+    /** Cước bằng tiền của bảng cước (tệ) và quy ra tiền nước bán. */
+    freight: number;
+    freight_local: number;
+    /** Phụ thu vùng xa bình quân một kiện gửi đi, tiền nước bán. */
+    remote_local: number;
+    cod_fee: number;
+    cod_tier_index: number;
+    cod_over: boolean;
+};
+
+/** Phí một đơn của nước có bảng phí theo cân, cho MỘT combo (cân + giá bán của combo đó). */
+export function weightMarketFees(w: WeightFees, i: WeightFeeInput): WeightFeeResult {
+    const kind = w.kinds.find((k) => k.key === i.kind_key) || w.kinds[0] || null;
+    const fr = freightByWeight(i.weight_kg, kind, w.step_kg);
+    const rate = nonNeg(i.rate_vnd);
+    const freightLocal = rate > 0 ? (fr.amount * nonNeg(i.freight_rate_vnd)) / rate : 0;
+    const remoteLocal = clamp01(i.remote_share) * nonNeg(w.remote_surcharge);
+    const cod = codTierFee(i.price, w.cod_tiers);
+    return {
+        fees: {
+            packing: 0, ship: freightLocal + remoteLocal, ship_vat_pct: 0, cod_flat: cod.fee, cod_pct: 0,
+            return_ship: nonNeg(i.refusal_fee), ship_on_return: true, cod_on_return: true,
+        },
+        kind, steps: fr.steps, charged_kg: fr.charged_kg, freight: fr.amount, freight_local: freightLocal,
+        remote_local: remoteLocal, cod_fee: cod.fee, cod_tier_index: cod.index, cod_over: cod.over,
+    };
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // Số mặc định từng nước — đọc từ talpha_rules.json, không gõ ở đây.
 // ═══════════════════════════════════════════════════════════════════
 
@@ -200,8 +324,10 @@ export type MarginPreset = {
     /** Nước chưa có shop trên dashboard — bảng phí khai riêng cho bảng tính (margin_calculator.extra_markets). */
     planned: boolean;
     partner: string | null;
-    /** null = bảng phí 3PL của nước này không quy được về phí cố định một đơn (tính theo cân) → người dùng tự nhập. */
+    /** null = bảng phí 3PL của nước này không quy được về phí cố định một đơn (tính theo cân) → xem weight_fees, không có thì người dùng tự nhập. */
     fees: MarginFees | null;
+    /** Bảng phí theo cân đọc được (NAZA Nhật): tab tính cước + thu hộ cho từng combo. null = nước phí cố định hoặc chưa đọc được. */
+    weight_fees: WeightFees | null;
     fee_note: string | null;
     /** Phí đóng hàng theo số đơn trung bình / ngày (D&T). Rỗng = một mức. */
     packing_tiers: PackingTier[];
@@ -266,6 +392,42 @@ export function feesFromShippingBlock(fee: unknown, marketCurrency: string): Mar
 }
 
 /**
+ * Khối `shipping_fees.JP` (bảng giá NAZA Nhật) → bảng phí theo cân: cước `first_half_kg` / `extra_half_kg` theo loại hàng
+ * (tiền của khối — tệ), thu hộ `cod_fee_jpy_tiers`, `refusal_fee_jpy`, `remote_surcharge_jpy`. Các ô `*_jpy` là YÊN nên chỉ
+ * nhận khi nước bán bằng JPY; `freightRateVnd` = tỷ giá tiền bảng cước → VNĐ (0 = không quy được → null, người dùng tự nhập).
+ */
+export function weightFeesFromShippingBlock(fee: unknown, marketCurrency: string, freightRateVnd: number): WeightFees | null {
+    if (!isObj(fee) || marketCurrency.toUpperCase() !== "JPY" || !(freightRateVnd > 0)) return null;
+    const first = isObj(fee.first_half_kg) ? fee.first_half_kg : null;
+    const extra = isObj(fee.extra_half_kg) ? fee.extra_half_kg : {};
+    const labels = isObj(fee.goods_kind_labels) ? fee.goods_kind_labels : {};
+    const codTiers = (Array.isArray(fee.cod_fee_jpy_tiers) ? fee.cod_fee_jpy_tiers : [])
+        .filter((t): t is Obj => isObj(t) && isNum(t.max_cod_jpy) && isNum(t.fee))
+        .map((t) => ({ max_cod: t.max_cod_jpy as number, fee: t.fee as number }))
+        .sort((a, b) => a.max_cod - b.max_cod);
+    if (!first || !codTiers.length) return null;
+    const kinds: WeightKind[] = [];
+    for (const [key, v] of Object.entries(first)) {
+        if (key.startsWith("_") || !isNum(v) || v <= 0) continue;
+        const more = extra[key];
+        kinds.push({ key, label: str(labels[key]) || key, first: v, extra: isNum(more) && more > 0 ? more : 0 });
+    }
+    if (!kinds.length) return null;
+    const amount = (v: unknown) => (isNum(v) && v > 0 ? v : 0);
+    return {
+        freight_currency: str(fee.currency).toUpperCase(),
+        freight_rate_vnd: freightRateVnd,
+        step_kg: 0.5,
+        kinds,
+        volumetric_divisor: isNum(fee.volumetric_divisor) && fee.volumetric_divisor > 0 ? fee.volumetric_divisor : null,
+        cod_tiers: codTiers,
+        refusal_fee: amount(fee.refusal_fee_jpy),
+        remote_surcharge: amount(fee.remote_surcharge_jpy),
+        remote_areas: str(fee.remote_areas),
+    };
+}
+
+/**
  * Danh sách nước của bảng tính: nước trong `markets` người xem được (bỏ nước đã tắt) + nước khai riêng ở
  * `margin_calculator.extra_markets` (thị trường đang cân nhắc, chưa có shop). Nước khai riêng trùng mã với một nước
  * đã có shop thì bỏ — bảng phí thật của shop thắng.
@@ -276,6 +438,8 @@ export function buildMarginPresets(rules: unknown, canSeeMarket: (marketKey: str
     const defaultRate = isNum(cfg.default_delivery_rate) && cfg.default_delivery_rate > 0 && cfg.default_delivery_rate <= 1
         ? cfg.default_delivery_rate : 0.7;
     const shipping = isObj(r.shipping_fees) ? r.shipping_fees : {};
+    // Bảng cước khai bằng tệ quy VNĐ theo cùng tỷ giá P&L đang dùng cho phí ship Nhật / Singapore.
+    const rmbRate = isNum(r.cost_rate_rmb_vnd) && r.cost_rate_rmb_vnd > 0 ? r.cost_rate_rmb_vnd : 0;
     const out: MarginPreset[] = [];
 
     const preset = (code: string, m: Obj, fee: unknown, planned: boolean): MarginPreset => {
@@ -284,7 +448,8 @@ export function buildMarginPresets(rules: unknown, canSeeMarket: (marketKey: str
         const fees = feesFromShippingBlock(feeObj, currency);
         const partner = feeObj ? str(feeObj.partner) || null : null;
         const feeCurrency = feeObj ? str(feeObj.currency).toUpperCase() : "";
-        const feeNote = fees
+        const weightFees = fees ? null : weightFeesFromShippingBlock(feeObj, currency, feeCurrency === "RMB" ? rmbRate : 0);
+        const feeNote = fees || weightFees
             ? (feeObj && str(feeObj.margin_note)) || null
             : feeObj
                 ? `Bảng phí ${partner || "3PL"} của nước này tính theo cân nặng${feeCurrency && feeCurrency !== currency ? ` bằng ${feeCurrency}` : ""} — nhập phí bình quân một đơn, đã quy ra ${currency}.`
@@ -299,6 +464,7 @@ export function buildMarginPresets(rules: unknown, canSeeMarket: (marketKey: str
             planned,
             partner,
             fees,
+            weight_fees: weightFees,
             fee_note: feeNote,
             packing_tiers: feeObj && fees ? packingTiers(feeObj) : [],
             sample_price: isNum(m.sample_price) && m.sample_price > 0 ? m.sample_price : null,

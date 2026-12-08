@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Loader2, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
-    comboGoodsVnd, computeMargin, parseAmount,
-    type MarginPreset, type MarginPresets, type MarginResult,
+    comboGoodsVnd, computeMargin, parseAmount, weightMarketFees,
+    type CodTier, type MarginPreset, type MarginPresets, type MarginResult, type WeightFeeResult, type WeightFees,
 } from "@/lib/talpha/margin-calc";
 
 // ═══════════════════════════════════════════════════════════════════
@@ -18,17 +18,30 @@ import {
 // Công thức: lib/talpha/margin-calc.ts (thuần, có test). Số mặc định từng nước: /api/talpha/margin-calc
 // (talpha_rules.json → markets + shipping_fees + margin_calculator). Mỗi nước một bảng riêng; số người dùng gõ
 // chỉ lưu ở trình duyệt của họ (localStorage) — không ghi về máy chủ, người khác không thấy.
+// NHẬT BẢN (08/12/2026, báo giá NAZA Sỹ Anh gửi): bảng phí THEO CÂN (preset.weight_fees) — khung phí FFM đổi thành
+// loại hàng · tỷ giá tệ · cân 1 sản phẩm + bao bì · phí từ chối nhận · % đơn vùng xa; cước (tệ, bậc 0,5 kg) và phí ủy
+// thác thu hộ (bậc tiền COD) tự tính cho TỪNG combo; đơn hoàn vẫn mất cước + thu hộ, cộng phí từ chối nhận.
 // ═══════════════════════════════════════════════════════════════════
 
-type ComboForm = { id: string; name: string; qty: string; price: string; goods: string };
+/** `weight` = cân tính cước (kg) gõ riêng cho combo — chỉ nước có bảng phí theo cân dùng; để trống = tự tính từ cân sản phẩm. */
+type ComboForm = { id: string; name: string; qty: string; price: string; goods: string; weight: string };
 type SheetForm = {
     rate: string; unit_cost: string; extra_cost: string; delivery: string;
     /** Quảng cáo nhập MỘT trong hai: tiền cho một đơn gửi đi (ads) hoặc tỉ lệ ads GTC, % doanh thu giao thành công (ads_pct). */
     ads: string; ads_pct: string;
     packing: string; ship: string; vat: string; cod_flat: string; cod_pct: string; return_ship: string;
+    /**
+     * Nước có bảng phí THEO CÂN (Nhật): loại hàng, tỷ giá tiền bảng cước (tệ) → đ, cân 1 sản phẩm + bao bì (gam), phí từ chối
+     * nhận, % đơn vùng xa. Ô riêng, KHÔNG dùng lại `return_ship`: bảng Nhật lưu ở trình duyệt từ trước 08/12/2026 có
+     * `return_ship` rỗng (hồi đó phải tự nhập) — dùng lại thì phí từ chối nhận của người đã mở tab ra 0 thay vì 800 ¥.
+     */
+    kind: string; fee_rate: string; unit_weight: string; pack_weight: string; refusal: string; remote_pct: string;
     combos: ComboForm[]; selected: string;
 };
-const TEXT_KEYS = ["rate", "unit_cost", "extra_cost", "delivery", "ads", "ads_pct", "packing", "ship", "vat", "cod_flat", "cod_pct", "return_ship"] as const;
+const TEXT_KEYS = [
+    "rate", "unit_cost", "extra_cost", "delivery", "ads", "ads_pct", "packing", "ship", "vat", "cod_flat", "cod_pct", "return_ship",
+    "kind", "fee_rate", "unit_weight", "pack_weight", "refusal", "remote_pct",
+] as const;
 const STORAGE_KEY = "talpha-margin-calc-v1";
 const SAVE_VERSION = 3;
 
@@ -43,8 +56,12 @@ const defaultSheet = (m: MarginPreset): SheetForm => ({
     cod_flat: m.fees ? String(m.fees.cod_flat) : "",
     cod_pct: m.fees ? pctText(m.fees.cod_pct) : "",
     return_ship: m.fees ? String(m.fees.return_ship) : "",
+    kind: m.weight_fees?.kinds[0]?.key || "",
+    fee_rate: m.weight_fees ? String(m.weight_fees.freight_rate_vnd) : "",
+    unit_weight: "", pack_weight: "", remote_pct: "",
+    refusal: m.weight_fees ? String(m.weight_fees.refusal_fee) : "",
     combos: [1, 2, 3].map((q) => ({
-        id: `c${q}`, name: `Mua ${q}`, qty: String(q), price: q === 1 && m.sample_price ? String(m.sample_price) : "", goods: "",
+        id: `c${q}`, name: `Mua ${q}`, qty: String(q), price: q === 1 && m.sample_price ? String(m.sample_price) : "", goods: "", weight: "",
     })),
     selected: "c1",
 });
@@ -58,7 +75,10 @@ function mergeSaved(base: SheetForm, saved: unknown): SheetForm {
     if (Array.isArray(s.combos)) {
         const combos = (s.combos as unknown[])
             .filter((c): c is Record<string, unknown> => !!c && typeof c === "object" && typeof (c as { id?: unknown }).id === "string")
-            .map((c) => ({ id: String(c.id), name: String(c.name ?? ""), qty: String(c.qty ?? ""), price: String(c.price ?? ""), goods: String(c.goods ?? "") }));
+            .map((c) => ({
+                id: String(c.id), name: String(c.name ?? ""), qty: String(c.qty ?? ""), price: String(c.price ?? ""),
+                goods: String(c.goods ?? ""), weight: String(c.weight ?? ""),
+            }));
         if (combos.length) out.combos = combos;
     }
     out.selected = typeof s.selected === "string" && out.combos.some((c) => c.id === s.selected) ? s.selected : out.combos[0].id;
@@ -98,6 +118,14 @@ const fmtPct = (v: number | null, digits = 1) =>
     v === null ? "—" : `${(v * 100).toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 const tone = (n: number | null) =>
     n === null || n === 0 ? "text-foreground" : n > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400";
+
+const fmtInt = (n: number) => Math.round(n).toLocaleString("vi-VN");
+/** Tên một bậc phí thu hộ theo tiền COD: "dưới 10.000 ¥" · "10.000 – 29.999 ¥". */
+const codTierLabel = (tiers: CodTier[], i: number, cur: string) =>
+    i <= 0 ? `dưới ${fmtInt(tiers[0].max_cod + 1)} ${cur}` : `${fmtInt(tiers[i - 1].max_cod + 1)} – ${fmtInt(tiers[i].max_cod)} ${cur}`;
+
+/** Tên gọi tiền của bảng cước trong câu chữ: RMB → "tệ". */
+const freightUnit = (w: WeightFees) => (w.freight_currency === "RMB" ? "tệ" : w.freight_currency);
 
 const NO_SPIN = "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 const CARD = "rounded-xl border border-border bg-card p-4 md:p-5";
@@ -186,7 +214,7 @@ export default function MarginCalcTab() {
         if (!sheet) return;
         const qty = sheet.combos.reduce((mx, c) => Math.max(mx, Math.floor(parseAmount(c.qty))), 0) + 1;
         const id = `c${Date.now().toString(36)}`;
-        patch({ combos: [...sheet.combos, { id, name: `Mua ${qty}`, qty: String(qty), price: "", goods: "" }], selected: id });
+        patch({ combos: [...sheet.combos, { id, name: `Mua ${qty}`, qty: String(qty), price: "", goods: "", weight: "" }], selected: id });
     };
     const removeCombo = (id: string) => {
         if (!sheet || sheet.combos.length <= 1) return;
@@ -199,8 +227,12 @@ export default function MarginCalcTab() {
         }
     };
 
+    const weightFees = preset?.weight_fees || null;
     const rows = useMemo(() => {
         if (!sheet) return [];
+        // Bảng phí theo cân tra lại từ state `presets` ngay trong này: `preset` ở ngoài còn đi vào defaultSheet() (nút Đặt lại)
+        // nên React Compiler không cho lấy nó làm phụ thuộc của useMemo.
+        const byWeight = presets?.markets.find((m) => m.code === market)?.weight_fees || null;
         const fees = {
             packing: parseAmount(sheet.packing), ship: parseAmount(sheet.ship), ship_vat_pct: parseAmount(sheet.vat) / 100,
             cod_flat: parseAmount(sheet.cod_flat), cod_pct: parseAmount(sheet.cod_pct) / 100, return_ship: parseAmount(sheet.return_ship),
@@ -210,13 +242,20 @@ export default function MarginCalcTab() {
         return sheet.combos.map((c) => {
             const autoGoods = comboGoodsVnd(parseAmount(c.qty), parseAmount(sheet.unit_cost), parseAmount(sheet.extra_cost));
             const goods = c.goods.trim() ? parseAmount(c.goods) : autoGoods;
+            // Bảng phí theo cân (Nhật): cước theo cân của combo này, thu hộ theo giá bán của combo này.
+            const autoKg = (parseAmount(c.qty) * parseAmount(sheet.unit_weight) + parseAmount(sheet.pack_weight)) / 1000;
+            const wf = byWeight ? weightMarketFees(byWeight, {
+                weight_kg: c.weight.trim() ? parseAmount(c.weight) : autoKg, price: parseAmount(c.price), kind_key: sheet.kind,
+                freight_rate_vnd: parseAmount(sheet.fee_rate), rate_vnd: parseAmount(sheet.rate),
+                refusal_fee: parseAmount(sheet.refusal), remote_share: parseAmount(sheet.remote_pct) / 100,
+            }) : null;
             const result = computeMargin({
-                price: parseAmount(c.price), rate_vnd: parseAmount(sheet.rate), goods_vnd: goods, fees,
+                price: parseAmount(c.price), rate_vnd: parseAmount(sheet.rate), goods_vnd: goods, fees: wf ? wf.fees : fees,
                 delivery_rate: parseAmount(sheet.delivery) / 100, ads_vnd: adsRatio > 0 ? 0 : parseAmount(sheet.ads), ads_gtc_ratio: adsRatio,
             });
-            return { combo: c, autoGoods, goods, result, filled: parseAmount(c.price) > 0 };
+            return { combo: c, autoGoods, goods, result, filled: parseAmount(c.price) > 0, autoKg, wf };
         });
-    }, [sheet]);
+    }, [sheet, presets, market]);
 
     if (error) {
         return (
@@ -334,10 +373,16 @@ export default function MarginCalcTab() {
                     </div>
                     {preset.fee_note && (
                         <p className={cn("mt-2 rounded-lg px-3 py-2 text-xs leading-snug",
-                            preset.fees ? "bg-muted/50 text-muted-foreground" : "bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300")}>
+                            preset.fees || weightFees ? "bg-muted/50 text-muted-foreground" : "bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300")}>
                             {preset.fee_note}
                         </p>
                     )}
+                    {weightFees && selected.wf ? (
+                        <WeightFeeFields
+                            w={weightFees} wf={selected.wf} sheet={sheet} patch={patch} cur={cur} selName={selName}
+                            filled={selected.filled} returnTotal={returnTotal} rate={parseAmount(sheet.rate)}
+                        />
+                    ) : (
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                         <div className="sm:col-span-2">
                             <NumField label="Phí đóng hàng (đơn hoàn cũng mất)" value={sheet.packing} onChange={(v) => patch({ packing: v })} suffix={`${cur} / đơn`} placeholder="0" />
@@ -369,6 +414,7 @@ export default function MarginCalcTab() {
                             hint={`Một đơn hoàn mất: đóng hàng + ship đơn hoàn = ${fmtLocal(returnTotal)} ${cur}${hasRate && preset.currency !== "VND" ? ` (${fmtVnd(returnTotal * parseAmount(sheet.rate))})` : ""} — không tính phí ship của đơn giao thành công.`}
                         />
                     </div>
+                    )}
                 </section>
             </div>
 
@@ -381,12 +427,13 @@ export default function MarginCalcTab() {
                     </span>
                 </div>
                 <div className="-mx-4 mt-3 overflow-x-auto px-4 md:-mx-5 md:px-5">
-                    <table className="w-full min-w-[940px] border-separate border-spacing-0 text-sm">
+                    <table className={cn("w-full border-separate border-spacing-0 text-sm", weightFees ? "min-w-[1060px]" : "min-w-[940px]")}>
                         <thead>
                             <tr className="text-left text-xs font-medium text-muted-foreground">
                                 <th className="w-8 pb-2" />
                                 <th className="min-w-[9rem] pb-2 pr-2">Combo</th>
                                 <th className="w-20 pb-2 pr-2 text-right">Số lượng</th>
+                                {weightFees && <th className="w-32 pb-2 pr-2 text-right">Cân tính cước (kg)</th>}
                                 <th className="w-32 pb-2 pr-2 text-right">Giá bán ({preset.currency})</th>
                                 <th className="w-32 pb-2 pr-3 text-right">Quy ra VNĐ</th>
                                 <th className="w-36 pb-2 pr-3 text-right">Tiền hàng (đ)</th>
@@ -396,7 +443,7 @@ export default function MarginCalcTab() {
                             </tr>
                         </thead>
                         <tbody>
-                            {rows.map(({ combo: c, autoGoods, result: r, filled }) => {
+                            {rows.map(({ combo: c, autoGoods, result: r, filled, wf }) => {
                                 const active = c.id === selected.combo.id;
                                 return (
                                     <tr key={c.id} onClick={() => patch({ selected: c.id })}
@@ -407,6 +454,12 @@ export default function MarginCalcTab() {
                                         </td>
                                         <td className="py-1.5 pr-2"><CellInput text value={c.name} onChange={(v) => patchCombo(c.id, { name: v })} ariaLabel="Tên combo" placeholder="Tên combo" /></td>
                                         <td className="py-1.5 pr-2"><CellInput value={c.qty} onChange={(v) => patchCombo(c.id, { qty: v })} ariaLabel={`Số lượng — ${c.name}`} placeholder="0" /></td>
+                                        {wf && (
+                                            <td className="py-1.5 pr-2">
+                                                <CellInput value={c.weight} onChange={(v) => patchCombo(c.id, { weight: v })} ariaLabel={`Cân tính cước — ${c.name}`}
+                                                    placeholder={fmtLocal(wf.charged_kg)} />
+                                            </td>
+                                        )}
                                         <td className="py-1.5 pr-2"><CellInput value={c.price} onChange={(v) => patchCombo(c.id, { price: v })} ariaLabel={`Giá bán — ${c.name}`} placeholder="0" /></td>
                                         <td className="py-1.5 pr-3 text-right tabular-nums text-foreground">{filled && hasRate ? fmtVnd(r.price_vnd) : "—"}</td>
                                         <td className="py-1.5 pr-3">
@@ -439,6 +492,7 @@ export default function MarginCalcTab() {
                     </button>
                     <span className="text-[11px] text-muted-foreground">
                         Ô Tiền hàng để trống = số lượng × giá vốn + phần kèm theo (số mờ trong ô); gõ số vào là dùng số đó cho riêng combo ấy.
+                        {weightFees && <> Ô Cân tính cước để trống = số lượng × cân 1 sản phẩm + bao bì, làm tròn lên bậc {fmtLocal(weightFees.step_kg)} kg (số mờ trong ô).</>}
                     </span>
                 </div>
             </section>
@@ -453,12 +507,74 @@ export default function MarginCalcTab() {
                     name={selected.combo.name || "combo"} r={selected.result} goods={selected.goods} currency={preset.currency}
                     rate={parseAmount(sheet.rate)} p={p} hasAds={hasAds} adsByRatio={adsByRatio}
                     vatPct={parseAmount(sheet.vat)} codPct={parseAmount(sheet.cod_pct)} codFlat={parseAmount(sheet.cod_flat)}
+                    w={weightFees} wf={selected.wf} remotePct={Math.min(100, parseAmount(sheet.remote_pct))}
                 />
             )}
 
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Mọi số tính bình quân trên MỘT ĐƠN GỬI ĐI: đơn hoàn không ra tiền nhưng vẫn mất phí đóng hàng + phí ship đơn hoàn, đơn giao được phải gánh.
+                Mọi số tính bình quân trên MỘT ĐƠN GỬI ĐI: đơn hoàn không ra tiền nhưng vẫn mất {weightFees ? "cước + phí thu hộ + phí từ chối nhận" : "phí đóng hàng + phí ship đơn hoàn"}, đơn giao được phải gánh.
                 Hàng hoàn coi như về kho bán tiếp nên không mất tiền hàng. Số bạn nhập chỉ lưu trên trình duyệt này.
+            </p>
+        </div>
+    );
+}
+
+const CHIP = "rounded-md border px-2 py-1 text-[11px] font-medium transition-colors";
+const CHIP_ON = "border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-500/30 dark:bg-orange-500/10 dark:text-orange-300";
+const CHIP_OFF = "border-border text-muted-foreground";
+
+/**
+ * Ô nhập phí FFM của nước có bảng phí THEO CÂN (NAZA Nhật, 08/12/2026): loại hàng · tỷ giá tiền cước · cân 1 sản phẩm +
+ * bao bì · phí từ chối nhận · % đơn vùng xa. Cước và phí thu hộ KHÔNG có ô nhập — tính cho từng combo theo cân và giá bán
+ * của combo đó; khung này chỉ hiện bảng bậc và số của combo đang chọn.
+ */
+function WeightFeeFields({ w, wf, sheet, patch, cur, selName, filled, returnTotal, rate }: {
+    w: WeightFees; wf: WeightFeeResult; sheet: SheetForm; patch: (p: Partial<SheetForm>) => void; cur: string; selName: string;
+    filled: boolean; returnTotal: number; rate: number;
+}) {
+    const unit = freightUnit(w);
+    const step = fmtLocal(w.step_kg);
+    const kindKey = wf.kind?.key || "";
+    return (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+                <span className="mb-1 block text-xs font-medium text-muted-foreground">Loại hàng — cước theo cân, bậc {step} kg</span>
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Loại hàng">
+                    {w.kinds.map((k) => (
+                        <button key={k.key} type="button" role="radio" aria-checked={k.key === kindKey} onClick={() => patch({ kind: k.key })}
+                            className={cn(CHIP, "text-left", k.key === kindKey ? CHIP_ON : cn(CHIP_OFF, "hover:text-foreground"))}>
+                            <span className="block text-xs">{k.label}</span>
+                            <span className="block font-normal">{fmtLocal(k.first)} {unit} {step} kg đầu · +{fmtLocal(k.extra)} {unit} mỗi {step} kg tiếp</span>
+                        </button>
+                    ))}
+                </div>
+            </div>
+            <NumField
+                label={`Tỷ giá cước — 1 ${w.freight_currency} bằng`} value={sheet.fee_rate} onChange={(v) => patch({ fee_rate: v })} suffix="đ"
+                hint={`Đang khai trong luật: ${w.freight_rate_vnd.toLocaleString("vi-VN")} đ`}
+            />
+            <NumField label="Phí từ chối nhận (đơn hoàn)" value={sheet.refusal} onChange={(v) => patch({ refusal: v })} suffix={`${cur} / đơn`} placeholder="0" />
+            <NumField label="Cân nặng 1 sản phẩm" value={sheet.unit_weight} onChange={(v) => patch({ unit_weight: v })} suffix="g" placeholder="0" />
+            <NumField label="Bao bì, hộp mỗi đơn" value={sheet.pack_weight} onChange={(v) => patch({ pack_weight: v })} suffix="g" placeholder="0" />
+            <NumField
+                className="sm:col-span-2" label="Đơn giao vùng xa" value={sheet.remote_pct} onChange={(v) => patch({ remote_pct: v })} suffix="% số đơn" placeholder="0"
+                hint={`${w.remote_areas ? `${w.remote_areas}: phụ thu` : "Phụ thu"} ${fmtInt(w.remote_surcharge)} ${cur} / kiện — nhập phần đơn rơi vào vùng xa; để trống = chưa tính.`}
+            />
+            <div className="sm:col-span-2">
+                <span className="mb-1 block text-xs font-medium text-muted-foreground">Phí ủy thác thu hộ — tự chọn bậc theo giá bán từng combo, đơn hoàn vẫn thu</span>
+                <div className="flex flex-wrap gap-1.5">
+                    {w.cod_tiers.map((t, i) => (
+                        <span key={t.max_cod} className={cn(CHIP, filled && wf.cod_tier_index === i ? CHIP_ON : CHIP_OFF)}>
+                            COD {codTierLabel(w.cod_tiers, i, cur)} · {fmtInt(t.fee)} {cur}
+                        </span>
+                    ))}
+                </div>
+            </div>
+            <p className="text-[11px] leading-snug text-muted-foreground sm:col-span-2">
+                Cân tính cước của combo = số lượng × cân 1 sản phẩm + bao bì, làm tròn lên bậc {step} kg (tối thiểu {step} kg).
+                {w.volumetric_divisor ? <> Kiện cồng kềnh tính theo cân thể tích D × R × C (cm) ÷ {fmtInt(w.volumetric_divisor)} nếu lớn hơn cân thật — khi đó gõ thẳng số kg vào cột “Cân tính cước” của combo.</> : null}
+                {" "}{selName}: {fmtLocal(wf.charged_kg)} kg → cước {fmtLocal(wf.freight)} {unit}{rate > 0 ? <> = {fmtLocal(wf.freight_local)} {cur}</> : null}.
+                {filled && rate > 0 ? <> Một đơn hoàn mất cước + thu hộ + từ chối nhận = <strong className="font-semibold text-foreground">{fmtLocal(returnTotal)} {cur}</strong> ({fmtVnd(returnTotal * rate)}).</> : null}
             </p>
         </div>
     );
@@ -474,9 +590,11 @@ function Stat({ label, value, sub, valueClass }: { label: string; value: string;
     );
 }
 
-function Detail({ name, r, goods, currency, rate, p, hasAds, adsByRatio, vatPct, codPct, codFlat }: {
+function Detail({ name, r, goods, currency, rate, p, hasAds, adsByRatio, vatPct, codPct, codFlat, w, wf, remotePct }: {
     name: string; r: MarginResult; goods: number; currency: string; rate: number; p: number; hasAds: boolean; adsByRatio: boolean;
     vatPct: number; codPct: number; codFlat: number;
+    /** Nước có bảng phí theo cân (Nhật): bảng phí + phần đã tính cho combo đang chọn; nước phí cố định thì null. */
+    w: WeightFees | null; wf: WeightFeeResult | null; remotePct: number;
 }) {
     const share = (v: number) => (r.revenue_vnd > 0 ? fmtPct(v / r.revenue_vnd) : "—");
     const pctP = fmtPct(p, 0);
@@ -493,13 +611,24 @@ function Detail({ name, r, goods, currency, rate, p, hasAds, adsByRatio, vatPct,
         { label: "Lợi nhuận", how: hasAds ? "sau quảng cáo" : "trước quảng cáo", value: r.profit_vnd, total: true },
     ];
     const codHow = [codFlat > 0 ? `${fmtLocal(codFlat)} ${currency}` : "", codPct > 0 ? `${fmtLocal(codPct)}% COD` : ""].filter(Boolean).join(" + ") || "—";
-    const successRows: [string, string, number][] = [
+    // Bảng phí theo cân (Nhật): cước + phụ thu vùng xa + thu hộ mất ở CẢ đơn giao được lẫn đơn hoàn; đơn hoàn thêm phí từ chối nhận.
+    const weightRows: [string, string, number][] | null = w && wf ? [
+        ["Cước theo cân", `${fmtLocal(wf.charged_kg)} kg · ${fmtLocal(wf.freight)} ${freightUnit(w)}${wf.kind && w.kinds.length > 1 ? ` · ${wf.kind.label.toLowerCase()}` : ""}`, wf.freight_local],
+        ...(wf.remote_local > 0 ? [["Phụ thu vùng xa", `${fmtLocal(remotePct)}% số đơn × ${fmtInt(w.remote_surcharge)} ${currency}`, wf.remote_local] as [string, string, number]] : []),
+        ["Phí ủy thác thu hộ", wf.cod_over
+            ? `COD vượt ${fmtInt(w.cod_tiers[w.cod_tiers.length - 1].max_cod)} ${currency} — tạm lấy bậc cao nhất`
+            : `COD ${codTierLabel(w.cod_tiers, wf.cod_tier_index, currency)}`, wf.cod_fee],
+    ] : null;
+    const successRows: [string, string, number][] = weightRows || [
         ["Phí đóng hàng", `${fmtLocal(r.success.packing)} ${currency}`, r.success.packing],
         ["Phí ship", `${fmtLocal(r.success.ship)} ${currency}`, r.success.ship],
         ["VAT", vatPct > 0 ? `${fmtLocal(vatPct)}% phí ship` : "—", r.success.ship_vat],
         ["Phí thu hộ COD", codHow, r.success.cod_fee],
     ];
-    const returnRows: [string, string, number][] = [
+    const returnRows: [string, string, number][] = weightRows ? [
+        ...weightRows,
+        ["Phí từ chối nhận", `${fmtLocal(r.returned.return_ship)} ${currency} / đơn`, r.returned.return_ship],
+    ] : [
         ["Phí đóng hàng", `${fmtLocal(r.returned.packing)} ${currency}`, r.returned.packing],
         ["Phí ship đơn hoàn", `${fmtLocal(r.returned.return_ship)} ${currency}`, r.returned.return_ship],
     ];

@@ -198,6 +198,10 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   nước đang cân nhắc chưa có shop khai ở `talpha_rules.json → margin_calculator.extra_markets` (đang trống: Ả Rập Saudi thành
   shop thật 01/12/2026, bảng phí dời sang `shipping_fees.SA`). Số người dùng gõ
   chỉ nằm ở localStorage trình duyệt. Giám đốc + leader + marketer (`access.roles.*.tabs` có `margin-calc`).
+  **Nhật Bản tính theo bảng giá NAZA** (08/12/2026, báo giá Sỹ Anh gửi — `shipping_fees.JP`): bảng phí THEO CÂN (`weight_fees`) — cước tệ
+  bậc 0,5 kg theo loại hàng + phí ủy thác thu hộ theo bậc tiền COD, tính cho từng combo (`weightMarketFees()`); đơn hoàn Nhật vẫn mất
+  cước + thu hộ, cộng phí từ chối nhận 800¥ (cờ `ship_on_return` / `cod_on_return` của `MarginFees` — nước kho trong nước không bật).
+  Đài / Singapore (NAZA, cân bằng tệ) vẫn tự nhập phí.
 * **Quy chế** (30/11/2026): mục 📜 ngay dưới Chấm công, kiểu thư mục (`nav-config.ts → folder: true` — luôn hiện hàng mục
   con), mỗi văn bản quy chế một mục con. Mục con đầu "Cơ chế MKT" (`tabs/mkt-policy-tab.tsx`, tab `mkt-policy`) = bản đọc trên
   dashboard của file Word "Cơ chế nhân sự MKT ANTALO T12.2026.docx" Sỹ Anh chốt 30/11/2026 — đổi cơ chế thì sửa CẢ hai. Văn bản,
