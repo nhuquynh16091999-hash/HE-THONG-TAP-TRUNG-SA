@@ -30,6 +30,10 @@ function totalOf(rows, pick) {
     return T;
 }
 const today = (r) => (r.chuaCoSo ? null : r.homNay);
+/** Số MỘT ngày của một thị trường, trên một dòng. P: số cùng giờ hôm qua (in ▲▼) | null. Nước sắp chạy (chưa có shop POS): chỉ ads + mess. */
+const dayNumbers = (n, X, P = null) => (n.sapChay
+    ? `ads ${compactMoney(X.ads)}${arrow(X, P, "ads", true)} · ${fmt(X.mess)} mess${arrow(X, P, "mess")}`
+    : `${compactMoney(X.doanh_so)}${arrow(X, P, "doanh_so", true)} · ${fmt(X.don)} đơn${arrow(X, P, "don")} · ads ${compactMoney(X.ads)}${arrow(X, P, "ads", true)} · %ads ${pctAds(X.ads, X.doanh_so)}`);
 
 /** Các dòng ADS của một thị trường. level ≥ 3 thì bỏ xếp hạng người. */
 function adsLines(r, level = 0) {
@@ -37,13 +41,11 @@ function adsLines(r, level = 0) {
     if (!r.homNay && !Y) return [I(`⚠️ chưa lấy được số (${r.loi || "dashboard không trả lời"})`)];
     if (r.chuaCoSo) lines.push(`Hôm nay: ${I("Sheet chưa có số hôm nay")}`);
     else if (!T) lines.push(`Hôm nay: ${I(`⚠️ chưa lấy được (${r.loi || "lỗi"})`)}`);
-    else if (n.sapChay) lines.push(`Hôm nay: ads ${compactMoney(T.ads)}${arrow(T, P, "ads", true)} · ${fmt(T.mess)} mess${arrow(T, P, "mess")}`);
     else {
-        lines.push(`Hôm nay: ${compactMoney(T.doanh_so)}${arrow(T, P, "doanh_so", true)} · ${fmt(T.don)} đơn${arrow(T, P, "don")} · ads ${compactMoney(T.ads)}${arrow(T, P, "ads", true)} · %ads ${pctAds(T.ads, T.doanh_so)}`);
-        lines.push(`💬 ${fmt(T.mess)} mess${arrow(T, P, "mess")} · 🎯 chốt ${T.mess > 0 && T.don <= T.mess ? `${p1((T.don / T.mess) * 100)}%` : "—"}`);
+        lines.push(`Hôm nay: ${dayNumbers(n, T, P)}`);
+        if (!n.sapChay) lines.push(`💬 ${fmt(T.mess)} mess${arrow(T, P, "mess")} · 🎯 chốt ${T.mess > 0 && T.don <= T.mess ? `${p1((T.don / T.mess) * 100)}%` : "—"}`);
     }
-    if (Y) lines.push(n.sapChay ? `Hôm qua: ads ${compactMoney(Y.ads)} · ${fmt(Y.mess)} mess`
-        : `Hôm qua: ${compactMoney(Y.doanh_so)} · ${fmt(Y.don)} đơn · ads ${compactMoney(Y.ads)} · %ads ${pctAds(Y.ads, Y.doanh_so)}`);
+    if (Y) lines.push(`Hôm qua: ${dayNumbers(n, Y)}`);
     // Xếp hạng người hôm nay: bốn người đầu, còn lại gộp số người.
     const people = T ? (r.nguoi || []) : [];
     if (level < 3 && people.length) {
@@ -63,12 +65,12 @@ function shipLines(r, level = 0) {
     return [v.so, v.goi, ...(level < 1 && v.ten ? [v.ten] : []), ...(level < 2 ? v.phu || [] : [])];
 }
 
-const headLines = (title, o, withSync = true) => {
-    const head = [B(title), I(`🕐 Cập nhật ${o.nowTime}${withSync && o.syncTime ? ` · sync ${o.syncTime} ✓` : ""} · tự cập nhật mỗi giờ`)];
+/** Cảnh báo đứng đầu tin (o.ghiChu) — dòng trùng nhau chỉ in một lần; có thì cách tiêu đề một dòng trống. */
+const noteLines = (o) => {
     const notes = [...new Set((o.ghiChu || []).flatMap((x) => String(x || "").split("\n")).map((x) => x.trim()).filter(Boolean))];
-    if (notes.length) head.push("", ...notes);
-    return head;
+    return notes.length ? ["", ...notes] : [];
 };
+const headLines = (title, o, withSync = true) => [B(title), I(`🕐 Cập nhật ${o.nowTime}${withSync && o.syncTime ? ` · sync ${o.syncTime} ✓` : ""} · tự cập nhật mỗi giờ`), ...noteLines(o)];
 const fits = (text) => plainText(text).length <= MAX_CHARS && toHtml(text).length <= 4000 && (toHtml(text).match(/<(b|i|code|blockquote|a)[ >]/g) || []).length <= MAX_ENTITIES;
 /** Dựng ở mức đủ nhất còn vừa một tin (0 = đủ → 3 = gọn nhất). */
 function fitted(assemble) {
@@ -127,21 +129,32 @@ function buildAdsTotal(o) {
     return fitted(() => lines.join("\n"));
 }
 
+/** Thị trường có phần vận đơn trong tin (đang theo dõi vận đơn, hoặc hỏng cả số nên chưa biết) → { got: lấy được, missing: [tên] chưa lấy được }. */
+function shipmentRows(rows) {
+    const tracked = rows.filter((r) => r.vanDon || (!r.homNay && !r.homQua));
+    return { tracked, got: tracked.filter((r) => r.vanDon && r.vanDon.tk), missing: tracked.filter((r) => !(r.vanDon && r.vanDon.tk)).map((r) => r.n.ten) };
+}
+/** Số VẬN ĐƠN cộng của các thị trường đã lấy được (got). perMarket: thêm dòng khách cần gọi của TỪNG thị trường — tin không có nút để bấm vào xem. */
+function shipmentSumLines(got, o, { perMarket = false } = {}) {
+    const sum = (pick) => got.reduce((s, r) => s + Number(pick(r.vanDon) || 0), 0);
+    const calls = sum((v) => v.dem.viec), returned = sum((v) => v.tk.hoanHomNay), atStore = sum((v) => v.tk.cuaHang);
+    const lines = [F("✅", "Giao / lấy xong", `${fmt(sum((v) => v.tk.xongHomNay))} đơn`)];
+    if (returned) lines.push(F("↩️", "Hoàn", `${fmt(returned)} đơn`));
+    lines.push(`${F("🚚", "Đang giao", fmt(sum((v) => v.tk.dangGiao)))}  ·  ${F("📦", "Trên đường", fmt(sum((v) => v.tk.trenDuong)))}${atStore ? `  ·  ${F("🏪", "Nằm cửa hàng", fmt(atStore))}` : ""}`);
+    lines.push(calls > 0 ? `📞 ${B(`Cần gọi, nhắn: ${fmt(calls)} khách`)}` : "📞 Không có khách phải gọi, nhắn ✅");
+    if (perMarket && calls > 0) lines.push(I(`Trong đó: ${got.filter((r) => r.vanDon.dem.viec > 0).map((r) => `${r.n.flag} ${r.n.ten} ${fmt(r.vanDon.dem.viec)}`).join(" · ")}`));
+    lines.push(`📅 ${B(`Hôm qua ${ddmm(o.yesterday)}:`)} giao / lấy xong ${fmt(sum((v) => v.tk.xongHomQua))} đơn`);
+    return lines;
+}
+
 /** 📦 VẬN ĐƠN TỔNG — CHỈ số tổng của các thị trường có theo dõi vận đơn: đơn xong, khách cần gọi, hàng đang đi / đang tồn. */
 function buildShipmentTotal(o) {
-    const rows = (o.rows || []).filter((r) => r.vanDon || (!r.homNay && !r.homQua));
+    const { tracked: rows, got, missing } = shipmentRows(o.rows || []);
     const head = headLines(`📦 VẬN ĐƠN TỔNG ${ddmm(o.today)} · ${rows.length} THỊ TRƯỜNG`, o, false);
-    const got = rows.filter((r) => r.vanDon && r.vanDon.tk), missing = rows.filter((r) => !(r.vanDon && r.vanDon.tk)).map((r) => r.n.ten);
-    const sum = (pick) => got.reduce((s, r) => s + Number(pick(r.vanDon) || 0), 0);
     const lines = [...head, "", B("📈 HÔM NAY")];
     if (!got.length) lines.push(I("⚠️ chưa lấy được vận đơn của thị trường nào — bot thử lại ở lượt cập nhật kế tiếp"));
     else {
-        const calls = sum((v) => v.dem.viec), returned = sum((v) => v.tk.hoanHomNay), atStore = sum((v) => v.tk.cuaHang);
-        lines.push(F("✅", "Giao / lấy xong", `${fmt(sum((v) => v.tk.xongHomNay))} đơn`));
-        if (returned) lines.push(F("↩️", "Hoàn", `${fmt(returned)} đơn`));
-        lines.push(`${F("🚚", "Đang giao", fmt(sum((v) => v.tk.dangGiao)))}  ·  ${F("📦", "Trên đường", fmt(sum((v) => v.tk.trenDuong)))}${atStore ? `  ·  ${F("🏪", "Nằm cửa hàng", fmt(atStore))}` : ""}`);
-        lines.push(calls > 0 ? `📞 ${B(`Cần gọi, nhắn: ${fmt(calls)} khách`)}` : "📞 Không có khách phải gọi, nhắn ✅");
-        lines.push(`📅 ${B(`Hôm qua ${ddmm(o.yesterday)}:`)} giao / lấy xong ${fmt(sum((v) => v.tk.xongHomQua))} đơn`);
+        lines.push(...shipmentSumLines(got, o));
         if (missing.length) lines.push(I(`chưa gồm ${missing.join(", ")} (chưa lấy được)`));
     }
     lines.push("", I("👇 Bấm tên thị trường (số sau tên = khách cần gọi) → 📦 Vận đơn để lấy danh sách khách + câu nhắn soạn sẵn."));
@@ -158,4 +171,57 @@ function buildMarketOverview(o) {
     });
 }
 
-module.exports = { buildAdsTotal, buildShipmentTotal, buildMarketOverview, adsLines, shipLines, totalOf };
+// ─── TIN THEO MỐC — nhóm thứ hai ───
+// Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự động gửi mỗi ngày 3 tin là 8h sáng,
+// 13h30 chiều và 22h đêm". Mỗi mốc MỘT tin MỚI, gửi rồi không sửa, KHÔNG có nút bấm — nên tin này in luôn số TỪNG thị trường
+// (ở tin ngày của nhóm chung số từng thị trường nằm sau nút, màn tổng không lặp lại). Khuôn cố định, ba mốc cùng một khuôn:
+//   tổng HÔM NAY (▲▼ so với chính mốc này hôm qua) + mỗi thị trường một dòng · tổng HÔM QUA + mỗi thị trường một dòng · VẬN ĐƠN tổng.
+// Quá khung một tin (thêm nhiều thị trường) thì bỏ dần: dòng từng thị trường của hôm qua → của hôm nay → khối vận đơn; số tổng không bao giờ bị cắt.
+/** Một dòng của một thị trường: cờ + tên + số một ngày (X); chưa có số thì ghi lý do. */
+const marketLine = (r, X, P, why) => `${r.n.flag} ${B(`${r.n.ten}:`)} ${X ? dayNumbers(r.n, X, P) : I(why)}`;
+// Hỏng cả hôm nay lẫn hôm qua: r.loi đã là câu đủ ("chưa lấy được số ads (…)") — không bọc thêm lần nữa.
+const noNumberToday = (r) => (r.chuaCoSo ? "Sheet chưa có số hôm nay" : !r.homNay && !r.homQua ? `⚠️ ${r.loi || "chưa lấy được số"}` : `⚠️ chưa lấy được số (${r.loi || "dashboard không trả lời"})`);
+
+/**
+ * @param o như ba màn trên, thêm: o.moc "13:30" mốc của tin ("" = gửi tay, tiêu đề ghi giờ gửi) · o.ke "22:00" mốc kế tiếp ("" = không in)
+ * @returns chuỗi có cờ, luôn vừa MỘT tin Telegram
+ */
+function buildSlotDigest(o) {
+    const rows = o.rows || [];
+    const head = [B(`📊 BÁO CÁO ${o.moc || o.nowTime} · ${ddmm(o.today)} · ${rows.length} THỊ TRƯỜNG`),
+        I(`🕐 Cập nhật ${o.nowTime}${o.syncTime ? ` · sync ${o.syncTime} ✓` : ""}${o.ke ? ` · tin kế tiếp ${o.ke}` : ""}`), ...noteLines(o)];
+    const T = totalOf(rows, today), Y = totalOf(rows, (r) => r.homQua);
+    const withNumbers = rows.filter((r) => today(r));
+    // ▲▼ của tổng: như màn Ads tổng — chỉ so khi MỌI nước đang có số đều có số cùng mốc hôm qua. Dòng từng thị trường so riêng nước đó.
+    const P = withNumbers.length && withNumbers.every((r) => r.truoc) ? totalOf(withNumbers, (r) => r.truoc) : null;
+    const compared = !!o.soSanh && withNumbers.some((r) => r.truoc);
+    const ship = shipmentRows(rows);
+    return fitted((level) => {
+        const lines = [...head, "", B("📈 HÔM NAY · đang chạy")];
+        if (!T.n) lines.push(I("⚠️ chưa có số hôm nay của thị trường nào"));
+        else {
+            lines.push(...totalAdsLines(T, P));
+            const burning = rows.reduce((x, r) => ({ so: x.so + ((r.dotTien && r.dotTien.so) || 0), tien: x.tien + ((r.dotTien && r.dotTien.tien) || 0) }), { so: 0, tien: 0 });
+            if (burning.so > 0) lines.push(`🔥 ${fmt(burning.so)} camp tiêu ${compactMoney(burning.tien)} chưa ra tin nhắn`);
+            if (level < 2) lines.push("", ...rows.map((r) => marketLine(r, today(r), r.truoc || null, noNumberToday(r))));
+            else if (T.thieu.length) lines.push(I(`chưa gồm ${T.thieu.join(", ")} (chưa có số hôm nay)`));
+            if (compared) lines.push(I(`▲▼ so với ${o.soSanh}`));
+        }
+        if (Y.n) {
+            lines.push("", B(`📅 HÔM QUA ${ddmm(o.yesterday)} · đã chốt`), ...totalAdsLines(Y, null));
+            if (level < 1) lines.push("", ...rows.map((r) => marketLine(r, r.homQua, null, "chưa lấy được số hôm qua")));
+            else if (Y.thieu.length) lines.push(I(`chưa gồm ${Y.thieu.join(", ")}`));
+        }
+        if (level < 3 && ship.tracked.length) {
+            lines.push("", B("📦 VẬN ĐƠN"));
+            if (!ship.got.length) lines.push(I("⚠️ chưa lấy được vận đơn của thị trường nào"));
+            else {
+                lines.push(...shipmentSumLines(ship.got, o, { perMarket: true }));
+                if (ship.missing.length) lines.push(I(`chưa gồm ${ship.missing.join(", ")} (chưa lấy được)`));
+            }
+        }
+        return lines.join("\n");
+    });
+}
+
+module.exports = { buildAdsTotal, buildShipmentTotal, buildMarketOverview, buildSlotDigest, adsLines, shipLines, totalOf };

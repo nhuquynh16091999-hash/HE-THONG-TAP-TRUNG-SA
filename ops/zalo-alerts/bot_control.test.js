@@ -13,16 +13,17 @@ const t = async (name, fn) => {
 
 const GROUPS = [{ id: "-1001111", name: "ADS + VẬN ĐƠN TAIWAN", members: 6 }, { id: "-1002222", name: "TEST BOT", members: 2 }];
 
-function harness({ requests = [], groups = GROUPS, token = "tok-A", pageToken = "tok-A", badToken = false, flushOk = true, chosen = {} } = {}) {
+function harness({ requests = [], groups = GROUPS, token = "tok-A", pageToken = "tok-A", badToken = false, flushOk = true, chosen = {}, digestError = "" } = {}) {
     const queue = [...requests];
-    const posts = [], sent = [], saved = [], removed = [], introduced = [];
+    const posts = [], sent = [], saved = [], removed = [], introduced = [], digests = [];
     const state = { marketGroups: { ...chosen }, connected: !badToken && !!token, token, pageToken, reset: 0, woke: 0, pageManaged: false, problem: null };
     const fp = (x) => (x ? `fp:${x}` : "");
     const session = {
         isLoggedIn: () => state.connected,
         botName: () => (state.connected ? "@talpha_report_bot" : null),
-        getMarketGroups: () => Object.fromEntries(Object.entries(state.marketGroups).filter(([m]) => m !== "ALL")),
+        getMarketGroups: () => Object.fromEntries(Object.entries(state.marketGroups).filter(([m]) => m !== "ALL" && m !== "MOC")),
         getSharedGroup: () => state.marketGroups.ALL || null,       // dòng "ALL" của kho = nhóm chung
+        getDigestGroup: () => state.marketGroups.MOC || null,       // dòng "MOC" của kho = nhóm tin theo mốc (nhóm thứ hai)
         getLoginProblem: () => state.problem,
         tokenFingerprint: () => fp(state.token),
         connect: async () => {
@@ -62,10 +63,12 @@ function harness({ requests = [], groups = GROUPS, token = "tok-A", pageToken = 
     const control = createControl({
         session, http, store, log: () => {}, markets: ["TW", "SG"], marketInfo: { TW: { ten: "Đài Loan", flag: "🇹🇼" } },
         now: () => new Date("2026-11-30T09:30:00Z"),
+        digestSlots: ["08:00", "13:30", "22:00"],
+        sendDigest: async (group) => { if (digestError) throw new Error(digestError); digests.push(group); },
     });
     const finishes = () => posts.filter((p) => p.finish).map((p) => p.finish);
     const statuses = () => posts.filter((p) => p.status).map((p) => p.status);
-    return { control, state, posts, sent, saved, removed, introduced, finishes, statuses };
+    return { control, state, posts, sent, saved, removed, introduced, digests, finishes, statuses };
 }
 
 (async () => {
@@ -202,6 +205,67 @@ function harness({ requests = [], groups = GROUPS, token = "tok-A", pageToken = 
         assert.ok(r.ok && r.result.includes("không gửi gì nữa"), r.result);
         assert.deepStrictEqual(h.removed, ["TW", "SG", "ALL"]);
         assert.deepStrictEqual(h.statuses().pop().market_groups, {});
+    });
+
+    // ── NHÓM TIN THEO MỐC (10/12/2026 — Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự động gửi
+    //    mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm") ──
+    const TAIWAN = { id: "-1001111", name: "ADS + VẬN ĐƠN TAIWAN" }, TEST_BOT = { id: "-1002222", name: "TEST BOT" };
+    await t("chọn nhóm tin theo mốc (market MOC): ghi MỘT dòng riêng, KHÔNG đụng nhóm chung; trang thấy cả hai nhóm; chọn xong không tự gửi gì", async () => {
+        const h = harness({ requests: [{ id: 30, action: "set_group", payload: { market: "MOC", group_id: "-1002222" } }], chosen: { ALL: GROUPS[0] } });
+        const r = await h.control.pollOnce();
+        assert.ok(r.ok && r.result.includes('"TEST BOT"') && r.result.includes("mỗi ngày 3 tin mới lúc 08:00 · 13:30 · 22:00"), r.result);
+        assert.deepStrictEqual(h.saved, [{ market: "MOC", group: GROUPS[1], method: "trang" }]);
+        assert.deepStrictEqual(h.removed, [], "nhóm chung và nhóm riêng từng nước giữ nguyên");
+        assert.deepStrictEqual(h.statuses().pop().market_groups, { ALL: TAIWAN, MOC: TEST_BOT });
+        assert.deepStrictEqual(h.introduced, ["-1002222"]);
+        assert.deepStrictEqual([h.sent.length, h.digests.length], [0, 0]);
+    });
+
+    await t("đã tách thì tách hẳn: nhóm đang nhận tin ngày không chọn được làm nhóm tin theo mốc, và ngược lại — không ghi gì", async () => {
+        const a = harness({ requests: [{ id: 31, action: "set_group", payload: { market: "MOC", group_id: "-1001111" } }], chosen: { ALL: GROUPS[0] } });
+        const ra = await a.control.pollOnce();
+        assert.ok(!ra.ok && ra.result.includes("đang là nhóm nhận tin ngày"), ra.result);
+        assert.deepStrictEqual([a.saved, a.removed], [[], []]);
+        const own = harness({ requests: [{ id: 32, action: "set_group", payload: { market: "MOC", group_id: "-1001111" } }], chosen: { TW: GROUPS[0] } });
+        assert.ok(!(await own.control.pollOnce()).ok, "nhóm riêng của một nước cũng là nhóm nhận tin ngày");
+        const b = harness({ requests: [{ id: 33, action: "set_group", payload: { market: "ALL", group_id: "-1002222" } }], chosen: { ALL: GROUPS[0], MOC: GROUPS[1] } });
+        const rb = await b.control.pollOnce();
+        assert.ok(!rb.ok && rb.result.includes("đang là nhóm tin theo mốc"), rb.result);
+        assert.deepStrictEqual([b.saved, b.removed], [[], []], "nhóm chung đang dùng không bị đụng");
+    });
+
+    await t("đổi / bỏ nhóm chung khi đã có nhóm tin theo mốc: dòng MOC giữ nguyên, nhóm đó vẫn nhận tin", async () => {
+        const h = harness({ requests: [{ id: 34, action: "set_group", payload: { market: "ALL", group_id: "-1001111" } }, { id: 35, action: "set_group", payload: { market: "ALL", group_id: "" } }], chosen: { MOC: GROUPS[1] } });
+        assert.ok((await h.control.pollOnce()).ok);
+        assert.ok(!h.removed.includes("MOC"));
+        assert.deepStrictEqual(h.statuses().pop().market_groups, { ALL: TAIWAN, MOC: TEST_BOT });
+        const r = await h.control.pollOnce();
+        assert.ok(r.ok && r.result.includes('nhóm tin theo mốc "TEST BOT" vẫn nhận tin'), r.result);
+        assert.ok(!h.removed.includes("MOC") && h.removed.includes("ALL"));
+        assert.deepStrictEqual(h.statuses().pop().market_groups, { MOC: TEST_BOT });
+    });
+
+    await t("bỏ nhóm tin theo mốc (trống): chỉ xoá dòng đó — nhóm chung không đổi", async () => {
+        const h = harness({ requests: [{ id: 36, action: "set_group", payload: { market: "MOC", group_id: "" } }], chosen: { ALL: GROUPS[0], MOC: GROUPS[1] } });
+        const r = await h.control.pollOnce();
+        assert.ok(r.ok && r.result.includes("thôi gửi tin theo mốc"), r.result);
+        assert.deepStrictEqual(h.removed, ["MOC"]);
+        assert.deepStrictEqual(h.statuses().pop().market_groups, { ALL: TAIWAN });
+    });
+
+    await t("gửi thử nhóm tin theo mốc: gửi luôn MỘT tin báo cáo thật vào ĐÚNG nhóm đó; chưa chọn nhóm / hỏng số thì lỗi, không gửi nhầm vào nhóm chung", async () => {
+        const h = harness({ requests: [{ id: 37, action: "send_test", payload: { market: "MOC" } }], chosen: { ALL: GROUPS[0], MOC: GROUPS[1] } });
+        const r = await h.control.pollOnce();
+        assert.ok(r.ok && r.result.includes('một tin báo cáo vào "TEST BOT"'), r.result);
+        assert.deepStrictEqual([h.digests.map((g) => g.id), h.sent.length], [["-1002222"], 0]);
+        const none = harness({ requests: [{ id: 38, action: "send_test", payload: { market: "MOC" } }], chosen: { ALL: GROUPS[0] } });
+        const rn = await none.control.pollOnce();
+        assert.ok(!rn.ok && rn.result.includes("chưa chọn nhóm tin theo mốc"), rn.result);
+        assert.deepStrictEqual([none.digests.length, none.sent.length], [0, 0]);
+        const bad = harness({ requests: [{ id: 39, action: "send_test", payload: { market: "MOC" } }], chosen: { MOC: GROUPS[1] }, digestError: "chưa lấy được số ads (market-report HTTP 500)" });
+        const rb = await bad.control.pollOnce();
+        assert.ok(!rb.ok && rb.result.includes("HTTP 500"), rb.result);
+        assert.deepStrictEqual(bad.finishes().map((f) => [f.id, f.ok]), [[39, false]]);
     });
 
     await t("việc lạ (kể cả 'unpair' của bản Zalo): lỗi, vẫn đóng yêu cầu", async () => {

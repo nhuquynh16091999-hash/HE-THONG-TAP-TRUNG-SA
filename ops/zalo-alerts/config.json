@@ -32,6 +32,15 @@
     "recHighAdsPct": 30,
     "recGoodAdsPct": 20
   },
+  "tinTheoMoc": {
+    "_note": "NHÓM THỨ HAI — tin theo mốc (Sỹ Anh 10/12/2026: 'tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ' · 'tự động gửi mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm'). Nhóm chọn ở /admin → Khoá kết nối → Telegram (dòng MOC của bảng zalo_market_groups). Tới mỗi mốc ở `at` (giờ VN) bot GỬI MỘT TIN MỚI, có chuông: số tổng + từng thị trường + vận đơn tổng — không nút bấm, gửi rồi không sửa lại (bot_digest.js · daily_form.js → buildSlotDigest). Nhóm chung (tin ngày 08:30, sửa tại chỗ mỗi giờ) không đổi gì. Bot tắt / dashboard hỏng quá catchUpMinutes thì bỏ mốc đó, không gửi muộn.",
+    "at": [
+      "08:00",
+      "13:30",
+      "22:00"
+    ],
+    "catchUpMinutes": 60
+  },
   "nhomNuoc": {
     "_note": "Mỗi nước một nhóm 'ADS + VẬN ĐƠN <nước>' (Sỹ Anh chốt 08/10/2026; Việt Nam thêm 11/11/2026 — nhóm 'ADS + VẬN ĐƠN VIETNAM'; UAE LDP thêm 27/11/2026 — nhóm 'ADS + VẬN ĐƠN UAE LDP'). Từ 30/11/2026 là nhóm TELEGRAM; từ 01/12/2026 (Sỹ Anh: 'gộp lại thành 1 nhóm chung cho tất cả các thị trường') mọi nước ở đây nhận tin trong MỘT nhóm chung chọn ở /admin → Khoá kết nối → Telegram (dòng ALL của bảng zalo_market_groups) — danh sách này là thứ tự các nút thị trường dưới tin. Ả Rập Saudi (SA) thêm 01/12/2026 — chưa nằm trong vanDon.markets vì shop mới mở, chưa biết hãng giao (talpha_rules.json → markets.Saudi._tracking_note).",
     "markets": [

@@ -256,6 +256,41 @@ const reset = () => { api.sent.length = 0; api.answers.length = 0; ran.length = 
         session.forgetChat("-1004444");
     });
 
+    // ── NHÓM TIN THEO MỐC (Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ") ──
+    await t("nhóm tin theo mốc: dòng RIÊNG của kho — không thành nhóm của nước nào (không tin ngày, không menu lệnh, bot không nghe lệnh ở đó); nhóm đổi mã / bot bị gỡ thì theo", async () => {
+        const DIGEST = { id: -1005555, title: "BÁO CÁO 3 TIN", type: "supergroup" };
+        api.chats["-1005555"] = { name: DIGEST.title, members: 3 };
+        const before = { boards: session.boards().map((b) => [b.key, b.markets]), markets: Object.keys(session.getMarketGroups()) };
+        assert.strictEqual(session.getDigestGroup(), null, "chưa chọn thì không có nhóm tin theo mốc");
+        mem.groups.MOC = { id: "-1005555", name: DIGEST.title, method: "trang" };
+        api.commandChats.length = 0;
+        session.loadGroups();
+        await new Promise((r) => setImmediate(r));
+        assert.deepStrictEqual([session.getDigestGroup().id, session.getDigestGroup().name], ["-1005555", DIGEST.title]);
+        assert.deepStrictEqual({ boards: session.boards().map((b) => [b.key, b.markets]), markets: Object.keys(session.getMarketGroups()) }, before, "bảng tin ngày + nhóm từng nước không đổi");
+        assert.deepStrictEqual([session.marketsOfChat("-1005555"), session.marketOfChat("-1005555")], [[], null]);
+        assert.ok(!api.commandChats.includes("-1005555"), "không đặt menu lệnh ở nhóm này");
+        // Gõ lệnh / bấm nút trong nhóm này: không chạy lệnh, không đổi tin ngày, không lộ số.
+        reset(); refreshed.length = 0;
+        await session.handleUpdate(message(DIGEST, "/baocao"));
+        await session.handleUpdate(message(DIGEST, "/vandon tw"));
+        await session.handleUpdate({ callback_query: { id: "d1", data: "the:nuoc:JP", from, message: { chat: DIGEST, message_id: 5 } } });
+        assert.deepStrictEqual([ran.length, refreshed.length, api.sent.length], [0, 0, 0]);
+        // Trang thấy nhóm này trong danh sách để chọn (kể cả khi chưa từng gặp trong danh sách đã nhớ).
+        session.forgetChat("-1005555");
+        assert.ok((await session.listGroups()).some((g) => g.id === "-1005555" && g.name === DIGEST.title));
+        // Telegram nâng nhóm thành siêu nhóm: dòng MOC đổi mã, các dòng khác đứng yên.
+        api.chats["-1006666"] = api.chats["-1005555"];
+        session.migrateGroup("-1005555", "-1006666");
+        assert.deepStrictEqual([mem.groups.MOC.id, session.getDigestGroup().id, Object.keys(session.getMarketGroups())], ["-1006666", "-1006666", before.markets]);
+        // Bot bị gỡ khỏi nhóm này: bỏ đúng dòng đó — nhóm nhận tin ngày giữ nguyên.
+        const stillIn = [...new Set(Object.values(session.getMarketGroups()).map((g) => String(g.id)))].map((id) => ({ id }));
+        assert.deepStrictEqual(session.pruneGroups(stillIn), ["tin theo mốc"]);
+        assert.deepStrictEqual([mem.groups.MOC, session.getDigestGroup(), Object.keys(session.getMarketGroups())], [undefined, null, before.markets]);
+        delete api.chats["-1005555"]; delete api.chats["-1006666"];
+        session.forgetChat("-1006666");
+    });
+
     await t("token bị thu hồi lúc gửi: bỏ kết nối, tắt bộ nghe, ghi lỗi để trang hiện băng đỏ", async () => {
         api.sendError = new realTg.TelegramError("Telegram từ chối sendMessage: Unauthorized", { code: 401, description: "Unauthorized" });
         await assert.rejects(() => session.sendOne("tin", session.groupOf("TW")), /Unauthorized/);

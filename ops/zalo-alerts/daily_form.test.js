@@ -1,9 +1,11 @@
 // node daily_form.test.js   (không gọi mạng) — số dưới đây là số DỰNG.
+// Cuối file: TIN THEO MỐC của nhóm thứ hai (Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" ·
+// "mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm") — một tin mới mỗi mốc, không nút nên in luôn số từng thị trường.
 // Các MÀN của tin ngày (Sỹ Anh 01/12/2026: "làm báo cáo ads tổng, vận đơn tổng và các nút về các thị trường riêng"): 📊 Ads tổng ·
 // 📦 Vận đơn tổng · Tổng quan của một thị trường — mỗi màn một khuôn cố định, luôn vừa một tin Telegram.
 process.env.TALPHA_MARKET_OVERRIDES_FILE = process.env.TALPHA_MARKET_OVERRIDES_FILE || "./_no_market_overrides.json";
 const assert = require("assert");
-const { buildAdsTotal, buildShipmentTotal, buildMarketOverview, totalOf } = require("./daily_form");
+const { buildAdsTotal, buildShipmentTotal, buildMarketOverview, buildSlotDigest, totalOf } = require("./daily_form");
 const { buildShipmentBrief } = require("./shipment_card");
 const { plainText, toHtml, splitMessage, MAX_ENTITIES, MAX_CHARS } = require("./tg_text");
 
@@ -139,6 +141,66 @@ t("mỗi màn luôn vừa MỘT tin Telegram; màn Tổng quan của một thị
     assert.ok(splitMessage(long).length === 1 && p.length <= MAX_CHARS && toHtml(long).length <= 4000, `${p.length} ký tự`);
     assert.ok(p.includes("Hôm nay: 15,1tr ▲17% · 17 đơn ▲3 · ads 4,7tr ▲9% · %ads 31%") && p.includes("📞 gọi 5 khách sắp bị trả về"), "số chính + dòng việc gọi còn nguyên");
     assert.ok(!p.includes("Khách hàng có tên rất dài") && !p.includes("17TRACK chưa chạy") && !p.includes("Người chạy quảng cáo"), "bỏ tên khách, dòng phụ, xếp hạng");
+});
+
+// ── TIN THEO MỐC (nhóm thứ hai) ──
+const digest = (extra = {}) => buildSlotDigest({ ...BASE, moc: "13:30", ke: "22:00", rows: rowsOf(), ...extra });
+
+t("📊 tin theo mốc: tổng hôm nay (▲▼ so cùng mốc hôm qua) + TỪNG thị trường · tổng hôm qua + từng thị trường · vận đơn tổng — khuôn cố định", () => {
+    const c = plainText(digest());
+    assert.strictEqual(c, ["📊 BÁO CÁO 13:30 · 01/12 · 6 THỊ TRƯỜNG", "🕐 Cập nhật 13:30 · sync 13:21 ✓ · tin kế tiếp 22:00", "",
+        "📈 HÔM NAY · đang chạy", "💰 Tiền ads: 7.970.000đ ▲9%", "🛍 Doanh số: 23.510.000đ ▲7%", "📈 % Ads: 28,8%", "🛒 Đơn: 26 ▲3  ·  💬 Mess: 332 ▲32  ·  🎯 Chốt: 10,5%",
+        "🔥 3 camp tiêu 1,6tr chưa ra tin nhắn", "",
+        "🇹🇼 Đài Loan: 15,1tr ▲17% · 17 đơn ▲3 · ads 4,7tr ▲9% · %ads 31%", "🇸🇬 Singapore: 8,4tr ▼8% · 9 đơn = · ads 2,1tr ▲5% · %ads 25%",
+        "🇦🇪 UAE: ⚠️ chưa lấy được số (market-report HTTP 500)", "🇯🇵 Nhật Bản: ads 1,2tr ▲20% · 84 mess ▲4", "🇻🇳 Việt Nam: Sheet chưa có số hôm nay",
+        "🇦🇪 UAE LDP: ⚠️ chưa lấy được số ads (timeout)", "▲▼ so với 13:30 hôm qua", "",
+        "📅 HÔM QUA 30/11 · đã chốt", "💰 Tiền ads: 13.490.000đ", "🛍 Doanh số: 42.840.000đ", "📈 % Ads: 28,0%", "🛒 Đơn: 50  ·  💬 Mess: 532  ·  🎯 Chốt: 11,3%", "",
+        "🇹🇼 Đài Loan: 25,8tr · 31 đơn · ads 7,1tr · %ads 27%", "🇸🇬 Singapore: 9tr · 10 đơn · ads 2,5tr · %ads 28%", "🇦🇪 UAE: 6tr · 5 đơn · ads 1,9tr · %ads 32%",
+        "🇯🇵 Nhật Bản: ads 1,5tr · 90 mess", "🇻🇳 Việt Nam: 2tr · 4 đơn · ads 500k · %ads 25%", "🇦🇪 UAE LDP: chưa lấy được số hôm qua", "",
+        "📦 VẬN ĐƠN", "✅ Giao / lấy xong: 1 đơn", "🚚 Đang giao: 21  ·  📦 Trên đường: 57  ·  🏪 Nằm cửa hàng: 49", "📞 Cần gọi, nhắn: 6 khách", "Trong đó: 🇹🇼 Đài Loan 6",
+        "📅 Hôm qua 30/11: giao / lấy xong 2 đơn", "chưa gồm UAE, UAE LDP (chưa lấy được)"].join("\n"));
+    // Số tổng của tin này = số tổng của màn 📊 Ads tổng ở nhóm chung — hai nhóm không lệch số nhau.
+    const top = plainText(ads());
+    for (const line of ["💰 Tiền ads: 7.970.000đ ▲9%", "🛍 Doanh số: 23.510.000đ ▲7%", "🛒 Đơn: 50  ·  💬 Mess: 532  ·  🎯 Chốt: 11,3%"]) assert.ok(top.includes(line) && c.includes(line), line);
+    // Tin gửi rồi đứng yên, không có nút: không còn chữ "tự cập nhật mỗi giờ", không lời mời bấm nút.
+    assert.ok(!/tự cập nhật|Bấm|👇/.test(c), c);
+});
+
+t("tin theo mốc: ngày đầu (chưa có số cùng mốc hôm qua) không ▲▼; gửi tay thì tiêu đề ghi giờ gửi; mốc cuối ngày báo mốc đầu ngày mai", () => {
+    const first = plainText(digest({ soSanh: "", rows: rowsOf().map((r) => ({ ...r, truoc: null })) }));
+    assert.ok(!/▲|▼|so với/.test(first) && first.includes("🇹🇼 Đài Loan: 15,1tr · 17 đơn · ads 4,7tr · %ads 31%"), first);
+    // Chỉ MỘT nước có số cùng mốc hôm qua: tổng không ▲▼ (so thiếu nước là ▲ giả), dòng của nước đó vẫn so, có dòng chú thích.
+    const mixed = plainText(digest({ rows: rowsOf({ SG: { truoc: null }, JP: { truoc: null } }) }));
+    assert.ok(mixed.includes("💰 Tiền ads: 7.970.000đ\n") && mixed.includes("🇹🇼 Đài Loan: 15,1tr ▲17%") && mixed.includes("🇸🇬 Singapore: 8,4tr · 9 đơn ·") && mixed.includes("▲▼ so với 13:30 hôm qua"), mixed);
+    const manual = plainText(digest({ moc: "", nowTime: "10:47", ke: "13:30", soSanh: "" }));
+    assert.ok(manual.startsWith("📊 BÁO CÁO 10:47 · 01/12 · 6 THỊ TRƯỜNG\n🕐 Cập nhật 10:47 · sync 13:21 ✓ · tin kế tiếp 13:30\n"), manual.slice(0, 120));
+    const last = plainText(digest({ moc: "22:00", nowTime: "22:01", ke: "08:00 ngày mai" }));
+    assert.ok(last.startsWith("📊 BÁO CÁO 22:00 · 01/12 · 6 THỊ TRƯỜNG\n🕐 Cập nhật 22:01 · sync 13:21 ✓ · tin kế tiếp 08:00 ngày mai\n"), last.slice(0, 120));
+});
+
+t("tin theo mốc: cảnh báo số chưa đủ đứng đầu tin; chưa nước nào có số hôm nay / hỏng hết vận đơn thì nói rõ, phần còn lại vẫn in", () => {
+    const warn = "⚠️ SỐ CHƯA ĐỦ — sync đứng 3 giờ.";
+    const c = plainText(digest({ ghiChu: [`${warn}\n\n`, warn, ""] }));
+    assert.ok(c.split(warn).length - 1 === 1 && c.indexOf(warn) < c.indexOf("📈 HÔM NAY"), c);
+    const none = plainText(digest({ rows: rowsOf().map((r) => ({ ...r, homNay: null, vanDon: r.vanDon ? { loi: "tracking HTTP 502" } : r.vanDon })) }));
+    assert.ok(none.includes("📈 HÔM NAY · đang chạy\n⚠️ chưa có số hôm nay của thị trường nào\n\n📅 HÔM QUA 30/11 · đã chốt\n💰 Tiền ads: 13.490.000đ"), none);
+    assert.ok(none.includes("🇹🇼 Đài Loan: 25,8tr · 31 đơn") && none.includes("📦 VẬN ĐƠN\n⚠️ chưa lấy được vận đơn của thị trường nào"), none);
+    // Không nước nào theo dõi vận đơn (và không nước nào hỏng số): không có khối vận đơn.
+    const noShip = plainText(digest({ rows: rowsOf().filter((r) => r.homNay || r.homQua).map((r) => ({ ...r, vanDon: null })) }));
+    assert.ok(!noShip.includes("📦 VẬN ĐƠN") && noShip.startsWith("📊 BÁO CÁO 13:30 · 01/12 · 5 THỊ TRƯỜNG"), noShip);
+});
+
+t("tin theo mốc luôn vừa MỘT tin Telegram: nhiều thị trường quá thì bỏ dòng từng thị trường của hôm qua → của hôm nay → vận đơn; số tổng còn nguyên", () => {
+    const text = digest();
+    assert.strictEqual(splitMessage(text).length, 1);
+    assert.ok(plainText(text).length < 1500 && toHtml(text).length < 4000 && (toHtml(text).match(/<(b|i|code|blockquote|a)[ >]/g) || []).length <= MAX_ENTITIES);
+    // 60 thị trường tên dài: hai khối "từng thị trường" không còn vừa một tin.
+    const big = Array.from({ length: 60 }, (_, i) => ({ ...rowsOf()[i % 2], n: { ma: `X${i}`, ten: `Thị trường thử nghiệm có tên rất dài số ${i + 1}`, flag: "🏳️" } }));
+    const long = digest({ rows: big });
+    const p = plainText(long);
+    assert.ok(splitMessage(long).length === 1 && p.length <= MAX_CHARS && toHtml(long).length <= 4000 && (toHtml(long).match(/<(b|i|code|blockquote|a)[ >]/g) || []).length <= MAX_ENTITIES, `${p.length} ký tự`);
+    assert.ok(p.includes("📊 BÁO CÁO 13:30 · 01/12 · 60 THỊ TRƯỜNG") && p.includes("📈 HÔM NAY · đang chạy\n💰 Tiền ads: ") && p.includes("📅 HÔM QUA 30/11 · đã chốt\n💰 Tiền ads: "), p.slice(0, 300));
+    assert.ok(!p.includes("Thị trường thử nghiệm có tên rất dài số 60:"), "dòng từng thị trường bị bỏ trước, số tổng giữ");
 });
 
 console.log(`daily_form.test.js: ${ok}/${ok} PASS`);

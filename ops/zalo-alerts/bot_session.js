@@ -9,7 +9,7 @@ const { B, C, M, plainText, splitMessage } = require("./tg_text");
 const { MARKETS, pickGroupsByName } = require("./rules");
 const { getStore } = require("./bot_store");
 const { splitMarket } = require("./commands");
-const { DRY, ARGS, MARKET_CODES, SHARED_GROUP, sleep, log, loadState, markState, helpMessage, BOT_COMMANDS } = require("./bot_config");
+const { DRY, ARGS, MARKET_CODES, SHARED_GROUP, DIGEST_GROUP, sleep, log, loadState, markState, helpMessage, BOT_COMMANDS } = require("./bot_config");
 
 // ─── Kết nối ───
 // Telegram không có "phiên": mỗi lượt gọi mang Bot Token. "Đã kết nối" = token đang giữ đã gọi getMe được.
@@ -17,6 +17,7 @@ let token = "";            // token của lần kết nối gần nhất (đư�
 let me = null;             // {id, username, name} của bot; null = chưa kết nối / token hỏng
 let marketGroups = {};     // mã nước → nhóm nhận tin; thiếu = không gửi gì cho nước đó
 let sharedGroup = null;    // nhóm CHUNG (01/12/2026) — nước nào không có nhóm riêng thì nhận tin ở đây
+let digestGroup = null;    // nhóm TIN THEO MỐC (10/12/2026) — nhóm thứ hai, mỗi ngày vài tin mới (bot_digest.js); không phải nhóm của nước nào
 let serviceMode = false;   // chạy dịch vụ thì mỗi lần kết nối đều bật bộ nhận lệnh
 let runCommand = null;     // runCommand của bot_commands.js — có khi bật dịch vụ
 let refreshCard = null;    // requestCardAction của bot_card.js — nút dưới tin ngày (đổi màn, lật trang)
@@ -27,6 +28,7 @@ const isLoggedIn = () => !!me;
 const botName = () => (me ? `@${me.username}` : null);
 const getMarketGroups = () => marketGroups;     // đọc lại mỗi lần: loadGroups() thay cả object
 const getSharedGroup = () => sharedGroup;
+const getDigestGroup = () => digestGroup;
 /** Dấu vân tay của token (không lộ token) — trang gửi dấu của token đang lưu, khác là bot kết nối lại. */
 const fingerprint = (t) => (t ? crypto.createHash("sha256").update(String(t)).digest("hex").slice(0, 12) : "");
 const tokenFingerprint = () => fingerprint(token);
@@ -202,7 +204,7 @@ async function listGroups() {
     await connect();
     const known = loadState()[KNOWN_KEY] || {};
     // Nhóm đã chọn cho một nước cũng soát (kể cả khi chưa nằm trong danh sách đã gặp — mã nhóm Zalo cũ sẽ rơi ở đây).
-    const ids = new Set([...Object.keys(known), ...Object.values(marketGroups).map((g) => String(g.id)), ...(sharedGroup ? [String(sharedGroup.id)] : [])]);
+    const ids = new Set([...Object.keys(known), ...Object.values(marketGroups).map((g) => String(g.id)), ...[sharedGroup, digestGroup].filter(Boolean).map((g) => String(g.id))]);
     const out = [];
     for (const id of ids) {
         try {
@@ -220,7 +222,7 @@ async function listGroups() {
 /** Telegram nâng nhóm thành "siêu nhóm" thì mã nhóm đổi — chuyển nhóm đã chọn + danh sách đã gặp sang mã mới. */
 function migrateGroup(oldId, newId) {
     const store = getStore();
-    for (const m of [SHARED_GROUP, ...MARKET_CODES]) {          // theo từng dòng của kho — nhóm chung chỉ có MỘT dòng
+    for (const m of STORE_GROUP_KEYS()) {          // theo từng dòng của kho — nhóm chung chỉ có MỘT dòng
         const g = store.readGroup(m);
         if (g && String(g.id) === String(oldId)) { store.saveGroup(m, { id: String(newId), name: g.name }, g.method || "trang"); log(`Nhóm ${groupLabel(m)} "${g.name}" đổi mã ${oldId} → ${newId} (Telegram nâng thành siêu nhóm).`); }
     }
@@ -354,9 +356,14 @@ function markPageManaged() { markState((s) => { s[PAGE_MANAGED_KEY] = new Date()
 // NHÓM CHUNG (01/12/2026 — Sỹ Anh: "gộp lại thành 1 nhóm chung cho tất cả các thị trường"): trang chỉ chọn MỘT nhóm, lưu ở
 // dòng SHARED_GROUP của kho. Nước nào không có dòng riêng thì nhận tin ở nhóm chung — nước mới thêm ở /admin → Thị trường
 // vào nhóm chung ngay, không phải chọn lại.
-const groupLabel = (m) => (m === SHARED_GROUP ? "chung" : m);
+// NHÓM TIN THEO MỐC (10/12/2026 — Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ"): dòng DIGEST_GROUP
+// của kho. KHÔNG vào marketGroups — nhóm này không có tin ngày, không menu lệnh, bot không nghe lệnh ở đó (marketsOfChat trống).
+const groupLabel = (m) => (m === SHARED_GROUP ? "chung" : m === DIGEST_GROUP ? "tin theo mốc" : m);
+/** Mọi dòng nhóm của kho: nhóm chung, nhóm tin theo mốc, rồi nhóm riêng từng nước. */
+const STORE_GROUP_KEYS = () => [SHARED_GROUP, DIGEST_GROUP, ...MARKET_CODES];
 function loadGroups() {
     sharedGroup = getStore().readGroup(SHARED_GROUP);
+    digestGroup = getStore().readGroup(DIGEST_GROUP);
     marketGroups = Object.fromEntries(MARKET_CODES.map((m) => [m, getStore().readGroup(m) || sharedGroup]).filter(([, g]) => g));
     syncCommands();
 }
@@ -394,15 +401,15 @@ async function seedSaleChat() {
     wakeUp();
 }
 
-/** Bỏ nhóm mà bot KHÔNG còn ở trong (bị gỡ khỏi nhóm; mã nhóm Zalo còn lại từ bản cũ). Trả mã các nước vừa bỏ (nhóm chung: "tất cả thị trường"). */
+/** Bỏ nhóm mà bot KHÔNG còn ở trong (bị gỡ khỏi nhóm; mã nhóm Zalo còn lại từ bản cũ). Trả mã các nước vừa bỏ (nhóm chung: "tất cả thị trường" · nhóm thứ hai: "tin theo mốc"). */
 function pruneGroups(groups) {
     const ids = new Set((groups || []).map((g) => String(g.id)));
     const dropped = [];
-    for (const m of [SHARED_GROUP, ...MARKET_CODES]) {
+    for (const m of STORE_GROUP_KEYS()) {
         const g = getStore().readGroup(m);
         if (g && !ids.has(String(g.id))) {
             getStore().removeGroup(m);
-            dropped.push(m === SHARED_GROUP ? "tất cả thị trường" : m);
+            dropped.push(m === SHARED_GROUP ? "tất cả thị trường" : m === DIGEST_GROUP ? "tin theo mốc" : m);
             log(`Bỏ nhóm ${groupLabel(m)} "${g.name}" — bot Telegram không ở nhóm này.`);
         }
     }
@@ -447,7 +454,7 @@ async function autoAssignGroups() {
 }
 
 module.exports = {
-    enableServiceMode, isLoggedIn, botName, getMarketGroups, getSharedGroup, getLoginProblem, tokenFingerprint, fingerprint,
+    enableServiceMode, isLoggedIn, botName, getMarketGroups, getSharedGroup, getDigestGroup, getLoginProblem, tokenFingerprint, fingerprint,
     connect, sendOne, sendCard, editCard, deleteCard, clearCardButtons, enqueue, sendBatch, groupOf, marketsOfChat, boardOf, boards, keepSessionAlive, introduceNewGroups, loadGroups, autoAssignGroups,
     resetSession, waitOrWake, wakeUp, pageManaged, markPageManaged, pruneGroups, pruneStaleGroups, markIntroduced,
     listGroups, knownChatsSignature, rememberChat, forgetChat, migrateGroup, normalizeCommand, handleUpdate, marketOfChat, marketHint,

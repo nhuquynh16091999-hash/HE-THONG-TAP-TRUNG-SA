@@ -183,6 +183,11 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   dòng riêng thì nhận tin ở nhóm chung). Tin và mốc giờ đi theo BẢNG (nhóm + các nước của nhóm — `bot_session.js → boards`,
   khoá = mã nhóm), không theo nước — `bot_slots.js`; lệnh gõ ở nhóm chung ghi tên nước sau lệnh (`/vandon tw` — `commands.js →
   splitMarket`), trả tin rời. Đừng dựng lại bảng chọn nhóm từng nước trên trang. Chi tiết: `docs/TELEGRAM_BOT.md` mục 2, 3 và 7.
+  **Thêm NHÓM THỨ HAI — tin theo mốc** (10/12/2026 — Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" ·
+  "tự động gửi mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm"): ô chọn thứ hai trên trang → dòng `MOC` của `zalo_market_groups`;
+  tới 08:00 · 13:30 · 22:00 (`config.json → tinTheoMoc.at`) bot gửi vào đó MỘT tin MỚI không nút, in luôn số từng thị trường —
+  `bot_digest.js` · `daily_form.js → buildSlotDigest` · `bot_slots.js`. Nhóm chung KHÔNG đổi (luật "đừng thêm tin tự gửi theo giờ"
+  vẫn đúng cho nhóm chung — muốn thêm mốc thì thêm ở nhóm thứ hai); một nhóm Telegram chỉ giữ một vai. Chi tiết: cuối mục 3.
 * **Chấm công online** (20/11/2026): tab 🕒 Chấm công — MỌI người đăng nhập (kể cả chưa có team: `PERSONAL_TABS`,
   `lib/talpha/personal-tabs.ts`) tự chấm vào / ra (xen kẽ, một ngày nhiều ca), xem lịch tháng; giám đốc xem cả công ty,
   chấm bù, huỷ lần chấm sai. Tính giờ làm (muộn / sớm / vắng) đang TẠM TẮT: `talpha_rules.json → attendance.schedule_enabled`.

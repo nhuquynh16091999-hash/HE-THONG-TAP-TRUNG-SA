@@ -8,7 +8,11 @@
 //   set_group       chọn nhóm nhận tin (bảng zalo_market_groups). market = "ALL" (01/12/2026 — Sỹ Anh: "gộp lại thành 1 nhóm
 //                   chung cho tất cả các thị trường"): NHÓM CHUNG của mọi nước — trang chỉ còn chọn nhóm này; chọn thì các
 //                   dòng nhóm riêng từng nước bị bỏ. market = mã nước: nhóm riêng của nước đó (trang không còn dùng).
-//   send_test       gửi một tin thử vào nhóm chung (market "ALL") / nhóm của một nước
+//                   market = "MOC" (10/12/2026 — Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ"): NHÓM
+//                   TIN THEO MỐC — nhóm thứ hai, mỗi ngày vài tin mới (08:00 · 13:30 · 22:00). Chọn / bỏ nhóm này không đụng nhóm
+//                   chung và ngược lại; một nhóm Telegram không được làm cả hai vai (đã tách thì tách hẳn).
+//   send_test       gửi một tin thử vào nhóm chung (market "ALL") / nhóm của một nước; market "MOC": gửi luôn MỘT tin báo cáo thật
+//                   vào nhóm tin theo mốc — xem đúng cái nhóm sẽ nhận mỗi mốc
 // Bot Token nhập ở cùng tab đó (bảng api_credentials) — không đi qua yêu cầu. Mỗi lượt nhặt, trang gửi kèm dấu vân
 // tay của token đang lưu: khác token bot đang dùng thì bot tự kết nối lại (đổi token không phải bấm gì thêm).
 // Nhóm / trạng thái nằm trong database qua bot_store.js — việc nào đổi chúng thì ĐỢI ghi xong mới báo "xong".
@@ -22,6 +26,7 @@ const CONTROL_PATH = "/api/talpha/zalo/bot";
 const POLL_MS = 3000, HEARTBEAT_MS = 30_000;
 
 const SHARED_GROUP = "ALL";       // ≡ bot_config.js → SHARED_GROUP (file này không require bot_config để thử được bằng bản giả)
+const DIGEST_GROUP = "MOC";       // ≡ bot_config.js → DIGEST_GROUP: nhóm tin theo mốc (nhóm thứ hai)
 const toGroupMap = (groups) => Object.fromEntries(Object.entries(groups || {})
     .filter(([, g]) => g && g.id).map(([m, g]) => [m, { id: String(g.id), name: g.name || "" }]));
 
@@ -34,15 +39,17 @@ function testMessage(market, info, at) {
 }
 
 /**
- * session — bot_session.js (connect, listGroups, getMarketGroups, loadGroups, enqueue, sendOne, isLoggedIn, botName,
- *           resetSession, wakeUp, markPageManaged, pruneGroups, markIntroduced, getLoginProblem, tokenFingerprint)
+ * session — bot_session.js (connect, listGroups, getMarketGroups, getSharedGroup, getDigestGroup, loadGroups, enqueue, sendOne,
+ *           isLoggedIn, botName, resetSession, wakeUp, markPageManaged, pruneGroups, markIntroduced, getLoginProblem, tokenFingerprint)
  * store   — bot_store.js (flush, saveGroup, removeGroup): đợi nhóm vừa đổi ghi xong vào database
  * http    — {get(path), post(path, body)} → JSON
+ * digestSlots — các mốc gửi của nhóm tin theo mốc (["08:00", "13:30", "22:00"]) · sendDigest(group) — gửi ngay một tin báo cáo vào nhóm đó
+ *           (bot_digest.js); không truyền thì "Gửi thử" của nhóm này chỉ gửi tin thử ngắn.
  *
  * Nhóm do TRANG quản lý: chọn nhóm ở đây thì bot thôi tự nhận nhóm theo tên và thôi tự gửi tin giới thiệu — chỉ
  * gửi vào nhóm người chọn, tin thử chỉ khi bấm "Gửi thử".
  */
-function createControl({ session, http, log, markets, marketInfo = {}, now = () => new Date(), store = { flush: async () => true, saveGroup() {}, removeGroup() {} } }) {
+function createControl({ session, http, log, markets, marketInfo = {}, now = () => new Date(), store = { flush: async () => true, saveGroup() {}, removeGroup() {} }, digestSlots = [], sendDigest = null }) {
     /** Đợi thay đổi nhóm ghi xong vào database — chưa ghi được thì báo lỗi chứ không báo "xong". */
     async function persisted(what) {
         if (!(await store.flush())) throw new Error(`chưa lưu được ${what} vào database (dashboard không trả lời) — bot vẫn thử ghi lại`);
@@ -66,14 +73,16 @@ function createControl({ session, http, log, markets, marketInfo = {}, now = () 
         return status;
     }
     const sharedGroup = () => (session.getSharedGroup ? session.getSharedGroup() : null);
+    const digestGroup = () => (session.getDigestGroup ? session.getDigestGroup() : null);
+    const digestNote = () => (digestSlots.length ? `mỗi ngày ${digestSlots.length} tin mới lúc ${digestSlots.join(" · ")}` : "tin mới theo mốc giờ (config.json chưa khai mốc nào)");
     const sharedInfo = () => ({ ten: `của ${markets.length} thị trường: ${markets.map((m) => { const n = marketInfo[m] || {}; return `${n.flag ? n.flag + " " : ""}${n.ten || m}`; }).join(" · ")}` });
     async function pushStatus(patch = {}) {
         await http.post(CONTROL_PATH, { status: {
             ...loginStatus(),
             account_name: session.botName(),
             markets,
-            // Khoá "ALL" = nhóm chung (trang đọc để hiện nhóm đang chọn); các khoá mã nước = nhóm từng nước đang nhận tin.
-            market_groups: toGroupMap({ ...session.getMarketGroups(), ...(sharedGroup() ? { [SHARED_GROUP]: sharedGroup() } : {}) }),
+            // Khoá "ALL" = nhóm chung, "MOC" = nhóm tin theo mốc (trang đọc để hiện nhóm đang chọn); các khoá mã nước = nhóm từng nước đang nhận tin.
+            market_groups: toGroupMap({ ...session.getMarketGroups(), ...(sharedGroup() ? { [SHARED_GROUP]: sharedGroup() } : {}), ...(digestGroup() ? { [DIGEST_GROUP]: digestGroup() } : {}) }),
             ...patch,
         } });
     }
@@ -118,10 +127,10 @@ function createControl({ session, http, log, markets, marketInfo = {}, now = () 
         },
 
         async set_group({ market, group_id: groupId }) {
-            const shared = market === SHARED_GROUP;
-            if (!shared && !markets.includes(market)) throw new Error(`bot không phục vụ nước ${market}`);
+            const shared = market === SHARED_GROUP, digest = market === DIGEST_GROUP;
+            if (!shared && !digest && !markets.includes(market)) throw new Error(`bot không phục vụ nước ${market}`);
             session.markPageManaged();
-            const what = shared ? "nhóm nhận báo cáo" : `nhóm ${market}`;
+            const what = shared ? "nhóm nhận báo cáo" : digest ? "nhóm tin theo mốc" : `nhóm ${market}`;
             // Nhóm chung thay MỌI nhóm riêng từng nước: cả sáu thị trường về đúng một nhóm (bỏ nhóm chung thì không gửi gì nữa).
             const dropOwnGroups = () => { if (shared) for (const m of markets) store.removeGroup(m); };
             if (!groupId) {                       // chọn "chưa có nhóm" → thôi nhận tin
@@ -130,11 +139,18 @@ function createControl({ session, http, log, markets, marketInfo = {}, now = () 
                 await persisted(what);
                 session.loadGroups();
                 await pushStatus();
-                return shared ? "Bỏ nhóm nhận báo cáo — bot không gửi gì nữa" : `Bỏ nhóm ${market} — không gửi gì cho ${market}`;
+                return shared ? (digestGroup() ? `Bỏ nhóm nhận báo cáo — bot thôi gửi tin ngày (nhóm tin theo mốc "${digestGroup().name}" vẫn nhận tin)` : "Bỏ nhóm nhận báo cáo — bot không gửi gì nữa")
+                    : digest ? "Bỏ nhóm tin theo mốc — bot thôi gửi tin theo mốc (nhóm nhận tin ngày không đổi)" : `Bỏ nhóm ${market} — không gửi gì cho ${market}`;
             }
             const groups = await session.listGroups();
             const group = groups.find((g) => String(g.id) === String(groupId));
             if (!group) throw new Error("bot không ở nhóm này — thêm bot vào nhóm (hoặc gõ /start trong nhóm) rồi tải lại danh sách");
+            // Hai vai tách hẳn (Sỹ Anh: "tách riêng với nhóm cũ"): một nhóm Telegram không vừa nhận tin ngày vừa nhận tin theo mốc.
+            const sameId = (g) => !!g && String(g.id) === String(group.id);
+            if (digest && (sameId(sharedGroup()) || Object.values(session.getMarketGroups()).some(sameId))) {
+                throw new Error(`"${group.name}" đang là nhóm nhận tin ngày — nhóm tin theo mốc phải là một nhóm KHÁC (tạo nhóm Telegram mới, thêm bot vào rồi chọn ở đây)`);
+            }
+            if (!digest && sameId(digestGroup())) throw new Error(`"${group.name}" đang là nhóm tin theo mốc — chọn nhóm khác, hoặc bỏ nó ở ô nhóm tin theo mốc trước`);
             dropOwnGroups();
             store.saveGroup(market, group, "trang");
             session.markIntroduced(group.id);     // không tự nhắn giới thiệu — muốn thì bấm "Gửi thử"
@@ -143,10 +159,19 @@ function createControl({ session, http, log, markets, marketInfo = {}, now = () 
             await pushStatus({ groups });
             session.wakeUp();
             return shared ? `Nhóm nhận báo cáo: "${group.name}" — mỗi ngày một tin gộp ${markets.length} thị trường (ads + vận đơn), từ mốc giờ kế tiếp`
+                : digest ? `Nhóm tin theo mốc: "${group.name}" — ${digestNote()}, từ mốc kế tiếp`
                 : `Nhóm ${market}: "${group.name}" — nhận tin ngày (ads + vận đơn) từ mốc giờ kế tiếp`;
         },
 
         async send_test({ market }) {
+            if (market === DIGEST_GROUP) {
+                const group = digestGroup();
+                if (!group) throw new Error("chưa chọn nhóm tin theo mốc");
+                // Tin thử của nhóm này = MỘT tin báo cáo thật (số lúc bấm) — đúng cái nhóm sẽ nhận ở mỗi mốc.
+                if (sendDigest) { await sendDigest(group); return `Đã gửi một tin báo cáo vào "${group.name}"`; }
+                await session.enqueue(() => session.sendOne(testMessage(market, { ten: `${sharedInfo().ten} — ${digestNote()}` }, now()), group));
+                return `Đã gửi tin thử vào "${group.name}"`;
+            }
             const shared = market === SHARED_GROUP;
             const group = shared ? sharedGroup() : session.getMarketGroups()[market];
             if (!group) throw new Error(shared ? "chưa chọn nhóm nhận báo cáo" : `chưa chọn nhóm cho ${market}`);
@@ -203,12 +228,14 @@ function createControl({ session, http, log, markets, marketInfo = {}, now = () 
 /** Bot dịch vụ (bot_main.js) gọi: nối phụ thuộc thật rồi chạy vòng nhặt yêu cầu + nhịp tim. */
 function startControl() {
     const session = require("./bot_session");
-    const { log, MARKET_CODES } = require("./bot_config");
+    const { log, MARKET_CODES, DIGEST_SLOTS } = require("./bot_config");
     const { MARKETS } = require("./rules");
     const { dashboardHttp, getStore } = require("./bot_store");
-    const control = createControl({ session, http: dashboardHttp(), log, markets: MARKET_CODES, marketInfo: MARKETS, store: getStore() });
+    const { sendSlotDigest } = require("./bot_digest");
+    const control = createControl({ session, http: dashboardHttp(), log, markets: MARKET_CODES, marketInfo: MARKETS, store: getStore(),
+        digestSlots: DIGEST_SLOTS, sendDigest: (group) => sendSlotDigest(group) });
     control.start();
     return control;
 }
 
-module.exports = { createControl, startControl, testMessage, CONTROL_PATH, SHARED_GROUP };
+module.exports = { createControl, startControl, testMessage, CONTROL_PATH, SHARED_GROUP, DIGEST_GROUP };

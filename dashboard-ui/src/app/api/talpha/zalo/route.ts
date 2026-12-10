@@ -12,7 +12,9 @@ export const dynamic = "force-dynamic";
 //   GET   → trạng thái bot (kết nối chưa, bot nào, nhóm bot đang ở, nhóm chung + nhóm từng nước đang nhận tin) + yêu cầu gần đây
 //   POST  {action, payload} → ghi yêu cầu cho bot: pair (kết nối lại bằng token đang lưu) · refresh_groups ·
 //         set_group {market, group_id} · send_test {market}. Bot (ops/zalo-alerts/bot_control.js) nhặt trong vài giây.
-//         market = "ALL" (01/12/2026): NHÓM CHUNG nhận báo cáo của mọi thị trường — trang chỉ còn dùng mã này.
+//         market = "ALL" (01/12/2026): NHÓM CHUNG nhận báo cáo của mọi thị trường (tin ngày 08:30, sửa mỗi giờ).
+//         market = "MOC" (10/12/2026): NHÓM TIN THEO MỐC — nhóm thứ hai, mỗi ngày 3 tin mới 08:00 · 13:30 · 22:00; send_test
+//         của nhóm này gửi luôn một tin báo cáo thật. Trang chỉ dùng hai mã này.
 
 export async function GET() {
     return NextResponse.json(await getZaloOverview(), { headers: { "Cache-Control": "no-store" } });

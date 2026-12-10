@@ -10,6 +10,11 @@ export const ZALO_ACTIONS = ["pair", "refresh_groups", "set_group", "send_test"]
  *  cáo của mọi nước, lưu ở dòng mang mã này trong zalo_market_groups (≡ ops/zalo-alerts/bot_config.js → SHARED_GROUP).
  *  Nước nào không có dòng riêng thì nhận tin ở nhóm chung. */
 export const SHARED_GROUP_KEY = "ALL";
+/** NHÓM TIN THEO MỐC (10/12/2026 — Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự động gửi mỗi ngày
+ *  3 tin là 8h sáng, 13h30 chiều và 22h đêm"): nhóm THỨ HAI, bot gửi một tin mới ở mỗi mốc — lưu ở dòng mang mã này trong
+ *  zalo_market_groups (≡ ops/zalo-alerts/bot_config.js → DIGEST_GROUP; mốc giờ khai ở ops/zalo-alerts/config.json → tinTheoMoc).
+ *  Không phải mã nước: nhóm này không có tin ngày, không nút bấm. */
+export const DIGEST_GROUP_KEY = "MOC";
 export type ZaloAction = (typeof ZALO_ACTIONS)[number];
 export type ZaloRequestInput = { action: ZaloAction; payload: Record<string, string> };
 
@@ -37,11 +42,12 @@ export function parseZaloRequest(body: unknown, markets: string[]): ZaloRequestI
     const known = markets.map((m) => m.toUpperCase());
 
     if (action === "set_group" || action === "send_test") {
-        // market = SHARED_GROUP_KEY: nhóm chung của mọi nước (trang chỉ dùng mã này); mã nước: nhóm riêng của một nước.
-        if (market !== SHARED_GROUP_KEY && !known.includes(market)) return { error: `Nước lạ: ${market || "(trống)"} — bot phục vụ ${known.join(", ") || "(chưa có nước nào)"}` };
+        // market = SHARED_GROUP_KEY: nhóm chung của mọi nước · DIGEST_GROUP_KEY: nhóm tin theo mốc (trang chỉ dùng hai mã này);
+        // mã nước: nhóm riêng của một nước.
+        if (market !== SHARED_GROUP_KEY && market !== DIGEST_GROUP_KEY && !known.includes(market)) return { error: `Nước lạ: ${market || "(trống)"} — bot phục vụ ${known.join(", ") || "(chưa có nước nào)"}` };
     }
     if (action === "set_group") {
-        // group_id rỗng = bỏ nhóm (nhóm chung: bot thôi gửi; mã nước: nước đó thôi nhận tin ở nhóm riêng).
+        // group_id rỗng = bỏ nhóm (nhóm chung: bot thôi gửi tin ngày; nhóm tin theo mốc: thôi gửi tin theo mốc; mã nước: nước đó thôi nhận tin ở nhóm riêng).
         const groupId = String(raw.group_id || "").trim();
         if (groupId && !GROUP_ID_RE.test(groupId)) return { error: "Mã nhóm Telegram không hợp lệ" };
         return { action, payload: { market, group_id: groupId } };

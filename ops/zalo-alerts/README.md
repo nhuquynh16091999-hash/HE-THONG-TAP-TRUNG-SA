@@ -50,6 +50,11 @@ vận đơn tổng và các nút về các thị trường riêng (trong thị t
 nút chọn thị trường"; từ 08/10/2026 tới đó là mỗi nước một nhóm). Nhóm chọn ở `/admin` → Khoá kết nối → **Telegram (bot)**
 (một ô, dòng `ALL` của `zalo_market_groups`). Nhóm đó mỗi ngày MỘT tin cho cả sáu thị trường (các màn ở trên). Lệnh gõ
 ghi tên nước sau lệnh: `/vandon tw`, `/baocao sg homqua`, `/phutrach ae`; `/baocao` trần đưa tin ngày xuống cuối nhóm.
+**NHÓM THỨ HAI — mỗi ngày 3 tin mới** (Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" ·
+"tự động gửi mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm"). Chọn ở cùng tab, ô "Nhóm nhận 3 tin mỗi ngày" (dòng `MOC` của
+`zalo_market_groups`). Tới 08:00 · 13:30 · 22:00 bot gửi vào đó MỘT tin mới, có chuông: tổng hôm nay + hôm qua, số từng thị trường,
+vận đơn tổng — không nút bấm, gửi rồi không sửa (`bot_digest.js` · `daily_form.js → buildSlotDigest`). Nhóm chung không đổi gì;
+một nhóm Telegram không làm cả hai vai. In thử: `node bot.js --dry-run --tinmoc 13:30`. Chi tiết: `docs/TELEGRAM_BOT.md` cuối mục 3.
 **Số THEO PAGE cho Nhật** (Sỹ Anh yêu cầu 09/10/2026 — từng là tin riêng mỗi giờ HH:05; nay là mục ⏰ Page của thẻ và lệnh
 `/gio`, còn thẻ của mọi nhóm tự cập nhật mỗi giờ lúc HH:30). Quảng cáo ở Nhật KHÔNG có chỉ số tin nhắn trên Meta (luật bảo vệ thông tin
 liên lạc của Nhật), nên tin ghép: tiền ads Meta trực tiếp + **tin nhắn / bình luận mới / SĐT đếm từ
@@ -240,6 +245,7 @@ pm2 start /opt/talpha/ops/pm2/ecosystem.vps.config.js --only talpha-zalo-alerts 
 node bot.js --lenh "/baocao homqua" --nuoc TW   # làm như có người gõ lệnh đó trong nhóm Đài (gửi thật)
 node bot.js --report 2026-09-14 --nuoc SG       # gửi báo cáo ngày đó (bỏ ngày = hôm qua, bỏ --nuoc = mọi nước)
 node bot.js --moc 18:00                         # gửi ngay tin mốc 18:00 mọi nước (không ghi đè số đã nhớ)
+node bot.js --tinmoc 13:30                      # gửi ngay MỘT tin vào nhóm thứ hai (tin theo mốc); bỏ giờ = tiêu đề ghi giờ gửi; không chụp số
 node bot.js --dry-run --lenh "/baocao Lộc" --nuoc AE   # --dry-run: chỉ in, không kết nối, không gửi
 pm2 logs talpha-zalo-alerts --lines 40
 ```
@@ -264,6 +270,7 @@ Chạy thử từ máy Mac: `TALPHA_DASHBOARD_URL=http://139.180.131.21:3000 nod
 |---|---|---|
 | `dailyReport.at` / `atCatchUpMinutes` | `08:30` / 210 | Giờ tin sáng; quá 210' (12:00) thì bỏ hôm đó |
 | `dailyReport.intradaySlots` | `["13:00", "18:00", "22:00"]` | Mốc tự gửi số ĐANG CHẠY HÔM NAY (bỏ 20:00 từ 26/09, thêm 13:00 + 18:00 từ 29/09/2026). Trước 16h là tin TRƯA, trước 20h là CHIỀU, còn lại TỐI. Trễ quá `intradayCatchUpMinutes` (60') thì bỏ mốc đó, không dồn sang mốc sau |
+| `tinTheoMoc.at` / `catchUpMinutes` | `["08:00", "13:30", "22:00"]` / 60 | NHÓM THỨ HAI (10/12/2026): các mốc bot gửi MỘT tin mới vào nhóm tin theo mốc; trễ quá 60' thì bỏ mốc đó. Đổi mốc thì sửa cả chữ trên trang (`telegram-bot-panel.tsx → DIGEST_TIMES`) |
 | `adsPollMinutes` | `0` | Bỏ từ 08/10/2026 (cảnh báo gộp mọi nước không hợp nhóm theo nước) — bot không đọc khoá này nữa |
 | `adsWasteSpend` | 300000 | Camp tiêu từ mức này mà 0 tin nhắn là camp đốt tiền |
 | `adsSpikeRatio` / `adsMinTotalForSpike` | 1,5 / 3000000 | Chi tiêu hôm nay ≥ 1,5 lần TB 7 ngày VÀ ≥ 3tr là bất thường |
@@ -283,8 +290,9 @@ Chạy thử từ máy Mac: `TALPHA_DASHBOARD_URL=http://139.180.131.21:3000 nod
 | `bot.js` | Điểm chạy (16/11/2026): nạp luật phủ thị trường (`market_config.js`, hỏi dashboard) rồi gọi `bot_main.js` |
 | `bot_main.js` · `bot_slots.js` | Thân bot: dịch vụ + chạy tay theo cờ dòng lệnh; vòng rà mốc (gửi / sửa thẻ ngày) |
 | `bot_card.js` · `daily_form.js` · `shipment_card.js` | **Tin ngày**: lấy số + gửi / sửa tại chỗ / đổi màn theo nút / chuyển tin; các màn Ads tổng · Vận đơn tổng · Tổng quan một thị trường (hàm thuần, có test); phần vận đơn rút gọn của một nước |
+| `bot_digest.js` | **Tin theo mốc của nhóm thứ hai** (10/12/2026): mỗi mốc gửi một tin MỚI không nút — cùng bộ số với tin ngày; khuôn ở `daily_form.js → buildSlotDigest` |
 | `bot_config.js` · `bot_sources.js` | Hằng từ `config.json` / luật, trạng thái bot, giờ VN; hỏi số của dashboard |
-| `bot_store.js` | Bot Token, nhóm nhận tin (dòng `ALL` = nhóm chung), trạng thái bot trong database (qua dashboard) |
+| `bot_store.js` | Bot Token, nhóm nhận tin (dòng `ALL` = nhóm chung · `MOC` = nhóm tin theo mốc), trạng thái bot trong database (qua dashboard) |
 | `bot_session.js` · `bot_reports.js` · `bot_commands.js` | Kết nối Telegram + hàng gửi + nhóm + nhận lệnh / nút bấm; dựng + gửi từng loại tin; chạy lệnh |
 | `commands.js` | Đọc lệnh gõ trong nhóm (hàm thuần, có test) |
 | `telegram.js` | Gọi Telegram Bot API: gửi (chia tin, nút bấm, 429, nhóm đổi mã), nghe (long polling) |

@@ -2,10 +2,11 @@
 const { slotAction } = require("./schedule");
 const {
     DR, REFRESH_CFG, log,
-    loadState, markState, vnDateStr, vnHHMM, inQuietHours, DAILY_AT, refreshSlots,
+    loadState, markState, vnDateStr, vnHHMM, inQuietHours, DAILY_AT, refreshSlots, DIGEST_CFG, DIGEST_SLOTS,
 } = require("./bot_config");
-const { boards } = require("./bot_session");
+const { boards, getDigestGroup } = require("./bot_session");
 const { sendBoardCard, cardNeedsHeal, hasCardToday } = require("./bot_card");
+const { sendSlotDigest } = require("./bot_digest");
 
 // ─── Mốc tự gửi ───
 // Rà theo vòng 5' chứ không hẹn giờ: pm2 restart lúc 08:29 là mất sạch timer. Đổi lại vòng
@@ -42,6 +43,12 @@ async function runSlot(entryKey, slotTime, windowMin, job, { quaGioYen: ignoreQu
 // Mốc đi theo BẢNG (một nhóm + mọi nước nhận tin ở nhóm đó — bot_session.js → boards), không theo nước: nhóm chung nhận
 // đúng MỘT tin. Khoá mốc "the:<mã nhóm>:<mốc>" — khoá cũ (the:<nước>:…, ads:…, vandon:…, gio:…) không còn ai đọc.
 // Tin đang mang cờ "số chưa đủ" thì mỗi vòng rà dựng lại: sync chạy xong là tin tự sạch cảnh báo, không gửi tin đính chính.
+//
+// NHÓM THỨ HAI — TIN THEO MỐC (Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự động
+// gửi mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm"): nhóm chọn riêng trên trang (bot_session.js → getDigestGroup), tới mỗi
+// mốc của config.json → tinTheoMoc.at bot GỬI MỘT TIN MỚI (bot_digest.js) — không sửa tin, không nút. Khoá mốc "moc:<mã nhóm>:<mốc>".
+// Rà SAU các lượt của tin ngày: mốc trùng giờ sửa tin ngày (13:30) dùng lại số vừa lấy. Mốc do chính Sỹ Anh đặt nên giờ yên
+// không chặn; bot tắt / dashboard hỏng quá tinTheoMoc.catchUpMinutes thì bỏ mốc đó — không gửi muộn. Lịch nhóm chung ở trên không đổi.
 async function checkSlots() {
     const all = boards();
     for (const b of all) {
@@ -58,6 +65,13 @@ async function checkSlots() {
             const r = await sendBoardCard(b, { mode: "auto" });
             if (!r.chuaDu) log(`Tin ngày "${b.group.name}": sync đã đủ số — tin hết cảnh báo "số chưa đủ".`);
         } catch (e) { log(`Dựng lại tin "${b.group.name}" (số chưa đủ) lỗi — vòng sau thử lại:`, e.message); }
+    }
+    const digestGroup = getDigestGroup();
+    if (digestGroup) {
+        for (const slotTime of DIGEST_SLOTS) {
+            await runSlot(`moc:${digestGroup.id}:${slotTime}`, slotTime, Number(DIGEST_CFG.catchUpMinutes || 60),
+                () => sendSlotDigest(digestGroup, { slot: slotTime }), { quaGioYen: true });
+        }
     }
 }
 

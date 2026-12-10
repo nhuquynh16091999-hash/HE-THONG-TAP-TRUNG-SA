@@ -5,7 +5,10 @@
 // của mọi nước. Cùng ngày: "mỗi ngày nó gửi 1 lần và nó chỉ cập nhật theo giờ" · "làm báo cáo ads tổng, vận đơn tổng và các
 // nút về các thị trường riêng (trong thị trường riêng lại có các nút nhỏ…)" → mỗi nhóm mỗi ngày MỘT tin, gửi 08:30, sửa tại
 // chỗ mỗi giờ lúc HH:30; bấm nút thì chính tin đó đổi màn: 📊 Ads tổng · 📦 Vận đơn tổng · từng thị trường → nút nhỏ
-// (bot_card.js, daily_form.js, bot_slots.js). Các dòng dưới đây tả thời "mỗi nước một nhóm, nhiều tin một ngày"
+// (bot_card.js, daily_form.js, bot_slots.js).
+// 10/12/2026 (Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự động gửi mỗi ngày 3 tin là 8h sáng,
+// 13h30 chiều và 22h đêm"): thêm NHÓM THỨ HAI — tin theo mốc, mỗi mốc một tin MỚI không nút (bot_digest.js; nhóm chung không đổi).
+// Các dòng dưới đây tả thời "mỗi nước một nhóm, nhiều tin một ngày"
 // (08/10 → 30/11/2026) — còn đúng cho các lệnh chạy tay gửi tin rời; bot vẫn hiểu nhóm riêng của một nước nhưng trang không còn chọn.
 // ───────────────────────────────────────────────────────────────────
 // 08/10/2026 (Sỹ Anh chốt): mỗi nước một nhóm "ADS + VẬN ĐƠN <nước>" — TAIWAN · SGP · UAE ·
@@ -31,6 +34,7 @@
 //
 // Chạy: node bot.js                                (dịch vụ — pm2 talpha-zalo-alerts)
 //       node bot.js --the [--nuoc TW] [--xem vandon]   (gửi / sửa ngay tin ngày, mở màn đó; --dry-run: chỉ in ra màn hình)
+//       node bot.js --tinmoc [13:30]                    (gửi ngay MỘT tin vào nhóm tin theo mốc — nhóm thứ hai, 10/12/2026; kèm mốc: tiêu đề + ▲▼ của mốc đó)
 //       node bot.js --lenh "/baocao homqua" --nuoc TW   (làm như có người gõ lệnh đó trong nhóm TW)
 //       node bot.js --report [YYYY-MM-DD] [--nuoc TW]   (gửi ngay báo cáo ngày đó — mặc định hôm qua, mọi nước)
 //       node bot.js --vandon [sang|toi] [--nuoc SG]     (gửi ngay tin vận đơn)

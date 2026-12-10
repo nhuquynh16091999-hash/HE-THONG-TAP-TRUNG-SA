@@ -84,6 +84,20 @@ function refreshSlots() {
 /** Chữ cho tin hướng dẫn: "mỗi giờ (phút 30, 09:30 → 23:30)"; "" khi tắt. */
 const refreshNote = () => { const xs = refreshSlots(); return xs.length ? `mỗi giờ (phút ${REFRESH_MINUTE}, ${xs[0]} → ${xs[xs.length - 1]})` : ""; };
 
+// TIN THEO MỐC — NHÓM THỨ HAI (10/12/2026 — Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự
+// động gửi mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm"). Nhóm này KHÔNG phải nhóm của nước nào: không có tin ngày, không
+// nút bấm, không nghe lệnh — tới mỗi mốc của config.json → tinTheoMoc.at bot gửi MỘT tin mới (bot_digest.js). Nhóm chung
+// (SHARED_GROUP bên dưới: tin ngày 08:30, sửa tại chỗ mỗi giờ) không đổi gì.
+const DIGEST_GROUP = "MOC";      // dòng "nhóm tin theo mốc" trong bảng zalo_market_groups (2–3 chữ hoa như mã nước — không trùng mã nước nào)
+const DIGEST_CFG = CFG.tinTheoMoc || {};
+const DIGEST_SLOTS = [...new Set((DIGEST_CFG.at || []).map((x) => String(x).trim()).filter((x) => /^\d{1,2}:\d{2}$/.test(x)).map((x) => x.padStart(5, "0")))]
+    .sort((a, b) => toMin(a) - toMin(b));
+/** Mốc kế tiếp sau giờ hhmm: "22:00"; qua mốc cuối ngày thì "08:00 ngày mai"; "" khi không khai mốc nào. */
+function nextDigestSlot(hhmm) {
+    if (!DIGEST_SLOTS.length) return "";
+    return DIGEST_SLOTS.find((x) => toMin(x) > toMin(hhmm)) || `${DIGEST_SLOTS[0]} ngày mai`;
+}
+
 // ─── Nút bấm + danh sách lệnh ───
 // TIN NGÀY là MỘT tin có nhiều MÀN, bấm nút thì CHÍNH tin đó đổi màn — không bao giờ sinh tin thứ hai (Sỹ Anh 01/12/2026: "làm
 // báo cáo ads tổng, vận đơn tổng và các nút về các thị trường riêng (trong thị trường riêng lại có các nút nhỏ như vận đơn,
@@ -155,5 +169,6 @@ module.exports = {
     MARKET_CODES, SHIPMENT_MARKETS, MESS_PANCAKE, HOURLY_CFG, HOURLY_MARKETS, argAfter,
     loadState, markState, vnDateStr, vnHHMM, inQuietHours,
     DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, formatHHMM, INTRADAY_SLOTS, slotLabel, slotKind, slotNumbersKey, REFRESH_CFG, refreshSlots, refreshNote,
+    DIGEST_GROUP, DIGEST_CFG, DIGEST_SLOTS, nextDigestSlot,
     helpMessage, sharedHelp, buttonsFor, cardButtons, cardViews, CARD_VIEWS, TOP_VIEWS, SHARED_GROUP, ALL_MARKETS, BOT_COMMANDS, ownerOf,
 };

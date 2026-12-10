@@ -271,4 +271,7 @@ function cardNeedsHeal(target) {
     return !!c && c.ngay === vnDateStr() && !!c.chuaDu;
 }
 
-module.exports = { loadData, renderTop, renderMarket, sendBoardCard, sendDayCard, requestCardAction, cardNeedsHeal, hasCardToday, cardOf, CARD_KEY };
+module.exports = {
+    loadData, renderTop, renderMarket, sendBoardCard, sendDayCard, requestCardAction, cardNeedsHeal, hasCardToday, cardOf, CARD_KEY,
+    loadMany, rowOf, incomplete, syncTimeOf,          // bot_digest.js (tin theo mốc của nhóm thứ hai) dựng từ cùng bộ số
+};

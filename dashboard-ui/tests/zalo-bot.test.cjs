@@ -31,6 +31,19 @@ t("gửi thử / chọn nhóm cho nước bot không phục vụ: từ chối", 
     assert.deepStrictEqual(Z.parseZaloRequest({ action: "send_test", payload: { market: "jp" } }, MARKETS),
         { action: "send_test", payload: { market: "JP" } });
 });
+t("nhóm tin theo mốc (10/12/2026 — nhóm thứ hai, 3 tin mỗi ngày): market MOC được chọn nhóm / gửi thử / bỏ nhóm; kho nhận dòng MOC", () => {
+    assert.strictEqual(Z.DIGEST_GROUP_KEY, "MOC");
+    assert.ok(!MARKETS.includes(Z.DIGEST_GROUP_KEY) && Z.DIGEST_GROUP_KEY !== Z.SHARED_GROUP_KEY, "không trùng mã nước, không trùng nhóm chung");
+    assert.deepStrictEqual(Z.parseZaloRequest({ action: "set_group", payload: { market: "moc", group_id: "-1005550001" } }, MARKETS),
+        { action: "set_group", payload: { market: "MOC", group_id: "-1005550001" } });
+    assert.deepStrictEqual(Z.parseZaloRequest({ action: "set_group", payload: { market: "MOC" } }, MARKETS), { action: "set_group", payload: { market: "MOC", group_id: "" } });
+    assert.deepStrictEqual(Z.parseZaloRequest({ action: "send_test", payload: { market: "MOC" } }, MARKETS), { action: "send_test", payload: { market: "MOC" } });
+    assert.ok("error" in Z.parseZaloRequest({ action: "set_group", payload: { market: "MOC", group_id: "@nhom" } }, MARKETS));
+    assert.ok("error" in Z.parseZaloRequest({ action: "set_group", payload: { market: "MOX", group_id: "-1005550001" } }, MARKETS), "mã lạ vẫn bị từ chối");
+    const ops = Z.parseStoreOps([{ type: "group_set", market: "MOC", id: "-1005550001", name: "BÁO CÁO 3 TIN", method: "trang", chosen_at: null }, { type: "group_del", market: "MOC" }]);
+    assert.ok(Array.isArray(ops) && ops.length === 2 && ops[0].market === "MOC", JSON.stringify(ops));
+});
+
 t("nhóm chung (01/12/2026): market ALL được chọn nhóm / gửi thử / bỏ nhóm dù không phải mã nước", () => {
     assert.strictEqual(Z.SHARED_GROUP_KEY, "ALL");
     assert.deepStrictEqual(Z.parseZaloRequest({ action: "set_group", payload: { market: "all", group_id: "-1001234567890" } }, MARKETS),

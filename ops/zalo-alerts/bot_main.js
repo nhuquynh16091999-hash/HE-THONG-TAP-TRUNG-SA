@@ -8,10 +8,10 @@ const { MARKETS } = require("./rules");
 const { fetchOverridesFingerprint, getLoadedFingerprint } = require("./market_config");
 const {
     ARGS, DRY, MARKET_CODES, SHIPMENT_MARKETS, HOURLY_MARKETS, log, argAfter, vnDateStr,
-    DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, INTRADAY_SLOTS, slotLabel, slotKind, refreshNote, ALL_MARKETS,
+    DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, INTRADAY_SLOTS, slotLabel, slotKind, refreshNote, ALL_MARKETS, DIGEST_SLOTS,
 } = require("./bot_config");
 const {
-    enableServiceMode, isLoggedIn, getMarketGroups,
+    enableServiceMode, isLoggedIn, getMarketGroups, getDigestGroup,
     connect, groupOf, boards, keepSessionAlive, introduceNewGroups, loadGroups, autoAssignGroups, waitOrWake, pruneStaleGroups,
 } = require("./bot_session");
 const { startControl } = require("./bot_control");
@@ -20,6 +20,7 @@ const { sendReport, sendHourly, sendShipmentDigest, checkCorrections } = require
 const { runCommand } = require("./bot_commands");
 const { checkSlots } = require("./bot_slots");
 const { sendDayCard, sendBoardCard, requestCardAction } = require("./bot_card");
+const { sendSlotDigest } = require("./bot_digest");
 
 /** Thoát sau khi ghi xong hàng đợi lên kho (mốc đã gửi mà chưa ghi là lần chạy sau gửi lặp). */
 async function exitAfterFlush(code) {
@@ -46,7 +47,7 @@ async function runService() {
         loadGroups();
         try { await connect(); await pruneStaleGroups(); await autoAssignGroups(); }
         catch (e) { log("Kết nối Telegram lỗi:", e.message); }
-        if (isLoggedIn() && Object.keys(getMarketGroups()).length) break;
+        if (isLoggedIn() && (Object.keys(getMarketGroups()).length || getDigestGroup())) break;
         if (isLoggedIn()) log("Chưa chọn nhóm nhận báo cáo — thêm bot vào nhóm rồi chọn ở /admin → Khoá kết nối → Telegram.");
         await waitOrWake(10 * 60 * 1000);
     }
@@ -56,6 +57,10 @@ async function runService() {
             + ` · tin ngày gửi ${DAILY_AT}, tự cập nhật ${refreshNote() || "(tắt)"} · vận đơn: ${b.markets.filter((m) => SHIPMENT_MARKETS.includes(m)).join(", ") || "(chưa có)"} · nghe lệnh.`);
     }
     for (const m of MARKET_CODES) if (!getMarketGroups()[m]) log(`Chưa có nhóm ${m} — không gửi gì cho ${m}.`);
+    // Nhóm thứ hai (10/12/2026): mỗi mốc một tin MỚI — bot_slots.js đọc lại nhóm mỗi vòng rà, chọn / đổi trên trang là có tác dụng ngay.
+    const digestGroup = getDigestGroup();
+    log(digestGroup ? `Nhóm tin theo mốc "${digestGroup.name}" (${digestGroup.id}) · mỗi ngày ${DIGEST_SLOTS.length} tin mới: ${DIGEST_SLOTS.join(" · ") || "(chưa khai mốc)"}.`
+        : "Chưa chọn nhóm tin theo mốc — không gửi tin theo mốc (chọn ở /admin → Khoá kết nối → Telegram).");
 
     try { await introduceNewGroups(); } catch (e) { log("Tin giới thiệu lỗi:", e.message); }
 
@@ -91,7 +96,7 @@ async function runService() {
 
 async function main() {
     const command = argAfter("--lenh");
-    if (command || ["--the", "--report", "--vandon", "--moc", "--gio", "--dinh-chinh"].some((a) => ARGS.includes(a))) {
+    if (command || ["--the", "--tinmoc", "--report", "--vandon", "--moc", "--gio", "--dinh-chinh"].some((a) => ARGS.includes(a))) {
         await getStore().prime();          // chạy tay: dashboard không trả lời ~75 giây thì báo lỗi, không đoán state
         if (!DRY) loadGroups();
         const markets = argAfter("--nuoc") ? [argAfter("--nuoc").toUpperCase()] : null;
@@ -105,6 +110,13 @@ async function main() {
                 if (!groupOf(markets[0])) log(`Bỏ ${markets[0]}: chưa có nhóm.`);
                 else log(`${DRY ? "In thử" : "Xong"} ${(await sendDayCard(markets[0], { mode: "view", market: markets[0], view: view || "tong" })).ghiChu}.`);
             } else for (const b of boards()) log(`${DRY ? "In thử" : "Xong"} ${(await sendBoardCard(b, view ? { mode: "view", market: ALL_MARKETS, view } : { mode: "auto" })).ghiChu}.`);
+        } else if (ARGS.includes("--tinmoc")) {
+            // --tinmoc [13:30]: gửi ngay MỘT tin vào nhóm tin theo mốc (nhóm thứ hai). Kèm mốc: tiêu đề + ▲▼ của mốc đó, KHÔNG chụp số
+            // (chạy tay ngoài giờ không được đè số của mốc thật). --dry-run: in thử, không cần nhóm.
+            const slot = /^\d{1,2}:\d{2}$/.test(argAfter("--tinmoc") || "") ? argAfter("--tinmoc").padStart(5, "0") : "";
+            const group = getDigestGroup() || (DRY ? { id: "", name: "NHÓM TIN THEO MỐC (in thử)" } : null);
+            if (!group) log("Chưa chọn nhóm tin theo mốc — chọn ở /admin → Khoá kết nối → Telegram.");
+            else log(`${DRY ? "In thử" : "Đã gửi"} ${(await sendSlotDigest(group, { slot, record: false })).ghiChu}.`);
         } else if (ARGS.includes("--dinh-chinh")) {
             // --dinh-chinh [--nuoc SG]: gửi ngay các tin đính chính đang chờ (trạng thái bot), bỏ qua giờ yên.
             await checkCorrections({ goiTay: true, chiNuoc: markets ? markets[0] : null });

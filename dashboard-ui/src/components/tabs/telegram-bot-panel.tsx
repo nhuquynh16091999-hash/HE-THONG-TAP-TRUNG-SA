@@ -9,8 +9,11 @@
 // trường riêng lại có các nút nhỏ như vận đơn, chi tiết camp…)" — trong nhóm đó mỗi ngày MỘT tin, bấm nút thì chính tin đó đổi
 // màn (ops/zalo-alerts/bot_card.js · daily_form.js). Trang chỉ GHI YÊU CẦU (/api/talpha/zalo — đường dẫn giữ tên cũ); bot trên máy chủ
 // (ops/zalo-alerts/bot_control.js) làm rồi ghi lại trạng thái — vài giây sau trang thấy.
+// 10/12/2026 — Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự động gửi mỗi ngày 3 tin là 8h sáng,
+// 13h30 chiều và 22h đêm": thêm ô chọn NHÓM THỨ HAI (market = DIGEST) — tới mỗi mốc bot gửi một tin MỚI vào đó (ops/zalo-alerts/
+// bot_digest.js); nhóm chung ở trên không đổi gì. Một nhóm Telegram chỉ giữ MỘT vai: ô này không liệt kê nhóm chung, và ngược lại.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Loader2, MessageCircle, PlugZap, RefreshCw, Send, XCircle } from "lucide-react";
+import { AlertCircle, BellRing, CheckCircle2, Loader2, MessageCircle, PlugZap, RefreshCw, Send, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import SearchableSelect from "@/components/ui/searchable-select";
 
@@ -32,6 +35,10 @@ type Overview = {
 type MarketInfo = { code: string; display: string; flag?: string };
 /** Mã "nhóm chung" trong market_groups / payload.market — ≡ lib/talpha/zalo-bot-rules.ts → SHARED_GROUP_KEY. */
 const SHARED = "ALL";
+/** Mã "nhóm tin theo mốc" (nhóm thứ hai) — ≡ lib/talpha/zalo-bot-rules.ts → DIGEST_GROUP_KEY. */
+const DIGEST = "MOC";
+/** Các mốc gửi của nhóm thứ hai — ≡ ops/zalo-alerts/config.json → tinTheoMoc.at (đổi mốc thì sửa cả hai chỗ). */
+const DIGEST_TIMES = "08:00 · 13:30 · 22:00";
 
 const ACTION_LABEL: Record<string, string> = {
     pair: "Kết nối lại bot", refresh_groups: "Tải danh sách nhóm", set_group: "Chọn nhóm", send_test: "Gửi tin thử", unpair: "Bỏ ghép (bản Zalo)",
@@ -116,10 +123,19 @@ export default function TelegramBotPanel({ hasToken, tokenVersion = "" }: { hasT
     // Nước còn nhận tin ở một nhóm RIÊNG (dòng cũ, khác nhóm chung) — chọn lại nhóm chung là gộp hết về một nhóm.
     const ownGroups = connected ? codes.filter((c) => s?.market_groups?.[c] && s.market_groups[c].id !== shared?.id) : [];
     const hasGroup = !!shared || ownGroups.length > 0;
+    const digest = connected ? s?.market_groups?.[DIGEST] : undefined;
+    // Một nhóm Telegram chỉ giữ MỘT vai (bot cũng từ chối): ô nhóm chung không liệt kê nhóm tin theo mốc, và ngược lại.
+    const dailyIds = new Set([shared?.id, ...ownGroups.map((c) => s?.market_groups?.[c]?.id)].filter(Boolean));
+    const groupOption = (g: BotGroup) => ({ value: g.id, label: g.name, hint: g.members ? `${g.members} người` : undefined });
     const sharedOptions = [
         { value: "", label: "— chưa có nhóm (không gửi gì) —" },
         ...(shared && !groups.some((g) => g.id === shared.id) ? [{ value: shared.id, label: shared.name, hint: "bot không còn ở nhóm này" }] : []),
-        ...groups.map((g) => ({ value: g.id, label: g.name, hint: g.members ? `${g.members} người` : undefined })),
+        ...groups.filter((g) => g.id !== digest?.id).map(groupOption),
+    ];
+    const digestOptions = [
+        { value: "", label: "— chưa có nhóm (không gửi tin theo mốc) —" },
+        ...(digest && !groups.some((g) => g.id === digest.id) ? [{ value: digest.id, label: digest.name, hint: "bot không còn ở nhóm này" }] : []),
+        ...groups.filter((g) => !dailyIds.has(g.id)).map(groupOption),
     ];
 
     return (
@@ -217,6 +233,40 @@ export default function TelegramBotPanel({ hasToken, tokenVersion = "" }: { hasT
                 </div>
             )}
 
+            {/* Nhóm THỨ HAI: tin theo mốc — mỗi ngày 3 tin mới, tách riêng với nhóm chung ở trên */}
+            {connected && (
+                <div className="space-y-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
+                    <div>
+                        <p className="flex items-center gap-2 font-semibold text-foreground">
+                            <BellRing className="h-4 w-4 text-indigo-400" /> Nhóm nhận 3 tin mỗi ngày — {DIGEST_TIMES}
+                        </p>
+                        <p className="mt-0.5 max-w-2xl text-xs text-slate-500">
+                            Nhóm THỨ HAI, tách riêng với nhóm ở trên (nhóm ở trên vẫn chạy như cũ). Tới mỗi mốc bot gửi vào đây <b>một tin mới</b>, có chuông:
+                            số tổng hôm nay + hôm qua, số từng thị trường và vận đơn tổng — không nút bấm, gửi rồi không sửa lại.
+                            Cách dựng: tạo một nhóm Telegram mới → thêm bot vào nhóm → khoảng 30 giây sau nhóm hiện trong danh sách → chọn ở đây.
+                            “Gửi báo cáo ngay” gửi luôn một tin báo cáo thật vào nhóm này để xem trước.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <SearchableSelect ariaLabel="Nhóm Telegram nhận 3 tin báo cáo mỗi ngày" placeholder="— chưa có nhóm (không gửi tin theo mốc) —"
+                            searchPlaceholder="Gõ tên nhóm…" className="min-w-0 flex-1" disabled={!data.online || !!sending}
+                            value={digest?.id || ""} options={digestOptions}
+                            onChange={(v) => { if (v !== (digest?.id || "")) request("set_group", { market: DIGEST, group_id: v }); }} />
+                        <button type="button" onClick={() => request("send_test", { market: DIGEST })}
+                            disabled={!data.online || !digest || !!sending || busy}
+                            title="Gửi ngay một tin báo cáo (số lúc bấm) vào nhóm này — mất chừng nửa phút để lấy số các thị trường"
+                            className="flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-foreground hover:bg-white/[0.1] disabled:opacity-40">
+                            {isSending("send_test", DIGEST) ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />} Gửi báo cáo ngay
+                        </button>
+                    </div>
+                    {digestOptions.length === 1 && (
+                        <p className="text-xs text-amber-600 dark:text-amber-500">
+                            Chưa có nhóm nào khác để chọn — bot mới chỉ ở nhóm đang nhận báo cáo phía trên. Tạo nhóm Telegram mới rồi thêm bot vào.
+                        </p>
+                    )}
+                </div>
+            )}
+
             {/* Yêu cầu gần đây */}
             {data.requests.length > 0 && (
                 <div className="space-y-1">
@@ -227,7 +277,7 @@ export default function TelegramBotPanel({ hasToken, tokenVersion = "" }: { hasT
                                 : x.status === "failed" ? <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
                                 : <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-indigo-400" />}
                             <span>
-                                <span className="text-foreground/80">{ACTION_LABEL[x.action] || x.action}{x.payload?.market ? (x.payload.market === SHARED ? " chung" : ` ${x.payload.market}`) : ""}</span>
+                                <span className="text-foreground/80">{ACTION_LABEL[x.action] || x.action}{x.payload?.market ? (x.payload.market === SHARED ? " chung" : x.payload.market === DIGEST ? " — nhóm 3 tin" : ` ${x.payload.market}`) : ""}</span>
                                 {" · "}{timeVN(x.requested_at)}{x.requested_by ? ` · ${x.requested_by}` : ""}
                                 {x.status === "pending" ? " · chờ bot nhặt" : x.status === "running" ? " · bot đang làm" : ""}
                                 {x.result ? <span className={x.status === "failed" ? "text-rose-400" : ""}> — {x.result}</span> : null}
