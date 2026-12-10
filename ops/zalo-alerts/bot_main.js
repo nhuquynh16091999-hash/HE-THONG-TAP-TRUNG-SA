@@ -20,7 +20,7 @@ const { sendReport, sendHourly, sendShipmentDigest, checkCorrections } = require
 const { runCommand } = require("./bot_commands");
 const { checkSlots } = require("./bot_slots");
 const { sendDayCard, sendBoardCard, requestCardAction } = require("./bot_card");
-const { sendSlotDigest } = require("./bot_digest");
+const { sendSlotDigest, requestDigestAction } = require("./bot_digest");
 
 /** Thoát sau khi ghi xong hàng đợi lên kho (mốc đã gửi mà chưa ghi là lần chạy sau gửi lặp). */
 async function exitAfterFlush(code) {
@@ -30,7 +30,7 @@ async function exitAfterFlush(code) {
 }
 
 async function runService() {
-    enableServiceMode(runCommand, requestCardAction);    // từ đây mỗi lần kết nối đều bật bộ nhận lệnh + nút của tin ngày
+    enableServiceMode(runCommand, requestCardAction, requestDigestAction);    // từ đây mỗi lần kết nối đều bật bộ nhận lệnh + nút của tin ngày + nút của tin theo mốc
     log(`Dashboard base: ${CFG.dashboardBaseUrl}${process.env.TALPHA_DASHBOARD_URL ? " (env TALPHA_DASHBOARD_URL)" : ""}`);
     // Bot Token, nhóm từng nước, trạng thái nằm trong database (bot_store.js, 16/11/2026) — nạp TRƯỚC mọi
     // việc và ĐỢI tới khi dashboard trả lời: đoán state (mốc nào đã gửi) mà sai là bắn lặp tin vào nhóm.

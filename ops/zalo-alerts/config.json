@@ -33,7 +33,7 @@
     "recGoodAdsPct": 20
   },
   "tinTheoMoc": {
-    "_note": "NHÓM THỨ HAI — tin theo mốc (Sỹ Anh 10/12/2026: 'tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ' · 'tự động gửi mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm'). Nhóm chọn ở /admin → Khoá kết nối → Telegram (dòng MOC của bảng zalo_market_groups). Tới mỗi mốc ở `at` (giờ VN) bot GỬI MỘT TIN MỚI, có chuông: số tổng + từng thị trường + vận đơn tổng — không nút bấm, gửi rồi không sửa lại (bot_digest.js · daily_form.js → buildSlotDigest). Nhóm chung (tin ngày 08:30, sửa tại chỗ mỗi giờ) không đổi gì. Bot tắt / dashboard hỏng quá catchUpMinutes thì bỏ mốc đó, không gửi muộn.",
+    "_note": "NHÓM THỨ HAI — tin theo mốc (Sỹ Anh 10/12/2026: 'tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ' · 'tự động gửi mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm'). Nhóm chọn ở /admin → Khoá kết nối → Telegram (dòng MOC của bảng zalo_market_groups). Tới mỗi mốc ở `at` (giờ VN) bot GỬI MỘT TIN MỚI, có chuông: số tổng + từng thị trường + vận đơn tổng, dưới tin mỗi thị trường một nút (bấm = chính tin đó đổi màn; bot không tự sửa tin theo giờ) (bot_digest.js · daily_form.js → buildSlotDigest). Nhóm chung (tin ngày 08:30, sửa tại chỗ mỗi giờ) không đổi gì. Bot tắt / dashboard hỏng quá catchUpMinutes thì bỏ mốc đó, không gửi muộn.",
     "at": [
       "08:00",
       "13:30",

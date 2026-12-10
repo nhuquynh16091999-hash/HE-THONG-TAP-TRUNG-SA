@@ -46,7 +46,7 @@ async function runSlot(entryKey, slotTime, windowMin, job, { quaGioYen: ignoreQu
 //
 // NHÓM THỨ HAI — TIN THEO MỐC (Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự động
 // gửi mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm"): nhóm chọn riêng trên trang (bot_session.js → getDigestGroup), tới mỗi
-// mốc của config.json → tinTheoMoc.at bot GỬI MỘT TIN MỚI (bot_digest.js) — không sửa tin, không nút. Khoá mốc "moc:<mã nhóm>:<mốc>".
+// mốc của config.json → tinTheoMoc.at bot GỬI MỘT TIN MỚI (bot_digest.js) — không tự sửa theo giờ; nút dưới tin đổi màn của chính tin đó. Khoá mốc "moc:<mã nhóm>:<mốc>".
 // Rà SAU các lượt của tin ngày: mốc trùng giờ sửa tin ngày (13:30) dùng lại số vừa lấy. Mốc do chính Sỹ Anh đặt nên giờ yên
 // không chặn; bot tắt / dashboard hỏng quá tinTheoMoc.catchUpMinutes thì bỏ mốc đó — không gửi muộn. Lịch nhóm chung ở trên không đổi.
 async function checkSlots() {

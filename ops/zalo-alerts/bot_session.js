@@ -21,9 +21,10 @@ let digestGroup = null;    // nhóm TIN THEO MỐC (10/12/2026) — nhóm thứ 
 let serviceMode = false;   // chạy dịch vụ thì mỗi lần kết nối đều bật bộ nhận lệnh
 let runCommand = null;     // runCommand của bot_commands.js — có khi bật dịch vụ
 let refreshCard = null;    // requestCardAction của bot_card.js — nút dưới tin ngày (đổi màn, lật trang)
+let refreshDigest = null;  // requestDigestAction của bot_digest.js — nút dưới tin theo mốc của nhóm thứ hai
 let poller = null;
 
-function enableServiceMode(commandRunner, cardRefresher = null) { serviceMode = true; runCommand = commandRunner; refreshCard = cardRefresher; }
+function enableServiceMode(commandRunner, cardRefresher = null, digestRefresher = null) { serviceMode = true; runCommand = commandRunner; refreshCard = cardRefresher; refreshDigest = digestRefresher; }
 const isLoggedIn = () => !!me;
 const botName = () => (me ? `@${me.username}` : null);
 const getMarketGroups = () => marketGroups;     // đọc lại mỗi lần: loadGroups() thay cả object
@@ -299,6 +300,14 @@ const marketHint = (markets, command) => `ℹ️ Nhóm này có ${markets.length
 async function handleCallback(q) {
     const chat = q.message && q.message.chat;
     const data = String(q.data || "");
+    // Nhóm TIN THEO MỐC: chỉ có nút dưới tin báo cáo (CHÍNH tin đó đổi màn — bot_digest.js). Không lệnh nào chạy ở nhóm này.
+    if (chat && digestGroup && String(chat.id) === String(digestGroup.id)) {
+        if (!(data.startsWith("the:") && refreshDigest)) { await tg.answerCallback(token, q.id); return; }
+        const { answer, done } = refreshDigest(digestGroup, q.message.message_id, senderName(q.from), data);
+        await tg.answerCallback(token, q.id, answer);
+        await done;
+        return;
+    }
     const markets = chat ? marketsOfChat(chat.id) : [];
     if (!markets.length) { await tg.answerCallback(token, q.id, "Nhóm này chưa được chọn nhận báo cáo."); return; }
     if (data.startsWith("the:") && refreshCard) {         // nút của tin ngày: CHÍNH tin đó đổi màn, không gửi tin mới
@@ -357,7 +366,8 @@ function markPageManaged() { markState((s) => { s[PAGE_MANAGED_KEY] = new Date()
 // dòng SHARED_GROUP của kho. Nước nào không có dòng riêng thì nhận tin ở nhóm chung — nước mới thêm ở /admin → Thị trường
 // vào nhóm chung ngay, không phải chọn lại.
 // NHÓM TIN THEO MỐC (10/12/2026 — Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ"): dòng DIGEST_GROUP
-// của kho. KHÔNG vào marketGroups — nhóm này không có tin ngày, không menu lệnh, bot không nghe lệnh ở đó (marketsOfChat trống).
+// của kho. KHÔNG vào marketGroups — nhóm này không có tin ngày, không menu lệnh, bot không nghe lệnh GÕ ở đó (marketsOfChat trống);
+// nút dưới tin báo cáo thì có (handleCallback → bot_digest.js).
 const groupLabel = (m) => (m === SHARED_GROUP ? "chung" : m === DIGEST_GROUP ? "tin theo mốc" : m);
 /** Mọi dòng nhóm của kho: nhóm chung, nhóm tin theo mốc, rồi nhóm riêng từng nước. */
 const STORE_GROUP_KEYS = () => [SHARED_GROUP, DIGEST_GROUP, ...MARKET_CODES];

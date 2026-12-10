@@ -242,7 +242,8 @@ export default function TelegramBotPanel({ hasToken, tokenVersion = "" }: { hasT
                         </p>
                         <p className="mt-0.5 max-w-2xl text-xs text-slate-500">
                             Nhóm THỨ HAI, tách riêng với nhóm ở trên (nhóm ở trên vẫn chạy như cũ). Tới mỗi mốc bot gửi vào đây <b>một tin mới</b>, có chuông:
-                            số tổng hôm nay + hôm qua, số từng thị trường và vận đơn tổng — không nút bấm, gửi rồi không sửa lại.
+                            số tổng hôm nay + hôm qua, số từng thị trường và vận đơn tổng. Dưới tin mỗi thị trường một nút: bấm thì chính tin đó đổi sang
+                            chi tiết thị trường (vận đơn, camp, đốt tiền, hôm qua…), “⬅️ Tổng” quay về báo cáo; chỉ tin mới nhất có nút.
                             Cách dựng: tạo một nhóm Telegram mới → thêm bot vào nhóm → khoảng 30 giây sau nhóm hiện trong danh sách → chọn ở đây.
                             “Gửi báo cáo ngay” gửi luôn một tin báo cáo thật vào nhóm này để xem trước.
                         </p>

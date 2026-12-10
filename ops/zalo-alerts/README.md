@@ -53,7 +53,9 @@ ghi tên nước sau lệnh: `/vandon tw`, `/baocao sg homqua`, `/phutrach ae`; 
 **NHÓM THỨ HAI — mỗi ngày 3 tin mới** (Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" ·
 "tự động gửi mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm"). Chọn ở cùng tab, ô "Nhóm nhận 3 tin mỗi ngày" (dòng `MOC` của
 `zalo_market_groups`). Tới 08:00 · 13:30 · 22:00 bot gửi vào đó MỘT tin mới, có chuông: tổng hôm nay + hôm qua, số từng thị trường,
-vận đơn tổng — không nút bấm, gửi rồi không sửa (`bot_digest.js` · `daily_form.js → buildSlotDigest`). Nhóm chung không đổi gì;
+vận đơn tổng (`bot_digest.js` · `daily_form.js → buildSlotDigest`). Dưới tin mỗi thị trường một nút ("ở chỗ này làm thêm các nút như giao diện cũ"):
+bấm thì CHÍNH tin đó đổi sang màn của thị trường với đủ nút nhỏ như tin ngày, số lấy lúc bấm; "⬅️ Tổng" về đúng bản báo cáo của mốc;
+chỉ tin mới nhất có nút. Bot không tự sửa tin này theo giờ. Nhóm chung không đổi gì;
 một nhóm Telegram không làm cả hai vai. In thử: `node bot.js --dry-run --tinmoc 13:30`. Chi tiết: `docs/TELEGRAM_BOT.md` cuối mục 3.
 **Số THEO PAGE cho Nhật** (Sỹ Anh yêu cầu 09/10/2026 — từng là tin riêng mỗi giờ HH:05; nay là mục ⏰ Page của thẻ và lệnh
 `/gio`, còn thẻ của mọi nhóm tự cập nhật mỗi giờ lúc HH:30). Quảng cáo ở Nhật KHÔNG có chỉ số tin nhắn trên Meta (luật bảo vệ thông tin
@@ -290,7 +292,7 @@ Chạy thử từ máy Mac: `TALPHA_DASHBOARD_URL=http://139.180.131.21:3000 nod
 | `bot.js` | Điểm chạy (16/11/2026): nạp luật phủ thị trường (`market_config.js`, hỏi dashboard) rồi gọi `bot_main.js` |
 | `bot_main.js` · `bot_slots.js` | Thân bot: dịch vụ + chạy tay theo cờ dòng lệnh; vòng rà mốc (gửi / sửa thẻ ngày) |
 | `bot_card.js` · `daily_form.js` · `shipment_card.js` | **Tin ngày**: lấy số + gửi / sửa tại chỗ / đổi màn theo nút / chuyển tin; các màn Ads tổng · Vận đơn tổng · Tổng quan một thị trường (hàm thuần, có test); phần vận đơn rút gọn của một nước |
-| `bot_digest.js` | **Tin theo mốc của nhóm thứ hai** (10/12/2026): mỗi mốc gửi một tin MỚI không nút — cùng bộ số với tin ngày; khuôn ở `daily_form.js → buildSlotDigest` |
+| `bot_digest.js` | **Tin theo mốc của nhóm thứ hai** (10/12/2026): mỗi mốc gửi một tin MỚI kèm nút từng thị trường (bấm = chính tin đó đổi màn, "⬅️ Tổng" về bản báo cáo của mốc) — cùng bộ số + cùng các màn với tin ngày; khuôn báo cáo ở `daily_form.js → buildSlotDigest` |
 | `bot_config.js` · `bot_sources.js` | Hằng từ `config.json` / luật, trạng thái bot, giờ VN; hỏi số của dashboard |
 | `bot_store.js` | Bot Token, nhóm nhận tin (dòng `ALL` = nhóm chung · `MOC` = nhóm tin theo mốc), trạng thái bot trong database (qua dashboard) |
 | `bot_session.js` · `bot_reports.js` · `bot_commands.js` | Kết nối Telegram + hàng gửi + nhóm + nhận lệnh / nút bấm; dựng + gửi từng loại tin; chạy lệnh |

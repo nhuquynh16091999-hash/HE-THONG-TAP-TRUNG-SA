@@ -13,7 +13,7 @@ export const SHARED_GROUP_KEY = "ALL";
 /** NHÓM TIN THEO MỐC (10/12/2026 — Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự động gửi mỗi ngày
  *  3 tin là 8h sáng, 13h30 chiều và 22h đêm"): nhóm THỨ HAI, bot gửi một tin mới ở mỗi mốc — lưu ở dòng mang mã này trong
  *  zalo_market_groups (≡ ops/zalo-alerts/bot_config.js → DIGEST_GROUP; mốc giờ khai ở ops/zalo-alerts/config.json → tinTheoMoc).
- *  Không phải mã nước: nhóm này không có tin ngày, không nút bấm. */
+ *  Không phải mã nước: nhóm này không có tin ngày, bot không nghe lệnh gõ ở đó (nút dưới tin báo cáo thì có). */
 export const DIGEST_GROUP_KEY = "MOC";
 export type ZaloAction = (typeof ZALO_ACTIONS)[number];
 export type ZaloRequestInput = { action: ZaloAction; payload: Record<string, string> };

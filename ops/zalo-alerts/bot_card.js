@@ -112,13 +112,14 @@ function renderTop(wantView, markets, datas, today, compare) {
     return { view, pages: [splitMessage(text)[0]], counts: { goi: calls }, briefs, daNhan: null };
 }
 
-/** Một màn của MỘT thị trường từ số đã lấy → { view, pages: [mỗi cái vừa một tin], counts, briefs, daNhan }. */
-async function renderMarket(m, d, wantView, today, compare) {
+/** Một màn của MỘT thị trường từ số đã lấy → { view, pages: [mỗi cái vừa một tin], counts, briefs, daNhan }.
+ *  opts (tin theo mốc của nhóm thứ hai — tin đó không tự cập nhật theo giờ): ghiGio = chữ cuối dòng giờ của màn Tổng quan, thuLai = lời hẹn khi thiếu số. */
+async function renderMarket(m, d, wantView, today, compare, { ghiGio = "", thuLai = "bot thử lại ở lượt cập nhật kế tiếp" } = {}) {
     const n = MARKETS[m];
     const { row, brief } = rowOf(m, d, today, compare);
     const counts = { soCamp: d.t.r ? d.t.r.camps.length : 0, viec: brief ? brief.dem.viec : 0, dotTien: row.dotTien ? row.dotTien.so : 0 };
     const view = cardViews(m).includes(wantView) ? wantView : "tong";
-    const missing = (what, why) => `${B(`${CARD_VIEWS[view]} · ${n.flag} ${n.ten.toUpperCase()} · ${ddmm(today)}`)}\n${I(`⚠️ chưa lấy được ${what} (${why || "dashboard không trả lời"}) — bot thử lại ở lượt cập nhật kế tiếp`)}`;
+    const missing = (what, why) => `${B(`${CARD_VIEWS[view]} · ${n.flag} ${n.ten.toUpperCase()} · ${ddmm(today)}`)}\n${I(`⚠️ chưa lấy được ${what} (${why || "dashboard không trả lời"}) — ${thuLai}`)}`;
     let text, daNhan = null;
     if (view === "camp") text = d.t.r ? unfold(d.t.r.tinGop) : missing("số hôm nay", d.t.loi);
     else if (view === "vandon") {
@@ -136,10 +137,18 @@ async function renderMarket(m, d, wantView, today, compare) {
     else if (view === "page") {
         try { text = (await buildHourly(m)).text; } catch (e) { text = missing("số theo page", e.message); }
     } else {
-        text = buildMarketOverview({ today, yesterday: dayBefore(today), nowTime: vnHHMM(), syncTime: syncTimeOf(d.stale), soSanh: compare.moc ? `${compare.moc} hôm qua` : "", row,
+        text = buildMarketOverview({ today, yesterday: dayBefore(today), nowTime: vnHHMM(), syncTime: syncTimeOf(d.stale), soSanh: compare.moc ? `${compare.moc} hôm qua` : "", row, ghiGio,
             ghiChu: [(d.t.r && d.t.r.canhBaoSo) || "", skippedAccountsNote(d.stale), systemHealthNotes(d.stale, n.ma)] });
     }
     return { view, pages: splitMessage(text), counts, briefs: brief ? { [m]: brief } : {}, daNhan };
+}
+
+/** Sổ nhắc khách (gọi trong markState): màn 📦 Vận đơn của một nước được mở LẦN ĐẦU trong ngày = câu nhắn soạn sẵn đã tới tay
+ *  người gọi → khách tính thêm một lần nhắn. Mở ở nhóm nào cũng tính, cả ngày một lần (tin ngày + tin theo mốc dùng chung). */
+function noteNudges(s, m, daNhan, today) {
+    if (!daNhan || (s.vanDonDaGui || {})[m] === today) return;
+    (s.vanDonDaGui = s.vanDonDaGui || {})[m] = today;
+    (s.vanDonNhac = s.vanDonNhac || {})[m] = recordNudges((s.vanDonNhac || {})[m], daNhan, today);
 }
 
 const ACTION_LABEL = { moi: "gửi tin mới", sua: "sửa tại chỗ", "khong-doi": "số chưa đổi", chuyen: "chuyển xuống cuối nhóm", in: "in thử" };
@@ -219,11 +228,7 @@ function sendBoardCard(board, { mode = "auto", slot = "", market: wantMarket = "
             for (const [m, brief] of Object.entries(rendered.briefs)) {
                 if (!(s.vanDonSang && s.vanDonSang[m] && s.vanDonSang[m].ngay === today)) (s.vanDonSang = s.vanDonSang || {})[m] = { ngay: today, ...brief.ds };
             }
-            // Sổ nhắc khách: màn 📦 Vận đơn của một nước được mở LẦN ĐẦU trong ngày = câu nhắn soạn sẵn đã tới tay người gọi → khách tính thêm một lần nhắn.
-            if (rendered.daNhan && (s.vanDonDaGui || {})[shown] !== today) {
-                (s.vanDonDaGui = s.vanDonDaGui || {})[shown] = today;
-                (s.vanDonNhac = s.vanDonNhac || {})[shown] = recordNudges((s.vanDonNhac || {})[shown], rendered.daNhan, today);
-            }
+            noteNudges(s, shown, rendered.daNhan, today);
         });
         return { ...result, action, id, ghiChu: `tin ngày ${label} (${ACTION_LABEL[action] || action})` };
     });
@@ -273,5 +278,5 @@ function cardNeedsHeal(target) {
 
 module.exports = {
     loadData, renderTop, renderMarket, sendBoardCard, sendDayCard, requestCardAction, cardNeedsHeal, hasCardToday, cardOf, CARD_KEY,
-    loadMany, rowOf, incomplete, syncTimeOf,          // bot_digest.js (tin theo mốc của nhóm thứ hai) dựng từ cùng bộ số
+    loadMany, rowOf, incomplete, syncTimeOf, isWarm, noteNudges,          // bot_digest.js (tin theo mốc của nhóm thứ hai) dựng từ cùng bộ số + cùng các màn
 };

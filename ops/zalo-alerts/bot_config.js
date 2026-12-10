@@ -86,8 +86,9 @@ const refreshNote = () => { const xs = refreshSlots(); return xs.length ? `mỗi
 
 // TIN THEO MỐC — NHÓM THỨ HAI (10/12/2026 — Sỹ Anh: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự
 // động gửi mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm"). Nhóm này KHÔNG phải nhóm của nước nào: không có tin ngày, không
-// nút bấm, không nghe lệnh — tới mỗi mốc của config.json → tinTheoMoc.at bot gửi MỘT tin mới (bot_digest.js). Nhóm chung
-// (SHARED_GROUP bên dưới: tin ngày 08:30, sửa tại chỗ mỗi giờ) không đổi gì.
+// nghe lệnh gõ — tới mỗi mốc của config.json → tinTheoMoc.at bot gửi MỘT tin mới (bot_digest.js), dưới tin có nút từng thị
+// trường như tin ngày ("ở chỗ này làm thêm các nút như giao diện cũ" — digestButtons bên dưới). Nhóm chung (SHARED_GROUP bên
+// dưới: tin ngày 08:30, sửa tại chỗ mỗi giờ) không đổi gì.
 const DIGEST_GROUP = "MOC";      // dòng "nhóm tin theo mốc" trong bảng zalo_market_groups (2–3 chữ hoa như mã nước — không trùng mã nước nào)
 const DIGEST_CFG = CFG.tinTheoMoc || {};
 const DIGEST_SLOTS = [...new Set((DIGEST_CFG.at || []).map((x) => String(x).trim()).filter((x) => /^\d{1,2}:\d{2}$/.test(x)).map((x) => x.padStart(5, "0")))]
@@ -117,8 +118,9 @@ const cardViews = (m) => ["tong", ...(SHIPMENT_MARKETS.includes(m) ? ["vandon"] 
  * goi: {<nước>: số khách cần gọi, nhắn} — chỉ dùng ở màn Vận đơn tổng.
  * Chữ của nút: "the:tong:<ads|vandon>" · "the:nuoc:<mã>" · "the:xem:<màn>:<mã>" · "the:trang:<số>:<mã>:<màn>" — nút của một thị
  * trường mang sẵn mã nước + màn, nên hai người bấm sát nhau thì ai bấm ở đâu ra đúng chỗ đó.
+ * back: có nút "⬅️ Tổng" ở màn của một thị trường — mặc định khi nhóm có từ hai nước; tin theo mốc luôn bật (phải có đường về báo cáo).
  */
-function cardButtons(m, { view = "tong", page = 0, pages = 1, soCamp = 0, viec = 0, dotTien = 0, markets = [], goi = {} } = {}) {
+function cardButtons(m, { view = "tong", page = 0, pages = 1, soCamp = 0, viec = 0, dotTien = 0, markets = [], goi = {}, back = markets.length > 1 } = {}) {
     const chunk = (xs, size = 3) => { const rows = []; for (let i = 0; i < xs.length; i += size) rows.push(xs.slice(i, i + size)); return rows; };
     if (m === ALL_MARKETS) {
         return [Object.entries(TOP_VIEWS).map(([v, text]) => ({ text: `${v === view ? "● " : ""}${text}`, data: `the:tong:${v}` })),
@@ -127,7 +129,7 @@ function cardButtons(m, { view = "tong", page = 0, pages = 1, soCamp = 0, viec =
     }
     const count = { vandon: viec, camp: soCamp, dottien: dotTien };
     const tabs = cardViews(m).map((v) => ({ text: `${v === view ? "● " : ""}${CARD_VIEWS[v]}${count[v] ? ` · ${count[v]}` : ""}`, data: `the:xem:${v}:${m}` }));
-    if (markets.length > 1) tabs.unshift({ text: "⬅️ Tổng", data: "the:tong:ads" });
+    if (back) tabs.unshift({ text: "⬅️ Tổng", data: "the:tong:ads" });
     const rows = [];
     if (pages > 1) {
         const to = (n) => `the:trang:${n}:${m}:${view}`;
@@ -135,6 +137,9 @@ function cardButtons(m, { view = "tong", page = 0, pages = 1, soCamp = 0, viec =
     }
     return [...rows, ...chunk(tabs)];
 }
+/** Nút dưới TIN THEO MỐC (nhóm thứ hai) ở màn báo cáo: mỗi thị trường một nút. Không có hàng [Ads tổng] [Vận đơn tổng] — tin
+ *  theo mốc in sẵn cả hai khối tổng. Bấm vào một thị trường thì ra đúng bộ nút nhỏ của tin ngày (cardButtons), "⬅️ Tổng" quay về báo cáo. */
+const digestButtons = (markets) => cardButtons(ALL_MARKETS, { view: "", markets }).slice(1);
 // Nút của tin RỜI (chỉ khi có người GÕ lệnh /vandon, /baocao homqua…): một nút đưa tin ngày xuống cuối nhóm. Bấm = gõ /baocao
 // (bot_session.js → handleCallback): cùng luật bỏ lệnh lặp trong 60 giây.
 const buttonsFor = () => [[{ text: "📊 Báo cáo hôm nay ⬇️", data: "/baocao" }]];
@@ -170,5 +175,5 @@ module.exports = {
     loadState, markState, vnDateStr, vnHHMM, inQuietHours,
     DAILY_AT, SHIPMENT_AT, SHIPMENT_EVENING_AT, formatHHMM, INTRADAY_SLOTS, slotLabel, slotKind, slotNumbersKey, REFRESH_CFG, refreshSlots, refreshNote,
     DIGEST_GROUP, DIGEST_CFG, DIGEST_SLOTS, nextDigestSlot,
-    helpMessage, sharedHelp, buttonsFor, cardButtons, cardViews, CARD_VIEWS, TOP_VIEWS, SHARED_GROUP, ALL_MARKETS, BOT_COMMANDS, ownerOf,
+    helpMessage, sharedHelp, buttonsFor, cardButtons, digestButtons, cardViews, CARD_VIEWS, TOP_VIEWS, SHARED_GROUP, ALL_MARKETS, BOT_COMMANDS, ownerOf,
 };

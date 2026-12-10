@@ -70,7 +70,8 @@ const noteLines = (o) => {
     const notes = [...new Set((o.ghiChu || []).flatMap((x) => String(x || "").split("\n")).map((x) => x.trim()).filter(Boolean))];
     return notes.length ? ["", ...notes] : [];
 };
-const headLines = (title, o, withSync = true) => [B(title), I(`🕐 Cập nhật ${o.nowTime}${withSync && o.syncTime ? ` · sync ${o.syncTime} ✓` : ""} · tự cập nhật mỗi giờ`), ...noteLines(o)];
+// o.ghiGio: chữ cuối dòng giờ — tin ngày "tự cập nhật mỗi giờ"; màn mở từ tin theo mốc (không tự cập nhật) ghi "số lấy lúc bấm nút".
+const headLines = (title, o, withSync = true) => [B(title), I(`🕐 Cập nhật ${o.nowTime}${withSync && o.syncTime ? ` · sync ${o.syncTime} ✓` : ""} · ${o.ghiGio || "tự cập nhật mỗi giờ"}`), ...noteLines(o)];
 const fits = (text) => plainText(text).length <= MAX_CHARS && toHtml(text).length <= 4000 && (toHtml(text).match(/<(b|i|code|blockquote|a)[ >]/g) || []).length <= MAX_ENTITIES;
 /** Dựng ở mức đủ nhất còn vừa một tin (0 = đủ → 3 = gọn nhất). */
 function fitted(assemble) {
@@ -134,7 +135,7 @@ function shipmentRows(rows) {
     const tracked = rows.filter((r) => r.vanDon || (!r.homNay && !r.homQua));
     return { tracked, got: tracked.filter((r) => r.vanDon && r.vanDon.tk), missing: tracked.filter((r) => !(r.vanDon && r.vanDon.tk)).map((r) => r.n.ten) };
 }
-/** Số VẬN ĐƠN cộng của các thị trường đã lấy được (got). perMarket: thêm dòng khách cần gọi của TỪNG thị trường — tin không có nút để bấm vào xem. */
+/** Số VẬN ĐƠN cộng của các thị trường đã lấy được (got). perMarket: thêm dòng khách cần gọi của TỪNG thị trường (tin theo mốc: báo cáo đọc một lần là đủ, không phải bấm từng nút). */
 function shipmentSumLines(got, o, { perMarket = false } = {}) {
     const sum = (pick) => got.reduce((s, r) => s + Number(pick(r.vanDon) || 0), 0);
     const calls = sum((v) => v.dem.viec), returned = sum((v) => v.tk.hoanHomNay), atStore = sum((v) => v.tk.cuaHang);
@@ -173,8 +174,8 @@ function buildMarketOverview(o) {
 
 // ─── TIN THEO MỐC — nhóm thứ hai ───
 // Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" · "tự động gửi mỗi ngày 3 tin là 8h sáng,
-// 13h30 chiều và 22h đêm". Mỗi mốc MỘT tin MỚI, gửi rồi không sửa, KHÔNG có nút bấm — nên tin này in luôn số TỪNG thị trường
-// (ở tin ngày của nhóm chung số từng thị trường nằm sau nút, màn tổng không lặp lại). Khuôn cố định, ba mốc cùng một khuôn:
+// 13h30 chiều và 22h đêm". Mỗi mốc MỘT tin MỚI, bot không tự sửa theo giờ — tin này in luôn số TỪNG thị trường (ở tin ngày của
+// nhóm chung số từng thị trường nằm sau nút, màn tổng không lặp lại). Nút dưới tin (bot_digest.js) mở màn chi tiết của từng thị trường. Khuôn cố định, ba mốc cùng một khuôn:
 //   tổng HÔM NAY (▲▼ so với chính mốc này hôm qua) + mỗi thị trường một dòng · tổng HÔM QUA + mỗi thị trường một dòng · VẬN ĐƠN tổng.
 // Quá khung một tin (thêm nhiều thị trường) thì bỏ dần: dòng từng thị trường của hôm qua → của hôm nay → khối vận đơn; số tổng không bao giờ bị cắt.
 /** Một dòng của một thị trường: cờ + tên + số một ngày (X); chưa có số thì ghi lý do. */

@@ -49,11 +49,14 @@ stub("./bot_store", {
 const session = require("./bot_session");
 const ran = [];
 const refreshed = [];
+const digestPressed = [];
 session.enableServiceMode(async (text, sender, m, hooks = {}) => {
     if (ran.some((r) => r.text === text && r.m === m) && hooks.onDuplicate) hooks.onDuplicate();
     ran.push({ text, sender, m, opts: hooks });
     return true;
-}, (m, messageId, sender, data) => { refreshed.push({ m, messageId, sender, data }); return { answer: data === "the:nuoc:TW" ? "⏳ Đang lấy số — tin đổi sau vài giây." : "", done: Promise.resolve() }; });
+}, (m, messageId, sender, data) => { refreshed.push({ m, messageId, sender, data }); return { answer: data === "the:nuoc:TW" ? "⏳ Đang lấy số — tin đổi sau vài giây." : "", done: Promise.resolve() }; },
+// Nút dưới tin theo mốc của nhóm thứ hai → bot_digest.js (nhận NHÓM, không phải mã nước).
+(group, messageId, sender, data) => { digestPressed.push({ group: String(group.id), messageId, sender, data }); return { answer: data === "the:nuoc:JP" ? "⏳ Đang lấy số — tin đổi sau vài giây." : "", done: Promise.resolve() }; });
 
 const now = () => Math.floor(Date.now() / 1000);
 const TW = { id: -1001111, title: "ADS + VẬN ĐƠN TAIWAN", type: "supergroup" };
@@ -257,7 +260,7 @@ const reset = () => { api.sent.length = 0; api.answers.length = 0; ran.length = 
     });
 
     // ── NHÓM TIN THEO MỐC (Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ") ──
-    await t("nhóm tin theo mốc: dòng RIÊNG của kho — không thành nhóm của nước nào (không tin ngày, không menu lệnh, bot không nghe lệnh ở đó); nhóm đổi mã / bot bị gỡ thì theo", async () => {
+    await t("nhóm tin theo mốc: dòng RIÊNG của kho — không thành nhóm của nước nào (không tin ngày, không menu lệnh, bot không nghe lệnh GÕ ở đó); nút dưới tin báo cáo đi về bot_digest.js; nhóm đổi mã / bot bị gỡ thì theo", async () => {
         const DIGEST = { id: -1005555, title: "BÁO CÁO 3 TIN", type: "supergroup" };
         api.chats["-1005555"] = { name: DIGEST.title, members: 3 };
         const before = { boards: session.boards().map((b) => [b.key, b.markets]), markets: Object.keys(session.getMarketGroups()) };
@@ -270,12 +273,21 @@ const reset = () => { api.sent.length = 0; api.answers.length = 0; ran.length = 
         assert.deepStrictEqual({ boards: session.boards().map((b) => [b.key, b.markets]), markets: Object.keys(session.getMarketGroups()) }, before, "bảng tin ngày + nhóm từng nước không đổi");
         assert.deepStrictEqual([session.marketsOfChat("-1005555"), session.marketOfChat("-1005555")], [[], null]);
         assert.ok(!api.commandChats.includes("-1005555"), "không đặt menu lệnh ở nhóm này");
-        // Gõ lệnh / bấm nút trong nhóm này: không chạy lệnh, không đổi tin ngày, không lộ số.
+        // Gõ lệnh trong nhóm này: không chạy lệnh, không lộ số.
         reset(); refreshed.length = 0;
         await session.handleUpdate(message(DIGEST, "/baocao"));
         await session.handleUpdate(message(DIGEST, "/vandon tw"));
+        assert.deepStrictEqual([ran.length, refreshed.length, api.sent.length, digestPressed.length], [0, 0, 0, 0]);
+        // Bấm nút dưới tin báo cáo ("ở chỗ này làm thêm các nút như giao diện cũ"): chuyển cho bot_digest.js đổi màn CHÍNH tin đó —
+        // không đi qua bộ lệnh, không đụng tin ngày của nhóm chung, không gửi tin nào; nút nào cũng được trả lời.
         await session.handleUpdate({ callback_query: { id: "d1", data: "the:nuoc:JP", from, message: { chat: DIGEST, message_id: 5 } } });
-        assert.deepStrictEqual([ran.length, refreshed.length, api.sent.length], [0, 0, 0]);
+        await session.handleUpdate({ callback_query: { id: "d2", data: "the:tong:ads", from, message: { chat: DIGEST, message_id: 5 } } });
+        assert.deepStrictEqual(digestPressed, [{ group: "-1005555", messageId: 5, sender: "Thương", data: "the:nuoc:JP" }, { group: "-1005555", messageId: 5, sender: "Thương", data: "the:tong:ads" }]);
+        assert.deepStrictEqual(api.answers, [{ id: "d1", text: "⏳ Đang lấy số — tin đổi sau vài giây." }, { id: "d2", text: "" }]);
+        // Nút kiểu lệnh ("/baocao" — nút của tin rời ở nhóm chung) lạc sang nhóm này: chỉ tắt vòng xoay, không chạy lệnh.
+        await session.handleUpdate({ callback_query: { id: "d3", data: "/baocao", from, message: { chat: DIGEST, message_id: 5 } } });
+        assert.deepStrictEqual([ran.length, refreshed.length, api.sent.length, digestPressed.length, api.answers.length], [0, 0, 0, 2, 3]);
+        digestPressed.length = 0;
         // Trang thấy nhóm này trong danh sách để chọn (kể cả khi chưa từng gặp trong danh sách đã nhớ).
         session.forgetChat("-1005555");
         assert.ok((await session.listGroups()).some((g) => g.id === "-1005555" && g.name === DIGEST.title));

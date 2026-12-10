@@ -56,7 +56,7 @@ nút chọn thị trường"; từ 08/10/2026 tới đó là mỗi nước một
 được bot hiểu (nước đó nhận tin ở nhóm riêng) nhưng trang không còn chỗ chọn; chọn nhóm chung trên trang là xoá các dòng riêng.
 
 **Thêm một NHÓM THỨ HAI — tin theo mốc** (Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ"):
-dòng `MOC` của `zalo_market_groups`, mỗi ngày 3 tin MỚI lúc 08:00 · 13:30 · 22:00, không nút bấm — chi tiết ở cuối mục 3. Mọi
+dòng `MOC` của `zalo_market_groups`, mỗi ngày 3 tin MỚI lúc 08:00 · 13:30 · 22:00, dưới tin có nút từng thị trường — chi tiết ở cuối mục 3. Mọi
 điều dưới đây nói về nhóm chung.
 
 * **Tin và mốc giờ đi theo BẢNG** = một nhóm + mọi nước nhận tin ở nhóm đó (`bot_session.js → boardOf / boards`, khoá = mã
@@ -156,20 +156,31 @@ tại chỗ mỗi giờ, đổi màn bằng nút).
 
 * **Nhóm**: chọn ở `/admin` → Khoá kết nối → Telegram, ô "Nhóm nhận 3 tin mỗi ngày" → dòng `MOC` của `zalo_market_groups`
   (`bot_config.js → DIGEST_GROUP`, `bot_session.js → getDigestGroup`). Không phải nhóm của nước nào: không có tin ngày, không
-  menu lệnh, gõ lệnh / bấm nút ở đó bot im. **Một nhóm Telegram chỉ giữ MỘT vai** — `bot_control.js → set_group` từ chối chọn
+  menu lệnh, GÕ lệnh ở đó bot im (nút dưới tin báo cáo thì có — xem "Nút bấm" bên dưới). **Một nhóm Telegram chỉ giữ MỘT vai** — `bot_control.js → set_group` từ chối chọn
   nhóm chung làm nhóm tin theo mốc và ngược lại; trang cũng không liệt kê. Đổi / bỏ nhóm chung không đụng dòng `MOC`, và ngược lại.
 * **Lịch**: `config.json → tinTheoMoc.at` = `08:00 · 13:30 · 22:00` (giờ VN). `bot_slots.js → checkSlots` rà mỗi 5 phút, khoá mốc
   `moc:<mã nhóm>:<mốc>`; mốc do Sỹ Anh đặt nên giờ yên không chặn. Bot tắt / dashboard hỏng quá `catchUpMinutes` (60) thì bỏ mốc
   đó, không gửi muộn; lỗi trong cửa sổ thì vòng rà sau thử lại. Rà SAU các lượt của tin ngày — mốc 13:30 dùng lại số tin ngày vừa lấy.
   Số theo nước ghi lúc :20 nên tin 08:00 mang số 07:2x, tin 22:00 mang số 21:2x (dòng "sync HH:MM" ở đầu tin).
-* **Tin** (`bot_digest.js → sendSlotDigest` · khuôn `daily_form.js → buildSlotDigest`): mỗi mốc MỘT tin MỚI, có chuông, **không nút
-  bấm, gửi rồi không sửa** — nên in luôn số TỪNG thị trường (ở nhóm chung số từng thị trường nằm sau nút): tổng hôm nay + mỗi thị
+* **Tin** (`bot_digest.js → sendSlotDigest` · khuôn `daily_form.js → buildSlotDigest`): mỗi mốc MỘT tin MỚI, có chuông, bot
+  **không tự sửa theo giờ** — tin in luôn số TỪNG thị trường (ở nhóm chung số từng thị trường nằm sau nút): tổng hôm nay + mỗi thị
   trường một dòng · tổng hôm qua + mỗi thị trường một dòng · vận đơn tổng (khách cần gọi ghi theo thị trường). Cùng bộ số với tin
   ngày (`bot_card.js → loadMany, rowOf`) — hai nhóm không lệch số nhau. Quá khung một tin thì bỏ dần dòng từng thị trường của hôm
   qua → hôm nay → khối vận đơn; số tổng không bao giờ bị cắt.
 * **▲▼** so với số bot đã chụp ở CHÍNH MỐC ĐÓ hôm qua: `zalo_bot_state → soMoc["<nước>|moc:<mốc>"]` — khoá riêng, không đụng số chụp
   mỗi giờ của tin ngày. Ngày đầu chưa có gì để so thì không in ▲▼. Số chưa đủ (sync đứng) thì tin vẫn đi đúng giờ kèm dòng cảnh
   báo, nhưng không chụp số (mai so với số thiếu là ▲ giả) và KHÔNG có tin đính chính — mốc sau mang số mới.
+* **Nút bấm** (Sỹ Anh 10/12/2026, xem bản in thử: "ở chỗ này làm thêm các nút như giao diện cũ"): dưới tin mỗi thị trường một nút
+  (`bot_config.js → digestButtons`; không có hàng [Ads tổng] [Vận đơn tổng] — báo cáo in sẵn cả hai). Bấm thì CHÍNH tin đó đổi sang
+  màn của thị trường ấy, đúng các màn + nút nhỏ của tin ngày (`bot_card.js → renderMarket`, `cardButtons` với `back: true`): 📊 Tổng
+  quan · 📦 Vận đơn · 📋 Camp · 🔥 Đốt tiền · 📅 Hôm qua · ⏰ Theo page, lật trang khi màn dài — **số lấy lúc bấm** (dòng giờ ghi "số lấy
+  lúc bấm nút", không ghi "tự cập nhật mỗi giờ"; bấm lại đúng màn đang mở sau 90 giây = lấy số mới). **"⬅️ Tổng" đưa tin về ĐÚNG bản
+  báo cáo của mốc** — chữ đã lưu, không lấy số lại: báo cáo 08:00 mãi là số 08:00. **Chỉ tin MỚI NHẤT có nút**: tin mốc sau (hoặc tin
+  gửi tay) tới thì tin trước được trả về bản báo cáo + gỡ nút, ở lại làm lịch sử; nút còn sót trên tin cũ chỉ nhắc người bấm rồi gỡ.
+  Nút không bao giờ sinh tin thứ hai. ▲▼ ở màn của một thị trường mượn mốc so của tin ngày đang chạy ở nhóm chung (số chụp mỗi giờ)
+  — không so với số của mốc báo cáo. Mở 📦 Vận đơn ở đây cũng ghi sổ nhắc khách như tin ngày (`bot_card.js → noteNudges`).
+  Trạng thái: `zalo_bot_state → theMoc[<mã nhóm>] = { ngay, moc, id, chat, luc, goc (chữ bản báo cáo), nuoc ("tat" = màn báo cáo |
+  mã nước), xem, trang }`. Đường đi: `bot_session.js → handleCallback` (nhóm tin theo mốc) → `bot_digest.js → requestDigestAction`.
 * **Gửi tay**: nút "Gửi báo cáo ngay" trên trang (`send_test` với market `MOC`) gửi luôn một tin báo cáo thật; dòng lệnh
   `node bot.js --tinmoc [13:30]` (thêm `--dry-run` để in thử). Gửi tay không chụp số.
 * Luật "đừng thêm tin tự gửi theo giờ" của nhóm chung VẪN giữ: muốn thêm mốc / thêm tin thì sửa ở nhóm thứ hai này

@@ -1,6 +1,6 @@
 // node daily_form.test.js   (không gọi mạng) — số dưới đây là số DỰNG.
 // Cuối file: TIN THEO MỐC của nhóm thứ hai (Sỹ Anh 10/12/2026: "tạo 1 nhóm mới để làm nơi gửi báo cáo vào, tách riêng với nhóm cũ" ·
-// "mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm") — một tin mới mỗi mốc, không nút nên in luôn số từng thị trường.
+// "mỗi ngày 3 tin là 8h sáng, 13h30 chiều và 22h đêm") — một tin mới mỗi mốc, in luôn số từng thị trường (nút dưới tin: bot_digest.test.js).
 // Các MÀN của tin ngày (Sỹ Anh 01/12/2026: "làm báo cáo ads tổng, vận đơn tổng và các nút về các thị trường riêng"): 📊 Ads tổng ·
 // 📦 Vận đơn tổng · Tổng quan của một thị trường — mỗi màn một khuôn cố định, luôn vừa một tin Telegram.
 process.env.TALPHA_MARKET_OVERRIDES_FILE = process.env.TALPHA_MARKET_OVERRIDES_FILE || "./_no_market_overrides.json";
@@ -162,7 +162,7 @@ t("📊 tin theo mốc: tổng hôm nay (▲▼ so cùng mốc hôm qua) + TỪN
     // Số tổng của tin này = số tổng của màn 📊 Ads tổng ở nhóm chung — hai nhóm không lệch số nhau.
     const top = plainText(ads());
     for (const line of ["💰 Tiền ads: 7.970.000đ ▲9%", "🛍 Doanh số: 23.510.000đ ▲7%", "🛒 Đơn: 50  ·  💬 Mess: 532  ·  🎯 Chốt: 11,3%"]) assert.ok(top.includes(line) && c.includes(line), line);
-    // Tin gửi rồi đứng yên, không có nút: không còn chữ "tự cập nhật mỗi giờ", không lời mời bấm nút.
+    // Bot không tự sửa tin này theo giờ: không có chữ "tự cập nhật mỗi giờ"; nút tự nói, không cần lời mời bấm.
     assert.ok(!/tự cập nhật|Bấm|👇/.test(c), c);
 });
 
