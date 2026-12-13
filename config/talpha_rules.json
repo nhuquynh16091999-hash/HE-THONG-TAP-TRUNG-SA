@@ -272,7 +272,12 @@
     "SAUDI-LDP": "Saudi",
     "KSA LDP": "Saudi",
     "TW LDP": "Taiwan",
-    "TAIWAN LDP": "Taiwan"
+    "TAIWAN LDP": "Taiwan",
+    "_VN_LDP_note": "13/12/2026: camp landing Việt Nam 'VN LDP/CHINH/…' (08–10/12) chưa có mã → máy coi ô đầu không phải nước, cả camp tính về Đài Loan (mặc định). Khai như các '<NƯỚC> LDP' ở trên: là chính Việt Nam (đơn đổ về shop POS Việt Nam sẵn có).",
+    "VN LDP": "Vietnam",
+    "VN-LDP": "Vietnam",
+    "VIETNAM LDP": "Vietnam",
+    "VIỆT NAM LDP": "Vietnam"
   },
   "camp_market_tokens": [
     "TW",
@@ -316,7 +321,11 @@
     "SAUDI-LDP",
     "KSA LDP",
     "TW LDP",
-    "TAIWAN LDP"
+    "TAIWAN LDP",
+    "VN LDP",
+    "VN-LDP",
+    "VIETNAM LDP",
+    "VIỆT NAM LDP"
   ],
   "_camp_market_tokens_first_segment_note": "Mã nước trong camp_market_tokens_first_segment CHỈ nhận ở Ô ĐẦU tên campaign (11/11/2026, mở Việt Nam): 'VN' / 'VIETNAM' cũng là TỆP KHÁCH (người Việt ở Đài — audiences.VN), nên camp kiểu cũ 'THUONG/VN/…' KHÔNG được tính về Việt Nam. Chỉ 'VN/THAI/…' (ô đầu) mới là thị trường Việt Nam.",
   "camp_market_tokens_first_segment": [
@@ -404,6 +413,19 @@
       "aliases": [
         "Linh Thy Hoang"
       ]
+    },
+    "Huong": {
+      "display": "Hường",
+      "full": "Hường",
+      "_note": "Sỹ Anh chốt 13/12/2026 'Thêm người chạy mới': Hường (camp 'TAIWAN LDP/HƯỜNG/…' từ 11/12/2026), Chinh (camp 'VN LDP/CHINH/…' 08–10/12/2026), Tuân (camp 'TW/TUÂN/…' 04–05/12/2026). Trước đó ba tên chưa có trong camp_marketer_tokens nên vòng báo cáo BỎ camp của họ (4.271.175đ tiền ads tháng 12 không vào TỔNG TEAM / tin Telegram, trong khi tab Marketing & Ads và Ads Command Center vẫn đếm) và đơn landing của các camp đó rơi '(không gán)'. Đơn Đài / Việt Nam trên POS không gắn tên nhân viên (tag marketer trống) — đơn về đúng người nhờ mã quảng cáo / UTM → tên camp, nên CHƯA khai pos_marketer_rules cho ba người (đừng khai 'HUONG' trần: nó nằm trong 'THUONG'). Khi họ có tài khoản POS thì khai NGUYÊN tên tài khoản."
+    },
+    "Chinh": {
+      "display": "Chinh",
+      "full": "Chinh"
+    },
+    "Tuan": {
+      "display": "Tuân",
+      "full": "Tuân"
     }
   },
   "sales": {
@@ -430,9 +452,10 @@
       "trung_dong": { "name": "Trung Đông", "markets": ["UAE"], "leader": "Lộc", "members": ["Loc"] },
       "dong_nam_a": { "name": "Đông Nam Á", "markets": ["Singapore", "UAELDP"], "leader": "Thái", "members": ["Thai"],
         "_note": "27/11/2026: thêm UAELDP (UAE bán qua landing page) — Thái là người chạy (camp '…/THÁI/…', tag POS 'Thái Ngô Xuân') nên đặt ở team của Thái để Thái thấy ngay, không sửa tài khoản. UAE chat-sale vẫn ở Trung Đông của Lộc. Muốn chuyển team: /admin → Thị trường → UAE LDP → Team." },
-      "dong_a": { "name": "Đông Á", "markets": ["Taiwan", "Japan"], "leader": "Sỹ Anh (tạm thời)", "members": ["SAnh", "Quynh", "Thuong", "Thang"] },
-      "viet_nam": { "name": "Việt Nam", "markets": ["Vietnam"], "leader": "(chưa chỉ định)", "members": [],
-        "_note": "Sỹ Anh chốt 11/11/2026: team riêng cho thị trường Việt Nam (hạt giống), leader chỉ định sau. members trống: người team khác chạy camp VN/… giữ nguyên số của họ (chưa có người cầm nước)." },
+      "dong_a": { "name": "Đông Á", "markets": ["Taiwan", "Japan"], "leader": "Sỹ Anh (tạm thời)", "members": ["SAnh", "Quynh", "Thuong", "Thang", "Huong", "Tuan"],
+        "_note": "13/12/2026: thêm Hường, Tuân (người chạy mới, camp Đài 'TAIWAN LDP/HƯỜNG/…', 'TW/TUÂN/…') — số Đài / Nhật họ chạy giữ tên họ; chạy lấn nước team khác thì về người cầm nước như mọi thành viên." },
+      "viet_nam": { "name": "Việt Nam", "markets": ["Vietnam"], "leader": "(chưa chỉ định)", "members": ["Chinh"],
+        "_note": "Sỹ Anh chốt 11/11/2026: team riêng cho thị trường Việt Nam (hạt giống), leader chỉ định sau. Chưa có người cầm nước (markets.Vietnam không có owner): người team khác chạy camp VN/… giữ nguyên số của họ. 13/12/2026: thêm Chinh (người chạy mới, camp 'VN LDP/CHINH/…')." },
       "saudi": { "name": "Saudi", "markets": ["Saudi"], "leader": "Sỹ Anh (tạm thời)", "members": ["SAnh"],
         "_note": "Sỹ Anh chốt 01/12/2026: 'Saudi tách thành 1 team riêng' (bản nháp lúc mở thị trường xếp tạm vào Đông Á — chưa từng lên máy chủ). Sỹ Anh đang tự chạy (camp 'SAUDI/S.ANH/…') nên là thành viên + leader tạm thời; Sỹ Anh có tên ở CẢ hai team (Đông Á và Saudi) — luật tính số gộp nước của mọi team một người thuộc về. Người team khác (kể cả Quỳnh, Thắng của Đông Á) chạy camp SAUDI/… thì số về người cầm nước (markets.Saudi.owner = SAnh). Có người chạy / leader riêng thì thêm vào members, đổi leader + owner; cấp quyền xem cho tài khoản: /admin → Người dùng → team Saudi." },
       "nhat_ban": { "name": "Nhật Bản (cũ — đã gộp vào Đông Á)", "markets": ["Japan"], "leader": "Sỹ Anh (tạm thời)",
@@ -620,6 +643,31 @@
       "word_tokens": [
         "THANG"
       ]
+    },
+    {
+      "key": "Huong",
+      "substrings": [
+        "HƯỜNG"
+      ],
+      "word_tokens": [
+        "HUONG"
+      ],
+      "_note": "13/12/2026 — ba người chạy mới đứng CUỐI danh sách: luật quét lấy người khớp ĐẦU TIÊN, đứng cuối thì camp của người cũ không đổi chủ. 'HUONG' chỉ khớp NGUYÊN TỪ (word_tokens) nên không dính 'THUONG'."
+    },
+    {
+      "key": "Chinh",
+      "word_tokens": [
+        "CHINH"
+      ]
+    },
+    {
+      "key": "Tuan",
+      "substrings": [
+        "TUÂN"
+      ],
+      "word_tokens": [
+        "TUAN"
+      ]
     }
   ],
   "camp_marketer_tokens": {
@@ -641,7 +689,13 @@
     "QUYNH": "Quynh",
     "THẮNG": "Thang",
     "THANG": "Thang",
-    "THAINX": "Thai"
+    "THAINX": "Thai",
+    "HƯỜNG": "Huong",
+    "HUONG": "Huong",
+    "CHINH": "Chinh",
+    "TUÂN": "Tuan",
+    "TUAN": "Tuan",
+    "_HUONG_CHINH_TUAN_note": "13/12/2026 (Sỹ Anh: 'Thêm người chạy mới'). Chỉ khớp NGUYÊN Ô — 'HUONG' không dính 'THUONG', 'TUAN' không dính tên page có chữ Tuấn."
   },
   "unassigned_label": "(không gán)",
   "_sale_note": "Sale lấy theo NGƯỜI BÁN gán trên POS (assigning_seller → sale_order.seller_name), Sỹ Anh chốt 30/10/2026. Thứ tự: (1) gán tay `manual`, khoá order_uid dạng 'TW-<id>' — để sửa đơn POS gán sai; (2) người bán POS khớp key/display/full/aliases trong `sales` (không phân biệt dấu, hoa thường) — không khớp ai thì hiện nguyên tên POS; (3) page_id → `by_page`; (4) từ khoá trong tags → `by_tag`. Trượt hết ⇒ '(chưa gán sale)'. Người bán trên POS viết tên khác tên ở `sales` thì thêm vào `aliases` của người đó.",

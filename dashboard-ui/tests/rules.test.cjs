@@ -14,10 +14,14 @@ const R = require("../.test-build/rules.js");
 let pass = 0;
 const t = (name, fn) => { fn(); pass++; console.log("  ✓", name); };
 
-const ROSTER = ["Loc", "SAnh", "Thai", "Thuong", "Quynh", "Thang"];
+const ROSTER = ["Loc", "SAnh", "Thai", "Thuong", "Quynh", "Thang", "Huong", "Chinh", "Tuan"];
+// Ba người chạy mới (Sỹ Anh chốt 13/12/2026) CHƯA có luật tag POS: đơn Đài / Việt Nam trên POS không gắn tên nhân
+// viên, đơn về đúng người nhờ mã quảng cáo / UTM → tên camp. Khai 'HUONG' / 'TUAN' trần là vơ nhầm Thương, Hương, Tuấn.
+const NO_POS_TAG = ["Huong", "Chinh", "Tuan"];
+const ROSTER_POS = ROSTER.filter((k) => !NO_POS_TAG.includes(k));
 
 console.log("── Danh sách đội ──");
-t("đúng 6 marketer", () => {
+t("đúng 9 marketer — Hường, Chinh, Tuân thêm 13/12/2026", () => {
     assert.deepStrictEqual(Object.keys(R.RULES.marketers), ROSTER);
 });
 t("Thương có mặt ở cả marketer và sale", () => {
@@ -71,13 +75,19 @@ t("BẪY: 'THẮNG' viết hoa vẫn còn dấu nên phải khai riêng bản kh
 });
 t("không ai trong đội nuốt tên người khác", () => {
     const seen = new Map();
-    for (const key of ROSTER) {
+    for (const key of ROSTER_POS) {
         const name = R.RULES.marketers[key].display;
         const got = pos(name);
         assert.strictEqual(got, key, `"${name}" ra "${got}" thay vì "${key}"`);
         seen.set(name, got);
     }
-    assert.strictEqual(new Set(seen.values()).size, ROSTER.length);
+    assert.strictEqual(new Set(seen.values()).size, ROSTER_POS.length);
+});
+t("BẪY: người chạy mới chưa có luật tag POS — không vơ nhầm Thương / Hương / Tuấn", () => {
+    for (const key of NO_POS_TAG) assert.strictEqual(pos(R.RULES.marketers[key].display), null, `${key} đã có luật tag POS — bỏ khỏi NO_POS_TAG`);
+    assert.strictEqual(pos("Tran Thuong"), "Thuong");        // 'THUONG' chứa 'HUONG'
+    assert.strictEqual(pos("Nguyen Thi Huong"), null);       // Hương ≠ Hường
+    assert.strictEqual(pos("Le Anh Tuan"), null);            // Tuấn ≠ Tuân
 });
 t("người lạ → null, không gán bừa", () => {
     assert.strictEqual(pos("Người Lạ Hoắc"), null);
@@ -276,12 +286,36 @@ t("Lâm là Lộc — tên xuất hiện NHIỀU NHẤT trong file đối tác",
     assert.strictEqual(pos("Nguyễn Văn Lâm"), "Loc");
 });
 t("khai tên gọi khác không làm hỏng người khác", () => {
-    for (const key of ROSTER) {
+    for (const key of ROSTER_POS) {
         assert.strictEqual(pos(R.RULES.marketers[key].display), key);
     }
 });
 t("campaign ghi Lâm cũng về Lộc", () => {
     assert.strictEqual(R.parseCampaign("TAIWAN / Lâm / SP / 1")[1], "Loc");
+});
+
+console.log("── Người chạy mới: Hường, Chinh, Tuân (13/12/2026) ──");
+t("camp thật của ba người ra đúng nước + đúng người (trước đó vòng báo cáo bỏ hẳn 4,27tr tiền ads tháng 12)", () => {
+    assert.deepStrictEqual(R.parseCampaign("TAIWAN LDP/HƯỜNG/PHI/VÒNG CỎ 4 LÁ/Velmora Jewels/11-12"), ["Taiwan", "Huong"]);
+    assert.deepStrictEqual(R.parseCampaign("VN LDP/CHINH/PHI/HẠT GIỐNG/Kho Hạt Giống Việt/08-12"), ["Vietnam", "Chinh"]);
+    assert.deepStrictEqual(R.parseCampaign("TW/TUÂN/PHI/VÒNG TAY/Trang/04-12"), ["Taiwan", "Tuan"]);
+    assert.strictEqual(R.normCampMarketer("Huong"), "Huong");
+    assert.strictEqual(R.normCampMarketer("tuan"), "Tuan");
+});
+t("'VN LDP' ở ô đầu là Việt Nam — không rơi về Đài (mặc định)", () => {
+    assert.deepStrictEqual(R.campaignMarket("VN LDP/CHINH/PHI/HẠT GIỐNG/Kho Hạt Giống Việt/08-12"), { market: "Vietnam", source: "o_dau" });
+    assert.strictEqual(R.campaignMarket("VN-LDP/CHINH/x").market, "Vietnam");
+    assert.strictEqual(R.campaignMarket("VIỆT NAM LDP/CHINH/x").market, "Vietnam");
+});
+t("BẪY: ô người chạy so NGUYÊN Ô — Thương không thành Hường, người cũ giữ nguyên", () => {
+    assert.strictEqual(R.normCampMarketer("THUONG"), "Thuong");
+    assert.strictEqual(R.normCampMarketer("THƯƠNG"), "Thuong");
+    assert.strictEqual(R.parseCampaign("JAPAN LDP/THƯƠNG/PHI/VÒNG TRÁI/Luxeora Gold Jewelry/5-12")[1], "Thuong");
+    assert.strictEqual(R.scanCampaignMarketer("TW/THUONG/VN/TEST/Trang Sức Vàng Thái/14-09"), "Thai");   // y như trước: luật quét lấy người khớp đầu tiên
+    assert.strictEqual(R.scanCampaignMarketer("JAPAN LDP/THƯƠNG/PHI/VÒNG TRÁI/x/5-12"), "Thuong");
+    assert.strictEqual(R.scanCampaignMarketer("TAIWAN LDP/HƯỜNG/PHI/VÒNG CỎ 4 LÁ/Velmora Jewels/11-12"), "Huong");
+    assert.strictEqual(R.scanCampaignMarketer("VN LDP/CHINH/PHI/x/08-12"), "Chinh");
+    assert.strictEqual(R.scanCampaignMarketer("TW/TUÂN/PHI/x/04-12"), "Tuan");
 });
 
 

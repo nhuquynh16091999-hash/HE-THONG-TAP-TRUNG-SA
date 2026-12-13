@@ -65,7 +65,8 @@ Trình quản lý quảng cáo là được: vòng kéo lại tháng tự chuy�
 **Camp landing của nước KHÁC UAE: `<NƯỚC> LDP` là chính nước đó (07/12/2026).** Nhật, Singapore, Saudi, Đài
 chạy landing thì đơn vẫn đổ vào shop POS sẵn có của nước — không có thị trường "Nhật LDP" riêng. Máy nhận
 `JAPAN LDP` · `JAPAN-LDP` · `JP LDP` → Nhật, `SING LDP` · `SING-LDP` · `SG LDP` · `SGP LDP` · `SINGAPORE LDP` →
-Singapore, `SAUDI LDP` · `SAUDI-LDP` · `KSA LDP` → Saudi, `TW LDP` · `TAIWAN LDP` → Đài:
+Singapore, `SAUDI LDP` · `SAUDI-LDP` · `KSA LDP` → Saudi, `TW LDP` · `TAIWAN LDP` → Đài, `VN LDP` · `VN-LDP` ·
+`VIETNAM LDP` · `VIỆT NAM LDP` → Việt Nam (13/12/2026):
 
 ```
 JAPAN LDP/THƯƠNG/PHI/THÁNH GIÁ 2/Luxeora Gold Jewelry/5-12
@@ -102,6 +103,14 @@ ROAS Đài xấu đi, Singapore trông như không tiêu đồng nào.
 | Thương | `THUONG` |
 | Quỳnh | `QUYNH` |
 | Thắng | `THANG` |
+| Hường (từ 13/12/2026) | `HUONG` |
+| Chinh (từ 13/12/2026) | `CHINH` |
+| Tuân (từ 13/12/2026) | `TUAN` |
+
+Người mới chạy mà CHƯA có mã trong bảng (chưa khai ở `talpha_rules.json → marketers` + `camp_marketer_tokens`) thì máy
+không nhận ra ô marketer và **bỏ cả camp khỏi báo cáo** — tiền ads vẫn hiện ở tab Marketing & Ads / Ads Command Center
+nhưng không vào TỔNG TEAM, tab Tổng quan, tin Telegram (04–13/12/2026: camp của Hường, Chinh, Tuân, 4,28tr). Báo
+giám đốc thêm mã TRƯỚC khi lên camp đầu tiên.
 
 **Vì sao phải là mã không dấu:** chữ hoa tiếng Việt **vẫn giữ dấu**. `"Thắng"`
 viết hoa ra `"THẮNG"` — máy so với `"THANG"` là **không khớp**. Đây là lỗi thật,

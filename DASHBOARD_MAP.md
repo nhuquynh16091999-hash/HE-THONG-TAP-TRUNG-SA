@@ -77,9 +77,21 @@ Tổng 40 đơn / 38,5tr trong khi các nước cộng lại 100 đơn / 127,8tr
 — nay `<NƯỚC> LDP` là chính nước đó (`market_aliases`, `docs/CAMPAIGN_NAMING.md`); chỉ UAE LDP là thị trường riêng vì có
 shop riêng. (2) Bảng tra mã camp → tên (`report_data._campaign_ids`, `_ad_owner_lookup`) đọc `SELECT DISTINCT` không
 xếp thứ tự nên camp ĐỔI TÊN (kho giữ cả tên cũ ở ngày cũ) có lúc ra tên cũ → đơn UAE LDP nối về camp "UAE/…" khác nước
-→ "(không gán)" (06/12: Thái 26 đơn, sổ 38); nay tên chạy gần nhất thắng. Hai thứ CHƯA đụng, chờ Sỹ Anh chốt: Thương
-(đang `inactive_from` 01/10 → số camp `…/THƯƠNG/…` về người cầm nước) và người mới `TUÂN` (chưa có trong
-`camp_marketer_tokens` → camp `TW/TUÂN/…` bị vòng báo cáo bỏ, 580.811đ ngày 04–06/12).
+→ "(không gán)" (06/12: Thái 26 đơn, sổ 38); nay tên chạy gần nhất thắng. CHƯA đụng, chờ Sỹ Anh chốt: Thương
+(đang `inactive_from` 01/10 → số camp `…/THƯƠNG/…` về người cầm nước).
+
+**Ba người chạy mới: Hường, Chinh, Tuân** (13/12/2026 — Sỹ Anh hỏi "sao báo cáo ads trên dashboard lệch so với trên tele",
+rồi chốt "Thêm người chạy mới"). Ô người chạy của camp `TAIWAN LDP/HƯỜNG/…` (từ 11/12), `VN LDP/CHINH/…` (08–10/12),
+`TW/TUÂN/…` (04–05/12) chưa có trong `camp_marketer_tokens` → vòng báo cáo BỎ camp: 12 camp / 4,28tr tiền ads tháng 12
+không vào TỔNG TEAM, tab Tổng quan và tin Telegram, trong khi tab Marketing & Ads (`vw_fb_ads_std`) và Ads Command
+Center (Meta trực tiếp) vẫn đếm — hai nơi lệch nhau đúng khoản đó; đơn landing của các camp ấy rơi "(không gán)". Nay
+khai ba người ở `marketers` + `camp_marketer_tokens` + `camp_scan_rules`, Hường / Tuân vào team Đông Á, Chinh vào team
+Việt Nam; thêm mã `VN LDP` (· `VN-LDP` · `VIETNAM LDP` · `VIỆT NAM LDP`) = Việt Nam — thiếu mã này camp của Chinh tính về
+Đài. CHƯA khai luật tag POS cho ba người: đơn Đài / Việt Nam trên POS không gắn tên nhân viên, đơn về đúng người nhờ
+mã quảng cáo / UTM → tên camp (`HUONG` trần nằm trong `THUONG`, `TUAN` trần vơ cả Tuấn). Chạy thử chỉ đọc trên số
+thật 01–13/12: camp bị bỏ 12 → 0, tiền ads vào báo cáo 77,32tr → 81,60tr, tổng đơn giữ 946; "(không gán)" Đài 9 → 2 đơn
+(7 về Hường), Việt Nam 146 → 12 đơn (134 về Chinh); bộ file Drive tháng 12 không đổi. Gặp lại kiểu lệch này: log vòng
+báo cáo có dòng `CANH BAO: N campaign KHONG VAO BAO CAO`.
 
 **Token Meta hỏng không còn làm TKQC rơi im lặng** (27/11/2026). Một token hỏi `/me/adaccounts` lỗi mà token khác
 vẫn sống thì TKQC của token hỏng (thấy trong 7 ngày) vẫn vào vòng kéo → lỗi đúng tên qua "TKQC BỎ QUA" → bot Zalo
@@ -96,7 +108,7 @@ không ai biết. "API access blocked" là lỗi vĩnh viễn, không thử lạ
 | Đông Á | Đài Loan + Nhật Bản (gộp 10/10/2026) | Sỹ Anh (tạm thời) |
 | Saudi (team riêng, 01/12/2026) | Ả Rập Saudi | Sỹ Anh (tạm thời) |
 
-Thành viên: Trung Đông — Lộc · Đông Nam Á — Thái · Đông Á — Sỹ Anh, Quỳnh, Thương, Thắng · Saudi — Sỹ Anh (một người
+Thành viên: Trung Đông — Lộc · Đông Nam Á — Thái · Đông Á — Sỹ Anh, Quỳnh, Thương, Thắng, Hường, Tuân (hai người sau từ 13/12/2026) · Việt Nam — Chinh (13/12/2026) · Saudi — Sỹ Anh (một người
 có tên ở nhiều team thì nước của mọi team đó đều là nước mình)
 (`access.teams.*.members`). **Chạy lấn nước** của team khác (camp cũ chưa đổi tên) thì tiền ads,
 tin nhắn, đơn, doanh số tính cho **người cầm nước** đó (`markets.*.owner`): Đài → Sỹ Anh

@@ -192,6 +192,36 @@ class TestSaudi:
         assert credited_marketer("Thang", "Japan") == "Thang" and credited_marketer("Quynh", "Taiwan") == "Quynh"
 
 
+class TestNewMarketers13Dec:
+    """Hường, Chinh, Tuân — người chạy mới (Sỹ Anh chốt 13/12/2026). Trước đó ô người chạy của camp không có trong
+    camp_marketer_tokens → vòng báo cáo bỏ camp (4.271.175đ tiền ads tháng 12), đơn landing rơi "(không gán)"."""
+
+    def test_real_camps_parse_to_market_and_person(self):
+        import pytest
+        pytest.importorskip("psycopg")
+        from report_data import parse_camp
+        assert parse_camp("TAIWAN LDP/HƯỜNG/PHI/VÒNG CỎ 4 LÁ/Velmora Jewels/11-12")[:2] == ("Taiwan", "Huong")
+        assert parse_camp("VN LDP/CHINH/PHI/HẠT GIỐNG/Kho Hạt Giống Việt/08-12")[:2] == ("Vietnam", "Chinh")
+        assert parse_camp("TW/TUÂN/PHI/VÒNG TAY/Trang/04-12")[:2] == ("Taiwan", "Tuan")
+
+    def test_vn_ldp_first_cell_is_vietnam(self):
+        assert campaign_market("VN LDP/CHINH/PHI/x/08-12") == ("Vietnam", "o_dau")
+        assert campaign_market("VN-LDP/CHINH/x")[0] == "Vietnam" and campaign_market("VIỆT NAM LDP/CHINH/x")[0] == "Vietnam"
+
+    def test_whole_cell_match_keeps_old_people(self):
+        assert norm_nv("THUONG") == "Thuong" and norm_nv("THƯƠNG") == "Thuong"      # 'THUONG' chứa 'HUONG'
+        assert norm_nv("HUONG") == "Huong" and norm_nv("Hường") == "Huong" and norm_nv("Chinh") == "Chinh" and norm_nv("tuân") == "Tuan"
+        # Chưa khai luật tag POS cho ba người: tên gần giống không bị vơ nhầm.
+        assert norm_pos_nv("Tran Thuong") == "Thuong" and norm_pos_nv("Nguyen Thi Huong") is None and norm_pos_nv("Le Anh Tuan") is None
+
+    def test_team_membership_keeps_their_numbers(self):
+        teams = RULES["access"]["teams"]
+        assert "Huong" in teams["dong_a"]["members"] and "Tuan" in teams["dong_a"]["members"] and teams["viet_nam"]["members"] == ["Chinh"]
+        assert credited_marketer("Huong", "Taiwan") == "Huong" and credited_marketer("Tuan", "Taiwan") == "Tuan"
+        assert credited_marketer("Chinh", "Vietnam") == "Chinh"
+        assert credited_marketer("Huong", "Saudi") == "SAnh"      # chạy lấn nước team khác → người cầm nước, như mọi thành viên
+
+
 class TestOrderCampaignFromUtm:
     """Đơn landing (Webcake) không có page / ad_id — nối camp bằng UTM. ID trước, tên sau (27/11/2026)."""
 
