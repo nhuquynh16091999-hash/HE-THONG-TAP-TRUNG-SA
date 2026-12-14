@@ -35,20 +35,36 @@ export type MarketCfgRaw = {
     label?: string; store?: string; partner_market?: string; currency?: string;
     carrier?: number | null; stale_days?: number; status_map?: Record<string, string>;
     source?: string; pos_market?: string; provider?: string; partner_label?: string;
-    carrier_name?: string; pos_status_fallback?: boolean;
-    weship?: { url?: string; tz_offset?: string; concurrency?: number; timeout_ms?: number };
-    status_rules?: { match: string; status: string; sub_status?: string; vi?: string }[];
+    carrier_name?: string;
+    weship?: { portal?: string; url?: string; tz_offset?: string; concurrency?: number; timeout_ms?: number; time_shift_minutes?: number };
+    status_rules?: { match: string; status: string; sub_status?: string; vi?: string; keep_failure?: boolean }[];
 };
 
-/** Luật chữ trạng thái của hãng (WeShip) → trạng thái chuẩn; luật trên thắng luật dưới. */
-export type StatusRule = { match: RegExp; status: string; sub_status: string | null; vi: string };
+/**
+ * Luật chữ trạng thái của hãng (WeShip) → trạng thái chuẩn; luật trên thắng luật dưới.
+ * `keep_failure` (Saudi "In OPS", 14/12/2026): chữ này chỉ nói hàng đã về lại kho hãng — nếu sự kiện NGAY TRƯỚC nó là
+ * một lần giao hỏng thì đơn vẫn là giao hỏng với lý do của lần đó (weship.ts → pickWeshipRule).
+ */
+export type StatusRule = { match: RegExp; status: string; sub_status: string | null; vi: string; keep_failure?: boolean };
+
+/**
+ * Trang tra của hãng WeShip — hai cổng, hai kiểu trả lời (weship.ts → fetchWeship):
+ *   • "weshipme"   — portal.weshipme.com/tracking (UAE): gửi form, trả HTML;
+ *   • "dispatchex" — weship.dispatchex.com (Ả Rập Saudi, Sỹ Anh gửi link 14/12/2026): gọi JSON.
+ */
+export type WeshipPortal = "weshipme" | "dispatchex";
+export type WeshipConfig = {
+    portal: WeshipPortal; url: string; tz_offset: string; concurrency: number; timeout_ms: number;
+    /** Cộng thêm vào giờ cổng trả về (phút) — cổng "dispatchex" trả giờ SỚM hơn giờ thật 4 tiếng (xem _time_note ở tracking.markets.SA). */
+    time_shift_minutes: number;
+};
 
 /**
  * Thị trường theo dõi vận đơn. "TW" là thị trường gốc (bảng đối tác nạp tay, luật cửa hàng
  * tiện lợi ở phần chung); các nước khác khai ở tracking.markets — sổ riêng, hãng và ngưỡng
  * đứng im riêng. Hai kiểu nguồn:
  *   • source "partner" (Singapore): bảng đối tác partner_orders trong kho số + 17TRACK;
- *   • source "pos" (UAE): đơn đọc thẳng từ POS, trạng thái tra ở trang của hãng (provider
+ *   • source "pos" (UAE, UAE LDP, Saudi): đơn đọc thẳng từ POS, trạng thái tra ở trang của hãng (provider
  *     "weship") — không có bảng đối tác, không tốn quota 17TRACK.
  */
 export type TrackMarket = {
@@ -56,17 +72,15 @@ export type TrackMarket = {
     currency: string; carrier: number | null; stale_days: number;
     status_map: Record<string, string>;
     source: "partner" | "pos";
-    /** "pos" (Việt Nam 11/11/2026, Saudi 02/12/2026): trạng thái của hãng nằm sẵn trong đơn POS — lib/talpha/pos-jt.ts. */
+    /** "pos" (Việt Nam 11/11/2026): trạng thái của hãng nằm sẵn trong đơn POS — lib/talpha/pos-jt.ts. */
     provider: "17track" | "weship" | "pos";
-    /** Tên hãng / kho giao của nước provider "pos" (Việt Nam "J&T", Saudi "D&T") — hiện ở cột Hãng và dòng nguồn số. */
+    /** Tên hãng giao của nước provider "pos" (Việt Nam "J&T") — hiện ở cột Hãng và dòng nguồn số. */
     carrier_name: string | null;
-    /** provider "pos": đơn KHÔNG có nhật ký của hãng thì lấy trạng thái đơn trên POS (Saudi — chưa biết hãng giao). */
-    pos_status_fallback: boolean;
     /** Mã nước trong vw_orders_std.market (source "pos"). */
     pos_market: string | null;
     /** Tên bên giao hàng nắm bảng đối tác của nước này (tracking.partner_label, mặc định cho mọi nước source "partner"). */
     partner_label: string;
-    weship: { url: string; tz_offset: string; concurrency: number; timeout_ms: number } | null;
+    weship: WeshipConfig | null;
     status_rules: StatusRule[];
 };
 

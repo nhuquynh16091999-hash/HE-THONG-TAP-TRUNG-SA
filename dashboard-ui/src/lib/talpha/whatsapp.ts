@@ -115,7 +115,8 @@ export type WaMessage = { kind: string; text: string };
 /** Lý do giao hỏng đọc từ chữ gốc của hãng — câu nào khớp trước thắng. */
 const FAIL_REASONS: { key: string; re: RegExp }[] = [
     { key: "location_changed", re: /location\s*chang/i },
-    { key: "phone_not_working", re: /not\s*working|(wrong|invalid)\s*(no\b|num|phone|mobile)/i },
+    // "Wrong Contact Number" là chữ của cổng WeShip Saudi (14/12/2026).
+    { key: "phone_not_working", re: /not\s*working|(wrong|invalid)\s*(contact\s*)?(no\b|num|phone|mobile)/i },
     { key: "cod_not_ready", re: /cod\s*not\s*ready/i },
     { key: "open_package", re: /open\s*package/i },
     { key: "duplicate", re: /duplicate/i },
@@ -223,8 +224,9 @@ export function shipmentWaMessage(s: WaShipmentInput, opt: { tzOffset?: string }
         return { kind: "Đang đi giao — nhắc mở máy, chuẩn bị tiền", text: `Hi ${name}, ${order} is out for delivery! ${keepPhoneOn} Thank you!` };
     }
     if (st === "InTransit") {
-        // WeShip "OUT OF DELIVERY AREA": vùng ngoài tuyến giao thường, hãng xếp chuyến sau — vẫn giao.
-        if (/out\s*of\s*(delivery\s*)?area/i.test(`${s.raw_status || ""} ${originalText(s.last_event)}`)) {
+        // WeShip "OUT OF DELIVERY AREA" (UAE) / "Out of Service Area" (Saudi): vùng ngoài tuyến giao thường, hãng xếp
+        // chuyến sau hoặc chuyển đơn vị khác giao — vẫn giao.
+        if (/out\s*of\s*((delivery|service)\s*)?area/i.test(`${s.raw_status || ""} ${originalText(s.last_event)}`)) {
             return {
                 kind: "Vùng ngoài tuyến — báo khách chờ thêm 1–3 ngày",
                 text: `Hi ${name}, ${order} is on its way to you! Deliveries to your area can take 1–3 extra days, so please bear with us. ${keepPhoneOn} Thank you!`,

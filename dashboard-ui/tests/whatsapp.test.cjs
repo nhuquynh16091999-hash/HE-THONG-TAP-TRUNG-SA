@@ -177,6 +177,19 @@ t("đang trung chuyển / hẹn ngày giao / đang đi giao → báo trước, n
     const ofd = W.shipmentWaMessage({ ...base, status: "OutForDelivery" });
     assert.strictEqual(ofd.text, "Hi Ann, your order (parcel VS9) is out for delivery! Please keep your phone on and answer calls from the delivery driver and have 109 AED ready in cash. Thank you!");
 });
+t("chữ của cổng WeShip Saudi (14/12/2026): sai số điện thoại → xin số khác; ngoài vùng → báo chờ; hẹn mai → ngày theo giờ Saudi", () => {
+    const base = { customer: "Ann", tracking: "KSA14600000000", cod: 149, currency: "SAR" };
+    const wrong = W.shipmentWaMessage({ ...base, status: "DeliveryFailure", sub_status: "DeliveryFailure_NoResponse", raw_status: "Wrong Contact Number",
+        last_event: "Số điện thoại không gọi được · “Wrong Contact Number”", fail_count: 1 });
+    assert.match(wrong.kind, /số không gọi được/);
+    assert.ok(wrong.text.includes("reply with a phone number the driver can call"), wrong.text);
+    const area = W.shipmentWaMessage({ ...base, status: "InTransit", raw_status: "Out of Service Area", last_event: "Vùng ngoài tuyến · “Out of Service Area”" });
+    assert.match(area.kind, /^Vùng ngoài tuyến/);
+    // Mốc 21:30 UTC ngày 12/12 = 00:30 giờ Saudi ngày 13/12 → giao 14/12.
+    const sc = W.shipmentWaMessage({ ...base, status: "InTransit", sub_status: "InTransit_Scheduled", raw_status: "Schedule for tomorrow",
+        last_event_time: "2026-12-12T21:30:00Z" }, { tzOffset: "+03:00" });
+    assert.ok(sc.text.includes("is scheduled for delivery on Monday, 14 December"), sc.text);
+});
 t("đã giao → cảm ơn; đang hoàn / đã hoàn → hỏi còn lấy không", () => {
     const base = { customer: "Ann", tracking: "VS9" };
     assert.match(W.shipmentWaMessage({ ...base, status: "Delivered" }).text, /has been delivered — thank you/);

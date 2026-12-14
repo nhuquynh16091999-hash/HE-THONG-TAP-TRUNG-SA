@@ -387,6 +387,179 @@ t("giao hỏng → cảnh báo giao_hong kèm lý do", () => {
     assert.match(a[0].detail, /không nghe máy/);
 });
 
+// ═════════════════════════════════════════════════════════════════════════
+// Ả RẬP SAUDI — cổng WeShip thứ hai (weship.dispatchex.com), Sỹ Anh gửi link 14/12/2026:
+// "chỗ bên saudi … tao muốn lấy theo bên vận chuyển giống như UAE đang làm luôn".
+// Bốn chuỗi sự kiện dưới là dữ liệu THẬT ngày 14/12/2026 (giây + chữ trạng thái, đúng thứ tự hãng trả, giữ cả dấu
+// cách thừa của hãng); tên nhân viên hãng đã thay bằng chữ giả.
+// ═════════════════════════════════════════════════════════════════════════
+console.log("── Saudi: cổng DispatchEx ──");
+const SA = T.trackMarket("SA");
+const H4 = 4 * 3600;
+const iso = (sec) => new Date(sec * 1000).toISOString();
+const dx = (rows) => ({
+    result: true,
+    ShipmentTrackingInfo: rows.map(([sec, name], i) => ({
+        ShipmentTracking_ID: 9000 + i, Shipment_ID: 788000, CreatedBy: 1, CreatedOn: `/Date(${sec * 1000})/`, TrackingStatusID: 0,
+        Active: true, CreatedBy_Name: "TEN-NHAN-VIEN-HANG", TrackingStatus_Name: name, TrackingStatus_Comments: "-",
+    })),
+});
+const SA_18 = [[1796704170, "Order Placed "], [1796704170, "To be Picked Up"], [1796704342, "Intransit to destination warehouse"], [1796725818, " In OPS"],
+    [1796789307, "Out for delivery 1"], [1797129284, "Refused at Location"], [1797129294, " In OPS"]];
+const SA_2 = [[1796443964, "Order Placed "], [1796443964, "To be Picked Up"], [1796444323, "Out for delivery 1"], [1796458723, "Assigned to Courier"],
+    [1796520802, "Shipment Transferred"], [1796885521, "No Response"], [1797062300, "Out For Delivery"], [1797062578, "No Response"], [1797131632, "No Response"]];
+const SA_102 = [[1796875870, "Order Placed "], [1796875870, "To be Picked Up"], [1796876022, "Intransit to destination warehouse"], [1796897979, " In OPS"],
+    [1797062427, "Out of Service Area"], [1797064269, "Out for delivery 1"], [1797078670, "Assigned to Courier"], [1797078670, "Out of Service Area"],
+    [1797127388, "Shipment Transferred"], [1797128730, "In Transit"]];
+const SA_92 = [[1796875890, "Order Placed "], [1796875890, "To be Picked Up"], [1796876248, "Out for delivery 1"], [1796890648, "Assigned to Courier"],
+    [1797046788, "Shipment Transferred"], [1797061708, "Out For Delivery"], [1797061929, "No Response"], [1797062050, "No Response"],
+    [1797130540, "Out For Delivery"], [1797130603, "Delivered"], [1797130603, "Delivered"]];
+const saPage = (rows) => W.parseDispatchex(dx(rows), "KSA14600000000", SA.weship.time_shift_minutes);
+const saTrack = (rows) => W.weshipTrack(saPage(rows), SA.status_rules);
+
+t("Saudi khai tra WeShip như UAE, cổng dispatchex, giờ Saudi +03:00, bù 240 phút; UAE giữ cổng cũ, không bù giờ", () => {
+    assert.deepStrictEqual([SA.code, SA.provider, SA.source, SA.pos_market, SA.store, SA.stale_days], ["SA", "weship", "pos", "SA", "tracking_sa", 4]);
+    assert.deepStrictEqual(SA.weship, {
+        portal: "dispatchex", url: "https://weship.dispatchex.com/Home/GetShipmentTrackingInfo",
+        tz_offset: "+03:00", concurrency: 3, timeout_ms: 20000, time_shift_minutes: 240,
+    });
+    assert.deepStrictEqual([AE.weship.portal, AE.weship.url, AE.weship.tz_offset, AE.weship.time_shift_minutes],
+        ["weshipme", "https://portal.weshipme.com/tracking", "+04:00", 0]);
+    const AEL = T.trackMarket("AEL");
+    assert.deepStrictEqual([AEL.weship.portal, AEL.weship.time_shift_minutes], ["weshipme", 0]);
+});
+t("đọc JSON: sự kiện mới nhất trước, chữ đã cắt dấu cách thừa, KHÔNG giữ tên nhân viên hãng", () => {
+    const p = saPage(SA_102);
+    assert.strictEqual(p.found, true);
+    assert.deepStrictEqual([p.awb, p.ref, p.status_text, p.to_city, p.weight, p.pieces], ["KSA14600000000", null, null, null, null, null]);
+    assert.deepStrictEqual(p.events.map((e) => e.activity), ["In Transit", "Shipment Transferred", "Out of Service Area", "Assigned to Courier",
+        "Out for delivery 1", "Out of Service Area", "In OPS", "Intransit to destination warehouse", "To be Picked Up", "Order Placed"]);
+    assert.ok(!JSON.stringify(p).includes("TEN-NHAN-VIEN-HANG"));
+});
+t("giờ cổng trả sớm 4 tiếng → cộng bù; riêng loạt tự sinh khi gán tài xế (cách dòng trước đúng 4 tiếng) đã là giờ thật", () => {
+    const at = Object.fromEntries(saPage(SA_102).events.map((e, i) => [`${e.activity}#${i}`, e.at]));
+    assert.strictEqual(at["Order Placed#9"], "2026-12-10T08:11:10.000Z");                 // cổng ghi 04:11 UTC — POS nhận mã lúc ~08:19 UTC
+    assert.strictEqual(at["Out for delivery 1#4"], "2026-12-12T12:31:09.000Z");          // cộng 4 tiếng
+    assert.strictEqual(at["Assigned to Courier#3"], "2026-12-12T12:31:10.000Z");         // KHÔNG cộng: cùng lúc với dòng trên
+    assert.strictEqual(at["Out of Service Area#2"], "2026-12-12T12:31:10.000Z");         // cùng giây với "Assigned to Courier" → cùng loạt
+    assert.strictEqual(at["Shipment Transferred#1"], "2026-12-13T06:03:08.000Z");        // trở lại cộng 4 tiếng
+    // Giờ sau khi bù không bao giờ đi lùi.
+    for (const rows of [SA_18, SA_2, SA_102, SA_92]) {
+        const asc = [...saPage(rows).events].reverse().map((e) => Date.parse(e.at));
+        assert.ok(asc.every((x, i) => i === 0 || x >= asc[i - 1]), "giờ đi lùi");
+    }
+});
+t("không khai bù giờ (time_shift_minutes 0) → giữ nguyên giờ cổng trả", () => {
+    const p = W.parseDispatchex(dx(SA_102), "KSA1", 0);
+    assert.strictEqual(p.events[p.events.length - 1].at, "2026-12-10T04:11:10.000Z");
+    assert.strictEqual(p.events.find((e) => e.activity === "Assigned to Courier").at, iso(1797078670));
+});
+t("hãng trả lộn thứ tự vẫn xếp theo số thứ tự sự kiện của hãng", () => {
+    const shuffled = dx(SA_18); shuffled.ShipmentTrackingInfo.reverse();
+    assert.deepStrictEqual(W.parseDispatchex(shuffled, "KSA14600000000", 240), saPage(SA_18));
+});
+t("hai dòng liền nhau cùng chữ cách dưới 10 phút = bấm hai lần → gộp; hai lần giao hỏng cách 19 tiếng thì giữ", () => {
+    const p92 = saPage(SA_92);
+    assert.strictEqual(p92.events.filter((e) => e.activity === "Delivered").length, 1);
+    assert.strictEqual(p92.events.filter((e) => e.activity === "No Response").length, 1);       // 121 giây
+    assert.strictEqual(saPage(SA_2).events.filter((e) => e.activity === "No Response").length, 3);
+});
+t("mã không có → found=false; trả dạng lạ → NÉM lỗi (không báo 'không thấy đơn' khi cổng đổi cấu trúc)", () => {
+    assert.strictEqual(W.parseDispatchex({ result: false, ShipmentTrackingInfo: "Shipment tracking is not found" }, "KSA0", 240).found, false);
+    assert.strictEqual(W.parseDispatchex({ result: true, ShipmentTrackingInfo: null }, "KSA0", 240).found, false);
+    assert.strictEqual(W.parseDispatchex({ result: true, ShipmentTrackingInfo: [] }, "KSA0", 240).found, false);
+    assert.throws(() => W.parseDispatchex({ result: false, ShipmentTrackingInfo: "Too many requests" }, "KSA0", 240), /báo lỗi: Too many requests/);
+    assert.throws(() => W.parseDispatchex("<html>Access denied</html>", "KSA0", 240), /không đúng dạng/);
+    assert.throws(() => W.parseDispatchex({ ok: true }, "KSA0", 240), /không đúng dạng/);
+    assert.throws(() => W.parseDispatchex({ result: true, ShipmentTrackingInfo: "x" }, "KSA0", 240), /không phải danh sách/);
+    assert.throws(() => W.parseDispatchex({ result: true, ShipmentTrackingInfo: [{ Status: "Delivered" }] }, "KSA0", 240), /không đọc được chữ trạng thái/);
+});
+
+console.log("── Saudi: chữ trạng thái của hãng → trạng thái chuẩn ──");
+t("đủ 16 chữ đã gặp thật ngày 14/12/2026 đều có luật", () => {
+    const expected = {
+        "Order Placed": ["InfoReceived", null], "To be Picked Up": ["InfoReceived", null],
+        "Intransit to destination warehouse": ["InTransit", null], "In OPS": ["InTransit", null], "In Transit": ["InTransit", null],
+        "Out for delivery 1": ["InTransit", null], "Assigned to Courier": ["InTransit", null], "Shipment Transferred": ["InTransit", null],
+        "Out of Service Area": ["InTransit", null], "Schedule for tomorrow": ["InTransit", "InTransit_Scheduled"],
+        "Out For Delivery": ["OutForDelivery", null], "Delivered": ["Delivered", null],
+        "No Response": ["DeliveryFailure", "DeliveryFailure_NoResponse"], "Wrong Contact Number": ["DeliveryFailure", "DeliveryFailure_NoResponse"],
+        "Refused at Location": ["DeliveryFailure", "DeliveryFailure_Rejected"], "Cancelled": ["DeliveryFailure", "DeliveryFailure_Rejected"],
+    };
+    for (const [text, [status, sub]] of Object.entries(expected)) {
+        const r = W.mapWeshipStatus(text, SA.status_rules);
+        assert.ok(r, `chưa có luật cho “${text}”`);
+        assert.deepStrictEqual([r.status, r.sub_status], [status, sub], text);
+    }
+    assert.strictEqual(W.mapWeshipStatus("Wrong Contact Number", SA.status_rules).vi, "Số điện thoại không gọi được");
+    assert.strictEqual(W.mapWeshipStatus("Customs Hold", SA.status_rules), null);                // chữ lạ → để màn hình liệt kê, không đoán
+});
+t("'Out for delivery 1' KHÔNG phải đang đi giao (tài xế đi giao thật sau đó ~50 tiếng) — chỉ 'Out For Delivery' mới là đang đi giao", () => {
+    assert.strictEqual(W.mapWeshipStatus("Out for delivery 1", SA.status_rules).status, "InTransit");
+    assert.strictEqual(W.mapWeshipStatus("Out For Delivery", SA.status_rules).status, "OutForDelivery");
+    const justAssigned = saTrack(SA_2.slice(0, 4));
+    assert.deepStrictEqual([justAssigned.status, justAssigned.last_event], ["InTransit", "Đã gán tài xế — chờ đi giao · “Assigned to Courier”"]);
+});
+t("'Delivered' khớp nguyên chữ — 'Not Delivered' / 'Undelivered' là giao hỏng, không phải đã giao", () => {
+    assert.strictEqual(W.mapWeshipStatus("Not Delivered", SA.status_rules).status, "DeliveryFailure");
+    assert.strictEqual(W.mapWeshipStatus("Undelivered", SA.status_rules).status, "DeliveryFailure");
+    assert.strictEqual(W.mapWeshipStatus("Rescheduled", SA.status_rules).sub_status, "DeliveryFailure_Rescheduled");   // không rơi vào luật "schedul"
+    assert.strictEqual(W.mapWeshipStatus("Return to Shipper", SA.status_rules).status, "Returned");
+});
+
+console.log("── Saudi: trạng thái một đơn ──");
+t("đơn 92: giao hụt một lần rồi giao được → Đã giao, mốc là lúc giao, đếm ĐÚNG 1 lần hỏng (không đếm dòng bấm trùng)", () => {
+    const k = saTrack(SA_92);
+    assert.deepStrictEqual([k.status, k.sub_status, k.fail_count, k.raw_status], ["Delivered", null, 1, "Delivered"]);
+    assert.deepStrictEqual([k.status_time, k.last_event_time, k.last_event], ["2026-12-13T06:56:43.000Z", "2026-12-13T06:56:43.000Z", "Đã giao · “Delivered”"]);
+});
+t("đơn 2: khách không nghe máy 3 lần (10/12, 12/12, 13/12) → giao hỏng lần 3", () => {
+    const k = saTrack(SA_2);
+    assert.deepStrictEqual([k.status, k.sub_status, k.fail_count], ["DeliveryFailure", "DeliveryFailure_NoResponse", 3]);
+    assert.strictEqual(k.last_event, "Khách không nghe máy (lần 3) · “No Response”");
+    assert.deepStrictEqual([k.status_time, k.last_event_time], ["2026-12-12T12:02:58.000Z", "2026-12-13T07:13:52.000Z"]);
+});
+t("đơn 18: khách từ chối rồi hàng về kho ('In OPS') → VẪN là giao hỏng với lý do từ chối, mốc là lúc từ chối", () => {
+    const k = saTrack(SA_18);
+    assert.deepStrictEqual([k.status, k.sub_status, k.fail_count, k.raw_status], ["DeliveryFailure", "DeliveryFailure_Rejected", 1, "In OPS"]);
+    assert.strictEqual(k.last_event, "Khách từ chối nhận — Hàng đang ở kho hãng · “In OPS”");
+    assert.deepStrictEqual([k.status_time, k.last_event_time], ["2026-12-13T06:34:44.000Z", "2026-12-13T06:34:54.000Z"]);
+    // Tính lại từ sự kiện đã lưu (sửa luật có tác dụng ngay) ra đúng như lúc tra.
+    const saved = { status: "InTransit", source: "weship", status_since: k.status_time, events: saPage(SA_18).events };
+    const again = W.remapWeshipSaved(saved, SA.status_rules);
+    assert.deepStrictEqual([again.status, again.sub_status, again.last_event, again.fail_count], [k.status, k.sub_status, k.last_event, 1]);
+});
+t("'In OPS' trên đường đi giao lần đầu (trước đó không phải giao hỏng) → chỉ là đang trung chuyển", () => {
+    const k = saTrack(SA_18.slice(0, 4));
+    assert.deepStrictEqual([k.status, k.sub_status, k.fail_count, k.last_event], ["InTransit", null, 0, "Hàng đang ở kho hãng · “In OPS”"]);
+    // Đi giao lại sau khi về kho → theo sự kiện mới nhất, vẫn nhớ 1 lần hỏng.
+    const retry = saTrack([...SA_18, [1797200000, "Out For Delivery"]]);
+    assert.deepStrictEqual([retry.status, retry.fail_count], ["OutForDelivery", 1]);
+});
+t("đơn 102: 'Out of Service Area' rồi hãng chuyển đơn vị khác giao → đang trung chuyển, KHÔNG phải giao hỏng", () => {
+    const k = saTrack(SA_102);
+    assert.deepStrictEqual([k.status, k.sub_status, k.fail_count, k.last_event], ["InTransit", null, 0, "Đang trung chuyển · “In Transit”"]);
+    const area = saTrack(SA_102.slice(0, 8));
+    assert.deepStrictEqual([area.status, area.fail_count], ["InTransit", 0]);
+    assert.match(area.last_event, /^Vùng ngoài tuyến — hãng chuyển đơn vị khác giao/);
+});
+t("đơn Saudi lên Sổ đơn: mã KSA trong đơn POS + trạng thái đã tra → giao hỏng có cảnh báo gọi khách", () => {
+    const row = {
+        order_id: 18, order_date: "2026-12-08", status_name: "delivered", status_category: "DA_GIAO", cod: 149,
+        customer: "Khách Thử", phone: "0551234567", province: "Riyadh", district: "", time_send_partner: "2026-12-08T08:20:00",
+        partner: "{'extend_code': 'KSA14600000000', 'extend_update': [], 'partner_status': None}",
+    };
+    assert.strictEqual(W.awbFromPartner(row.partner), "KSA14600000000");
+    const k = saTrack(SA_18);
+    const saved = { status: k.status, sub_status: k.sub_status, status_since: k.status_time, last_event_time: k.last_event_time, last_event: k.last_event,
+        source: "weship", raw_status: k.raw_status, fail_count: k.fail_count, events: saPage(SA_18).events };
+    const s = W.posWeshipShipment(row, W.remapWeshipSaved(saved, SA.status_rules), "Sỹ Anh");
+    // POS ghi "delivered" nhưng hãng ghi từ chối → Sổ đơn theo HÃNG.
+    assert.deepStrictEqual([s.tracking, s.status, s.sub_status, s.source, s.fail_count, s.cod_local], ["KSA14600000000", "DeliveryFailure", "DeliveryFailure_Rejected", "weship", 1, 149]);
+    const a = T.buildAlerts([s], new Date("2026-12-14T03:00:00Z"), { staleDays: SA.stale_days });
+    assert.strictEqual(a[0].code, "giao_hong");
+});
+
 (async () => {
     console.log("── Tra nhiều mã cùng lúc ──");
     let inFlight = 0, max = 0;
@@ -410,6 +583,20 @@ t("giao hỏng → cảnh báo giao_hong kèm lý do", () => {
     await assert.rejects(W.fetchWeship("VS1", { url: "u", tz_offset: TZ, timeout_ms: 5000 },
         async () => ({ ok: false, status: 503, text: async () => "" })), /HTTP 503/);
     pass++; console.log("  ✓ trang lỗi HTTP → ném lỗi (lượt tra báo hỏng, không im lặng)");
+
+    // Saudi: cổng DispatchEx nhận JSON {trackingNo, barcode: null}, trả JSON.
+    const saCalls = [];
+    const saFetch = async (url, init) => { saCalls.push([url, init.method, init.headers["Content-Type"], init.body]); return { ok: true, text: async () => JSON.stringify(dx(SA_92)) }; };
+    const saResult = await W.fetchWeship("KSA14600000000", SA.weship, saFetch);
+    assert.deepStrictEqual(saCalls, [["https://weship.dispatchex.com/Home/GetShipmentTrackingInfo", "POST", "application/json; charset=utf-8", '{"trackingNo":"KSA14600000000","barcode":null}']]);
+    assert.deepStrictEqual([saResult.found, saResult.events[0].activity, saResult.events[0].at], [true, "Delivered", "2026-12-13T06:56:43.000Z"]);
+    pass++; console.log("  ✓ Saudi: gửi JSON {trackingNo, barcode:null} tới cổng DispatchEx, đọc lại đúng sự kiện + giờ đã bù");
+
+    await assert.rejects(W.fetchWeship("KSA1", SA.weship, async () => ({ ok: true, text: async () => "<html>Just a moment…</html>" })), /không trả JSON/);
+    await assert.rejects(W.fetchWeship("KSA1", SA.weship, async () => ({ ok: false, status: 500, text: async () => "" })), /DispatchEx\) HTTP 500/);
+    const saMissing = await W.fetchWeship("KSA0", SA.weship, async () => ({ ok: true, text: async () => '{"result":false,"ShipmentTrackingInfo":"Shipment tracking is not found"}' }));
+    assert.strictEqual(saMissing.found, false);
+    pass++; console.log("  ✓ Saudi: cổng trả không phải JSON / lỗi HTTP → ném lỗi; mã không có → found=false");
 
     console.log(`\n${pass} phép thử — tất cả đạt.`);
 })().catch((e) => { console.error(e); process.exit(1); });

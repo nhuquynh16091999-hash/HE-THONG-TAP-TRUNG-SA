@@ -16,7 +16,7 @@ Nguồn trạng thái = ĐÚNG các sổ mà Theo dõi vận đơn, Sổ đơn h
 app_documents — dashboard ghi sau mỗi lượt đồng bộ, lib/talpha/tracking-market.ts) — một kiện chỉ có một
 trạng thái ở mọi màn. File này KHÔNG gọi hãng lần nữa và CHỈ ĐỌC kho số:
 
-  • UAE, UAE LDP (tracking.markets.<mã>.provider "weship") — trang tra đơn của hãng WeShip. Nối bằng mã
+  • UAE, UAE LDP, Saudi (tracking.markets.<mã>.provider "weship"; Saudi từ 14/12/2026) — trang tra đơn của hãng WeShip. Nối bằng mã
     AWB nằm sẵn trên đơn POS (sale_order.partner → extend_code): khớp chắc chắn từng đơn.
   • Việt Nam (provider "pos") — shop POS nối thẳng J&T, trạng thái POS chính là của hãng → giữ nguyên.
   • Singapore, Nhật (bảng đối tác `partner_orders` + 17TRACK), Đài (sổ `tracking`: bảng NAZA + 17TRACK) —

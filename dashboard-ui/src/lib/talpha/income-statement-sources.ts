@@ -315,7 +315,10 @@ async function weshipParcels(code: string, from: string, to: string, asOf: strin
             + `+ ${dntFeeText(f, cur)}; `
             + `đơn hoàn ${dntReturnText(f, cur)}.`,
             (RESTOCKABLE_MARKETS.has(code) ? "Hàng hoàn về kho D&T bán tiếp được → đơn hoàn không mất giá vốn. " : "")
-            + `Chưa trừ phí lưu kho ${f.storage_fee_aed_per_cbm_month ?? 75} AED/CBM/tháng (D&T thu khi hàng xuất mỗi ngày dưới 10% tồn kho) — chưa có số CBM hàng tồn.`,
+            // Phí lưu kho mỗi kho D&T tính một kiểu: UAE theo CBM (có ô số), Saudi theo món khi shop ngừng chạy (chỉ có chữ).
+            + (f.storage_fee_aed_per_cbm_month != null
+                ? `Chưa trừ phí lưu kho ${f.storage_fee_aed_per_cbm_month} AED/CBM/tháng (D&T thu khi hàng xuất mỗi ngày dưới 10% tồn kho) — chưa có số CBM hàng tồn.`
+                : `Chưa trừ phí lưu kho${f.warehouse ? ` — bảng giá ghi: “${f.warehouse}”` : " (bảng giá chưa khai)"}`),
             `Giá vốn: mã vạch hàng trên POS (đổi tên vẫn ra đúng món), không có thì tên hàng × markets.${market.product_costs_same_as || marketKey}.product_costs_vnd (tiền hàng + hộp).`,
         ],
     };
@@ -376,8 +379,8 @@ async function vnParcels(from: string, to: string, asOf: string): Promise<Market
     };
 }
 
-/** Nước đọc đơn thẳng từ POS + tra trạng thái ở WeShip (UAE "AE", UAE LDP "AEL") — theo tracking.markets,
- *  không gõ cứng mã. Kiện của các nước này CHÍNH LÀ đơn POS: không có độ trễ lên bảng 3PL. */
+/** Nước đọc đơn thẳng từ POS + tra trạng thái ở WeShip (UAE "AE", UAE LDP "AEL", Saudi "SA" từ 14/12/2026) — theo
+ *  tracking.markets, không gõ cứng mã. Kiện của các nước này CHÍNH LÀ đơn POS: không có độ trễ lên bảng 3PL. */
 export function isPosWeshipMarket(code: string): boolean {
     const tm = trackMarket(code);
     return tm.code === String(code || "").toUpperCase() && tm.provider === "weship";

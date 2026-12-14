@@ -35,7 +35,8 @@ export const dynamic = "force-dynamic";
 // partner_orders. Không có market (hoặc mã lạ) = Đài Loan. Khoá 17TRACK dùng chung.
 //
 // ?market=AE (Sỹ Anh chốt 28/09/2026): UAE không có bảng đối tác, không qua 17TRACK — đơn đọc
-// từ POS, POST tra thẳng trang WeShip (miễn phí, không quota; lib/talpha/weship.ts).
+// từ POS, POST tra thẳng trang WeShip (miễn phí, không quota; lib/talpha/weship.ts). UAE LDP (AEL) và
+// Ả Rập Saudi (SA, 14/12/2026 — cổng weship.dispatchex.com) cũng vậy: mọi nước khai provider "weship".
 //
 // Phần nặng nằm ở _lib/: load-shipments.ts (đọc sổ + kho số), sync-17track.ts (POST qua
 // 17TRACK), sync-weship.ts (POST của UAE), store-types.ts (kiểu sổ vận đơn).
@@ -47,6 +48,11 @@ function range(req: NextRequest) {
     const to = q.get("to") || "";
     const ok = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to);
     return { from, to, ok };
+}
+
+/** "https://weship.dispatchex.com/Home/…" → "weship.dispatchex.com"; địa chỉ hỏng → null. */
+function hostOf(url: string): string | null {
+    try { return new URL(url).hostname; } catch { return null; }
 }
 
 export async function GET(req: NextRequest) {
@@ -76,7 +82,8 @@ export async function GET(req: NextRequest) {
         const shipments = filterByOrderDate(allShipments, from, to, today);
         return NextResponse.json({
             from, to,
-            market: { code: mk.code, label: mk.label, currency: mk.currency, provider: mk.provider, source: mk.source },
+            // `carrier_site` = tên miền cổng WeShip của nước này (UAE portal.weshipme.com, Saudi weship.dispatchex.com) — màn hình ghi rõ tra ở đâu.
+            market: { code: mk.code, label: mk.label, currency: mk.currency, provider: mk.provider, source: mk.source, carrier_site: mk.weship ? hostOf(mk.weship.url) : null },
             // Nút chọn nước: bỏ nước đã tắt (sổ vận đơn của nó vẫn đọc được nếu gọi thẳng ?market=).
             markets: TRACK_MARKETS.filter((m) => !!a && canMarket(a, m.code) && !DISABLED_MARKETS.has(SHOP2MKT[m.code]))
                 .map((m) => ({ code: m.code, label: m.label })),
@@ -122,7 +129,7 @@ export async function POST(req: NextRequest) {
     if (!ok) return NextResponse.json({ error: "from/to phải dạng YYYY-MM-DD" }, { status: 400 });
     const mk = trackMarket(req.nextUrl.searchParams.get("market"));
     if (mk.provider === "weship") return syncWeship(mk, from, to);
-    // Việt Nam (J&T), Saudi (kho D&T): trạng thái về cùng đơn POS mỗi lượt talpha-sync — không có gì để tra thêm.
+    // Việt Nam (J&T): trạng thái về cùng đơn POS mỗi lượt talpha-sync — không có gì để tra thêm.
     if (mk.provider === "pos") {
         return NextResponse.json({ ok: true, provider: "pos", registered: 0, message: `Trạng thái ${mk.carrier_name || "J&T"} lấy thẳng từ POS — cập nhật mỗi giờ theo lượt đồng bộ.` });
     }

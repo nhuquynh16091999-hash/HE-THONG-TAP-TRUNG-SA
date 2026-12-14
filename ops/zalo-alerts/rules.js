@@ -41,8 +41,9 @@ const MARKETS = Object.fromEntries(Object.entries(withoutNotes(RULES.markets))
         return [code, { ma: code, key, ten: v.display || key, flag: v.flag || "", sapChay: v.status === "upcoming", daTat: v.status === "disabled" }];
     }));
 
-// Nước giao qua WeShip — đơn đọc thẳng từ POS, không có bảng đối tác: UAE ("AE") và UAE LDP ("AEL",
-// 27/11/2026 — shop landing page cùng kho D&T, tracking.markets.AEL mượn AE bằng same_as). Lấy theo
+// Nước giao qua WeShip — đơn đọc thẳng từ POS, không có bảng đối tác: UAE ("AE"), UAE LDP ("AEL",
+// 27/11/2026 — shop landing page cùng kho D&T, tracking.markets.AEL mượn AE bằng same_as) và Saudi ("SA",
+// 14/12/2026 — cổng WeShip Saudi; màn 📦 của bot cho Saudi còn tắt ở config.json → vanDon.markets). Lấy theo
 // tracking.markets.<mã>.provider, ≡ resolveSameAs bên dashboard (lib/talpha/market-config.ts) — chỗ nào
 // trong bot cần biết "nước kiểu UAE" thì hỏi tập này, không gõ cứng "AE".
 const TRACKING_MARKETS = withoutNotes((RULES.tracking || {}).markets);

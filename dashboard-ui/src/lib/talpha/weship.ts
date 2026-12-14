@@ -11,9 +11,15 @@
  * trả "không thấy đơn") để lượt đồng bộ báo hỏng thật.
  *
  * Hàm thuần trừ fetchWeship — để test được.
+ *
+ * Ả RẬP SAUDI (14/12/2026 — Sỹ Anh gửi link https://weship.dispatchex.com/home/tracking): cùng hãng WeShip nhưng
+ * cổng khác (phần mềm DispatchEx), mã dạng KSA + 11 số (POS ghi hãng "AYM LOGISTICS"). Cổng này có sẵn đường JSON
+ * mà chính trang tra gọi: POST /Home/GetShipmentTrackingInfo {trackingNo, barcode:null} → {result, ShipmentTrackingInfo:
+ * [{CreatedOn "/Date(ms)/", TrackingStatus_Name…}]} — parseDispatchex đổi về cùng khuôn WeshipPage, từ đó trở đi
+ * (weshipTrack, sổ, màn hình, bot) dùng chung với UAE. Cổng nào do tracking.markets.<mã>.weship.portal chọn.
  */
 import type { Shipment, StatusRule } from "./tracking";
-import { TERMINAL } from "./tracking-config";
+import { TERMINAL, type WeshipConfig } from "./tracking-config";
 
 export type WeshipEvent = {
     /** ISO UTC; null nếu chữ ngày giờ lạ. */
@@ -109,6 +115,81 @@ export function parseWeshipPage(html: string, awb: string, tz: string): WeshipPa
     return { found: true, awb, ref, status_text: status, to_city: toCity, events, weight: ct[1] || null, pieces: ct[2] || null };
 }
 
+// ─── Cổng DispatchEx (Ả Rập Saudi) ───────────────────────────────────────
+
+/** "/Date(1765339787000)/" (kiểu ngày của ASP.NET) → mili giây; hỏng → null. */
+function aspNetDateMs(v: unknown): number | null {
+    const m = /\/Date\((-?\d+)(?:[+-]\d{4})?\)\//.exec(String(v ?? ""));
+    const ms = m ? Number(m[1]) : NaN;
+    return Number.isFinite(ms) ? ms : null;
+}
+
+/** Hai dòng LIỀN NHAU cùng chữ cách nhau dưới ngần này = nhân viên hãng bấm hai lần, không phải hai lần giao. */
+const DISPATCHEX_DUPLICATE_MS = 10 * 60_000;
+/** Sai số khi so hai mốc "cách nhau đúng bằng độ lệch giờ". */
+const DISPATCHEX_PAIR_TOLERANCE_MS = 90_000;
+
+/**
+ * Đọc câu trả lời JSON của cổng DispatchEx → WeshipPage (sự kiện MỚI NHẤT TRƯỚC như trang UAE; cổng này không có ô
+ * "Current Status" nên status_text = null, trạng thái lấy ở sự kiện mới nhất). Mã không có → found=false. Dạng lạ → NÉM lỗi.
+ *
+ * Đo trên 28 mã thật ngày 14/12/2026 (258 sự kiện):
+ *   • GIỜ: cổng trả giờ SỚM hơn giờ thật đúng 4 tiếng (con số là ĐO được; vì sao hãng lệch thì chưa rõ) —
+ *     đơn 107 tạo trên POS 05:12 UTC mà "Order Placed" ghi 04:09, cộng 4 tiếng thành 08:09, khớp lúc POS nhận mã 08:19.
+ *     `shiftMinutes` (weship.time_shift_minutes = 240) cộng bù. RIÊNG loạt sự kiện máy tự sinh khi gán tài xế
+ *     ("Assigned to Courier", kèm "Out of Service Area" cùng giây) lại được ghi bằng giờ thật: nó luôn đứng ngay sau
+ *     "Out for delivery 1" và cách đúng 4 tiếng (19/19 lần) → dòng cách dòng trước đúng bằng độ lệch thì KHÔNG cộng,
+ *     các dòng cùng loạt ngay sau nó cũng không.
+ *   • TRÙNG: nhân viên hãng hay bấm hai lần ("Delivered" ×2 cùng giây, "No Response" ×2 cách 2 phút) → gộp dòng liền
+ *     nhau cùng chữ cách dưới 10 phút, kẻo đếm thành hai lần giao hỏng. Hai lần giao hỏng thật cách nhau cả ngày.
+ *   • Thứ tự theo ShipmentTracking_ID (số tăng dần của hãng), không theo giờ — giờ của hai kiểu ghi lệch nhau.
+ */
+export function parseDispatchex(body: unknown, awb: string, shiftMinutes: number = 0): WeshipPage {
+    const emptyPage: WeshipPage = { found: false, awb, ref: null, status_text: null, to_city: null, events: [], weight: null, pieces: null };
+    const b = body as { result?: unknown; ShipmentTrackingInfo?: unknown } | null;
+    if (!b || typeof b !== "object" || typeof b.result !== "boolean") {
+        throw new Error("cổng DispatchEx trả về không đúng dạng {result, ShipmentTrackingInfo} — có thể cổng đã đổi cấu trúc");
+    }
+    const info = b.ShipmentTrackingInfo;
+    if (!b.result) {
+        if (/not\s*found/i.test(String(info ?? ""))) return emptyPage;
+        throw new Error(`cổng DispatchEx báo lỗi: ${String(info ?? "không rõ").slice(0, 120)}`);
+    }
+    if (info === null || info === undefined || info === "") return emptyPage;      // trang ghi "Not found history."
+    if (!Array.isArray(info)) throw new Error("cổng DispatchEx trả ShipmentTrackingInfo không phải danh sách — có thể cổng đã đổi cấu trúc");
+
+    type Row = { id: number; ms: number | null; name: string };
+    const rows: Row[] = info
+        .map((e): Row => ({
+            id: Number((e as { ShipmentTracking_ID?: unknown } | null)?.ShipmentTracking_ID),
+            ms: aspNetDateMs((e as { CreatedOn?: unknown } | null)?.CreatedOn),
+            name: String((e as { TrackingStatus_Name?: unknown } | null)?.TrackingStatus_Name ?? "").replace(/\s+/g, " ").trim(),
+        }))
+        .filter((r) => r.name);
+    if (!rows.length) {
+        if (info.length) throw new Error("cổng DispatchEx có sự kiện nhưng không đọc được chữ trạng thái — có thể cổng đã đổi cấu trúc");
+        return emptyPage;
+    }
+    if (rows.every((r) => Number.isFinite(r.id))) rows.sort((a, c) => a.id - c.id);
+
+    const shiftMs = Math.round(shiftMinutes * 60_000);
+    const events: WeshipEvent[] = [];        // cũ → mới, đảo lại lúc trả
+    let prev: { rawMs: number; realTime: boolean; atMs: number; name: string } | null = null;
+    for (const r of rows) {
+        if (r.ms === null) { events.push({ at: null, location: "", activity: r.name }); continue; }
+        const gap: number = prev ? r.ms - prev.rawMs : NaN;
+        const realTime: boolean = shiftMs !== 0 && !!prev && (
+            Math.abs(gap - shiftMs) <= DISPATCHEX_PAIR_TOLERANCE_MS
+            || (prev.realTime && gap >= 0 && gap <= DISPATCHEX_PAIR_TOLERANCE_MS));
+        const atMs: number = r.ms + (realTime ? 0 : shiftMs);
+        const duplicate = !!prev && prev.name.toLowerCase() === r.name.toLowerCase() && Math.abs(atMs - prev.atMs) < DISPATCHEX_DUPLICATE_MS;
+        prev = { rawMs: r.ms, realTime, atMs, name: r.name };
+        if (duplicate) continue;
+        events.push({ at: new Date(atMs).toISOString(), location: "", activity: r.name });
+    }
+    return { ...emptyPage, found: true, events: events.reverse() };
+}
+
 /** Chữ trạng thái WeShip → luật khớp đầu tiên (so không phân biệt hoa thường). */
 export function mapWeshipStatus(text: string | null | undefined, rules: StatusRule[]): StatusRule | null {
     const t = String(text || "").replace(/\s+/g, " ").trim();
@@ -140,12 +221,21 @@ const PROGRESS_STATUSES = new Set(["InfoReceived", "InTransit"]);
  * hãng, như "Return to Hub" (luật 28/11). Luật cũ hiện "Đã vào kho hãng", đơn rơi khỏi danh sách giao hụt
  * cần gọi khách (4 đơn ngày 04/12: UAE 642, UAE LDP 101 · 133 · 147). Ngược lại KHÔNG đổi: "Return to Hub"
  * (giao hỏng) + hoạt động mới nhất "Out for Delivery" vẫn là giao hỏng (11 đơn đã lưu như vậy).
+ *
+ * Luật mang `keep_failure` (Saudi "In OPS", 14/12/2026): cùng ý đó cho cổng không có ô Current Status — chữ này chỉ
+ * nói hàng đã về lại kho hãng; sự kiện NGAY TRƯỚC nó là giao hỏng thì đơn vẫn là giao hỏng, lý do của lần đó (`kept`).
+ * Đo thật: đơn Saudi 18 "Refused at Location" rồi 10 giây sau "In OPS"; đơn 10, 11 "No Response" → "In OPS" → đi giao lại.
  */
-function pickWeshipRule(page: WeshipPage, rules: StatusRule[]): StatusRule | null {
+function pickWeshipRule(page: WeshipPage, rules: StatusRule[]): { rule: StatusRule | null; kept: StatusRule | null } {
     const fromBox = mapWeshipStatus(page.status_text, rules);
     const fromLatest = mapWeshipStatus(page.events[0]?.activity, rules);
-    if (fromBox && PROGRESS_STATUSES.has(fromBox.status) && fromLatest?.status === "DeliveryFailure") return fromLatest;
-    return fromBox || fromLatest;
+    if (fromBox && PROGRESS_STATUSES.has(fromBox.status) && fromLatest?.status === "DeliveryFailure") return { rule: fromLatest, kept: null };
+    const picked = fromBox || fromLatest;
+    if (picked?.keep_failure) {
+        const before = mapWeshipStatus(page.events[1]?.activity, rules);
+        if (before?.status === "DeliveryFailure") return { rule: before, kept: picked };
+    }
+    return { rule: picked, kept: null };
 }
 
 /**
@@ -159,11 +249,12 @@ function pickWeshipRule(page: WeshipPage, rules: StatusRule[]): StatusRule | nul
  */
 export function weshipTrack(page: WeshipPage, rules: StatusRule[]): WeshipTrack {
     const latest = page.events[0];
-    const rule = pickWeshipRule(page, rules);
+    const { rule, kept } = pickWeshipRule(page, rules);
     const status = rule?.status ?? null;
     let since: string | null = null;
     if (status) {
-        for (const e of page.events) {
+        // Giao hỏng giữ qua chữ "về kho hãng" (keep_failure): mốc bắt đầu tính từ lần giao hỏng ngay trước nó.
+        for (const e of kept ? page.events.slice(1) : page.events) {
             if (mapWeshipStatus(e.activity, rules)?.status !== status) break;
             since = e.at ?? since;
         }
@@ -171,12 +262,13 @@ export function weshipTrack(page: WeshipPage, rules: StatusRule[]): WeshipTrack 
     const fail = page.events.filter((e) => mapWeshipStatus(e.activity, rules)?.status === "DeliveryFailure").length;
     const attemptSuffix = status === "DeliveryFailure" && fail > 1 ? ` (lần ${fail})` : "";
     const original = latest?.activity || page.status_text || "";
+    const vi = rule ? `${rule.vi}${attemptSuffix}${kept ? ` — ${kept.vi}` : ""}` : "";
     return {
         status,
         sub_status: rule?.sub_status ?? null,
         status_time: since ?? latest?.at ?? null,
         last_event_time: latest?.at ?? null,
-        last_event: rule ? `${rule.vi}${attemptSuffix}${original ? ` · “${original}”` : ""}` : (original || null),
+        last_event: rule ? `${vi}${original ? ` · “${original}”` : ""}` : (original || null),
         raw_status: page.status_text || latest?.activity || null,
         fail_count: fail,
     };
@@ -286,10 +378,25 @@ export function posWeshipShipment(row: PosOrderRow, saved: WeshipSaved | undefin
     };
 }
 
-/** Tra MỘT mã trên trang WeShip. Lỗi mạng/HTTP → ném; mã không có → found=false. */
+/** Tra MỘT mã trên cổng WeShip của nước đó (cfg.portal). Lỗi mạng/HTTP → ném; mã không có → found=false. */
 export async function fetchWeship(
-    awb: string, cfg: { url: string; tz_offset: string; timeout_ms: number }, f: typeof fetch = fetch,
+    awb: string, cfg: Pick<WeshipConfig, "url" | "tz_offset" | "timeout_ms"> & Partial<Pick<WeshipConfig, "portal" | "time_shift_minutes">>,
+    f: typeof fetch = fetch,
 ): Promise<WeshipPage> {
+    if (cfg.portal === "dispatchex") {
+        const res = await f(cfg.url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json; charset=utf-8", Accept: "application/json" },
+            body: JSON.stringify({ trackingNo: awb, barcode: null }),
+            signal: AbortSignal.timeout(cfg.timeout_ms),
+            cache: "no-store",
+        });
+        if (!res.ok) throw new Error(`WeShip (DispatchEx) HTTP ${res.status}`);
+        let body: unknown;
+        try { body = JSON.parse(await res.text()); }
+        catch { throw new Error("cổng DispatchEx không trả JSON — có thể cổng đã đổi cấu trúc hoặc đang chặn"); }
+        return parseDispatchex(body, awb, cfg.time_shift_minutes ?? 0);
+    }
     const res = await f(cfg.url, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },

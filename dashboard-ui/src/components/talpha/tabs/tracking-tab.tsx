@@ -47,6 +47,8 @@ export default function TALPHATrackingTab({ dateRange }: Props) {
     // Nguồn trạng thái: 17TRACK (Đài, Singapore) hay tra thẳng trang WeShip (UAE, 28/09/2026).
     const [provider, setProvider] = useState<"17track" | "weship">("17track");
     const [posSource, setPosSource] = useState(false);
+    // Nước tra WeShip: tên nước + tên miền cổng tra (UAE portal.weshipme.com, Saudi weship.dispatchex.com — 14/12/2026).
+    const [carrierInfo, setCarrierInfo] = useState<{ label: string; site: string }>({ label: "", site: "" });
     const fileRef = useRef<HTMLInputElement>(null);
     const money = (n: number) => `${Math.round(n).toLocaleString("vi-VN")} ${currency}`;
 
@@ -79,6 +81,7 @@ export default function TALPHATrackingTab({ dateRange }: Props) {
             setHasKey(d.has_api_key); setCfg(d.config); setLastSync(d.last_sync ?? null);
             setMarkets(d.markets || []); setCurrency(d.market?.currency || "NT$");
             setProvider(d.provider === "weship" ? "weship" : "17track"); setPosSource(d.market?.source === "pos");
+            setCarrierInfo({ label: d.market?.label || "", site: d.market?.carrier_site || "" });
             // Nước ngoài Đài: bảng đối tác nạp tự động, trạng thái chưa khai đi kèm lượt đọc.
             if (d.unknown_statuses) setUnknownStatuses(d.unknown_statuses);
         } catch (e) {
@@ -431,7 +434,7 @@ export default function TALPHATrackingTab({ dateRange }: Props) {
 
             {provider === "weship" ? (
                 <p className="text-xs text-muted-foreground">
-                    UAE: đơn lấy từ POS, trạng thái tra thẳng trang <span className="font-mono">portal.weshipme.com</span> bằng
+                    {carrierInfo.label || market}: đơn lấy từ POS, trạng thái tra thẳng trang <span className="font-mono">{carrierInfo.site || "WeShip"}</span> bằng
                     mã AWB — miễn phí, không quota. Tự tra mỗi giờ (phút 10), hoặc bấm “Tra WeShip”. Đơn chưa có
                     mã AWB quá <span className="font-mono">{cfg.stale_days}</span> ngày là “Chưa gửi hàng” — hỏi D&amp;T.
                     Chữ trạng thái WeShip quy đổi ở <span className="font-mono">talpha_rules.json → tracking.markets.{market}.status_rules</span>.

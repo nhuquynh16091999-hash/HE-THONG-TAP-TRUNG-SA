@@ -6,7 +6,7 @@
 import { RULES } from "./rules";
 import {
     TRACK_CFG, TERMINAL, isTrack17Number,
-    type MarketCfgRaw, type StatusRule, type TrackingConfig, type TrackMarket,
+    type MarketCfgRaw, type StatusRule, type TrackingConfig, type TrackMarket, type WeshipConfig, type WeshipPortal,
 } from "./tracking-config";
 import type { Shipment } from "./tracking-types";
 
@@ -39,7 +39,7 @@ const TW_MARKET: TrackMarket = {
     code: "TW", label: "Đài Loan", store: "tracking", partner_market: null,
     currency: "NT$", carrier: TRACK_CFG.carrier, stale_days: TRACK_CFG.stale_days, status_map: {},
     source: "partner", provider: "17track", pos_market: null, partner_label: TRACK_CFG.partner_label, weship: null, status_rules: [],
-    carrier_name: null, pos_status_fallback: false,
+    carrier_name: null,
 };
 
 /** Luật khai sai (regex hỏng, thiếu trạng thái) thì bỏ luật đó chứ không làm sập cả màn. */
@@ -48,12 +48,35 @@ function parseStatusRules(rules: MarketCfgRaw["status_rules"]): StatusRule[] {
     for (const r of rules || []) {
         if (!r || !r.match || !r.status) continue;
         try {
-            out.push({ match: new RegExp(r.match, "i"), status: r.status, sub_status: r.sub_status || null, vi: r.vi || r.status });
+            out.push({
+                match: new RegExp(r.match, "i"), status: r.status, sub_status: r.sub_status || null, vi: r.vi || r.status,
+                ...(r.keep_failure === true ? { keep_failure: true } : {}),
+            });
         } catch (e) {
             console.warn(`tracking: luật trạng thái hỏng "${r.match}":`, e);
         }
     }
     return out;
+}
+
+/** Địa chỉ mặc định của từng cổng WeShip — khai `weship.url` thì đè. */
+const WESHIP_PORTAL_URL: Record<WeshipPortal, string> = {
+    weshipme: "https://portal.weshipme.com/tracking",
+    dispatchex: "https://weship.dispatchex.com/Home/GetShipmentTrackingInfo",
+};
+
+/** Khối `weship` của một nước — khai thiếu / sai thì về mặc định an toàn (cổng UAE, không dịch giờ). */
+function weshipConfig(w: MarketCfgRaw["weship"]): WeshipConfig {
+    const portal: WeshipPortal = w?.portal === "dispatchex" ? "dispatchex" : "weshipme";
+    const shift = Number(w?.time_shift_minutes ?? 0);
+    return {
+        portal,
+        url: w?.url || WESHIP_PORTAL_URL[portal],
+        tz_offset: /^[+-]\d{2}:\d{2}$/.test(w?.tz_offset || "") ? w!.tz_offset! : "+04:00",
+        concurrency: Math.min(5, Math.max(1, Number(w?.concurrency ?? 3))),
+        timeout_ms: Math.max(5000, Number(w?.timeout_ms ?? 20000)),
+        time_shift_minutes: Number.isFinite(shift) ? shift : 0,
+    };
 }
 
 /** Các thị trường theo dõi được: TW trước, rồi các nước khai ở tracking.markets. */
@@ -66,14 +89,8 @@ export const TRACK_MARKETS: TrackMarket[] = [TW_MARKET, ...Object.entries(RAW_MA
     provider: m.provider === "weship" ? "weship" : m.provider === "pos" ? "pos" : "17track",
     pos_market: m.pos_market || null,
     carrier_name: String(m.carrier_name || "").trim() || null,
-    pos_status_fallback: m.pos_status_fallback === true,
     partner_label: String(m.partner_label || "").trim() || TRACK_CFG.partner_label,
-    weship: m.provider === "weship" ? {
-        url: m.weship?.url || "https://portal.weshipme.com/tracking",
-        tz_offset: /^[+-]\d{2}:\d{2}$/.test(m.weship?.tz_offset || "") ? m.weship!.tz_offset! : "+04:00",
-        concurrency: Math.min(5, Math.max(1, Number(m.weship?.concurrency ?? 3))),
-        timeout_ms: Math.max(5000, Number(m.weship?.timeout_ms ?? 20000)),
-    } : null,
+    weship: m.provider === "weship" ? weshipConfig(m.weship) : null,
     status_rules: parseStatusRules(m.status_rules),
 }))];
 
@@ -84,15 +101,12 @@ export function trackMarket(code?: string | null): TrackMarket {
 }
 
 /**
- * Nhãn nguồn số của nước provider "pos" — dùng chung Sổ đơn hàng, Theo dõi vận đơn, Đối soát COD.
- * Việt Nam: J&T ghi nhật ký ngay trong đơn POS. Saudi (pos_status_fallback): chưa nối hãng giao, đang theo
- * trạng thái đơn trên POS — nói thẳng ra để người xem biết số này chậm hơn hãng.
+ * Nhãn nguồn số của nước provider "pos" (Việt Nam: J&T ghi nhật ký ngay trong đơn POS) — dùng chung Sổ đơn hàng,
+ * Theo dõi vận đơn, Đối soát COD.
  */
 export function posSourceLabel(mk: TrackMarket): { nhan: string; hang: string } {
     const c = mk.carrier_name || "J&T";
-    return mk.pos_status_fallback
-        ? { nhan: `Đơn POS + trạng thái đơn trên POS (chưa nối hãng giao của ${c})`, hang: `${c} (theo đơn POS)` }
-        : { nhan: `Đơn POS + trạng thái ${c} đi kèm đơn`, hang: `${c} (theo đơn POS)` };
+    return { nhan: `Đơn POS + trạng thái ${c} đi kèm đơn`, hang: `${c} (theo đơn POS)` };
 }
 
 /** Chữ trạng thái của đối tác → trạng thái chuẩn; không khai thì null (hiện nguyên văn). */

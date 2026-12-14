@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 //
 // Đơn và trạng thái đọc CHUNG hàm với Theo dõi vận đơn và Đối soát COD (loadMarketShipments):
 //   • Singapore: bảng đối tác (partner_orders) + 17TRACK;
-//   • UAE: đơn POS + trạng thái tra ở WeShip.
+//   • UAE, UAE LDP, Saudi (từ 14/12/2026): đơn POS + trạng thái tra ở WeShip.
 // Hàng của đơn đọc thêm: Singapore ở cột SKU của bảng đối tác, UAE ở dòng hàng POS (order_items).
 // Đơn "Mới" trên POS (chưa xác nhận) nạp THÊM, riêng sổ này (02/12/2026 — Sỹ Anh: "Có, hiện đơn Mới"): loadPosDraftShipments,
 // không đi qua buildAlerts. Đọc hỏng thì sổ vẫn hiện đơn chốt + báo `canh_bao_don_moi`.

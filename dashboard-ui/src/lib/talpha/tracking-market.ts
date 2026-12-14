@@ -11,6 +11,7 @@
  *
  * UAE (source "pos", Sỹ Anh chốt 28/09/2026) không có bảng đối tác: đơn đọc thẳng từ POS, trạng
  * thái tra ở trang WeShip (lib/talpha/weship.ts) — xem loadPosMarketShipments / syncWeshipMarket.
+ * UAE LDP (27/11/2026) và Ả Rập Saudi (14/12/2026 — cổng WeShip thứ hai, weship.dispatchex.com) đi cùng đường này.
  */
 import { query } from "@/lib/db";
 import { readStoreFresh, updateStore } from "@/lib/talpha/store";
@@ -146,8 +147,8 @@ export async function loadPosMarketShipments<S extends MarketStoreBase>(
     const statuses = store.statuses as Record<string, WeshipSaved>;
     const shipments = rows.map((r) => {
         const marketer = marketerOf(r);
-        // Việt Nam (J&T), Saudi (kho D&T): trạng thái đi kèm đơn POS — không có sổ tra riêng.
-        if (mk.provider === "pos") return posJtShipment(r, mk.status_rules, marketer, { carrier: mk.carrier_name, posFallback: mk.pos_status_fallback });
+        // Việt Nam (J&T): trạng thái đi kèm đơn POS — không có sổ tra riêng.
+        if (mk.provider === "pos") return posJtShipment(r, mk.status_rules, marketer, { carrier: mk.carrier_name });
         const awb = awbFromPartner(r.partner);
         // Tính lại trạng thái đã lưu bằng luật hiện hành (02/12/2026) — sửa luật có tác dụng ngay, không chờ lượt tra WeShip.
         const saved = awb ? statuses[awb] : undefined;

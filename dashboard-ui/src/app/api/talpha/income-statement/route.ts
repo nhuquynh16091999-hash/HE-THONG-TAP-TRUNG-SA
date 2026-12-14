@@ -83,7 +83,7 @@ export async function GET(req: NextRequest) {
                 const deliveryRate = computeDeliveryRate(n.kien, asOf, DELIVERY_RATE_CFG);
                 const periodParcels = n.kien.filter((k) => k.ngay >= from && k.ngay <= to);
                 const parcelTotals = sumParcels(periodParcels, deliveryRate.r);
-                // UAE, UAE LDP (đơn POS + WeShip): kiện chính là đơn POS — không có độ trễ lên 3PL.
+                // UAE, UAE LDP, Saudi (đơn POS + WeShip): kiện chính là đơn POS — không có độ trễ lên 3PL.
                 const awaiting3pl = isPosWeshipMarket(m.code) ? null : estimatePending3pl(
                     sheet.market_days.filter((d) => d.code === m.code && d.date >= from && d.date <= to),
                     periodParcels, deliveryRate.r, today, PENDING_3PL_DAYS);
