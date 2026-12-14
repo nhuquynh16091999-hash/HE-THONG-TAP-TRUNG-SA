@@ -76,7 +76,15 @@ function weshipConfig(w: MarketCfgRaw["weship"]): WeshipConfig {
         concurrency: Math.min(5, Math.max(1, Number(w?.concurrency ?? 3))),
         timeout_ms: Math.max(5000, Number(w?.timeout_ms ?? 20000)),
         time_shift_minutes: Number.isFinite(shift) ? shift : 0,
+        real_time_match: safeRegExp(w?.real_time_match),
     };
+}
+
+/** Regex khai trong file luật → RegExp không phân biệt hoa thường; trống / hỏng → null (không làm sập cả màn). */
+function safeRegExp(pattern: string | undefined): RegExp | null {
+    if (!pattern) return null;
+    try { return new RegExp(pattern, "i"); }
+    catch (e) { console.warn(`tracking: weship.real_time_match hỏng "${pattern}":`, e); return null; }
 }
 
 /** Các thị trường theo dõi được: TW trước, rồi các nước khai ở tracking.markets. */

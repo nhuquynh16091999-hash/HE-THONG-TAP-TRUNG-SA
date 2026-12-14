@@ -36,7 +36,7 @@ export type MarketCfgRaw = {
     carrier?: number | null; stale_days?: number; status_map?: Record<string, string>;
     source?: string; pos_market?: string; provider?: string; partner_label?: string;
     carrier_name?: string;
-    weship?: { portal?: string; url?: string; tz_offset?: string; concurrency?: number; timeout_ms?: number; time_shift_minutes?: number };
+    weship?: { portal?: string; url?: string; tz_offset?: string; concurrency?: number; timeout_ms?: number; time_shift_minutes?: number; real_time_match?: string };
     status_rules?: { match: string; status: string; sub_status?: string; vi?: string; keep_failure?: boolean }[];
 };
 
@@ -57,6 +57,8 @@ export type WeshipConfig = {
     portal: WeshipPortal; url: string; tz_offset: string; concurrency: number; timeout_ms: number;
     /** Cộng thêm vào giờ cổng trả về (phút) — cổng "dispatchex" trả giờ SỚM hơn giờ thật 4 tiếng (xem _time_note ở tracking.markets.SA). */
     time_shift_minutes: number;
+    /** Chữ trạng thái cổng "dispatchex" LUÔN ghi bằng giờ thật → không cộng bù ("Assigned to Courier"); null = không có. */
+    real_time_match: RegExp | null;
 };
 
 /**

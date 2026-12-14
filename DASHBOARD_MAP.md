@@ -58,11 +58,14 @@ UAE đang làm luôn", gửi trang tra `weship.dispatchex.com/home/tracking`): `
 **cổng WeShip thứ hai** — phần mềm DispatchEx, trả JSON (`weship.portal: "dispatchex"`; UAE là cổng `weshipme`, trả HTML).
 `lib/talpha/weship.ts → parseDispatchex` đổi JSON về cùng khuôn `WeshipPage` nên từ đó Sổ đơn, Theo dõi vận đơn, Tiền COD về,
 Lãi lỗ (có nguồn kiện từ đây, phí theo `shipping_fees.SA`), báo cáo "DS giao TC" dùng chung đường với UAE. Ba điều RIÊNG của
-cổng này, đo trên 28 mã thật 14/12/2026 và ghi kèm số ở `tracking.markets.SA.weship._time_note` · `_duplicate_note` ·
-`_status_rules_note*`: (a) giờ cổng trả SỚM 4 tiếng → `time_shift_minutes: 240` cộng bù, trừ loạt tự sinh "Assigned to
-Courier"; (b) nhân viên hãng hay bấm trùng → gộp dòng liền nhau cùng chữ dưới 10 phút; (c) "Out for delivery 1" KHÔNG phải
-đang đi giao (tài xế đi thật sau ~50 tiếng, lúc đó hãng ghi "Out For Delivery"), "In OPS" ngay sau một lần giao hỏng vẫn là
-giao hỏng (`keep_failure`). Trước đó (02–14/12) Sổ đơn lấy trạng thái ĐƠN trên POS (`pos_status_fallback` — đã bỏ hẳn): so
+cổng này, đo trên cả shop 14/12/2026 (158 mã, 1.100 sự kiện) và ghi kèm số ở
+`tracking.markets.SA.weship._time_note` · `_duplicate_note` · `_status_rules_note*`: (a) hãng có HAI kiểu ghi giờ —
+phần lớn sự kiện ghi SỚM 4 tiếng → `time_shift_minutes: 240` cộng bù; "Assigned to Courier" (`real_time_match`) và
+một phần dòng "In OPS" ghi giờ thật → nhận ra bằng thứ tự sự kiện (cộng bù mà vượt giờ dòng kế nó thì không cộng);
+(b) nhân viên hãng hay bấm trùng → gộp dòng liền nhau cùng chữ dưới 10 phút; (c) "Out for delivery 1 / 2" KHÔNG phải
+đang đi giao (tài xế đi thật sau ~50 tiếng, lúc đó hãng ghi "Out For Delivery"), "In OPS" ngay sau một lần giao hỏng
+vẫn là giao hỏng (`keep_failure`). Hoàn: "Sent To Return Dept" → "Received in Return Dept" (đang hoàn) → "Return to
+Origin" (đã hoàn về) — đơn 35 là đơn đầu tiên hoàn, 13/12. Trước đó (02–14/12) Sổ đơn lấy trạng thái ĐƠN trên POS (`pos_status_fallback` — đã bỏ hẳn): so
 28 mã, POS ghi "đã gửi" cho 22 đơn trong khi hãng đã giao 4, giao hỏng 11.
 
 **Đơn landing page nối về quảng cáo bằng MÃ CÓ THẬT, không tin vị trí ô UTM** (27/11/2026 — Việt Nam + UAE LDP).

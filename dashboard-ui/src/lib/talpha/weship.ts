@@ -126,25 +126,37 @@ function aspNetDateMs(v: unknown): number | null {
 
 /** Hai dòng LIỀN NHAU cùng chữ cách nhau dưới ngần này = nhân viên hãng bấm hai lần, không phải hai lần giao. */
 const DISPATCHEX_DUPLICATE_MS = 10 * 60_000;
-/** Sai số khi so hai mốc "cách nhau đúng bằng độ lệch giờ". */
-const DISPATCHEX_PAIR_TOLERANCE_MS = 90_000;
+/** Dòng ngay sau một dòng "giờ thật" trong ngần này = cùng một loạt máy tự sinh → cũng là giờ thật. */
+const DISPATCHEX_SERIES_MS = 90_000;
+/** Sai số đồng hồ khi so "giờ của dòng này không thể sau dòng kế nó". */
+const DISPATCHEX_ORDER_TOLERANCE_MS = 2 * 60_000;
+
+export type DispatchexOptions = {
+    /** Cộng bù cho sự kiện hãng ghi sớm (phút) — tracking.markets.<mã>.weship.time_shift_minutes. */
+    shiftMinutes?: number;
+    /** Chữ trạng thái hãng LUÔN ghi bằng giờ thật (không cộng bù) — weship.real_time_match. */
+    realTime?: RegExp | null;
+    /** Lúc tra (mili giây) — không sự kiện nào xảy ra sau lúc này. */
+    now?: number;
+};
 
 /**
  * Đọc câu trả lời JSON của cổng DispatchEx → WeshipPage (sự kiện MỚI NHẤT TRƯỚC như trang UAE; cổng này không có ô
  * "Current Status" nên status_text = null, trạng thái lấy ở sự kiện mới nhất). Mã không có → found=false. Dạng lạ → NÉM lỗi.
  *
- * Đo trên 28 mã thật ngày 14/12/2026 (258 sự kiện):
- *   • GIỜ: cổng trả giờ SỚM hơn giờ thật đúng 4 tiếng (con số là ĐO được; vì sao hãng lệch thì chưa rõ) —
- *     đơn 107 tạo trên POS 05:12 UTC mà "Order Placed" ghi 04:09, cộng 4 tiếng thành 08:09, khớp lúc POS nhận mã 08:19.
- *     `shiftMinutes` (weship.time_shift_minutes = 240) cộng bù. RIÊNG loạt sự kiện máy tự sinh khi gán tài xế
- *     ("Assigned to Courier", kèm "Out of Service Area" cùng giây) lại được ghi bằng giờ thật: nó luôn đứng ngay sau
- *     "Out for delivery 1" và cách đúng 4 tiếng (19/19 lần) → dòng cách dòng trước đúng bằng độ lệch thì KHÔNG cộng,
- *     các dòng cùng loạt ngay sau nó cũng không.
+ * Đo trên cả shop ngày 14/12/2026 (158 mã, 1.100 sự kiện — số đo ghi ở tracking.markets.SA.weship._time_note):
+ *   • THỨ TỰ: xếp theo ShipmentTracking_ID. Đó là số tăng dần của TOÀN hãng, cấp lúc sự kiện được ghi — tức đúng thứ tự
+ *     thời gian thật, kể cả khi giờ ghi kèm lệch nhau.
+ *   • GIỜ: hãng có HAI kiểu ghi giờ. Phần lớn sự kiện ghi SỚM hơn giờ thật đúng 4 tiếng (con số là ĐO được; vì sao lệch
+ *     thì chưa rõ) → cộng bù `shiftMinutes`. Số ít ghi bằng giờ thật: mọi "Assigned to Courier" (khai ở `realTime`),
+ *     dòng máy tự sinh cùng loạt ngay sau nó ("Out of Service Area" cùng giây), và MỘT PHẦN dòng "In OPS" (cùng chữ,
+ *     cùng người ghi mà khi sớm khi đúng — không đoán được theo chữ). Loại sau nhận ra bằng thứ tự: giờ thật của một dòng
+ *     không thể sau dòng kế nó (và không sau lúc tra `now`) — cộng bù mà vượt mốc đó thì dòng ấy vốn đã là giờ thật.
+ *     Còn sót: dòng "In OPS" giờ thật mà sự kiện kế nó tới sau hơn 4 tiếng → vẫn bị cộng, hiện muộn 4 tiếng (4/756 dòng).
  *   • TRÙNG: nhân viên hãng hay bấm hai lần ("Delivered" ×2 cùng giây, "No Response" ×2 cách 2 phút) → gộp dòng liền
  *     nhau cùng chữ cách dưới 10 phút, kẻo đếm thành hai lần giao hỏng. Hai lần giao hỏng thật cách nhau cả ngày.
- *   • Thứ tự theo ShipmentTracking_ID (số tăng dần của hãng), không theo giờ — giờ của hai kiểu ghi lệch nhau.
  */
-export function parseDispatchex(body: unknown, awb: string, shiftMinutes: number = 0): WeshipPage {
+export function parseDispatchex(body: unknown, awb: string, opt: DispatchexOptions = {}): WeshipPage {
     const emptyPage: WeshipPage = { found: false, awb, ref: null, status_text: null, to_city: null, events: [], weight: null, pieces: null };
     const b = body as { result?: unknown; ShipmentTrackingInfo?: unknown } | null;
     if (!b || typeof b !== "object" || typeof b.result !== "boolean") {
@@ -158,12 +170,13 @@ export function parseDispatchex(body: unknown, awb: string, shiftMinutes: number
     if (info === null || info === undefined || info === "") return emptyPage;      // trang ghi "Not found history."
     if (!Array.isArray(info)) throw new Error("cổng DispatchEx trả ShipmentTrackingInfo không phải danh sách — có thể cổng đã đổi cấu trúc");
 
-    type Row = { id: number; ms: number | null; name: string };
+    type Row = { id: number; ms: number | null; name: string; realTime: boolean; atMs: number | null };
     const rows: Row[] = info
         .map((e): Row => ({
             id: Number((e as { ShipmentTracking_ID?: unknown } | null)?.ShipmentTracking_ID),
             ms: aspNetDateMs((e as { CreatedOn?: unknown } | null)?.CreatedOn),
             name: String((e as { TrackingStatus_Name?: unknown } | null)?.TrackingStatus_Name ?? "").replace(/\s+/g, " ").trim(),
+            realTime: false, atMs: null,
         }))
         .filter((r) => r.name);
     if (!rows.length) {
@@ -172,20 +185,35 @@ export function parseDispatchex(body: unknown, awb: string, shiftMinutes: number
     }
     if (rows.every((r) => Number.isFinite(r.id))) rows.sort((a, c) => a.id - c.id);
 
-    const shiftMs = Math.round(shiftMinutes * 60_000);
-    const events: WeshipEvent[] = [];        // cũ → mới, đảo lại lúc trả
-    let prev: { rawMs: number; realTime: boolean; atMs: number; name: string } | null = null;
+    const shiftMs = Math.round((opt.shiftMinutes ?? 0) * 60_000);
+    // Lượt 1 (cũ → mới): dòng CHẮC CHẮN là giờ thật — chữ khai sẵn, và dòng cùng loạt ngay sau một dòng như vậy.
+    let prev: Row | null = null;
     for (const r of rows) {
-        if (r.ms === null) { events.push({ at: null, location: "", activity: r.name }); continue; }
-        const gap: number = prev ? r.ms - prev.rawMs : NaN;
-        const realTime: boolean = shiftMs !== 0 && !!prev && (
-            Math.abs(gap - shiftMs) <= DISPATCHEX_PAIR_TOLERANCE_MS
-            || (prev.realTime && gap >= 0 && gap <= DISPATCHEX_PAIR_TOLERANCE_MS));
-        const atMs: number = r.ms + (realTime ? 0 : shiftMs);
-        const duplicate = !!prev && prev.name.toLowerCase() === r.name.toLowerCase() && Math.abs(atMs - prev.atMs) < DISPATCHEX_DUPLICATE_MS;
-        prev = { rawMs: r.ms, realTime, atMs, name: r.name };
+        if (r.ms === null) continue;
+        const sincePrev: number = prev ? r.ms - (prev.ms as number) : NaN;
+        r.realTime = shiftMs !== 0 && (
+            (!!opt.realTime && opt.realTime.test(r.name))
+            || (!!prev && prev.realTime && sincePrev >= 0 && sincePrev <= DISPATCHEX_SERIES_MS));
+        prev = r;
+    }
+    // Lượt 2 (mới → cũ): cộng bù mà vượt giờ của dòng kế nó (hoặc vượt lúc tra) → dòng đó vốn đã là giờ thật.
+    let ceiling = opt.now ?? Infinity;
+    for (let i = rows.length - 1; i >= 0; i--) {
+        const r = rows[i];
+        if (r.ms === null) continue;
+        const shifted = r.ms + shiftMs;
+        r.atMs = r.realTime || shifted > ceiling + DISPATCHEX_ORDER_TOLERANCE_MS ? r.ms : shifted;
+        ceiling = Math.min(ceiling, r.atMs);
+    }
+
+    const events: WeshipEvent[] = [];        // cũ → mới, đảo lại lúc trả
+    let last: Row | null = null;
+    for (const r of rows) {
+        if (r.atMs === null) { events.push({ at: null, location: "", activity: r.name }); continue; }
+        const duplicate = !!last && last.name.toLowerCase() === r.name.toLowerCase() && Math.abs(r.atMs - (last.atMs as number)) < DISPATCHEX_DUPLICATE_MS;
+        last = r;
         if (duplicate) continue;
-        events.push({ at: new Date(atMs).toISOString(), location: "", activity: r.name });
+        events.push({ at: new Date(r.atMs).toISOString(), location: "", activity: r.name });
     }
     return { ...emptyPage, found: true, events: events.reverse() };
 }
@@ -380,8 +408,8 @@ export function posWeshipShipment(row: PosOrderRow, saved: WeshipSaved | undefin
 
 /** Tra MỘT mã trên cổng WeShip của nước đó (cfg.portal). Lỗi mạng/HTTP → ném; mã không có → found=false. */
 export async function fetchWeship(
-    awb: string, cfg: Pick<WeshipConfig, "url" | "tz_offset" | "timeout_ms"> & Partial<Pick<WeshipConfig, "portal" | "time_shift_minutes">>,
-    f: typeof fetch = fetch,
+    awb: string, cfg: Pick<WeshipConfig, "url" | "tz_offset" | "timeout_ms"> & Partial<Pick<WeshipConfig, "portal" | "time_shift_minutes" | "real_time_match">>,
+    f: typeof fetch = fetch, now: Date = new Date(),
 ): Promise<WeshipPage> {
     if (cfg.portal === "dispatchex") {
         const res = await f(cfg.url, {
@@ -395,7 +423,7 @@ export async function fetchWeship(
         let body: unknown;
         try { body = JSON.parse(await res.text()); }
         catch { throw new Error("cổng DispatchEx không trả JSON — có thể cổng đã đổi cấu trúc hoặc đang chặn"); }
-        return parseDispatchex(body, awb, cfg.time_shift_minutes ?? 0);
+        return parseDispatchex(body, awb, { shiftMinutes: cfg.time_shift_minutes ?? 0, realTime: cfg.real_time_match ?? null, now: now.getTime() });
     }
     const res = await f(cfg.url, {
         method: "POST",
