@@ -50,8 +50,8 @@ khác ở `/admin` → Người dùng → team Saudi. **Camp ghi ô đầu `SAUD
 `SAUDI/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12` trước khi khai mã rơi về Đài Loan. Nút WhatsApp bật (+966,
 số trên đơn dạng 05xxxxxxxx). **CHƯA có** (đừng tưởng là lỗi): (1) giá vốn — `markets.Saudi` chưa khai
 `product_costs_vnd` vì món 'Jewelry - 01' (mã vạch `1-1`) trùng mã với bảng giá UAE, chờ Sỹ Anh xác nhận là món nào →
-P&L / Lãi lỗ ghi "thiếu giá vốn"; (2) màn 📦 của bot cho Saudi (`ops/zalo-alerts/config.json → vanDon.markets` chưa có `SA`)
-— mở khi Sỹ Anh bảo.
+P&L / Lãi lỗ ghi "thiếu giá vốn". Màn 📦 Vận đơn của bot mở cho Saudi 14/12/2026 (`ops/zalo-alerts/config.json →
+vanDon.markets` có `SA`; câu nhắn khách dùng bộ câu tiếng Anh theo lý do của UAE).
 **Vận đơn Saudi tra thẳng hãng như UAE từ 14/12/2026** (Sỹ Anh: "chỗ bên saudi … tao muốn lấy theo bên vận chuyển giống như
 UAE đang làm luôn", gửi trang tra `weship.dispatchex.com/home/tracking`): `tracking.markets.SA` = `provider: "weship"`, đơn
 đọc thẳng từ POS (mã `KSA…` ở `sale_order.partner → extend_code`, POS ghi hãng "AYM LOGISTICS"), trạng thái tra mỗi giờ ở

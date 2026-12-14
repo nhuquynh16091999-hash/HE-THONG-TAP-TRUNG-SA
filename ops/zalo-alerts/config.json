@@ -42,7 +42,7 @@
     "catchUpMinutes": 60
   },
   "nhomNuoc": {
-    "_note": "Mỗi nước một nhóm 'ADS + VẬN ĐƠN <nước>' (Sỹ Anh chốt 08/10/2026; Việt Nam thêm 11/11/2026 — nhóm 'ADS + VẬN ĐƠN VIETNAM'; UAE LDP thêm 27/11/2026 — nhóm 'ADS + VẬN ĐƠN UAE LDP'). Từ 30/11/2026 là nhóm TELEGRAM; từ 01/12/2026 (Sỹ Anh: 'gộp lại thành 1 nhóm chung cho tất cả các thị trường') mọi nước ở đây nhận tin trong MỘT nhóm chung chọn ở /admin → Khoá kết nối → Telegram (dòng ALL của bảng zalo_market_groups) — danh sách này là thứ tự các nút thị trường dưới tin. Ả Rập Saudi (SA) thêm 01/12/2026 — chưa nằm trong vanDon.markets vì shop mới mở, chưa biết hãng giao (talpha_rules.json → markets.Saudi._tracking_note).",
+    "_note": "Mỗi nước một nhóm 'ADS + VẬN ĐƠN <nước>' (Sỹ Anh chốt 08/10/2026; Việt Nam thêm 11/11/2026 — nhóm 'ADS + VẬN ĐƠN VIETNAM'; UAE LDP thêm 27/11/2026 — nhóm 'ADS + VẬN ĐƠN UAE LDP'). Từ 30/11/2026 là nhóm TELEGRAM; từ 01/12/2026 (Sỹ Anh: 'gộp lại thành 1 nhóm chung cho tất cả các thị trường') mọi nước ở đây nhận tin trong MỘT nhóm chung chọn ở /admin → Khoá kết nối → Telegram (dòng ALL của bảng zalo_market_groups) — danh sách này là thứ tự các nút thị trường dưới tin. Ả Rập Saudi (SA) thêm 01/12/2026; vào vanDon.markets ngày 14/12/2026 (Sỹ Anh: 'Mở cho Saudi') sau khi vận đơn Saudi tra thẳng cổng WeShip Saudi như UAE (talpha_rules.json → tracking.markets.SA).",
     "markets": [
       "TW",
       "SG",
@@ -77,12 +77,13 @@
       "AE",
       "JP",
       "VN",
-      "AEL"
+      "AEL",
+      "SA"
     ],
     "toiAt": "22:00",
     "toiCatchUpMinutes": 60,
     "maxMoiToi": 20,
-    "_maxTenTinNgay_note": "Tin ngày (mẫu cố định, 01/12/2026) in tên + SĐT của chừng này khách phải gọi gấp nhất ở mỗi thị trường — sáu thị trường phải vừa MỘT tin Telegram; danh sách đủ + câu nhắn soạn sẵn lấy bằng lệnh /vandon <nước>.",
+    "_maxTenTinNgay_note": "Tin ngày (mẫu cố định, 01/12/2026) in tên + SĐT của chừng này khách phải gọi gấp nhất ở mỗi thị trường — mọi thị trường có vận đơn (bảy, từ 14/12/2026 thêm Saudi) phải vừa MỘT tin Telegram; danh sách đủ + câu nhắn soạn sẵn lấy bằng lệnh /vandon <nước>.",
     "maxTenTinNgay": 3,
     "_phuTrach_note": "Tên in sau @ trong tin vận đơn khi CHƯA ai gõ /phutrach trong nhóm nước đó (chỉ là chữ). Người gõ /phutrach được nhắc tên thật — bot lưu mã người dùng Telegram vào trạng thái bot (phuTrach).",
     "phuTrach": {

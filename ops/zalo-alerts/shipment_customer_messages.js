@@ -270,7 +270,7 @@ function vnUpcomingMessage(s, stage) {
     const when = stage === "HomNay" ? `hôm nay shipper J&T sẽ giao đơn hàng (mã ${trackingCode}) tới anh/chị` : `đơn hàng (mã ${trackingCode}) đang được shipper J&T đi giao`;
     return `Dạ em chào ${name}, ${when}. Anh/chị để ý điện thoại để nhận hàng giúp em nhé. Em cảm ơn ạ!`;
 }
-// Nước giao qua WeShip (UAE "AE", UAE LDP "AEL") dùng chung bộ câu theo lý do của UAE.
+// Nước giao qua WeShip (UAE "AE", UAE LDP "AEL", Saudi "SA" — 14/12/2026) dùng chung bộ câu theo lý do của UAE.
 const homeDeliveryMessage = (s, marketId, waitInfo, lang) => (WESHIP_MARKETS.has(marketId) ? aeCustomerMessage(s, waitInfo, lang)
     : marketId === "JP" ? jpCustomerMessage(s, waitInfo, lang) : marketId === "VN" ? vnCustomerMessage(s, waitInfo, lang)
         : sgCustomerMessage(s, waitInfo, lang));

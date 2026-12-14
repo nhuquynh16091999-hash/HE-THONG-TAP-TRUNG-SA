@@ -30,7 +30,7 @@ const MESS_PANCAKE = (((CFG.nhomNuoc || {}).messPancake) || []).map((x) => Strin
 // thẻ và lệnh /gio. (Lịch gửi mỗi giờ của nó đã bỏ: thẻ của mọi nhóm tự cập nhật mỗi giờ — refreshSlots bên dưới.)
 const HOURLY_CFG = CFG.moiGio || {};
 const HOURLY_MARKETS = (HOURLY_CFG.markets || []).map((x) => String(x).toUpperCase()).filter(isActiveMarket);
-// UAE (và UAE LDP — 27/11/2026) không qua 17TRACK: đơn POS + tra thẳng trang WeShip (Sỹ Anh chốt 28/09/2026).
+// UAE (UAE LDP — 27/11/2026, Saudi — 14/12/2026) không qua 17TRACK: đơn POS + tra thẳng trang WeShip (Sỹ Anh chốt 28/09/2026).
 const SHIPMENT_SOURCES = Object.fromEntries([...WESHIP_MARKETS].map((m) => [m, "đơn POS + tra trang WeShip"]));
 
 function argAfter(flag) {

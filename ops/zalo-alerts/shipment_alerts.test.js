@@ -366,6 +366,52 @@ const morning = (d, o = {}) => buildShipmentMorning(d, { today: TODAY, nowTs: NO
         assert.ok(m3.includes("⚠️ WeShip chưa tra lần nào"), m3);
     });
 
+    // ── SÁNG · Saudi (cổng WeShip Saudi — màn 📦 mở 14/12/2026) ──
+    // Chữ gốc của hãng Saudi khác UAE ("Future Delivery", "Wrong Item", "In OPS" sau một lần giao hỏng) nhưng dashboard đã
+    // quy về cùng bộ sub_status → bot dùng chung luật chia mục và bộ câu tiếng Anh theo lý do của UAE.
+    const SA = (o = {}) => DATA({ market: { code: "SA", label: "Saudi", currency: "SAR" }, provider: "weship",
+        last_sync: { at: "2026-09-25T23:03:00Z", ok: true, provider: "weship", targets: 135, checked: 135, failed: 0 },
+        last_import: null, counts: { InTransit: 44, InfoReceived: 31, OutForDelivery: 16 }, totals: { at_store_value: 0 }, ...o });
+    const ksa = (o) => shipment({ tracking: "KSA14600000001", track17_code: "KSA14600000001", order_id: "38", customer: "Noura", phone: "0551234567",
+        city: "Riyadh", store_name: "", store_code: "", cod_local: 149, source: "weship", status: "DeliveryFailure", ...o });
+    await t("Saudi: tiêu đề nước, tiền SAR, lý do theo chữ hãng Saudi, câu nhắn tiếng Anh như UAE", () => {
+        const r = morning(SA({ alerts: [
+            // "No Response" rồi hàng về kho ("In OPS") — vẫn là giao hỏng vì không nghe máy.
+            alert("giao_hong", { level: "canh_bao" }, ksa({ sub_status: "DeliveryFailure_NoResponse", raw_status: "In OPS", fail_count: 1 })),
+            alert("giao_hong", { level: "canh_bao" }, ksa({ order_id: "123", tracking: "KSA14600000002", track17_code: "KSA14600000002", customer: "Sara",
+                sub_status: "DeliveryFailure_Rescheduled", raw_status: "Future Delivery", fail_count: 1 })),
+            alert("giao_hong", { level: "canh_bao" }, ksa({ order_id: "153", tracking: "KSA14600000003", track17_code: "KSA14600000003", customer: "Huda",
+                sub_status: "DeliveryFailure_Rejected", raw_status: "Wrong Item", fail_count: 1 })),
+        ] }));
+        const m = plainText(r.text);
+        const lines = m.split("\n");
+        assert.strictEqual(lines[0], "☀️ 🇸🇦 VẬN ĐƠN SAUDI · SÁNG 26/09");
+        assert.strictEqual(lines[1], "WeShip 06:03 ✓");
+        assert.ok(m.includes("📦 Đang trên đường: 75 đơn"), m);
+        assert.ok(m.includes("☎️ @Thương · GỌI 3 KHÁCH GIAO HỎNG / HẸN LẠI"), m);
+        assert.ok(m.includes("1. #38 · 149 SAR · không nghe máy\n👤 Noura · 0551234567 · Riyadh\n"
+            + "💬 Hi Noura, the courier tried to deliver your order (parcel KSA14600000001) but couldn't reach you by phone."), m);
+        assert.ok(m.includes("2. #123 · 149 SAR · hẹn giao lại\n"), m);
+        assert.ok(m.includes("💬 Hi Sara, the delivery of your order (parcel KSA14600000002) has been rescheduled."), m);
+        assert.ok(m.includes("3. #153 · 149 SAR · khách từ chối\n"), m);
+        assert.ok(m.includes("💬 Hi Huda, the courier told us your order (parcel KSA14600000003) was refused at delivery. Was there a problem with the order?"), m);
+        assert.ok(!m.includes("AED") && !m.includes("17TRACK") && !m.includes("J&T"), m);
+        assert.deepStrictEqual(r.goi, ["KSA14600000001", "KSA14600000002", "KSA14600000003"]);
+    });
+    await t("Saudi: 'Schedule for tomorrow' báo khách giao NGÀY MAI; 'Out for delivery 1' (đã giao cho đơn vị giao) chỉ là sắp giao, không báo 'hôm nay'", () => {
+        const m = plainText(morning(SA({ shipments: [
+            ksa({ order_id: "60", tracking: "KSA14600000004", track17_code: "KSA14600000004", customer: "Ali", status: "InTransit",
+                sub_status: "InTransit_Scheduled", raw_status: "Schedule for tomorrow", last_event_time: vnIso(TODAY, "02:00"), status_since: vnIso(TODAY, "02:00") }),
+            ksa({ order_id: "61", tracking: "KSA14600000005", track17_code: "KSA14600000005", customer: "Dee", status: "InTransit",
+                sub_status: null, raw_status: "Out for delivery 1", last_event_time: vnIso(TODAY, "03:00"), status_since: vnIso(TODAY, "03:00") }),
+            ksa({ order_id: "62", tracking: "KSA14600000006", track17_code: "KSA14600000006", customer: "Bea", status: "OutForDelivery",
+                sub_status: null, raw_status: "Out For Delivery", last_event_time: vnIso(TODAY, "04:00"), status_since: vnIso(TODAY, "04:00") }),
+        ] })).text);
+        assert.ok(m.includes("#62 · 149 SAR · GIAO HÔM NAY\n👤 Bea · 0551234567 · Riyadh\n💬 Hi Bea, your order (parcel KSA14600000006) is out for delivery with the courier today!"), m);
+        assert.ok(m.includes("#60 · 149 SAR · hẹn giao NGÀY MAI\n👤 Ali · 0551234567 · Riyadh\n💬 Hi Ali, your order (parcel KSA14600000004) is scheduled for delivery tomorrow!"), m);
+        assert.ok(m.includes("#61 · 149 SAR · đã vào kho hãng, sắp giao\n👤 Dee · 0551234567 · Riyadh\n💬 Hi Dee, your order (parcel KSA14600000005) is now with the courier"), m);
+    });
+
     // ── TỐI ──
     const EVENING_NOW = Date.parse("2026-09-26T15:00:00Z");       // 22:00 giờ VN
     const evening = (d, o = {}) => plainText(buildShipmentEvening(d, { today: TODAY, nowTs: EVENING_NOW, ...o }));
