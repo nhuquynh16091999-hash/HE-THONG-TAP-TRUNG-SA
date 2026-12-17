@@ -32,7 +32,7 @@ import TALPHAAdSpendTab from "./tabs/ad-spend-tab";
 import TALPHACodReconTab from "./tabs/cod-recon-tab";
 import { MarketsProvider, useMarkets } from "./markets-context";
 import TALPHAOrderLedgerTab from "./tabs/order-ledger-tab";
-import TALPHATrackingTab from "./tabs/tracking-tab";
+import ProductDeliveryTab from "./tabs/product-delivery-tab";
 import TALPHAAdsReconTab from "./tabs/ads-recon-tab";
 import IncomeStatementTab from "./tabs/income-statement-tab";
 import AskAiTab from "./tabs/ask-ai-tab";
@@ -61,9 +61,9 @@ const IGNORES_DATE_RANGE = new Set(["ads-command", "ad-health", "ads-recon", "cu
 /**
  * Tab báo cáo số — không tính ngày trước mốc gốc `report_start_date` (talpha_rules.json,
  * Sỹ Anh chốt 25/09/2026: trước 15/09 dữ liệu chưa đủ). Tab vận hành (Sổ đơn, Tiền COD về,
- * Vận đơn, Kho, Khách hàng) KHÔNG chặn: đơn tháng trước vẫn còn đang chờ thu tiền.
+ * Kho, Khách hàng) KHÔNG chặn: đơn tháng trước vẫn còn đang chờ thu tiền.
  */
-const FLOOR_TABS = new Set(["overview", "pnl", "product-pnl", "income-statement", "marketing", "ad-spend"]);
+const FLOOR_TABS = new Set(["overview", "pnl", "product-pnl", "product-delivery", "income-statement", "marketing", "ad-spend"]);
 
 /** Các mục menu còn lại sau khi bỏ tab người này không được xem (phân quyền theo team). */
 function visibleNavGroups(me: Me): NavGroup[] {
@@ -154,7 +154,7 @@ export default function TALPHADashboardShell() {
     }, []);
 
     // Khoảng ngày: ?from=&to= trên địa chỉ nếu có (người chọn / link gửi kèm) — áp cho mọi tab. Không có
-    // thì THÁNG NÀY (ngày 1 → hôm nay) cho MỌI tab, kể cả Sổ đơn / Vận đơn / Tiền COD về (Sỹ Anh chốt
+    // thì THÁNG NÀY (ngày 1 → hôm nay) cho MỌI tab, kể cả Sổ đơn / Tiền COD về (Sỹ Anh chốt
     // 15/11/2026: danh sách dài là trang nặng), không trước mốc gốc báo cáo. Việc cần làm của tháng trước
     // không mất: cảnh báo vận đơn soát mọi kiện đã nạp, Đòi tiền NAZA / kỳ sao kê tính mọi đơn.
     const fromParam = sp.get("from");
@@ -356,7 +356,7 @@ export default function TALPHADashboardShell() {
                     {isTabShown("overview") && <TALPHACeoOverviewTab dateRange={tabRange} projectId="TALPHA" />}
                     {isTabShown("pnl") && <TALPHAPnLTab dateRange={tabRange} projectId="TALPHA" />}
                     {isTabShown("product-pnl") && <TALPHAProductPnLTab dateRange={tabRange} projectId="TALPHA" />}
-                    {isTabShown("tracking") && <TALPHATrackingTab dateRange={dateRange} projectId="TALPHA" />}
+                    {isTabShown("product-delivery") && <ProductDeliveryTab dateRange={tabRange} />}
                     {isTabShown("order-ledger") && <TALPHAOrderLedgerTab dateRange={dateRange} projectId="TALPHA" />}
                     {isTabShown("income-statement") && <IncomeStatementTab dateRange={tabRange} />}
                     {isTabShown("cod-recon") && <TALPHACodReconTab dateRange={dateRange} projectId="TALPHA" />}

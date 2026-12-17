@@ -42,7 +42,7 @@ Facebook Ads ─► khách nhắn tin (Pancake / Botcake) ─► sale chốt đ�
               (NAZA · 3PL Sing · D&T · J&T)      (17TRACK · WeShip · POS J&T)     đã giao / hoàn
                           │                                 │                          │
                           ▼                                 ▼                          ▼
-               khách trả tiền cho shipper          tab Theo dõi vận đơn        sync mỗi giờ → Postgres
+               khách trả tiền cho shipper          tab Giao hàng theo SP       sync mỗi giờ → Postgres
                           │                        + tin Zalo vận đơn                  │
                           ▼                                                            ▼
                3PL chuyển tiền theo kỳ ─► tab Tiền COD về ◄── khớp mã vận đơn ──► Sổ đơn hàng
@@ -122,7 +122,7 @@ nữa. Mac tắt / ngủ thì không canh.
 | Nhóm | Tab | Trả lời câu hỏi |
 |:--|:--|:--|
 | 📋 Báo cáo | Tổng quan · P&L · P&L theo SP | Bán được bao nhiêu, lãi gộp tạm tính |
-| 🧾 Đơn hàng | Sổ đơn hàng · Theo dõi vận đơn | Đơn nào đang ở đâu, kiện nào kẹt |
+| 🧾 Đơn hàng | Sổ đơn hàng · Giao hàng theo SP | Đơn nào đang ở đâu, sản phẩm nào giao được / hoàn nhiều |
 | 💼 Kế toán | Lãi lỗ · Tiền COD về · Thanh toán quảng cáo | Lãi thật sau mọi khoản, tiền về đủ chưa |
 | 📦 Sản phẩm | Sản phẩm & Kho | Còn hàng gì |
 | 👤 Marketer | Marketing & Ads | Từng người chạy ra sao |

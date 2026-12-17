@@ -13,6 +13,8 @@ export { cn } from "@/lib/utils";
 export type MarketPublic = {
     key: string; code: string; display: string; currency: string; symbol: string;
     rate_vnd: number; status: "active" | "upcoming" | "disabled"; tokens: string[];
+    /** false = chưa khai hãng vận chuyển: chưa có Sổ đơn / số giao hàng (/api/talpha/markets). */
+    co_van_don?: boolean;
 };
 let MARKETS: MarketPublic[] = [];
 export function setMarkets(list: MarketPublic[]) { MARKETS = list; }

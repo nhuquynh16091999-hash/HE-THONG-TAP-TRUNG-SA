@@ -475,7 +475,7 @@
       "leader": {
         "label": "Leader thị trường",
         "desc": "Mọi số của team mình: báo cáo, P&L, đơn, vận đơn, kế toán (lãi lỗ, tiền COD về), quảng cáo, kho, khách",
-        "tabs": ["overview", "pnl", "product-pnl", "order-ledger", "income-statement", "cod-recon", "tracking", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "market-intel", "customer-segments", "competitor-research", "messages", "margin-calc"]
+        "tabs": ["overview", "pnl", "product-pnl", "order-ledger", "income-statement", "cod-recon", "product-delivery", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "market-intel", "customer-segments", "competitor-research", "messages", "margin-calc"]
       },
       "marketer": {
         "label": "Marketer",
@@ -484,8 +484,8 @@
       },
       "sale": {
         "label": "Sale · vận đơn",
-        "desc": "Sổ đơn (kể cả đòi NAZA tiền đơn quá hạn), theo dõi vận đơn, kho, khách — của các team được giao",
-        "tabs": ["order-ledger", "income-statement", "tracking", "products", "customers"]
+        "desc": "Sổ đơn (kể cả đòi NAZA tiền đơn quá hạn), giao hàng theo sản phẩm, kho, khách — của các team được giao",
+        "tabs": ["order-ledger", "income-statement", "product-delivery", "products", "customers"]
       }
     }
   },

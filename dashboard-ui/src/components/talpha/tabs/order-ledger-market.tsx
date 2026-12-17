@@ -12,7 +12,7 @@ import { HandlingNoteCell, HandlingStatusCell, handlingStamp, useOrderHandling }
 
 /**
  * Sổ đơn hàng Singapore / UAE (Sỹ Anh yêu cầu 29/09/2026). Đọc /api/talpha/order-ledger/market —
- * cùng nguồn đơn với Theo dõi vận đơn và Đối soát COD. Chưa có sao kê của bên giao hàng nên
+ * cùng nguồn đơn với Giao hàng theo SP và Đối soát COD. Chưa có sao kê của bên giao hàng nên
  * sổ chưa có cột tiền về; vạch màu đầu mỗi dòng nói đơn nào phải làm gì. Đơn "Mới" trên POS hiện thêm với nhãn
  * "Chưa xác nhận" + ô chặng riêng (02/12/2026 — Sỹ Anh: "Có, hiện đơn Mới").
  */
@@ -87,8 +87,8 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     }, [code, from, to]);
     useEffect(() => { load(); }, [load]);
 
-    // Tra hãng NGAY (WeShip: miễn phí, không quota) rồi tải lại sổ — cùng route với nút "Tra WeShip"
-    // ở tab Theo dõi vận đơn và việc nền mỗi giờ, không viết lượt tra thứ hai.
+    // Tra hãng NGAY (WeShip: miễn phí, không quota) rồi tải lại sổ — cùng route với việc nền
+    // mỗi giờ, không viết lượt tra thứ hai.
     const recheck = async () => {
         setChecking(true); setCheckMsg("");
         try {
@@ -177,7 +177,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
             <LedgerToolbar
                 nutNuoc={marketSwitcher}
                 nguon={`Đơn ${m.display}: ${d.nguon.nhan}${updatedAt ? ` · ${d.nguon.loai === "tra" ? "tra" : "nạp"} lúc ${updatedAt}` : ""}`}
-                nguonGiaiThich={"Cùng nguồn với tab Theo dõi vận đơn. Chưa có sao kê của bên giao hàng nên sổ chưa có cột tiền về; "
+                nguonGiaiThich={"Chưa có sao kê của bên giao hàng nên sổ chưa có cột tiền về; "
                     + "xem tiền còn ở đâu ở Kế toán → Tiền COD về."}
                 q={q} setQ={setQ} placeholder="Tìm mã đơn, vận đơn, tên, SĐT, hàng…"
                 onTaiLai={reloadAll} dangTai={loading} onCsv={exportCsv}

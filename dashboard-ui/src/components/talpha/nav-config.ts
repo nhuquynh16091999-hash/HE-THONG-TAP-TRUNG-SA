@@ -41,7 +41,8 @@ export const NAV_GROUPS: NavGroup[] = [
         id: "don-hang", emoji: "🧾", label: "Đơn hàng",
         tabs: [
             { id: "order-ledger", label: "Sổ đơn hàng", slug: "order-ledger" },
-            { id: "tracking", label: "Theo dõi vận đơn", slug: "tracking" },
+            // Thay tab "Theo dõi vận đơn" (17/12/2026, Sỹ Anh: xoá nó, thêm thông số giao hàng từng sản phẩm để quyết định chạy ads).
+            { id: "product-delivery", label: "Giao hàng theo SP", slug: "product-delivery" },
         ],
     },
     // KẾ TOÁN (Sỹ Anh chốt 07/10/2026): hai màn cùng trả lời "tiền thật có khớp không", cùng
@@ -121,7 +122,10 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /** Đường dẫn → tab, tab → (nhãn, đường dẫn, mục). */
-export const TAB_BY_SLUG: Record<string, string> = Object.fromEntries(NAV_GROUPS.flatMap(g => g.tabs.map(t => [t.slug, t.id])));
+export const TAB_BY_SLUG: Record<string, string> = {
+    ...Object.fromEntries(NAV_GROUPS.flatMap(g => g.tabs.map(t => [t.slug, t.id]))),
+    tracking: "product-delivery",   // link cũ của tab Theo dõi vận đơn (bỏ 17/12/2026)
+};
 export const TAB_INFO: Record<string, NavTab & { nhom: string }> = Object.fromEntries(
     NAV_GROUPS.flatMap(g => g.tabs.map(t => [t.id, { ...t, nhom: g.id }])));
 

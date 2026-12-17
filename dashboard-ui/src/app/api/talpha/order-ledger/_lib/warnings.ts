@@ -28,7 +28,7 @@ export function buildWarnings(
         notes.push({
             id: "khong-don", level: "canh_bao",
             title: "Chưa có đơn nào",
-            detail: "Vào tab Theo dõi vận đơn bấm “Đọc bảng đối tác” để nạp đơn từ file 3PL.",
+            detail: "Bấm “Đọc bảng đối tác” ở hàng ô Theo hãng vận chuyển để nạp đơn từ file 3PL.",
         });
     }
     if (!stm.statements.length) {

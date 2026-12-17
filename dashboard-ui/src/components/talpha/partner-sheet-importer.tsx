@@ -75,8 +75,8 @@ export default function PartnerSheetImporter({ n, gioCanhBao: warnAfterHours = 2
             </span>
             <span className={cn("flex-1", stale ? "" : "text-muted-foreground/80")}>
                 {stale
-                    ? "Số dưới đây là của lần nạp đó, KHÔNG phải hôm nay. Máy tự nạp mỗi giờ (phút 10) — muốn có ngay thì sang tab Theo dõi vận đơn bấm “Đọc bảng đối tác”."
-                    : "Máy tự nạp mỗi giờ (phút 10); cần ngay thì bấm “Đọc bảng đối tác” ở tab Theo dõi vận đơn."}
+                    ? "Số dưới đây là của lần nạp đó, KHÔNG phải hôm nay. Máy tự nạp mỗi giờ (phút 10) — muốn có ngay thì bấm “Đọc bảng đối tác” ở Sổ đơn hàng Đài Loan."
+                    : "Máy tự nạp mỗi giờ (phút 10); cần ngay thì bấm “Đọc bảng đối tác” ở Sổ đơn hàng Đài Loan."}
             </span>
             {/* Lỗi nằm trong chính Sheet — chỉ người giữ Sheet sửa được, nên phải nói ở
                 mọi màn đọc từ Sheet, kể cả màn Đối soát COD vốn không có danh sách cảnh báo. */}

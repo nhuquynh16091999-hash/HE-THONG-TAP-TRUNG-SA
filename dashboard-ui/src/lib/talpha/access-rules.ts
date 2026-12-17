@@ -14,7 +14,7 @@ import { PERSONAL_TABS } from "./personal-tabs";
 /** Mọi tab của dashboard-shell.tsx. Thêm tab mới thì thêm ở đây và ở access.roles. */
 export const ALL_TABS = [
     "overview", "pnl", "product-pnl",
-    "order-ledger", "income-statement", "cod-recon", "tracking",
+    "order-ledger", "income-statement", "cod-recon", "product-delivery",
     "products", "marketing",
     "ad-spend", "ads-command", "ad-health",
     "ads-recon",
@@ -222,6 +222,8 @@ export const API_RULES: Record<string, ApiRule> = {
 
     // Sổ đơn / Tiền COD về / vận đơn — mỗi lượt gọi là MỘT nước. cod-actions mở cho Sổ đơn
     // để ghi "đã nhắn NAZA"; việc kế toán trong đó route tự chặn thêm bằng canWriteCodAction().
+    // Giao hàng theo SP (17/12/2026) — route tự bỏ tiền ads với người không có tab P&L theo SP.
+    "/api/talpha/product-delivery": { tabs: ["product-delivery"], market: "param" },
     "/api/talpha/order-ledger": { tabs: ["order-ledger", "cod-recon"], market: "TW" },
     "/api/talpha/order-ledger/market": { tabs: ["order-ledger"], market: "param" },
     // Hai cột nhập tay "Xử lý" + "Ghi chú xử lý" của Sổ đơn (01/12/2026) — mọi nước kể cả Đài đi qua ?market=;
@@ -232,8 +234,9 @@ export const API_RULES: Record<string, ApiRule> = {
     // Việt Nam (13/11/2026): kỳ đối soát J&T VIP kéo bằng token người dùng dán — route chỉ nhận market=VN.
     "/api/talpha/cod-recon/jt-vn": { tabs: ["cod-recon"], market: "param" },
     "/api/talpha/cod-actions": { tabs: ["order-ledger", "cod-recon"], market: "TW" },
-    "/api/talpha/tracking": { tabs: ["tracking"], market: "tracking" },
-    "/api/talpha/tracking/import": { tabs: ["tracking"], market: "TW" },
+    // Tab Theo dõi vận đơn đã bỏ (17/12/2026); hai route còn lại cho nút "Tra … ngay" / "Đọc bảng đối tác" của Sổ đơn, việc nền và bot.
+    "/api/talpha/tracking": { tabs: ["order-ledger"], market: "tracking" },
+    "/api/talpha/tracking/import": { tabs: ["order-ledger"], market: "TW" },
 
     // Chi tiêu Meta theo campaign — route tự lọc theo nước ở tên campaign.
     "/api/talpha/ad-spend": { tabs: ["ad-spend"] },

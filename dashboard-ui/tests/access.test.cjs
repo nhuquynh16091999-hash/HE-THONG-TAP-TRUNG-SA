@@ -121,7 +121,7 @@ t("Quy chế: mọi tài khoản thấy Cơ chế MKT, kể cả người chưa 
 
 console.log("── Ai thấy tab nào ──");
 t("leader thấy báo cáo, đơn, vận đơn, kho, khách của team", () => {
-    for (const tab of ["overview", "pnl", "product-pnl", "order-ledger", "cod-recon", "tracking", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "market-intel"]) {
+    for (const tab of ["overview", "pnl", "product-pnl", "order-ledger", "cod-recon", "product-delivery", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "market-intel"]) {
         assert.ok(A.canTab(loc, tab), tab);
     }
 });
@@ -135,7 +135,7 @@ t("leader thấy Chi phí quảng cáo + Ads Command Center (route đã tự l�
 });
 // 04/11/2026 Sỹ Anh chốt tab Lãi lỗ (Kế toán) "tất cả" cùng xem — sale vẫn không vào Tiền COD về.
 t("Thương thấy đơn, vận đơn, kho, khách + Lãi lỗ — không báo cáo, không quảng cáo, không Tiền COD về", () => {
-    assert.deepStrictEqual([...thuong.tabs].sort(), ["attendance", "customers", "income-statement", "mkt-policy", "order-ledger", "products", "tracking"]);
+    assert.deepStrictEqual([...thuong.tabs].sort(), ["attendance", "customers", "income-statement", "mkt-policy", "order-ledger", "product-delivery", "products"]);
 });
 // Mục Kế toán (Sỹ Anh chốt 07/10/2026): Tiền COD về do leader nước đó + giám đốc kiểm soát chung.
 t("Kế toán: leader thấy Tiền COD về của nước mình, không thấy Thanh toán quảng cáo", () => {
@@ -208,6 +208,12 @@ t("tiền tố dài nhất thắng: order-ledger/market khác order-ledger", () 
     assert.deepStrictEqual(A.apiRule("/api/talpha/order-ledger/market").market, "param");
     assert.deepStrictEqual(A.apiRule("/api/talpha/order-ledger").market, "TW");
     assert.strictEqual(A.apiRule("/api/talpha/order-ledgerX"), null);
+});
+t("Giao hàng theo SP: theo nước của team; sale thấy số giao nhưng không có tab P&L theo SP nên route bỏ tiền ads", () => {
+    const p = "/api/talpha/product-delivery";
+    assert.ok(A.checkApi(loc, p, q("market=AE")).ok && !A.checkApi(loc, p, q("market=SG")).ok && !A.checkApi(loc, p, q("")).ok);
+    assert.ok(A.checkApi(thuong, p, q("market=TW")).ok && !A.canTab(thuong, "product-pnl"));
+    assert.ok(A.canTab(loc, "product-pnl"));
 });
 t("Thương: đơn mọi nước được, báo cáo + SQL chung không", () => {
     assert.ok(A.checkApi(thuong, "/api/talpha/order-ledger", q("")).ok);

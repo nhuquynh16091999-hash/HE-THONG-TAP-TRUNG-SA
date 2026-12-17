@@ -110,7 +110,7 @@ export async function buildReconciliation(
     } else if (!orders.length) {
         notes.push(
             "Không có đơn đã giao nào trong kỳ này. Kiểm tra khoảng ngày, " +
-            "hoặc vào tab Theo dõi vận đơn bấm Đọc bảng đối tác để nạp đơn.",
+            "hoặc vào Sổ đơn hàng Đài Loan bấm Đọc bảng đối tác để nạp đơn.",
         );
     }
 

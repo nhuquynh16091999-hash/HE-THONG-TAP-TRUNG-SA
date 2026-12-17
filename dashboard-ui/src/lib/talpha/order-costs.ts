@@ -37,6 +37,7 @@ import {
     costPriceVnd, posMoneyDivisor,
 } from "@/lib/talpha/rules";
 import { productCodes } from "@/lib/talpha/order-ledger";
+import { ALIASES, CODE_IN_NAME_BY_SHOP, COST_BY_BARCODE, COST_BY_NAME, nameKey } from "@/lib/talpha/product-key";
 import { JP_FEE_SCHEDULE, jpFreightRmb, jpShippingFeeVnd } from "@/lib/talpha/jp-shipping-fee";
 import { dntDeliveredFee, dntFeeText, dntReturnText, type DntFees } from "@/lib/talpha/dnt-fees";
 import { readStoreFresh } from "@/lib/talpha/store";
@@ -71,45 +72,8 @@ function dntFulfillmentFee(fees: AeFees, ordersPerDay: number): number | null {
     return (bac.find((b) => ordersPerDay < b.max_orders_per_day) || bac[bac.length - 1]).fee;
 }
 
-// Khoá so sánh cho tên gõ tay: chữ HOA, dạng NFC. POS có lúc lưu tiếng Việt ở dạng dấu
-// tách rời (NFD) — "MỌC TÓC VN" hai kiểu mã hoá nhìn giống hệt nhau mà so bằng thì trượt.
-export const nameKey = (s: string) => s.normalize("NFC").trim().toUpperCase();
-const ALIASES: Record<string, string> = Object.fromEntries(
-    Object.entries((RULES as unknown as { product_name_aliases?: Record<string, string> }).product_name_aliases || {})
-        .filter(([k]) => !k.startsWith("_"))
-        .map(([k, v]) => [nameKey(k), v]));
-
-// Shop nào đặt tên sản phẩm theo mã 3 số của bảng giá. UAE đánh số riêng ("Oralhoe Dental 002")
-// — đọc số cuối tên là lấy nhầm giá mã 002 (vòng phong thuỷ). markets.*.product_code_in_name.
-const CODE_IN_NAME_BY_SHOP: Record<string, boolean> = Object.fromEntries(
-    Object.values(RULES.markets as Record<string, { shop_label?: string; product_code_in_name?: boolean }>)
-        .filter((m) => m && typeof m === "object" && m.shop_label)
-        .map((m) => [String(m.shop_label).toUpperCase(), m.product_code_in_name !== false]));
-
-// Giá vốn theo TÊN sản phẩm, bằng ĐỒNG, riêng từng shop (markets.*.product_costs_vnd) — shop UAE
-// đặt tên riêng và Sỹ Anh báo giá bằng đồng (25/09/2026). Một cái = tiền hàng + hộp trang sức.
-//
-// Tra MÃ VẠCH POS trước (04/11/2026): ngày 07/10 shop UAE đổi tên cả ba món ("Oralhoe Dental 002"
-// → "Health Product - 01"…) — cùng product_id, cùng mã vạch — và tra theo tên là 178/230 đơn tháng
-// 10 mất giá vốn. Mục nào khai `barcode` thì đổi tên bao nhiêu lần vẫn ra đúng giá; khoá gom ở tab
-// P&L theo SP lấy tên khai trong bảng nên tên cũ và tên mới gộp làm một dòng.
-type ShopPrice = { gia: number; ten: string };
-const COST_BY_NAME: Record<string, Record<string, number>> = {};
-const COST_BY_BARCODE: Record<string, Record<string, ShopPrice>> = {};
-for (const m of Object.values(RULES.markets as Record<string, {
-    shop_label?: string; product_costs_vnd?: Record<string, { hang?: number; hop?: number; barcode?: string | string[] } | string>;
-}>)) {
-    if (!m || typeof m !== "object" || !m.shop_label || !m.product_costs_vnd) continue;
-    const byName: Record<string, number> = {}, barcodePrice: Record<string, ShopPrice> = {};
-    for (const [name, v] of Object.entries(m.product_costs_vnd)) {
-        if (name.startsWith("_") || typeof v !== "object" || !(Number(v.hang) > 0)) continue;
-        const unitCost = Number(v.hang) + Number(v.hop || 0);
-        byName[nameKey(name)] = unitCost;
-        for (const code of [v.barcode || []].flat()) if (String(code).trim()) barcodePrice[String(code).trim()] = { gia: unitCost, ten: nameKey(name) };
-    }
-    COST_BY_NAME[String(m.shop_label).toUpperCase()] = byName;
-    COST_BY_BARCODE[String(m.shop_label).toUpperCase()] = barcodePrice;
-}
+// Bí danh tên gõ tay, mã vạch, giá theo tên từng shop: lib/talpha/product-key.ts (dùng chung với màn Giao hàng theo SP).
+export { nameKey };
 
 // Giá vốn CỐ ĐỊNH MỘT ĐƠN (markets.*.cogs_per_order_vnd) — shop bán nhiều loại hàng rẻ đồng giá
 // (hạt giống VN: 1.000đ/đơn, Sỹ Anh chốt 12/11/2026). Khai thì thắng mọi cách tra theo tên/mã.

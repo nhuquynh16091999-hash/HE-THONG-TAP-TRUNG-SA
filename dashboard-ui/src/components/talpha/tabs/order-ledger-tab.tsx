@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { format } from "date-fns";
+import { RefreshCw } from "lucide-react";
 import TabSkeleton, { ErrorState } from "@/components/ui/tab-skeleton";
 import { useUrlParam } from "../url-state";
 import { formatNumber, cn } from "../utils";
@@ -124,6 +125,25 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
 
     useEffect(() => { load(); }, [load]);
 
+    // Nạp bảng đơn NAZA ngay, không chờ lượt mỗi giờ — nút dời từ tab Theo dõi vận đơn (bỏ 17/12/2026) sang đây.
+    const [importing, setImporting] = useState(false);
+    const [importMsg, setImportMsg] = useState("");
+    const importSheet = async () => {
+        setImporting(true); setImportMsg("");
+        try {
+            const res = await fetch("/api/talpha/tracking/import", { method: "POST" });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.error || "Không đọc được bảng đối tác");
+            const unknown: { value: string; count: number }[] = d.unknown_statuses || [];
+            setImportMsg(`Vừa đọc ${d.rows} dòng · ${d.status_changed} đơn đổi trạng thái`
+                + (unknown.length ? ` · trạng thái lạ chưa khai: ${unknown.map((u) => `${u.value} (${u.count})`).join(", ")}` : "")
+                + (d.public_link_warning ? ` · ${d.public_link_warning}` : ""));
+            await load();
+        } catch (e) {
+            setImportMsg(e instanceof Error ? e.message : "Không đọc được bảng đối tác");
+        } finally { setImporting(false); }
+    };
+
     const shown = useMemo(() => {
         const nd = q.trim().toLowerCase();
         return rows.filter((r) =>
@@ -173,7 +193,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                 nutNuoc={marketSwitcher}
                 nguon={sheetStale ? null : shortImportLabel(partnerImport)}
                 nguonGiaiThich={"Sổ đơn = mọi đơn, mọi cột của bảng đơn đối tác ghép với sao kê NAZA. Máy tự nạp mỗi giờ (phút 10); "
-                    + "cần ngay thì bấm “Đọc bảng đối tác” ở tab Theo dõi vận đơn. Đơn quá hạn thì đòi ở khung “Đòi tiền NAZA”; "
+                    + "cần ngay thì bấm “Đọc bảng đối tác”. Đơn quá hạn thì đòi ở khung “Đòi tiền NAZA”; "
                     + "tiền về từng kỳ sao kê xem ở Kế toán → Tiền COD về."}
                 q={q} setQ={setQ} placeholder="Tìm mã đơn, vận đơn, tên, SĐT, SKU…"
                 onTaiLai={reloadAll} dangTai={loading} onCsv={exportCsv}
@@ -188,6 +208,14 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                 muc={countDeliveryStages(rows, (r) => ({ status: r.status, text: r.status_raw, money: r.cod_twd * rateVnd }))}
                 chon={stage} onChon={setStage}
                 tien={rateVnd > 0 ? VND : undefined}
+                nut={(
+                    <button onClick={importSheet} disabled={importing} title="Đọc lại Google Sheet của đối tác ngay, không chờ lượt tự nạp mỗi giờ"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-[11.5px] font-medium text-foreground hover:bg-muted disabled:opacity-60">
+                        <RefreshCw className={cn("h-3 w-3", importing && "animate-spin")} />
+                        {importing ? "Đang đọc…" : "Đọc bảng đối tác"}
+                    </button>
+                )}
+                thongBao={importMsg || undefined}
             />
 
             <NazaChasePanel ds={unpaidOrders.filter((p) => p.qua_han)} canNhan={!!chaseTask} chiTiet={chaseTask?.chi_tiet || ""} onXong={load} />

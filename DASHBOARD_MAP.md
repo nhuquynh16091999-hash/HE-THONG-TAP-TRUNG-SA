@@ -153,7 +153,7 @@ Nước dùng luật này khai `markets.<nước>.mess_source = "pancake"` (`MES
 |:--|:--|:--|
 | Giám đốc (`director`) | Sỹ Anh | Cả ba team, mọi tab, Quản trị (người dùng, TKQC) |
 | Leader (`leader`) | Lộc · Thái | Mọi tab của team mình (báo cáo, P&L, đơn, vận đơn, Kế toán → Lãi lỗ + Tiền COD về, quảng cáo, kho, khách) — chỉ nước của team |
-| Sale · vận đơn (`sale`) | Thương (cả ba team) | Sổ đơn (kể cả đòi NAZA tiền đơn quá hạn), Theo dõi vận đơn, Kho, Khách hàng, Kế toán → Lãi lỗ (04/11/2026) — **không** vào Tiền COD về |
+| Sale · vận đơn (`sale`) | Thương (cả ba team) | Sổ đơn (kể cả đòi NAZA tiền đơn quá hạn), Giao hàng theo SP (không có tiền ads), Kho, Khách hàng, Kế toán → Lãi lỗ (04/11/2026) — **không** vào Tiền COD về |
 | Marketer (`marketer`) | — (khai khi cần) | Marketing, quảng cáo, kho, Kế toán → Lãi lỗ của team |
 
 **Phân quyền chặn ở máy chủ, không chỉ ẩn nút.** Luật ở `talpha_rules.json → access` (team →
@@ -269,7 +269,7 @@ Ba màn hình **không đụng kho số lẫn POS**, chạy được cả khi ha
 |:--|:--|:--|
 | Tiền COD về | Sao kê NAZA (xlsx) + Google Sheet tiền hàng (chỉ đọc) | `cod_statements` (+ `_sg`, `_ae`), `cod_actions` |
 | Thanh toán quảng cáo | Chi phí TKQC + sao kê thẻ | `ads_recon`, `ads_recon_rows` |
-| Theo dõi vận đơn · Sổ đơn hàng | Bảng đơn của đối tác (Google Sheet) — **tự nạp mỗi giờ phút :10**, hoặc bấm “Đọc bảng đối tác” | `tracking` (+ `_sg`, `_ae`, `_jp`) |
+| Giao hàng theo SP · Sổ đơn hàng | Bảng đơn của đối tác (Google Sheet) — **tự nạp mỗi giờ phút :10**, hoặc bấm “Đọc bảng đối tác” | `tracking` (+ `_sg`, `_ae`, `_jp`) |
 | Lãi lỗ → Chi phí vận hành | Giám đốc gõ tay từng khoản theo tháng (lương, mặt bằng, phần mềm…) | `operating_expenses` |
 
 Trước 15/11/2026 các kho này là file `data/<kho>.json` (ngoài git); nay nằm trong Postgres
@@ -298,7 +298,7 @@ người ta đã gửi nhau hết mở được.**
 | | P&L | `tabs/pnl-tab.tsx` | `sheet-report?from&to` + `pnl-costs` |
 | | P&L theo SP | `tabs/product-pnl-tab.tsx` | `/api/talpha/product-pnl` (đơn đã chốt × giá vốn × ads theo mã SP trong tên camp) |
 | 🧾 Đơn hàng | Sổ đơn hàng (+ khung Đòi tiền NAZA) | `tabs/order-ledger-tab.tsx` · `tabs/order-ledger-market.tsx` | `/api/talpha/order-ledger` + `cod-actions` (Đài) · `order-ledger/market` (Singapore, UAE) · `order-handling` (hai cột nhập tay, mọi nước) |
-| | Theo dõi vận đơn | `tabs/tracking-tab.tsx` | `/api/talpha/tracking` |
+| | Giao hàng theo SP (17/12/2026, thay tab Theo dõi vận đơn) | `tabs/product-delivery-tab.tsx` | `/api/talpha/product-delivery` — tính ở `lib/talpha/product-delivery.ts`, nhận diện sản phẩm ở `lib/talpha/product-key.ts`. Route `/api/talpha/tracking` (+ `/import`) VẪN CÒN: việc nền mỗi giờ, bot và nút “Đọc bảng đối tác” / “Tra WeShip ngay” của Sổ đơn gọi |
 | 💼 Kế toán | Lãi lỗ (04/11/2026, mọi vai) | `tabs/income-statement-tab.tsx` | `/api/talpha/income-statement` (TỔNG TEAM + kiện 3PL + sao kê + kho `operating_expenses`) |
 | | Tiền COD về | `tabs/cod-recon-tab.tsx` | `/api/talpha/order-ledger` + `cod-recon` + `cod-actions` (Đài) · `cod-recon/market` (Singapore, UAE) |
 | | Thanh toán quảng cáo (chỉ giám đốc) | `tabs/ads-recon-tab.tsx` | `/api/talpha/ads-recon` |

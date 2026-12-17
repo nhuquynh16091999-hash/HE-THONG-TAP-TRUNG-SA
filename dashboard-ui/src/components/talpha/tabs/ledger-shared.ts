@@ -1,9 +1,9 @@
 /**
- * Thứ dùng chung giữa Sổ đơn hàng · Tiền COD về (Kế toán) · Theo dõi vận đơn.
+ * Thứ dùng chung giữa Sổ đơn hàng · Tiền COD về (Kế toán).
  *
- * Ba tab nói về CÙNG một tập đơn, nên cách hiển thị cũng phải giống nhau:
+ * Hai tab nói về CÙNG một tập đơn, nên cách hiển thị cũng phải giống nhau:
  * cùng một đèn màu, cùng một cách tô trạng thái, cùng một định dạng tiền.
- * Để mỗi tab tự định nghĩa lại là sớm muộn ba tab lệch nhau, rồi người dùng
+ * Để mỗi tab tự định nghĩa lại là sớm muộn hai tab lệch nhau, rồi người dùng
  * thấy cùng một đơn hai màu khác nhau ở hai chỗ.
  */
 export type Light = "xanh" | "vang" | "do" | "xam";
