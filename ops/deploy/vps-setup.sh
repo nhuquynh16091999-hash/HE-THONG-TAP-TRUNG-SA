@@ -314,6 +314,41 @@ else
 fi
 
 # ─────────────────────────────────────────────────────────────────────────
+# Tự xác nhận đơn landing Việt Nam trên POS (17/12/2026). Dừng khẩn: touch $APP_DIR/data/auto_confirm.off
+# Persistent=false: máy tắt rồi bật lại thì chờ lượt kế, không cần chạy bù.
+say "Tự xác nhận đơn Việt Nam · timer 10 phút"
+cat > /etc/systemd/system/talpha-auto-confirm.service <<EOF
+[Unit]
+Description=TALPHA — tự xác nhận đơn landing Việt Nam trên POS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$APP_DIR/dashboard-ui/.env.local
+Environment=TALPHA_RULES=$APP_DIR/config/talpha_rules.json
+ExecStart=$APP_DIR/.venv/bin/python $APP_DIR/sync/talpha/auto_confirm.py
+TimeoutStartSec=900
+EOF
+cat > /etc/systemd/system/talpha-auto-confirm.timer <<'EOF'
+[Unit]
+Description=Tự xác nhận đơn landing Việt Nam, 10 phút/lần
+
+[Timer]
+OnCalendar=*-*-* *:05/10:00
+RandomizedDelaySec=30
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now talpha-auto-confirm.timer >/dev/null 2>&1 \
+    && echo "   đã bật — nhật ký: journalctl -u talpha-auto-confirm · sổ: $APP_DIR/data/auto_confirm_log.jsonl" \
+    || warn "không bật được talpha-auto-confirm.timer"
+
+# ─────────────────────────────────────────────────────────────────────────
 # Khoá nhập ở /admin → Khoá kết nối (04/11/2026) nằm ở dashboard-ui/.env.khoa.local, TÁCH khỏi
 # .env.local để from-mac.sh không đè. Sync, vòng ghi Sheet, danh mục SP đọc khoá qua
 # EnvironmentFile, nên nạp thêm file đó SAU .env.local: khoá cùng tên thì khoá trên trang thắng.

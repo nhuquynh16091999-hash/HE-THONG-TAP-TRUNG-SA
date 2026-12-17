@@ -1,0 +1,197 @@
+"""
+sync/talpha/auto_confirm.py — TỰ XÁC NHẬN đơn landing trên POS (17/12/2026, Sỹ Anh chốt cho Việt Nam).
+
+Mỗi lượt (systemd talpha-auto-confirm.timer, 10 phút/lần): đơn Mới → chuẩn hoá địa chỉ (`sync/core/vn_address.py`) +
+điền sản phẩm / số gói / COD như Sale vẫn làm → "Đã xác nhận". Đơn không chắc thì KHÔNG đụng vào, để Sale
+(luật: `auto_confirm_rules.py`, số: talpha_rules.json → auto_confirm). Không tự đẩy sang J&T — kho vẫn gửi như cũ.
+
+Dừng khẩn: `touch /opt/talpha/data/auto_confirm.off` (xoá file là chạy lại). Tắt hẳn: auto_confirm.markets.<mã>.enabled = false.
+
+Usage:
+  python sync/talpha/auto_confirm.py --dry-run              # chỉ in quyết định, không ghi POS
+  python sync/talpha/auto_confirm.py                        # chạy thật
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+import requests
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+from sync.core.business_rules import pos_shops_from_markets  # noqa: E402
+from sync.core.credentials import load_credentials_to_env  # noqa: E402
+from sync.core.market_config import load_rules  # noqa: E402
+from sync.core.vn_address import VnGeo  # noqa: E402
+from sync.talpha.auto_confirm_rules import NEW, decide, held_variations, learn_combos, mismatches  # noqa: E402
+
+POS_API = "https://pos.pages.fm/api/v1"
+DATA_DIR = os.path.join(ROOT, "data")
+OFF_FILE = os.path.join(DATA_DIR, "auto_confirm.off")
+LOG_FILE = os.path.join(DATA_DIR, "auto_confirm_log.jsonl")
+
+
+class PosError(Exception):
+    """Lời báo lỗi KHÔNG kèm URL — URL có api_key, in ra là lộ khoá trong journal."""
+
+
+def call(method: str, path: str, key: str = "", **kw) -> dict:
+    params = {**kw.pop("params", {}), **({"api_key": key} if key else {})}
+    tries = 4 if method == "GET" else 1                    # ghi đơn: không gửi lại mù, đọc lại đơn rồi mới kết luận
+    error = ""
+    for attempt in range(tries):
+        try:
+            r = requests.request(method, f"{POS_API}{path}", params=params, timeout=60, **kw)
+            body = r.json()
+            if r.ok and body.get("success") is not False:
+                return body
+            error = f"HTTP {r.status_code} {str(body.get('message') or '')[:150]}"
+        except (requests.RequestException, ValueError) as e:
+            error = type(e).__name__
+        if attempt + 1 < tries:
+            time.sleep(3 * (attempt + 1))
+    raise PosError(f"{method} {path}: {error}")
+
+
+def load_geo(max_age_days: int) -> VnGeo:
+    """Danh mục tỉnh / huyện / xã của POS (không cần khoá), giữ ở data/ và tải lại khi cũ."""
+    path = os.path.join(DATA_DIR, "pos_geo_84.json")
+    fresh = os.path.exists(path) and time.time() - os.path.getmtime(path) < max_age_days * 86400
+    if not fresh:
+        try:
+            def rows(q):
+                return call("GET", f"/geo/{q}").get("data") or []
+            provinces = rows("provinces?country_code=84&all=true")
+            old = [p["id"] for p in provinces if not p["id"].startswith("84_")]
+            new = [p["id"] for p in provinces if p["id"].startswith("84_")]
+            with ThreadPoolExecutor(6) as ex:
+                districts = [d for r in ex.map(lambda p: rows(f"districts?province_id={p}"), old) for d in r]
+                communes = [c for r in ex.map(lambda d: rows(f"communes?district_id={d['id']}&province_id={d['province_id']}"),
+                                              districts) for c in r]
+                communes += [c for r in ex.map(lambda p: rows(f"communes?province_id={p}"), new) for c in r]
+            if len(provinces) < 60 or len(communes) < 10000:
+                raise PosError(f"danh mục địa lý thiếu ({len(provinces)} tỉnh, {len(communes)} xã)")
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"P": provinces, "D": districts, "C": communes}, f, ensure_ascii=False)
+            os.replace(path + ".tmp", path)
+        except PosError as e:
+            if not os.path.exists(path):
+                raise
+            print(f"⚠️  không tải lại được danh mục địa lý, dùng bản cũ: {e}", file=sys.stderr)
+    with open(path, encoding="utf-8") as f:
+        return VnGeo(json.load(f))
+
+
+def fetch_orders(shop: str, key: str, days: int, now: datetime) -> list[dict]:
+    since, out = (now - timedelta(days=days)).isoformat(), []
+    for page in range(1, 200):
+        rows = call("GET", f"/shops/{shop}/orders", key, params={"page": page, "page_size": 100}).get("data") or []
+        out += [o for o in rows if o["inserted_at"] >= since]
+        if len(rows) < 100 or rows[-1]["inserted_at"] < since:
+            break
+    return out
+
+
+def log(market: str, order_id, result: str, reason: str = "", **more) -> None:
+    """Sổ quyết định — KHÔNG ghi tên, SĐT, địa chỉ khách."""
+    print(f"[{market}] đơn {order_id}: {result}{' — ' + reason if reason else ''}", flush=True)
+    with open(LOG_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "market": market, "order": order_id,
+                            "result": result, "reason": reason, **more}, ensure_ascii=False) + "\n")
+
+
+def confirm(shop: str, key: str, order: dict, body: dict) -> str:
+    """Ghi một đơn. Trả "" nếu POS lưu đúng, "bỏ" nếu Sale vừa đụng vào, còn lại là mô tả lỗi."""
+    path = f"/shops/{shop}/orders/{order['id']}"
+    live = call("GET", path, key)["data"]
+    if live["status"] != NEW or live["updated_at"] != order["updated_at"]:
+        return "bỏ"
+    error = ""
+    try:
+        call("PUT", path, key, json=body)
+    except PosError as e:
+        error = str(e)
+    time.sleep(2)
+    bad = mismatches(body, call("GET", path, key)["data"])
+    return f"{error} lệch: {', '.join(bad)}".strip() if bad else ""
+
+
+def run_market(market: str, shop: dict, cfg: dict, dry_run: bool) -> int:
+    key = (shop.get("key") or "").strip()
+    if not key:
+        print(f"[{market}] chưa có khoá POS — bỏ qua", file=sys.stderr)
+        return 1
+    now = datetime.now(timezone.utc).replace(tzinfo=None)  # POS ghi inserted_at giờ UTC
+    if not call("GET", f"/shops/{shop['shop_id']}/orders", key, params={"filter_status[]": NEW, "page_size": 1}).get("data"):
+        print(f"[{market}] không có đơn Mới")
+        return 0
+    orders = fetch_orders(shop["shop_id"], key, cfg["learn_days"], now)
+    waiting = sorted((o for o in orders if o["status"] == NEW), key=lambda o: o["inserted_at"])
+    geo = load_geo(cfg["geo_max_age_days"])
+    combos = learn_combos(orders, cfg["combo_min_samples"], cfg["combo_min_share"])
+    held = held_variations(orders, cfg["held_min_orders"])
+    done = 0
+    for o in waiting:
+        body, reason, match = decide(o, orders, geo, combos, held, cfg, now)
+        if body is None:
+            print(f"[{market}] đơn {o['id']}: để Sale — {reason}", flush=True)
+            continue
+        if dry_run:
+            print(f"[{market}] đơn {o['id']}: SẼ xác nhận (địa chỉ {match.style})")
+            continue
+        if done >= cfg["max_per_run"]:
+            print(f"[{market}] đủ {done} đơn một lượt — còn lại để lượt sau")
+            break
+        problem = confirm(shop["shop_id"], key, o, body)
+        if problem == "bỏ":
+            print(f"[{market}] đơn {o['id']}: để Sale — vừa có người sửa")
+        elif problem:
+            log(market, o["id"], "LỖI", problem)           # POS lưu khác điều đã gửi: dừng hẳn, đừng làm hỏng thêm đơn
+            with open(OFF_FILE, "w", encoding="utf-8") as f:
+                f.write(f"đơn {o['id']}: {problem}\n")
+            return 1
+        else:
+            done += 1
+            log(market, o["id"], "đã xác nhận", address=match.style, cod=body["cod"])
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true")
+    dry_run = ap.parse_args().dry_run
+    if os.path.exists(OFF_FILE) and not dry_run:
+        print(f"đang DỪNG — có file {OFF_FILE}")
+        return 0
+    os.makedirs(DATA_DIR, exist_ok=True)
+    lock = open(os.path.join(DATA_DIR, ".auto_confirm.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("lượt trước còn chạy — bỏ lượt này")
+        return 0
+    load_credentials_to_env()
+    rules = load_rules()
+    shops = {s["label"]: s for s in pos_shops_from_markets(rules.get("markets") or {})}
+    settings, rc = rules.get("auto_confirm") or {}, 0
+    for market, own in (settings.get("markets") or {}).items():
+        cfg = {**settings["defaults"], **own}
+        if not cfg.get("enabled") or market not in shops or not shops[market].get("fetch_orders"):
+            continue
+        try:
+            rc |= run_market(market, shops[market], cfg, dry_run)
+        except PosError as e:
+            print(f"[{market}] lỗi POS: {e}", file=sys.stderr)
+            rc = 1
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,125 @@
+"""Tự xác nhận đơn landing Việt Nam: đọc địa chỉ khách gõ + luật để lại cho Sale. Không gọi POS."""
+from datetime import datetime
+
+import pytest
+
+from sync.core.vn_address import VnGeo, vn_phone
+from sync.talpha.auto_confirm_rules import decide, held_variations, learn_combos, mismatches
+
+GEO = VnGeo({
+    "P": [{"id": "811", "name": "Bến Tre", "new_id": "84_VN130"}, {"id": "84_VN130", "name": "Vĩnh Long"},
+          {"id": "101", "name": "Hà Nội", "new_id": "84_VN101"}, {"id": "84_VN101", "name": "Hà Nội"},
+          {"id": "701", "name": "Hồ Chí Minh", "new_id": "84_VN129"}, {"id": "84_VN129", "name": "Hồ Chí Minh"},
+          {"id": "215", "name": "Thái Nguyên", "new_id": "84_VN110"}, {"id": "84_VN110", "name": "Thái Nguyên"}],
+    "D": [{"id": "81103", "name": "Huyện Châu Thành", "province_id": "811"}, {"id": "81109", "name": "Huyện Giồng Trôm", "province_id": "811"},
+          {"id": "10121", "name": "Quận Nam Từ Liêm", "province_id": "101"}, {"id": "70107", "name": "Quận 6", "province_id": "701"},
+          {"id": "70108", "name": "Quận 8", "province_id": "701"}, {"id": "21501", "name": "Thành phố Thái Nguyên", "province_id": "215"}],
+    "C": [{"id": "8110305", "name": "Xã An Khánh", "district_id": "81103", "province_id": "811", "new_id": None},
+          {"id": "8110307", "name": "Xã Phú Túc", "district_id": "81103", "province_id": "811", "new_id": "84_P"},
+          {"id": "84_P", "name": "Xã Phú Túc", "district_id": None, "province_id": "84_VN130"},
+          {"id": "1012101", "name": "Phường Mỹ Đình 1", "district_id": "10121", "province_id": "101", "new_id": "84_M"},
+          {"id": "84_M", "name": "Phường Từ Liêm", "district_id": None, "province_id": "84_VN101"},
+          {"id": "7010709", "name": "Phường 9", "district_id": "70107", "province_id": "701", "new_id": "84_B"},
+          {"id": "7010809", "name": "Phường 9", "district_id": "70108", "province_id": "701", "new_id": "84_C"},
+          {"id": "84_B", "name": "Phường Bình Tây", "district_id": None, "province_id": "84_VN129"},
+          {"id": "84_C", "name": "Phường Chánh Hưng", "district_id": None, "province_id": "84_VN129"},
+          {"id": "2150101", "name": "Phường Tân Long", "district_id": "21501", "province_id": "215", "new_id": "84_T"},
+          {"id": "84_T", "name": "Phường Quan Triều", "district_id": None, "province_id": "84_VN110"},
+          {"id": "84_V", "name": "Phường Vạn Xuân", "district_id": None, "province_id": "84_VN110"}],
+})
+
+
+@pytest.mark.parametrize("raw, commune, street, style", [
+    ("93 ấp An Thạnh xã An Khánh huyện Châu Thành tỉnh Bến Tre", "8110305", "93 ấp An Thạnh", "cũ"),
+    ("Ap 2.xa phu tuc.chau thanh.ben tre", "8110307", "Ap 2", "cũ"),
+    ("Ấp 2 xã Phú Túc tỉnh Vĩnh Long", "84_P", "Ấp 2", "mới"),                      # kiểu mới: không huyện, tỉnh mới
+    ("Ấp 2 xã Phú Túc, Bến Tre cũ", "84_P", "Ấp 2", "lẫn"),                         # xã mới + tỉnh cũ
+    ("Ấp 2 xã Phú Túc, Châu Thành, Vĩnh Long", "8110307", "Ấp 2", "cũ"),            # huyện cũ + tỉnh mới
+    ("431 lê quang sung F9 Q6 tp hcm", "7010709", "431 lê quang sung", "cũ"),
+    ("119 phường Mỹ Đình 1 Nam Từ Liêm HN", "1012101", "119", "cũ"),
+])
+def test_read_address(raw, commune, street, style):
+    m = GEO.resolve(raw)
+    assert (m.ok, m.commune["id"], m.street, m.style) == (True, commune, street, style)
+
+
+@pytest.mark.parametrize("raw", [
+    "", "gọi cho tôi", "xã An Khánh", "Bến Tre",
+    "12 F9 tp hcm",                                                    # phường 9 của quận nào?
+    "Ấp 2 xã An Khánh huyện Giồng Trôm Bến Tre",                       # xã không thuộc huyện khách ghi
+    "Ấp 2 xã An Khánh, Hà Nội",                                        # xã không thuộc tỉnh khách ghi
+    "xã An Khánh huyện Châu Thành Bến Tre",                            # không có ấp / số nhà
+    "153 kênh An Khánh phường Lạ huyện Châu Thành Bến Tre",            # chữ phường đi với tên khác
+    "tổ 5 Tân Long phường Vạn Xuân Thái Nguyên",                       # hai xã cùng tỉnh, không có huyện phân xử
+])
+def test_unsure_address_is_left(raw):
+    assert not GEO.resolve(raw).ok
+
+
+def test_text_after_commune_is_kept():
+    raw = "Ấp 2 xã An Khánh huyện Châu Thành Bến Tre gần chợ đầu mối"
+    assert GEO.resolve(raw).street == raw
+
+
+def test_phone():
+    assert [vn_phone(x) for x in ("+84912345678", "0912345678", "091234567", "", None)] == ["0912345678"] * 2 + [None] * 3
+
+
+CFG = {"min_age_minutes": 5, "max_age_hours": 24, "duplicate_days": 14}
+NOW = datetime(2026, 12, 17, 4, 0)
+COMBO = "[4 gói Bí Siêu Nụ giá: 48k + 30k phí ship]"
+
+
+def order(i, **kw):
+    return {"id": i, "status": 0, "inserted_at": "2026-12-17T03:30:00.0", "order_sources_name": "Webcake", "bill_phone_number": "+84912345678",
+            "note": f"address: x,\r\ncheckbox_group_1: {COMBO},\r\nlink: https://a.vn/b\r\nOrder ID: 1", "items": [], "customer": {},
+            "shipping_address": {"address": "93 ấp An Thạnh xã An Khánh huyện Châu Thành tỉnh Bến Tre", "full_name": "A", "phone_number": "+84912345678"},
+            "status_history": [{}], **kw}
+
+
+def sale(i, price=12000, ship=30000, qty=4, cod=78000, status=3, phone="0900000000"):
+    item = {"variation_id": "V", "product_id": "P", "quantity": qty, "variation_info": {"name": "Bí", "retail_price": price}}
+    return order(i, items=[item], shipping_fee=ship, cod=cod, status=status, bill_phone_number=phone, is_free_shipping=False)
+
+
+SAMPLES = [sale(1), sale(2), sale(3, 12500, 28000)]
+
+
+def run(o, others=(), held=frozenset()):
+    return decide(o, SAMPLES + list(others), GEO, learn_combos(SAMPLES, 3, .7), held, CFG, NOW)
+
+
+def test_sure_order_is_confirmed():
+    body, why, _ = run(order(9))
+    assert why == "" and body["status"] == 1 and body["cod"] == 78000 and body["shipping_fee"] == 30000
+    assert body["items"][0]["quantity"] == 4 and body["shipping_address"]["commune_id"] == "8110305"
+    assert body["shipping_address"]["phone_number"] == "+84912345678"                  # giữ nguyên tên, SĐT khách
+
+
+@pytest.mark.parametrize("change", [
+    {"status": 11}, {"is_abandoned_order": True}, {"items": [{}]}, {"assigning_seller_id": "s"}, {"status_history": [{}, {}]},
+    {"inserted_at": "2026-12-17T03:58:00.0"}, {"inserted_at": "2026-12-15T03:00:00.0"}, {"bill_phone_number": "123"},
+    {"duplicated_phone": True}, {"order_sources_name": "Facebook"}, {"note": "link: a\ncheckbox_group_1: [4 gói Lạ giá: 48k + 30k ship]"},
+    {"note": f"textarea_input_1: màu đỏ,\ncheckbox_group_1: {COMBO}\nlink: a"},
+    {"shipping_address": {"address": "mua 3 gói, ấp 2 xã An Khánh huyện Châu Thành Bến Tre"}},
+])
+def test_everything_else_is_left_for_sale(change):
+    body, why, _ = run(order(9, **change))
+    assert body is None and why
+
+
+def test_repeat_customer_and_held_product():
+    assert run(order(9), [sale(8, phone="0912345678")])[0] is None
+    assert run(order(9), [sale(8, phone="0912345678", status=6)])[0] is not None          # đơn trước đã huỷ thì không tính
+    held = held_variations([sale(i, status=11) for i in range(3)], 3)
+    assert held == {"V"} and run(order(9), held=held)[0] is None
+
+
+def test_combo_must_match_its_own_text():
+    assert learn_combos([sale(i, qty=8, price=12375, ship=0, cod=99000) for i in range(5)], 3, .7) == {}
+
+
+def test_read_back():
+    body = run(order(9))[0]
+    assert mismatches(body, {**body}) == []
+    assert "status" in mismatches(body, {**body, "status": 0})
