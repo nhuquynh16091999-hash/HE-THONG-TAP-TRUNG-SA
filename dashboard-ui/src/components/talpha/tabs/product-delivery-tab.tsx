@@ -25,36 +25,51 @@ interface Data {
     market: { code: string; display: string };
     rows: ProductDeliveryRow[]; tong: ProductDeliveryRow;
     /** null = người xem không có quyền xem tiền ads. */
-    ads: { noi_duoc: boolean; khong_ma: number } | null;
+    ads: { chua_noi: { ten: string; spend: number }[] } | null;
 }
 
 const pct = (n: number | null) => (n === null ? DASH : `${(n * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`);
 const count = (n: number) => (n ? formatNumber(n) : DASH);
 const money = (n: number | null) => (n ? formatMoney(n) : DASH);
 
+/** Mẫu số của tỷ lệ thận trọng: đơn đã có kết quả + đơn hỏng. */
+const tried = (r: ProductDeliveryRow) => r.co_ket_qua + r.hong;
+
 function rateTone(r: ProductDeliveryRow, avg: number | null): string {
-    if (r.ti_le_giao === null || r.co_ket_qua < MIN_DONE) return "text-muted-foreground";
+    if (r.ti_le_than_trong === null || tried(r) < MIN_DONE) return "text-muted-foreground";
     if (avg === null) return "text-foreground";
-    if (r.ti_le_giao <= avg - GAP) return "text-rose-600 dark:text-rose-400";
-    if (r.ti_le_giao >= avg + GAP) return "text-emerald-600 dark:text-emerald-400";
+    if (r.ti_le_than_trong <= avg - GAP) return "text-rose-600 dark:text-rose-400";
+    if (r.ti_le_than_trong >= avg + GAP) return "text-emerald-600 dark:text-emerald-400";
     return "text-foreground";
 }
 
 function buildColumns(data: Data): Column<ProductDeliveryRow>[] {
-    const avg = data.tong.ti_le_giao;
+    const avg = data.tong.ti_le_than_trong;
     const columns: Column<ProductDeliveryRow>[] = [
         {
             key: "ten", label: "Sản phẩm", cellClassName: "font-medium text-foreground",
-            render: (r) => <>{r.ten}{r.don === 0 && <span className="block text-[11px] font-normal text-rose-600 dark:text-rose-400">có ads, chưa ra đơn</span>}</>,
+            render: (r) => <>{r.ten}{r.don === 0 && <span className="block text-[11px] font-normal text-rose-600 dark:text-rose-400">có ads, kỳ này chưa ra đơn</span>}</>,
         },
         { key: "don", label: "Đơn", align: "right", title: "Đơn đã chốt, trừ đơn huỷ và đơn Mới chưa xác nhận", render: (r) => count(r.don) },
         {
             key: "ti_le_giao", label: "Tỷ lệ giao", align: "right", title: "Giao thành công ÷ (giao thành công + hoàn)",
             render: (r) => (
                 <>
-                    <span className={cn("font-semibold", rateTone(r, avg))}>{pct(r.ti_le_giao)}</span>
-                    <span className="block whitespace-nowrap text-[11px] text-muted-foreground">
-                        {r.co_ket_qua ? `${r.giao}/${r.co_ket_qua} đơn${r.co_ket_qua < MIN_DONE ? " · còn ít" : ""}` : r.don ? "chưa có kết quả" : ""}
+                    {pct(r.ti_le_giao)}
+                    <span className="block whitespace-nowrap text-[11px] font-normal text-muted-foreground">
+                        {r.co_ket_qua ? `${r.giao}/${r.co_ket_qua} đơn` : r.don ? "chưa có kết quả" : ""}
+                    </span>
+                </>
+            ),
+        },
+        {
+            key: "ti_le_than_trong", label: "Thận trọng", align: "right",
+            title: "Giao thành công ÷ (giao thành công + hoàn + hỏng / sự cố): coi đơn đang hỏng là sẽ hoàn. Đơn đang đi vẫn có thể hoàn thêm",
+            render: (r) => (
+                <>
+                    <span className={cn("font-semibold", rateTone(r, avg))}>{pct(r.ti_le_than_trong)}</span>
+                    <span className="block whitespace-nowrap text-[11px] font-normal text-muted-foreground">
+                        {tried(r) ? `${r.giao}/${tried(r)} đơn${tried(r) < MIN_DONE ? " · còn ít" : ""}` : ""}
                     </span>
                 </>
             ),
@@ -67,10 +82,10 @@ function buildColumns(data: Data): Column<ProductDeliveryRow>[] {
         { key: "doanh_so", label: "Tiền COD", align: "right", title: "Tiền COD của mọi đơn ở cột Đơn, quy VND", render: (r) => money(r.doanh_so) },
     ];
     // Nhóm ads đứng ngay sau tỷ lệ giao: hai số này đọc cạnh nhau mới quyết được, để cuối bảng là bị cắt khỏi màn.
-    if (data.ads) columns.splice(3, 0,
+    if (data.ads) columns.splice(4, 0,
         {
             key: "ti_le_ads", label: "% Ads", align: "right", cellClassName: "font-semibold",
-            title: "Tiền ads ÷ doanh thu ước tính. Doanh thu ước tính = tiền đơn đã giao + tiền đơn chưa có kết quả × tỷ lệ giao của sản phẩm",
+            title: "Tiền ads ÷ doanh thu ước tính. Doanh thu ước tính = tiền đơn đã giao + tiền đơn đang đi / chưa đi × tỷ lệ thận trọng; đơn hỏng tính 0",
             render: (r) => (r.ads ? pct(r.ti_le_ads) : DASH),
         },
         { key: "ads", label: "Tiền ads", align: "right", render: (r) => money(r.ads) },
@@ -139,20 +154,21 @@ export default function ProductDeliveryTab({ dateRange }: { dateRange: { from: D
 function DeliveryTable({ data }: { data: Data }) {
     const columns = buildColumns(data);
     const { tong: total, ads } = data;
+    const unlinked = ads?.chua_noi ?? [];
     return (
         <>
             <ReportTable
                 title={`Giao hàng theo sản phẩm · ${data.market.display}`}
                 note={<>
-                    Tỷ lệ giao chỉ tính đơn đã có kết quả (giao được hoặc hoàn). Đỏ / xanh là thấp / cao hơn trung bình cả nước
-                    từ {GAP * 100} điểm; dưới {MIN_DONE} đơn có kết quả thì để mờ, chưa nên dựa vào. Tháng này còn ít kết quả thì chọn
-                    khoảng ngày dài hơn ở góc trên.
+                    Đơn giao được báo về sớm, đơn hoàn báo về muộn, nên Tỷ lệ giao của đơn mới thường đẹp hơn thật. Quyết định ads
+                    thì nhìn cột Thận trọng (coi đơn đang hỏng là hoàn); % Ads cũng tính theo cột này. Đỏ / xanh là thấp / cao hơn
+                    trung bình cả nước từ {GAP * 100} điểm; dưới {MIN_DONE} đơn thì để mờ, chưa nên dựa vào.
                 </>}
                 columns={columns}
                 rows={data.rows}
                 rowKey={(r) => r.sp}
                 empty="Khoảng ngày này chưa có đơn nào"
-                minWidth={ads ? 1000 : 820}
+                minWidth={ads ? 1040 : 900}
                 footer={data.rows.length > 0 && (
                     <tr className="border-t-2 border-amber-500/30 bg-amber-500/5 font-bold">
                         {columns.map((c) => (
@@ -164,11 +180,13 @@ function DeliveryTable({ data }: { data: Data }) {
                 )}
             />
             <ul className="space-y-1 text-xs leading-relaxed text-muted-foreground">
-                {ads && !ads.noi_duoc && (total.ads ?? 0) > 0 && (
-                    <li>Tên sản phẩm trên POS {data.market.display} không mang mã 3 số như tên camp, nên tiền ads chỉ có ở dòng tổng.</li>
-                )}
-                {ads && ads.noi_duoc && ads.khong_ma > 0 && (
-                    <li>{formatVNDCompact(ads.khong_ma)} tiền ads ở camp không ghi mã sản phẩm: chỉ cộng vào dòng tổng.</li>
+                {ads && <li>Tiền ads nối về sản phẩm bằng mã trong tên camp; camp không ghi mã thì chia theo các đơn camp đó mang về.</li>}
+                {unlinked.length > 0 && (
+                    <li>
+                        {formatVNDCompact(unlinked.reduce((s, c) => s + c.spend, 0))} tiền ads chưa biết chạy món nào, chỉ cộng vào dòng tổng:{" "}
+                        {unlinked.slice(0, 5).map((c) => `${c.ten} (${formatVNDCompact(c.spend)})`).join(" · ")}
+                        {unlinked.length > 5 && ` · và ${unlinked.length - 5} camp nữa`}
+                    </li>
                 )}
                 <li>Đơn ghép nhiều sản phẩm được đếm ở từng sản phẩm, còn dòng tổng đếm một lần, nên cộng các dòng có thể lớn hơn tổng.</li>
             </ul>

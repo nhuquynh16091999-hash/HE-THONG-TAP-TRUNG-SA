@@ -13,6 +13,8 @@ const t = (name, fn) => { fn(); pass++; console.log("  ✓", name); };
 const order = (stage, vnd, ...skus) => ({
     stage, vnd, products: skus.flatMap((s) => K.resolveProducts("SG", { product_name: s }).map((ref) => ({ ref, qty: 1 }))),
 });
+const ref = (ma) => ({ sp: ma, ma, ten: K.productCodeName(ma) });
+const adsOf = (list, tong) => ({ theo_sp: new Map(list.map(([ma, spend]) => [ma, { ref: ref(ma), spend }])), tong });
 const row = (r, sp) => r.rows.find((x) => x.sp === sp);
 
 console.log("── Nhận diện sản phẩm ──");
@@ -45,12 +47,13 @@ t("chỉ chia cho đơn đã có kết quả; huỷ và chưa xác nhận không
     const x = row(r, "097");
     assert.deepStrictEqual([x.don, x.giao, x.hoan, x.hong, x.dang_di, x.chua_di], [8, 3, 1, 2, 1, 1]);
     assert.strictEqual(x.ti_le_giao, 0.75);
-    assert.strictEqual(x.doanh_thu_uoc, 300 + 400 * 0.75);
+    assert.strictEqual(x.ti_le_than_trong, 0.5);   // 3 ÷ (3 giao + 1 hoàn + 2 hỏng)
+    assert.strictEqual(x.doanh_thu_uoc, 300 + 200 * 0.5);
     assert.strictEqual(x.ads, null);
 });
 t("chưa đơn nào có kết quả → tỷ lệ giao và % ads là null, không phải 0", () => {
     const x = row(P.buildProductDelivery([order("da_len_don", 100, "097 - SET 30")],
-        { theo_ma: new Map([["097", 50]]), tong: 50, noi_duoc: true }), "097");
+        adsOf([["097", 50]], 50)), "097");
     assert.deepStrictEqual([x.ti_le_giao, x.ti_le_ads, x.ads_moi_don], [null, null, 50]);
 });
 t("đơn ghép: đếm ở cả hai sản phẩm, tiền chia đôi, dòng tổng đếm một lần", () => {
@@ -63,18 +66,50 @@ t("một sản phẩm hai dòng trong một đơn là MỘT đơn", () => {
 });
 
 console.log("── Tiền ads ──");
-t("camp có mã mà chưa ra đơn vẫn hiện; tổng gồm cả camp không ghi mã", () => {
-    const r = P.buildProductDelivery([order("da_nhan", 200, "097 - SET 30")],
-        { theo_ma: new Map([["097", 40], ["040", 70]]), tong: 130, noi_duoc: true }, K.productCodeName);
+t("sản phẩm có ads mà kỳ này chưa ra đơn vẫn hiện; tổng gồm cả camp chưa nối", () => {
+    const r = P.buildProductDelivery([order("da_nhan", 200, "097 - SET 30")], adsOf([["097", 40], ["040", 70]], 130));
     assert.strictEqual(row(r, "097").ti_le_ads, 0.2);
     assert.deepStrictEqual([row(r, "040").don, row(r, "040").ads, row(r, "040").ten], [0, 70, "040 - VONGVANG1"]);
     assert.strictEqual(r.tong.ads, 130);
 });
-t("shop không nối được mã (UAE): dòng sản phẩm không có tiền ads, tổng vẫn có", () => {
-    const r = P.buildProductDelivery([order("da_nhan", 200, "097 - SET 30")],
-        { theo_ma: new Map([["002", 40]]), tong: 40, noi_duoc: false });
-    assert.strictEqual(r.rows.length, 1);
-    assert.deepStrictEqual([r.rows[0].ads, r.tong.ads], [null, 40]);
+const codeOf = (cn) => { const m = cn.split("/").map((x) => x.trim().match(/^(\d{3})(?!\d)/)).find(Boolean); return m ? ref(m[1]) : null; };
+const spendOf = (l) => Object.fromEntries([...l.theo_sp].map(([k, v]) => [k, v.spend]));
+t("camp không ghi mã: chia theo đơn camp mang về; camp có mã thì mã thắng; không đơn nào → chưa nối", () => {
+    const l = P.linkAds([
+        { id: "1", ten: "JAPAN LDP/THƯƠNG/PHI/THÁNH GIÁ 2/Lunessa/13-12", spend: 100 },
+        { id: "2", ten: "JAPAN LDP/THƯƠNG/PHI/040 - VONG/Lunessa/13-12", spend: 30 },
+        { id: "3", ten: "JAPAN LDP/THƯƠNG/PHI/VÒNG MỚI/Lunessa/16-12", spend: 7 },
+    ], new Map([["1", [{ ref: ref("097"), n: 3 }, { ref: ref("052"), n: 1 }]], ["2", [{ ref: ref("097"), n: 5 }]]]), [ref("097")], codeOf);
+    assert.deepStrictEqual(spendOf(l), { "097": 75, "052": 25, "040": 30 });
+    assert.deepStrictEqual([l.tong, l.chua_noi.map((c) => c.id)], [137, ["3"]]);
+});
+t("shop không có mã: nối bằng tên sản phẩm trong tên camp, tên dài nhất thắng, không khớp nửa chữ", () => {
+    const p = (ten) => K.resolveProducts("SA", { product_name: ten })[0];
+    const known = [p("Jewelry - 05"), p("Hạt giống Bí"), p("HẠT GIỐNG BÍ SIÊU NỤ")];
+    const l = P.linkAds([
+        { id: "1", ten: "UAE/LOC/Jewelry - 05/Saudi Gold by Amara/27-11", spend: 10 },
+        { id: "2", ten: "VN LDP/ CHINH/VN/HẠT GIỐNG BÍ  SIÊU NỤ F1/ Nhà Nông /11-12", spend: 20 },
+        { id: "3", ten: "UAE/LOC/Jewelry - 051/X", spend: 5 },
+    ], new Map(), known, () => null);
+    assert.deepStrictEqual(spendOf(l), { [known[0].sp]: 10, [known[2].sp]: 20 });
+    assert.strictEqual(l.chua_noi.length, 1);
+});
+
+t("Saudi: camp ghi Jewelry - 02 mà đơn mang về là Jewelry - 03 → tin đơn", () => {
+    const p = (ten) => K.resolveProducts("SA", { product_name: ten })[0];
+    const l = P.linkAds([{ id: "1", ten: "LADI/SAUDI/LOC/Jewelry - 02/Malabar/9-12", spend: 10 }],
+        P.campaignProducts([{ campaign_id: "1", refs: [p("Jewelry - 03"), p("Jewelry - 03")] }]), [p("Jewelry - 02")], () => null);
+    assert.deepStrictEqual(spendOf(l), { [p("Jewelry - 03").sp]: 10 });
+});
+t("nước bảng đối tác: nối theo số điện thoại, lấy mã của kiện chứ không lấy tên trên POS", () => {
+    const pos = (campaign_id, phone, day, ten) => ({ campaign_id, phone, day, refs: K.resolveProducts("JP", { product_name: ten }) });
+    const kien = (phone, day, sku) => ({ phone, day, refs: K.resolveProducts("JP", { product_name: sku }) });
+    const m = P.campaignProductsByParcel(
+        [kien("+81 90-1234-5678", "2026-12-11", "052 - SET9"), kien("09012345678", "2026-11-01", "093 - SET 27"), kien("", "2026-12-11", "040 - X")],
+        [pos("c1", "09012345678", "2026-12-10", "Gold Heart Chain Necklace"), pos("c2", "08011112222", "2026-12-16", "099 - SET 31"),
+            pos("c3", "08033334444", "2026-12-16", "Heart Necklace")],
+        { digits: 8, maxGapDays: 7 });
+    assert.deepStrictEqual([...m].map(([c, l]) => [c, l.map((x) => [x.ref.sp, x.n])]), [["c1", [["052", 1]]], ["c2", [["099", 1]]]]);
 });
 
 console.log(`\n${pass} phép thử đạt`);

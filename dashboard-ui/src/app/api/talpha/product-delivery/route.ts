@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { MARKETS_PUBLIC, REPORT_START_DATE, campaignMarket, parseCampaign, parseProductCode } from "@/lib/talpha/rules";
+import { MARKETS_PUBLIC, REPORT_START_DATE, RULES, campaignMarket, parseCampaign, parseProductCode } from "@/lib/talpha/rules";
 import { trackMarket } from "@/lib/talpha/tracking";
 import { loadMarketShipments } from "@/lib/talpha/tracking-market";
 import { loadTwOrderLedger } from "@/lib/talpha/tw-order-ledger";
 import { ledgerStatusLabel } from "@/lib/talpha/market-ledger";
 import { deliveryStage } from "@/lib/talpha/delivery-stage";
 import { filterByOrderDate, todayVn } from "@/lib/talpha/order-ledger";
-import { buildProductDelivery, type DeliveryOrder } from "@/lib/talpha/product-delivery";
-import { CODE_IN_NAME_BY_SHOP, productCodeName, resolveProducts } from "@/lib/talpha/product-key";
+import { 
+    buildProductDelivery, campaignProducts, campaignProductsByParcel, linkAds,
+    type AdCampaign, type DeliveryOrder, type PartnerParcel, type PosAdOrder,
+} from "@/lib/talpha/product-delivery";
+import { CODE_IN_NAME_BY_SHOP, productCodeName, resolveProducts, type ProductRef } from "@/lib/talpha/product-key";
 import { getAccess } from "@/lib/talpha/access";
 import { canTab } from "@/lib/talpha/access-rules";
 
@@ -20,22 +23,32 @@ export const dynamic = "force-dynamic";
 //   GET ?market=TW|SG|…&from&to=YYYY-MM-DD — đơn LÊN ĐƠN trong khoảng, gom theo sản phẩm.
 //
 // Đơn + trạng thái đọc ĐÚNG nguồn của Sổ đơn hàng: Đài = loadTwOrderLedger, nước khác = loadMarketShipments.
-// Tiền ads = cùng cách với P&L theo SP: camp của người trong team, mã 3 số trong tên camp, nước theo tên camp.
+// Tiền ads: camp của người trong team, nước theo tên camp (như P&L theo SP); nối về sản phẩm bằng mã 3 số trong tên
+// camp, rồi các đơn camp đó mang về, rồi tên sản phẩm trong tên camp — linkAds. P&L theo SP vẫn chỉ nối bằng mã 3 số.
 // Người không có tab P&L theo SP (sale · vận đơn) chỉ nhận số giao hàng, không nhận tiền ads.
 // ═══════════════════════════════════════════════════════════════════
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Luật nối kiện ↔ đơn POS theo số điện thoại — chung với ops/talpha_reports/carrier_delivery.py. */
+const ORDER_MATCH = (RULES as unknown as { tracking?: { order_match?: { phone_digits?: number; max_gap_days?: number } } }).tracking?.order_match || {};
 type ItemRow = { order_id: string; product_name: string | null; variation_name: string | null; barcode: string | null; quantity: number | null };
 
 /** Chuỗi SKU của bảng đối tác ("042 - BLACK + 043 - COFFEE") → sản phẩm. Số lượng chỉ ghi chung cả đơn nên chia đều. */
 const fromSku = (shop: string, sku?: string | null) => resolveProducts(shop, { product_name: sku }).map((ref) => ({ ref, qty: 1 }));
 
-async function loadOrders(code: string, rateVnd: number, from: string, to: string): Promise<DeliveryOrder[]> {
+/** Đơn trong kỳ + (nước đọc bảng đối tác) MỌI kiện đã nạp, để biết camp nào bán món nào. */
+async function loadOrders(code: string, rateVnd: number, from: string, to: string): Promise<{ orders: DeliveryOrder[]; parcels: PartnerParcel[] | null }> {
+    const parcel = (r: { phone?: string | null; order_date?: string | null; ship_date?: string | null; sku?: string | null }): PartnerParcel => ({
+        phone: String(r.phone || ""), day: String(r.order_date || r.ship_date || "").slice(0, 10), refs: resolveProducts(code, { product_name: r.sku }),
+    });
     if (code === "TW") {
         const { rows } = await loadTwOrderLedger(to);
-        return filterByOrderDate(rows, from, to, todayVn()).map((r) => ({
-            stage: deliveryStage(r.status, r.status_raw), vnd: r.cod_twd * rateVnd, products: fromSku(code, r.sku),
-        }));
+        return {
+            orders: filterByOrderDate(rows, from, to, todayVn()).map((r) => ({
+                stage: deliveryStage(r.status, r.status_raw), vnd: r.cod_twd * rateVnd, products: fromSku(code, r.sku),
+            })),
+            parcels: rows.map(parcel),
+        };
     }
     const tm = trackMarket(code);
     const { shipments } = await loadMarketShipments(tm, () => ({ registered: {}, statuses: {} }));
@@ -55,7 +68,7 @@ async function loadOrders(code: string, rateVnd: number, from: string, to: strin
             if (list) list.push(r); else items.set(k, [r]);
         }
     }
-    return inRange.map((s) => {
+    const orders = inRange.map((s) => {
         const lines = items.get(String(s.order_id || ""));
         return {
             stage: deliveryStage(s.status, ledgerStatusLabel(s), !!s.track17_code),
@@ -65,26 +78,54 @@ async function loadOrders(code: string, rateVnd: number, from: string, to: strin
                 : fromSku(code, tm.source === "pos" ? null : s.sku),
         };
     });
+    return { orders, parcels: tm.source === "pos" ? null : shipments.map(parcel) };
 }
 
-/** Tiền ads của một nước: theo mã 3 số, và tổng (kể cả camp không ghi mã). */
-async function loadAds(marketKey: string, from: string, to: string) {
-    const rows = await query<{ campaign_name: string | null; spend: number }>(
-        `SELECT campaign_name, SUM(spend) AS spend FROM vw_fb_ads_std
-         WHERE date BETWEEN @from::date AND @to::date AND spend > 0 GROUP BY 1`,
-        { from, to },
-    );
-    const theo_ma = new Map<string, number>();
-    let tong = 0, khong_ma = 0;
-    for (const r of rows) {
-        const cn = String(r.campaign_name || "");
-        if (campaignMarket(cn).market !== marketKey || !parseCampaign(cn)[1]) continue;
-        const spend = Number(r.spend) || 0, code = parseProductCode(cn);
-        tong += spend;
-        if (code) theo_ma.set(code, (theo_ma.get(code) || 0) + spend);
-        else khong_ma += spend;
+/** Tiền ads của một nước, nối về sản phẩm (linkAds). `known` = sản phẩm đã thấy trong đơn của kỳ. */
+async function loadAds(m: { key: string; code: string }, from: string, to: string, known: ProductRef[], parcels: PartnerParcel[] | null) {
+    const [campRows, orderRows] = await Promise.all([
+        query<{ campaign_id: string | null; campaign_name: string | null; spend: number }>(
+            `SELECT campaign_id, campaign_name, SUM(spend) AS spend FROM vw_fb_ads_std
+             WHERE date BETWEEN @from::date AND @to::date AND spend > 0 GROUP BY 1, 2`,
+            { from, to },
+        ),
+        // Đơn POS → quảng cáo → camp. Lấy MỌI đơn chứ không chỉ trong kỳ: camp chạy từ tháng trước vẫn biết bán món nào.
+        query<Omit<ItemRow, "quantity"> & { campaign_id: string | null; phone: string | null; day: string | null }>(
+            `WITH ad AS (SELECT ad_id, MAX(campaign_id) AS campaign_id FROM fb_ads_data WHERE ad_id IS NOT NULL GROUP BY 1),
+                  adset AS (SELECT adset_id, MAX(campaign_id) AS campaign_id FROM fb_adset_data WHERE adset_id IS NOT NULL GROUP BY 1)
+             SELECT o.order_id, COALESCE(ad.campaign_id, adset.campaign_id) AS campaign_id, s.bill_phone_number AS phone,
+                    to_char(o.order_date, 'YYYY-MM-DD') AS day, i.product_name, i.variation_name, i.barcode
+             FROM vw_orders_std o
+             LEFT JOIN ad ON ad.ad_id = o.resolved_ad_id::text
+             LEFT JOIN adset ON adset.adset_id = o.resolved_adset_id::text
+             LEFT JOIN sale_order s ON s.shop_id = o.shop_id AND s.id = o.order_id
+             LEFT JOIN order_items i ON i.shop_id = o.shop_id AND i.order_id = o.order_id
+             WHERE o.market = @m AND o.status_category NOT IN ('HUY', 'DON_THO')
+             ORDER BY o.order_id, i.product_name, i.variation_name`,
+            { m: m.code },
+        ),
+    ]);
+    const camps: AdCampaign[] = [];
+    for (const r of campRows) {
+        const ten = String(r.campaign_name || "");
+        if (campaignMarket(ten).market !== m.key || !parseCampaign(ten)[1]) continue;
+        camps.push({ id: String(r.campaign_id || ""), ten, spend: Number(r.spend) || 0 });
     }
-    return { theo_ma, tong, khong_ma };
+    const posOrders = new Map<string, PosAdOrder>();
+    for (const r of orderRows) {
+        const k = String(r.order_id);
+        let o = posOrders.get(k);
+        if (!o) posOrders.set(k, o = { campaign_id: r.campaign_id, phone: String(r.phone || ""), day: r.day || "", refs: [] });
+        if (r.product_name || r.variation_name) o.refs.push(...resolveProducts(m.code, r));
+    }
+    const ordersOf = parcels
+        ? campaignProductsByParcel(parcels, [...posOrders.values()], { digits: ORDER_MATCH.phone_digits || 8, maxGapDays: ORDER_MATCH.max_gap_days || 7 })
+        : campaignProducts([...posOrders.values()]);
+    const hasCode = CODE_IN_NAME_BY_SHOP[m.code] !== false;
+    return linkAds(camps, ordersOf, [...known, ...[...ordersOf.values()].flat().map((x) => x.ref)], (cn) => {
+        const ma = hasCode ? parseProductCode(cn) : null;
+        return ma ? { sp: ma, ma, ten: productCodeName(ma) } : null;
+    });
 }
 
 export async function GET(req: NextRequest) {
@@ -102,15 +143,12 @@ export async function GET(req: NextRequest) {
     try {
         const access = await getAccess(req);
         const showAds = !!access && canTab(access, "product-pnl");
-        const [orders, ads] = await Promise.all([
-            loadOrders(code, m.rate_vnd, from, to),
-            showAds ? loadAds(m.key, from, to) : null,
-        ]);
-        const linkable = CODE_IN_NAME_BY_SHOP[code] !== false;
+        const { orders, parcels } = await loadOrders(code, m.rate_vnd, from, to);
+        const ads = showAds ? await loadAds(m, from, to, orders.flatMap((o) => o.products.map((p) => p.ref)), parcels) : null;
         return NextResponse.json({
             from, to, market: { code: m.code, display: m.display },
-            ...buildProductDelivery(orders, ads && { ...ads, noi_duoc: linkable }, productCodeName),
-            ads: ads && { noi_duoc: linkable, khong_ma: ads.khong_ma },
+            ...buildProductDelivery(orders, ads),
+            ads: ads && { chua_noi: ads.chua_noi.map(({ ten, spend }) => ({ ten, spend })) },
         });
     } catch (e) {
         console.error("product-delivery lỗi:", e);
