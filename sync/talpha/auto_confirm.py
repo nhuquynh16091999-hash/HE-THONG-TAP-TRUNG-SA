@@ -119,7 +119,10 @@ def confirm(shop: str, key: str, order: dict, body: dict) -> str:
     except PosError as e:
         error = str(e)
     time.sleep(2)
-    bad = mismatches(body, call("GET", path, key)["data"])
+    saved = call("GET", path, key)["data"]
+    bad = mismatches(body, saved)
+    if saved.get("assigning_seller_id") != body.get("assigning_seller_id"):      # sai tên Sale không làm hỏng đơn → chỉ báo
+        print(f"⚠️  đơn {order['id']}: POS không lưu người phụ trách", file=sys.stderr)
     return f"{error} lệch: {', '.join(bad)}".strip() if bad else ""
 
 

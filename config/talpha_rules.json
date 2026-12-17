@@ -2445,7 +2445,11 @@
       "geo_max_age_days": 30
     },
     "markets": {
-      "VN": { "enabled": true }
+      "VN": {
+        "enabled": true,
+        "assigning_seller_id": "42d43ca5-3d9a-4ed6-be96-1d3246e43fb6",
+        "_assigning_seller_note": "Sỹ Anh chốt 17/12/2026: đơn máy xác nhận gán Sale Thương Thương (mã tài khoản POS)."
+      }
     }
   },
   "report_start_date": "2026-09-15",

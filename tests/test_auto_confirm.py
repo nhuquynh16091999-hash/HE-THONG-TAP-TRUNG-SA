@@ -115,6 +115,12 @@ def test_repeat_customer_and_held_product():
     assert held == {"V"} and run(order(9), held=held)[0] is None
 
 
+def test_seller_is_assigned_when_configured():
+    assert "assigning_seller_id" not in run(order(9))[0]
+    body = decide(order(9), SAMPLES, GEO, learn_combos(SAMPLES, 3, .7), set(), {**CFG, "assigning_seller_id": "T"}, NOW)[0]
+    assert body["assigning_seller_id"] == "T"
+
+
 def test_combo_must_match_its_own_text():
     assert learn_combos([sale(i, qty=8, price=12375, ship=0, cod=99000) for i in range(5)], 3, .7) == {}
 

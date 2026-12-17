@@ -125,6 +125,8 @@ def decide(o: dict, orders: list[dict], geo: VnGeo, combos: dict, held: set, cfg
                    "is_bonus_product": False, "is_discount_percent": False, "is_wholesale": False,
                    "one_time_product": False, "variation_info": {"name": name, "retail_price": price}}],
     }
+    if cfg.get("assigning_seller_id"):
+        body["assigning_seller_id"] = cfg["assigning_seller_id"]
     return body, "", m
 
 
