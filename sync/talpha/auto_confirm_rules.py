@@ -41,12 +41,16 @@ def combo_total(key: str) -> tuple[int, int] | None:
     return int(packs[0]), sum(prices)
 
 
-def learn_combos(orders: list[dict], min_samples: int, min_share: float) -> dict:
+def learn_combos(orders: list[dict], min_samples: int, min_share: float, sellable: set | None = None) -> dict:
     """{câu combo: cách Sale lên đơn} — chỉ nhận khi đủ mẫu, đa số áp đảo, và khớp số gói + tiền ghi trong câu."""
     seen = defaultdict(list)
     for o in orders:
         key = combo_key(note_fields(o.get("note")))
-        if key and len(o.get("items") or []) == 1 and o["status"] not in (NEW, CANCELED, REMOVED):
+        # Sale gõ tay sản phẩm (không chọn từ danh mục) thì dòng hàng không có mã — POS từ chối đơn lên bằng dòng đó
+        # ("Chưa có thông tin kho hàng", đơn 1134 ngày 17/12/2026). Chỉ học đơn dùng sản phẩm CÒN trong danh mục POS.
+        items = o.get("items") or []
+        usable = len(items) == 1 and items[0].get("variation_id") and (sellable is None or items[0]["variation_id"] in sellable)
+        if key and usable and o["status"] not in (NEW, CANCELED, REMOVED):
             seen[key].append((_item(o["items"][0]), int(o.get("shipping_fee") or 0), bool(o.get("is_free_shipping")),
                               int(o.get("cod") or 0)))
     learned = {}
@@ -128,6 +132,12 @@ def decide(o: dict, orders: list[dict], geo: VnGeo, combos: dict, held: set, cfg
     if cfg.get("assigning_seller_id"):
         body["assigning_seller_id"] = cfg["assigning_seller_id"]
     return body, "", m
+
+
+def untouched(before: dict, after: dict) -> bool:
+    """POS từ chối và đơn còn y nguyên (vẫn Mới, chưa có hàng, chưa chọn xã) — không hỏng gì, để Sale làm."""
+    return after["status"] == NEW and not after.get("items") and not (after.get("shipping_address") or {}).get("commune_id") \
+        and int(after.get("cod") or 0) == int(before.get("cod") or 0)
 
 
 def mismatches(body: dict, saved: dict) -> list[str]:

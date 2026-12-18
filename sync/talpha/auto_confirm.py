@@ -30,7 +30,7 @@ from sync.core.business_rules import pos_shops_from_markets  # noqa: E402
 from sync.core.credentials import load_credentials_to_env  # noqa: E402
 from sync.core.market_config import load_rules  # noqa: E402
 from sync.core.vn_address import VnGeo  # noqa: E402
-from sync.talpha.auto_confirm_rules import NEW, decide, held_variations, learn_combos, mismatches  # noqa: E402
+from sync.talpha.auto_confirm_rules import NEW, decide, held_variations, learn_combos, mismatches, untouched  # noqa: E402
 
 POS_API = "https://pos.pages.fm/api/v1"
 DATA_DIR = os.path.join(ROOT, "data")
@@ -99,6 +99,17 @@ def fetch_orders(shop: str, key: str, days: int, now: datetime) -> list[dict]:
     return out
 
 
+def sellable_variations(shop: str, key: str) -> set:
+    """Mã sản phẩm còn trong danh mục POS và có ở kho — chỉ lên đơn bằng những mã này."""
+    out = set()
+    for page in range(1, 100):
+        rows = call("GET", f"/shops/{shop}/products/variations", key, params={"page": page, "page_size": 100}).get("data") or []
+        out |= {v["id"] for v in rows if v.get("variations_warehouses") and not (v.get("is_removed") or v.get("is_locked") or v.get("is_hidden"))}
+        if len(rows) < 100:
+            break
+    return out
+
+
 def log(market: str, order_id, result: str, reason: str = "", **more) -> None:
     """Sổ quyết định — KHÔNG ghi tên, SĐT, địa chỉ khách."""
     print(f"[{market}] đơn {order_id}: {result}{' — ' + reason if reason else ''}", flush=True)
@@ -108,7 +119,8 @@ def log(market: str, order_id, result: str, reason: str = "", **more) -> None:
 
 
 def confirm(shop: str, key: str, order: dict, body: dict) -> str:
-    """Ghi một đơn. Trả "" nếu POS lưu đúng, "bỏ" nếu Sale vừa đụng vào, còn lại là mô tả lỗi."""
+    """Ghi một đơn. Trả "" nếu POS lưu đúng, "bỏ" nếu Sale vừa đụng vào, "từ chối: …" nếu POS không nhận và đơn còn
+    nguyên, còn lại là mô tả lỗi (đơn bị lưu dở)."""
     path = f"/shops/{shop}/orders/{order['id']}"
     live = call("GET", path, key)["data"]
     if live["status"] != NEW or live["updated_at"] != order["updated_at"]:
@@ -120,6 +132,8 @@ def confirm(shop: str, key: str, order: dict, body: dict) -> str:
         error = str(e)
     time.sleep(2)
     saved = call("GET", path, key)["data"]
+    if error and untouched(live, saved):
+        return "từ chối: " + error
     bad = mismatches(body, saved)
     if saved.get("assigning_seller_id") != body.get("assigning_seller_id"):      # sai tên Sale không làm hỏng đơn → chỉ báo
         print(f"⚠️  đơn {order['id']}: POS không lưu người phụ trách", file=sys.stderr)
@@ -138,7 +152,7 @@ def run_market(market: str, shop: dict, cfg: dict, dry_run: bool) -> int:
     orders = fetch_orders(shop["shop_id"], key, cfg["learn_days"], now)
     waiting = sorted((o for o in orders if o["status"] == NEW), key=lambda o: o["inserted_at"])
     geo = load_geo(cfg["geo_max_age_days"])
-    combos = learn_combos(orders, cfg["combo_min_samples"], cfg["combo_min_share"])
+    combos = learn_combos(orders, cfg["combo_min_samples"], cfg["combo_min_share"], sellable_variations(shop["shop_id"], key))
     held = held_variations(orders, cfg["held_min_orders"])
     done = 0
     for o in waiting:
@@ -153,7 +167,9 @@ def run_market(market: str, shop: dict, cfg: dict, dry_run: bool) -> int:
             print(f"[{market}] đủ {done} đơn một lượt — còn lại để lượt sau")
             break
         problem = confirm(shop["shop_id"], key, o, body)
-        if problem == "bỏ":
+        if problem.startswith("từ chối"):
+            log(market, o["id"], "để Sale", "POS " + problem)
+        elif problem == "bỏ":
             print(f"[{market}] đơn {o['id']}: để Sale — vừa có người sửa")
         elif problem:
             log(market, o["id"], "LỖI", problem)           # POS lưu khác điều đã gửi: dừng hẳn, đừng làm hỏng thêm đơn

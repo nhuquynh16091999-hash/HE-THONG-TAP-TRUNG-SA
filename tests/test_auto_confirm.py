@@ -4,7 +4,7 @@ from datetime import datetime
 import pytest
 
 from sync.core.vn_address import VnGeo, vn_phone
-from sync.talpha.auto_confirm_rules import decide, held_variations, learn_combos, mismatches
+from sync.talpha.auto_confirm_rules import decide, held_variations, learn_combos, mismatches, untouched
 
 GEO = VnGeo({
     "P": [{"id": "811", "name": "Bến Tre", "new_id": "84_VN130"}, {"id": "84_VN130", "name": "Vĩnh Long"},
@@ -123,6 +123,17 @@ def test_seller_is_assigned_when_configured():
 
 def test_combo_must_match_its_own_text():
     assert learn_combos([sale(i, qty=8, price=12375, ship=0, cod=99000) for i in range(5)], 3, .7) == {}
+
+
+def test_hand_typed_or_removed_products_are_not_learned():
+    typed = [{**s, "items": [{**s["items"][0], "variation_id": None}]} for s in SAMPLES]
+    assert learn_combos(typed, 3, .7) == {}
+    assert learn_combos(SAMPLES, 3, .7, sellable={"khác"}) == {} and learn_combos(SAMPLES, 3, .7, sellable={"V"})
+
+
+def test_rejected_order_left_as_is_does_not_stop_the_job():
+    o = order(9)
+    assert untouched(o, {**o}) and not untouched(o, {**o, "items": [{}]}) and not untouched(o, {**o, "status": 1})
 
 
 def test_read_back():
