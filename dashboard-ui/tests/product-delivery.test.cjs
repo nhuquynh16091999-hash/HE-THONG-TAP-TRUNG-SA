@@ -37,7 +37,7 @@ t("shop không có mã: gom theo tên, bỏ biến thể; trống tên thì nói
 });
 
 console.log("── Tỷ lệ giao ──");
-t("chỉ chia cho đơn đã có kết quả; huỷ và chưa xác nhận không đếm", () => {
+t("tỷ lệ giao chia cho giao + hoàn + giao hỏng; huỷ và chưa xác nhận không đếm", () => {
     const r = P.buildProductDelivery([
         ...Array(3).fill(order("da_nhan", 100, "097 - SET 30")), order("hoan", 100, "097 - SET 30"),
         order("giao_hut", 100, "097 - SET 30"), order("su_co", 100, "097 - SET 30"),
@@ -46,8 +46,7 @@ t("chỉ chia cho đơn đã có kết quả; huỷ và chưa xác nhận không
     ], null);
     const x = row(r, "097");
     assert.deepStrictEqual([x.don, x.giao, x.hoan, x.hong, x.dang_di, x.chua_di], [8, 3, 1, 2, 1, 1]);
-    assert.strictEqual(x.ti_le_giao, 0.75);
-    assert.strictEqual(x.ti_le_than_trong, 0.5);   // 3 ÷ (3 giao + 1 hoàn + 2 hỏng)
+    assert.deepStrictEqual([x.ti_le_giao, x.co_ket_qua], [0.5, 6]);   // 3 ÷ (3 giao + 1 hoàn + 2 hỏng)
     assert.strictEqual(x.doanh_thu_uoc, 300 + 200 * 0.5);
     assert.strictEqual(x.ads, null);
 });
@@ -68,7 +67,7 @@ t("một sản phẩm hai dòng trong một đơn là MỘT đơn", () => {
 console.log("── Tiền ads ──");
 t("sản phẩm có ads mà kỳ này chưa ra đơn vẫn hiện; tổng gồm cả camp chưa nối", () => {
     const r = P.buildProductDelivery([order("da_nhan", 200, "097 - SET 30")], adsOf([["097", 40], ["040", 70]], 130));
-    assert.strictEqual(row(r, "097").ti_le_ads, 0.2);
+    assert.deepStrictEqual([row(r, "097").ti_le_ads, row(r, "097").ti_le_ads_doanh_so], [0.2, 0.2]);
     assert.deepStrictEqual([row(r, "040").don, row(r, "040").ads, row(r, "040").ten], [0, 70, "040 - VONGVANG1"]);
     assert.strictEqual(r.tong.ads, 130);
 });

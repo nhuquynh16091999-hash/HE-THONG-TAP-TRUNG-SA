@@ -5,13 +5,14 @@
  * Chặng của từng đơn lấy từ deliveryStage — ĐÚNG luật của hàng ô "Theo hãng vận chuyển" ở Sổ đơn, nên hai màn cùng
  * một con số. Sáu nhóm ở đây chỉ gộp các chặng đó lại cho vừa một dòng bảng.
  *
- *   Tỷ lệ giao  = giao thành công ÷ (giao thành công + hoàn). Đơn chưa có kết quả KHÔNG vào mẫu số: tính vào thì sản
- *                 phẩm mới chạy mấy ngày nào cũng trông như giao kém.
- *   Tỷ lệ thận trọng = giao thành công ÷ (giao thành công + hoàn + hỏng / sự cố). Đo 17/12/2026: đơn giao được báo về
- *                 sớm, đơn hoàn báo về muộn, nên tỷ lệ giao của đơn MỚI đẹp giả — UAE LDP đơn lên tháng 12 ra 97,2% trong
- *                 khi đơn lên tháng 11 là 43,9%; coi đơn hỏng là hoàn thì ra 40,7%. KHÔNG phải mức sàn: đơn đang đi vẫn có thể hoàn.
- *   Doanh thu ước tính = tiền đơn đã giao + tiền đơn đang đi / chưa đi × tỷ lệ thận trọng (đơn hỏng tính 0).
- *   % ads       = tiền quảng cáo ÷ doanh thu ước tính. Chưa đơn nào có kết quả → null, không đoán.
+ *   Tỷ lệ giao  = giao thành công ÷ (giao thành công + hoàn + giao hỏng / sự cố). Đơn đang đi / chưa đi KHÔNG vào mẫu
+ *                 số: tính vào thì sản phẩm mới chạy mấy ngày nào cũng trông như giao kém. Đơn giao hỏng thì CÓ vào
+ *                 (Sỹ Anh bảo bảng "chưa chính xác" 18/12/2026): bản đầu chỉ chia cho giao + hoàn nên UAE LDP Jewelry - 07
+ *                 ra 92% trong khi 68 đơn đang nằm ở giao hỏng. Đo trên Sổ đơn 18/12: đơn giao hỏng của UAE LDP phần lớn
+ *                 là khách từ chối sau 5–9 lần giao; ở UAE đơn đã hỏng từ 5 lần mà sau đó giao được chỉ 6/138.
+ *   Tiền thu về ước tính = tiền đơn đã giao + tiền đơn đang đi / chưa đi × tỷ lệ giao (đơn hoàn, đơn hỏng tính 0).
+ *   % ads trên doanh số = tiền quảng cáo ÷ tiền COD mọi đơn đã chốt — cùng cách với các báo cáo khác của dashboard.
+ *   % ads thực thu      = tiền quảng cáo ÷ tiền thu về ước tính. Chưa đơn nào có kết quả → null, không đoán.
  *
  * Đơn ghép nhiều sản phẩm đếm vào TỪNG sản phẩm (kiện đó hoàn là cả hai món cùng hoàn), tiền đơn thì chia ra; dòng
  * tổng đếm mỗi đơn một lần. Đơn huỷ và đơn Mới chưa xác nhận không tính.
@@ -41,15 +42,17 @@ export type DeliveryOrder = {
 export type ProductDeliveryRow = Record<DeliveryGroup, number> & {
     sp: string; ma: string | null; ten: string;
     don: number;
-    /** Đơn đã có kết quả cuối (giao + hoàn) — mẫu số của tỷ lệ giao. */
+    /** Đơn hãng đã đi giao (giao + hoàn + giao hỏng) — mẫu số của tỷ lệ giao. */
     co_ket_qua: number;
     ti_le_giao: number | null;
-    ti_le_than_trong: number | null;
     doanh_so: number;
     doanh_thu_uoc: number | null;
     /** null = người xem không có quyền xem tiền ads. */
     ads: number | null;
     ads_moi_don: number | null;
+    /** Tiền ads ÷ tiền COD mọi đơn đã chốt. */
+    ti_le_ads_doanh_so: number | null;
+    /** Tiền ads ÷ tiền thu về ước tính. */
     ti_le_ads: number | null;
 };
 
@@ -63,14 +66,14 @@ function add(a: Acc, g: DeliveryGroup, vnd: number) {
 }
 
 function finish(ref: ProductRef, a: Acc, ads: number | null): ProductDeliveryRow {
-    const done = a.giao + a.hoan;
+    const done = a.giao + a.hoan + a.hong;
     const rate = done ? a.giao / done : null;
-    const safeRate = done + a.hong ? a.giao / (done + a.hong) : null;
-    const revenue = safeRate === null ? null : a.vnd_giao + a.vnd_cho * safeRate;
+    const revenue = rate === null ? null : a.vnd_giao + a.vnd_cho * rate;
     return {
         ...ref, giao: a.giao, hoan: a.hoan, hong: a.hong, dang_di: a.dang_di, chua_di: a.chua_di,
-        don: a.don, co_ket_qua: done, ti_le_giao: rate, ti_le_than_trong: safeRate, doanh_so: a.doanh_so, doanh_thu_uoc: revenue, ads,
+        don: a.don, co_ket_qua: done, ti_le_giao: rate, doanh_so: a.doanh_so, doanh_thu_uoc: revenue, ads,
         ads_moi_don: ads !== null && a.don ? ads / a.don : null,
+        ti_le_ads_doanh_so: ads !== null && a.doanh_so ? ads / a.doanh_so : null,
         ti_le_ads: ads !== null && revenue ? ads / revenue : null,
     };
 }
