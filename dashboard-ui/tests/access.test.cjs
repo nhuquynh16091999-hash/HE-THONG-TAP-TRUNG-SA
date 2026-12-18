@@ -121,7 +121,7 @@ t("Quy chế: mọi tài khoản thấy Cơ chế MKT, kể cả người chưa 
 
 console.log("── Ai thấy tab nào ──");
 t("leader thấy báo cáo, đơn, vận đơn, kho, khách của team", () => {
-    for (const tab of ["overview", "pnl", "product-pnl", "order-ledger", "cod-recon", "product-delivery", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "market-intel"]) {
+    for (const tab of ["overview", "pnl", "product-pnl", "order-ledger", "product-delivery", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "market-intel"]) {
         assert.ok(A.canTab(loc, tab), tab);
     }
 });
@@ -133,22 +133,39 @@ t("leader thấy Chi phí quảng cáo + Ads Command Center (route đã tự l�
     assert.ok(A.checkApi(thai, "/api/talpha/ad-spend", q("from=2026-10-01&to=2026-10-05")).ok);
     assert.ok(A.checkApi(thai, "/api/talpha/realtime", q("")).ok);
 });
-// 04/11/2026 Sỹ Anh chốt tab Lãi lỗ (Kế toán) "tất cả" cùng xem — sale vẫn không vào Tiền COD về.
-t("Thương thấy đơn, vận đơn, kho, khách + Lãi lỗ — không báo cáo, không quảng cáo, không Tiền COD về", () => {
-    assert.deepStrictEqual([...thuong.tabs].sort(), ["attendance", "customers", "income-statement", "mkt-policy", "order-ledger", "product-delivery", "products"]);
+t("Thương thấy đơn, vận đơn, kho, khách — không báo cáo, không quảng cáo, không Kế toán", () => {
+    assert.deepStrictEqual([...thuong.tabs].sort(), ["attendance", "customers", "mkt-policy", "order-ledger", "product-delivery", "products"]);
 });
-// Mục Kế toán (Sỹ Anh chốt 07/10/2026): Tiền COD về do leader nước đó + giám đốc kiểm soát chung.
-t("Kế toán: leader thấy Tiền COD về của nước mình, không thấy Thanh toán quảng cáo", () => {
-    assert.ok(A.canTab(loc, "cod-recon") && A.canTab(thai, "cod-recon"));
-    assert.ok(!A.canTab(loc, "ads-recon") && !A.canTab(thai, "ads-recon"));
-    assert.ok(!A.canTab(thuong, "cod-recon"));
+// Sỹ Anh chốt 18/12/2026: "phần tính biên độ lợi nhuận, kế toán chỉ có giám đốc mới có quyền truy cập" — thay
+// hai lần chốt cũ (07/10: leader xem Tiền COD về của nước mình; 04/11: mọi vai xem Lãi lỗ).
+const KE_TOAN_VA_BIEN = ["income-statement", "cod-recon", "ads-recon", "margin-calc"];
+t("Kế toán + Tính biên lợi nhuận: chỉ giám đốc thấy tab — leader, marketer, sale đều không", () => {
+    const mk = A.accessForUser({ id: "6", name: "MK", role: "marketer", teams: ["dong_nam_a"] });
+    const taiwanLeader = A.accessForUser({ id: "5", name: "Leader Đài", role: "leader", teams: ["dong_a"] });
+    const leaderAll = A.accessForUser({ id: "7", name: "Leader mọi team", role: "leader", teams: ["*"] });
+    for (const tab of KE_TOAN_VA_BIEN) {
+        assert.ok(A.canTab(sanh, tab), tab);
+        assert.ok(A.DIRECTOR_ONLY_TABS.has(tab), tab);
+        for (const u of [loc, thai, thuong, mk, taiwanLeader, leaderAll]) assert.ok(!A.canTab(u, tab), `${u.name} ${tab}`);
+    }
 });
-t("Kế toán: chỉ leader + giám đốc tải sao kê; Thương không gọi được route sao kê", () => {
-    assert.ok(!A.checkApi(thuong, "/api/talpha/cod-recon", q("")).ok);
-    assert.ok(!A.checkApi(thuong, "/api/talpha/cod-recon/market", q("market=sg")).ok);
+t("Kế toán + Tính biên lợi nhuận: route chỉ giám đốc gọi được, kể cả nước của chính team mình", () => {
+    const mk = A.accessForUser({ id: "6", name: "MK", role: "marketer", teams: ["dong_nam_a"] });
+    const taiwanLeader = A.accessForUser({ id: "5", name: "Leader Đài", role: "leader", teams: ["dong_a"] });
+    const duong = [
+        ["/api/talpha/income-statement", "from=2026-10-01&to=2026-10-31"], ["/api/talpha/income-statement/opex", ""],
+        ["/api/talpha/cod-recon", ""], ["/api/talpha/cod-recon/market", "market=ae"], ["/api/talpha/cod-recon/market", "market=sg"],
+        ["/api/talpha/cod-recon/market/actions", "market=ae"], ["/api/talpha/cod-recon/jt-vn", "market=VN"],
+        ["/api/talpha/ads-recon", ""], ["/api/talpha/margin-calc", ""],
+    ];
+    for (const [p, s] of duong) {
+        assert.ok(A.checkApi(sanh, p, q(s)).ok, p);
+        for (const u of [loc, thai, thuong, mk, taiwanLeader]) assert.ok(!A.checkApi(u, p, q(s)).ok, `${u.name} ${p}?${s}`);
+    }
     assert.ok(A.checkApi(thuong, "/api/talpha/order-ledger", q("")).ok);       // Sổ đơn Đài vẫn mở
+    assert.ok(A.checkApi(loc, "/api/talpha/order-ledger/market", q("market=AE")).ok);
 });
-t("cod-actions: Thương ghi được 'đã nhắn NAZA', không ghi được tiền về / hỏi / bỏ qua / huỷ", () => {
+t("cod-actions: Thương + leader ghi được 'đã nhắn NAZA' (việc theo đơn ở Sổ đơn); tiền về / hỏi / bỏ qua / huỷ chỉ giám đốc", () => {
     assert.ok(A.checkApi(thuong, "/api/talpha/cod-actions", q("")).ok);       // cửa mở cho Sổ đơn
     assert.ok(A.canWriteCodAction(thuong, "done", "da_doi"));
     for (const [k, v] of [["bank"], ["done", "da_hoi"], ["done", "bo_qua"], ["xoa"]]) {
@@ -156,8 +173,10 @@ t("cod-actions: Thương ghi được 'đã nhắn NAZA', không ghi được ti
         assert.ok(A.canWriteCodAction(sanh, k, v), `${k}/${v}`);
     }
     const taiwanLeader = A.accessForUser({ id: "5", name: "Leader Đài", role: "leader", teams: ["dong_a"] });
-    assert.ok(A.canWriteCodAction(taiwanLeader, "bank") && A.canWriteCodAction(taiwanLeader, "done", "bo_qua"));
-    assert.ok(A.checkApi(taiwanLeader, "/api/talpha/cod-recon", q("")).ok);
+    assert.ok(A.canWriteCodAction(taiwanLeader, "done", "da_doi"));
+    assert.ok(A.checkApi(taiwanLeader, "/api/talpha/cod-actions", q("")).ok);
+    for (const [k, v] of [["bank"], ["done", "da_hoi"], ["done", "bo_qua"], ["xoa"]]) assert.ok(!A.canWriteCodAction(taiwanLeader, k, v), `leader ${k}/${v}`);
+    assert.ok(!A.checkApi(taiwanLeader, "/api/talpha/cod-recon", q("")).ok);
     assert.ok(!A.checkApi(loc, "/api/talpha/cod-actions", q("")).ok);          // Lộc vẫn không đụng sổ Đài
 });
 
@@ -175,7 +194,6 @@ t("Lộc không mở được Sổ đơn / Đối soát / Vận đơn của Đà
 });
 t("Lộc mở được của UAE", () => {
     assert.ok(A.checkApi(loc, "/api/talpha/order-ledger/market", q("market=AE")).ok);
-    assert.ok(A.checkApi(loc, "/api/talpha/cod-recon/market", q("market=ae")).ok);
     assert.ok(A.checkApi(loc, "/api/talpha/tracking", q("market=AE"), track).ok);
 });
 t("route một nước không ghi nước → từ chối người xem một phần", () => {
@@ -302,30 +320,10 @@ t("biểu thức nước theo tên campaign khớp luật campaignMarket (ô đ�
     assert.ok(/ORDER BY seg_pos LIMIT 1\s*\), 'Taiwan'\)$/.test(e.trim()), e);
 });
 
-t("Lãi lỗ (Kế toán, 04/11/2026): mọi vai có tab, gọi được route — route tự cắt nước", () => {
-    for (const u of [loc, thai, thuong]) {
-        assert.ok(u.tabs.includes("income-statement"), u.name);
-        assert.ok(A.checkApi(u, "/api/talpha/income-statement", q("from=2026-10-01&to=2026-10-31")).ok, u.name);
-        // Nhánh ghi chi phí vận hành: cửa mở, route tự chặn người không xem hết.
-        assert.ok(A.checkApi(u, "/api/talpha/income-statement/opex", q("")).ok, u.name);
-        assert.ok(!u.full, u.name);
+t("Lãi lỗ, Tính biên lợi nhuận vẫn là tab của dashboard (giám đốc thấy), không phải tab cá nhân", () => {
+    for (const tab of ["income-statement", "cod-recon", "margin-calc"]) {
+        assert.ok(A.ALL_TABS.includes(tab) && !A.PERSONAL_TABS.includes(tab), tab);
+        assert.ok(sanh.tabs.includes(tab), tab);
     }
-    const mk = A.accessForUser({ id: "6", name: "MK", role: "marketer", teams: ["dong_nam_a"] });
-    assert.ok(mk.tabs.includes("income-statement"));
-    assert.ok(A.ALL_TABS.includes("income-statement"));
-});
-// Tính biên lợi nhuận (28/11/2026): bảng tính trước khi chạy — người định giá / chạy quảng cáo dùng; sale không cần.
-t("Tính biên lợi nhuận: giám đốc + leader + marketer thấy tab và gọi được route; sale / người chưa có team thì không", () => {
-    const mk = A.accessForUser({ id: "6", name: "MK", role: "marketer", teams: ["dong_nam_a"] });
-    for (const u of [sanh, loc, thai, mk]) {
-        assert.ok(A.canTab(u, "margin-calc"), u.name);
-        assert.ok(A.checkApi(u, "/api/talpha/margin-calc", q("")).ok, u.name);
-    }
-    const noTeam = A.accessForUser({ id: "9", name: "Mới", role: "marketer", teams: [] });
-    for (const u of [thuong, noTeam]) {
-        assert.ok(!A.canTab(u, "margin-calc"), u.name);
-        assert.ok(!A.checkApi(u, "/api/talpha/margin-calc", q("")).ok, u.name);
-    }
-    assert.ok(A.ALL_TABS.includes("margin-calc") && !A.PERSONAL_TABS.includes("margin-calc"));
 });
 console.log(`\n${pass} phép thử phân quyền qua.`);

@@ -22,7 +22,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 //   Kiện · giá vốn · phí 3PL ← lib/talpha/income-statement-sources.ts — cùng nguồn Sổ đơn, Tiền COD về
 //   Chi phí vận hành ← data/operating_expenses.json (giám đốc nhập ở chính tab này)
 //
-// Ai đăng nhập có tab cũng xem được (Sỹ Anh chốt "tất cả"), nhưng chỉ nước của team mình.
+// Từ 18/12/2026 chỉ giám đốc gọi được (Sỹ Anh chốt; cửa proxy.ts chặn theo API_RULES). Phần cắt theo nước của team
+// bên dưới giữ lại cho trường hợp mở lại cho vai khác. (Bản 04/11: ai có tab cũng xem, chỉ nước của team mình.)
 // Chi phí CHUNG chia theo doanh số của MỌI nước — nên route đọc Sheet KHÔNG cắt team để lấy
 // tỷ lệ chia, rồi chỉ trả nước người xem được. Từng khoản vận hành (tên, lương từng người)
 // chỉ giám đốc thấy; người khác thấy tổng theo nước.

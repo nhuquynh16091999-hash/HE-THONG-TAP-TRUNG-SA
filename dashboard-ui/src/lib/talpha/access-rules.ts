@@ -26,7 +26,7 @@ export const ALL_TABS = [
     "mkt-policy",
     // AI Chatbot (25/11/2026, docs/ai-chatbot/) — mặc định chỉ giám đốc (vai khác thêm id tab vào access.roles.*.tabs).
     "ai-overview", "ai-knowledge", "ai-learning", "ai-logs", "ai-settings",
-    // Tính biên lợi nhuận (28/11/2026) — bảng tính, không có số bán thật. Giám đốc + vai có khai ở access.roles.*.tabs.
+    // Tính biên lợi nhuận (28/11/2026) — bảng tính, không có số bán thật. Chỉ giám đốc (18/12/2026, DIRECTOR_ONLY_TABS).
     "margin-calc",
 ] as const;
 
@@ -42,8 +42,12 @@ export { PERSONAL_TABS };
 export const TABS_NOT_MARKET_FILTERED = new Set<string>();
 
 /** Tab chỉ giám đốc: soát tiền ra của thẻ trả TKQC chung cả công ty; Hỏi AI (15/11/2026) — AI truy vấn
- *  số MỌI nước, route /api/talpha/ceo-ask chưa lọc theo team. */
-export const DIRECTOR_ONLY_TABS = new Set(["ads-recon", "ask-ai", "ai-settings"]);
+ *  số MỌI nước, route /api/talpha/ceo-ask chưa lọc theo team.
+ *  Sỹ Anh chốt 18/12/2026: "phần tính biên độ lợi nhuận, kế toán chỉ có giám đốc mới có quyền truy cập" — CẢ mục
+ *  Kế toán (Lãi lỗ, Tiền COD về, Thanh toán quảng cáo) và tab Tính biên lợi nhuận. Thay hai lần chốt cũ (07/10: leader
+ *  xem Tiền COD về của nước mình; 04/11: mọi vai xem Lãi lỗ). Khai ở đây thì dù access.roles.*.tabs có ghi lại
+ *  tab đó, vai khác vẫn không thấy. Việc theo ĐƠN "đã nhắn NAZA đòi tiền" ở Sổ đơn hàng không đổi. */
+export const DIRECTOR_ONLY_TABS = new Set(["ads-recon", "ask-ai", "ai-settings", "income-statement", "cod-recon", "margin-calc"]);
 
 type TeamCfg = { name: string; markets: string[]; leader?: string };
 type RoleCfg = { label: string; desc?: string; full?: boolean; tabs?: string[] };
@@ -148,7 +152,7 @@ export function canTab(a: Access, tab: string): boolean {
  * Ghi vào kho việc đối soát (/api/talpha/cod-actions) — Sỹ Anh chốt 07/10/2026 khi tách mục
  * Kế toán. "Đã nhắn NAZA đòi tiền" là việc THEO ĐƠN, nằm ở Sổ đơn hàng: ai thấy Sổ đơn cũng ghi
  * được (sale đi đòi). Còn lại — tiền về ngân hàng, đã hỏi / bỏ qua một khoản lệch, huỷ việc đã
- * ghi — là việc KẾ TOÁN: chỉ người thấy Tiền COD về (leader nước đó, giám đốc). Cửa proxy đã
+ * ghi — là việc KẾ TOÁN: chỉ người thấy Tiền COD về (từ 18/12/2026: chỉ giám đốc). Cửa proxy đã
  * kiểm nước; hàm này chỉ phân loại việc.
  */
 export function canWriteCodAction(a: Access, kind: string, action?: string | null): boolean {
@@ -183,9 +187,8 @@ export const API_RULES: Record<string, ApiRule> = {
 
     "/api/talpha/sheet-report": { tabs: ["overview", "pnl", "marketing"] },
     "/api/talpha/pnl-costs": { tabs: ["overview", "pnl"] },
-    // Lãi lỗ (Kế toán, 04/11/2026) — mọi vai có tab; route tự cắt theo nước của team, ghi chi phí
-    // vận hành (nhánh /opex) route tự chặn chỉ giám đốc.
-    "/api/talpha/income-statement": { tabs: ["income-statement"] },
+    // Lãi lỗ (Kế toán, 04/11/2026) — chỉ giám đốc từ 18/12/2026 (trước: mọi vai có tab), kể cả nhánh /opex.
+    "/api/talpha/income-statement": { full: true },
     "/api/talpha/targets": { tabs: ["overview", "marketing"] },
     "/api/talpha/product-pnl": { tabs: ["product-pnl"] },
     "/api/talpha/product-costs": { tabs: ["product-pnl"] },
@@ -201,8 +204,8 @@ export const API_RULES: Record<string, ApiRule> = {
     // chặn chỉ giám đốc. Cấu hình nơi chấm (IP, vị trí): chỉ giám đốc.
     "/api/talpha/attendance": { tabs: ["attendance"] },
     "/api/talpha/attendance/settings": { full: true },
-    // Tính biên lợi nhuận (28/11/2026) — số mặc định từng nước (tiền, tỷ giá, phí 3PL); route tự cắt nước theo team.
-    "/api/talpha/margin-calc": { tabs: ["margin-calc"] },
+    // Tính biên lợi nhuận (28/11/2026) — số mặc định từng nước (tiền, tỷ giá, phí 3PL). Chỉ giám đốc từ 18/12/2026.
+    "/api/talpha/margin-calc": { full: true },
     // AI Chatbot (25/11/2026) — route tự cắt page / kiến thức / nhật ký theo nước của người xem. Mỗi route đúng tab của nó
     // (có tab Tổng quan không có nghĩa là sửa được Kiến thức). Tiền tố trần + cài đặt + worker: giám đốc.
     "/api/talpha/ai-chatbot": { full: true },
@@ -220,7 +223,7 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/ai-chatbot/worker": { full: true },
     "/api/query": { tabs: ["marketing", "ad-health", "customers", "market-intel"] },
 
-    // Sổ đơn / Tiền COD về / vận đơn — mỗi lượt gọi là MỘT nước. cod-actions mở cho Sổ đơn
+    // Sổ đơn / vận đơn — mỗi lượt gọi là MỘT nước. cod-actions mở cho Sổ đơn
     // để ghi "đã nhắn NAZA"; việc kế toán trong đó route tự chặn thêm bằng canWriteCodAction().
     // Giao hàng theo SP (17/12/2026) — route tự bỏ tiền ads với người không có tab P&L theo SP.
     "/api/talpha/product-delivery": { tabs: ["product-delivery"], market: "param" },
@@ -229,10 +232,9 @@ export const API_RULES: Record<string, ApiRule> = {
     // Hai cột nhập tay "Xử lý" + "Ghi chú xử lý" của Sổ đơn (01/12/2026) — mọi nước kể cả Đài đi qua ?market=;
     // ai thấy Sổ đơn của nước đó (sale · vận đơn, leader) thì đọc và ghi được.
     "/api/talpha/order-handling": { tabs: ["order-ledger"], market: "param" },
-    "/api/talpha/cod-recon": { tabs: ["cod-recon"], market: "TW" },
-    "/api/talpha/cod-recon/market": { tabs: ["cod-recon"], market: "param" },
-    // Việt Nam (13/11/2026): kỳ đối soát J&T VIP kéo bằng token người dùng dán — route chỉ nhận market=VN.
-    "/api/talpha/cod-recon/jt-vn": { tabs: ["cod-recon"], market: "param" },
+    // Tiền COD về (sao kê, tiền về ngân hàng, tỷ giá) — chỉ giám đốc từ 18/12/2026 (trước: leader nước đó).
+    // Luật tiền tố /api/talpha/cod-recon phủ cả /market, /market/actions và /jt-vn (Việt Nam, 13/11/2026).
+    "/api/talpha/cod-recon": { full: true },
     "/api/talpha/cod-actions": { tabs: ["order-ledger", "cod-recon"], market: "TW" },
     // Tab Theo dõi vận đơn đã bỏ (17/12/2026); hai route còn lại cho nút "Tra … ngay" / "Đọc bảng đối tác" của Sổ đơn, việc nền và bot.
     "/api/talpha/tracking": { tabs: ["order-ledger"], market: "tracking" },

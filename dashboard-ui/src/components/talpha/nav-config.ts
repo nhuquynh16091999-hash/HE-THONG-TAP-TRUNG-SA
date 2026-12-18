@@ -47,16 +47,16 @@ export const NAV_GROUPS: NavGroup[] = [
     },
     // KẾ TOÁN (Sỹ Anh chốt 07/10/2026): hai màn cùng trả lời "tiền thật có khớp không", cùng
     // một cách làm — tải file sao kê, máy soát, gõ số ngân hàng vào — và cùng tính theo KỲ.
-    //   • Tiền COD về: tiền VÀO — sao kê NAZA từng kỳ, đối chiếu ngân hàng, tỷ giá. Leader
-    //     xem + tải sao kê + nhập tiền về cho nước mình; leader và giám đốc kiểm soát chung,
-    //     không có vai trò kế toán riêng. Sale (Thương) không vào mục này.
+    // CẢ MỤC CHỈ GIÁM ĐỐC (Sỹ Anh chốt 18/12/2026 — access-rules.ts → DIRECTOR_ONLY_TABS); các dòng dưới
+    // mô tả từng màn, phần "ai xem" của bản 07/10 và 04/11 đã hết hiệu lực.
+    //   • Tiền COD về: tiền VÀO — sao kê NAZA từng kỳ, đối chiếu ngân hàng, tỷ giá.
     //   • Thanh toán quảng cáo: tiền RA — file thanh toán TKQC đối chiếu sao kê thẻ. Thẻ và
     //     TKQC chạy chung cả công ty, không chia được theo team → chỉ giám đốc (CHI_GIAM_DOC).
     // Không gọi là "Chi phí quảng cáo": trùng tên tab trong mục Quảng cáo (tiêu bao nhiêu,
     // ROAS) — trùng tên là sớm muộn có người đem số đối soát đi tính ROAS.
     //   • Lãi lỗ (04/11/2026) đứng ĐẦU mục: kết quả kinh doanh đủ mọi khoản — doanh số → doanh
     //     thu (kiện giao thật, kiện đang đi theo tỉ lệ giao) → giá vốn → chi phí 3PL → chi phí
-    //     khai thác (ads + vận hành) → lợi nhuận sau cùng. Mọi vai xem, chỉ nước của team mình.
+    //     khai thác (ads + vận hành) → lợi nhuận sau cùng.
     {
         id: "ke-toan", emoji: "💼", label: "Kế toán",
         tabs: [
@@ -114,7 +114,7 @@ export const NAV_GROUPS: NavGroup[] = [
     },
     // Tính biên lợi nhuận (28/11/2026, Sỹ Anh yêu cầu đặt dưới Chấm công): bảng tính một combo COD trước khi chạy — giá bán
     // theo nước (quy VNĐ), tiền hàng theo số lượng combo, phí FFM, tỷ lệ giao ước tính → biên lợi nhuận. Không đọc số bán
-    // thật; số mặc định từ talpha_rules.json (shipping_fees + margin_calculator). Giám đốc + leader + marketer.
+    // thật; số mặc định từ talpha_rules.json (shipping_fees + margin_calculator). Chỉ giám đốc (Sỹ Anh chốt 18/12/2026).
     {
         id: "bien-loi-nhuan", emoji: "🧮", label: "Tính biên lợi nhuận",
         tabs: [{ id: "margin-calc", label: "Tính biên lợi nhuận", slug: "margin-calc" }],
