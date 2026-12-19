@@ -57,9 +57,13 @@ def learn_combos(orders: list[dict], min_samples: int, min_share: float, sellabl
     for key, rows in seen.items():
         # Bầu theo thứ khách nhận và trả: sản phẩm + số gói + COD. Tách tiền hàng / ship thì mỗi Sale một kiểu
         # (48k + 30k hay 50k + 28k, cùng thu 78k) — không tính là bất đồng, lấy kiểu phổ biến nhất.
-        (product, quantity, cod), n = Counter((r[0][:2], r[0][3], r[3]) for r in rows).most_common(1)[0]
-        item, ship, free, _ = Counter(r for r in rows if (r[0][:2], r[0][3], r[3]) == (product, quantity, cod)).most_common(1)[0][0]
+        # COD làm tròn nghìn khi bầu: combo 16 gói 159k POS chia giá lẻ từng gói nên Sale ra 159.008 / 159.024 / 159.040đ.
         total = combo_total(key)
+        vote = lambda r: (r[0][:2], r[0][3], round(r[3], -3))
+        winner, n = Counter(vote(r) for r in rows).most_common(1)[0]
+        kinds = Counter(r for r in rows if vote(r) == winner)
+        item, ship, free, cod = max(kinds, key=lambda r: (kinds[r], -abs(r[3] - total[1]) if total else 0))
+        quantity = winner[1]
         if len(rows) >= min_samples and n / len(rows) >= min_share and total \
                 and total[0] == quantity and abs(total[1] - cod) <= 1000 and quantity * (item[4] or 0) + ship == cod:
             learned[key] = {"item": item, "shipping_fee": ship, "is_free_shipping": free, "cod": cod}

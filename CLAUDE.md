@@ -157,6 +157,8 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   (`sync/core/vn_address.py` — khách gõ cũ / mới / lẫn lộn), sản phẩm + COD học từ đơn Sale đã làm cùng câu combo
   (`auto_confirm_rules.py`), chuyển "Đã xác nhận". Không chắc thì để nguyên cho Sale. Số ở `talpha_rules.json → auto_confirm`.
   Dừng khẩn: `touch data/auto_confirm.off`; POS lưu lệch điều đã gửi thì máy tự tạo file này. Tồn kho POS âm là bình thường.
+  Nới 19/12/2026 (Sỹ Anh duyệt): xã mới thắng xã cũ trùng tên khi khách ghi kiểu mới; tên xã trơ nhận khi huyện / tỉnh đứng
+  liền sau; chỉ ghi tên xã vẫn nhận; combo học từ 2 đơn mẫu, COD bầu theo nghìn. Sửa luật địa chỉ thì chấm lại trên đơn Sale đã làm.
 * **Tin nhắn Pancake** (17/11/2026): tab 💬 Tin nhắn CHỈ ĐỌC hộp thư từ database (`pancake_pages` / `_conversations` /
   `_messages`, migration 0004, bảng riêng); `sync/talpha/pancake_inbox_sync.py` tự kéo 30 phút/lần — `pancake_inbox.sync_every_minutes` (VPS: `talpha-pancake.timer`
   gọi MỖI PHÚT với `--if-due` — chưa tới lượt, không ai bấm thì thoát ngay; Docker: việc `tin_nhan`), giữ 180 ngày —

@@ -2437,7 +2437,7 @@
       "min_age_minutes": 5,
       "max_age_hours": 24,
       "duplicate_days": 14,
-      "combo_min_samples": 3,
+      "combo_min_samples": 2,
       "combo_min_share": 0.7,
       "held_min_orders": 3,
       "learn_days": 60,

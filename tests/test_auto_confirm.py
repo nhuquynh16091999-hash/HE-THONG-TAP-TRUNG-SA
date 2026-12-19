@@ -13,7 +13,8 @@ GEO = VnGeo({
           {"id": "215", "name": "Thái Nguyên", "new_id": "84_VN110"}, {"id": "84_VN110", "name": "Thái Nguyên"}],
     "D": [{"id": "81103", "name": "Huyện Châu Thành", "province_id": "811"}, {"id": "81109", "name": "Huyện Giồng Trôm", "province_id": "811"},
           {"id": "10121", "name": "Quận Nam Từ Liêm", "province_id": "101"}, {"id": "70107", "name": "Quận 6", "province_id": "701"},
-          {"id": "70108", "name": "Quận 8", "province_id": "701"}, {"id": "21501", "name": "Thành phố Thái Nguyên", "province_id": "215"}],
+          {"id": "70108", "name": "Quận 8", "province_id": "701"}, {"id": "21501", "name": "Thành phố Thái Nguyên", "province_id": "215"},
+          {"id": "21502", "name": "Huyện Phú Bình", "province_id": "215"}],
     "C": [{"id": "8110305", "name": "Xã An Khánh", "district_id": "81103", "province_id": "811", "new_id": None},
           {"id": "8110307", "name": "Xã Phú Túc", "district_id": "81103", "province_id": "811", "new_id": "84_P"},
           {"id": "84_P", "name": "Xã Phú Túc", "district_id": None, "province_id": "84_VN130"},
@@ -25,7 +26,11 @@ GEO = VnGeo({
           {"id": "84_C", "name": "Phường Chánh Hưng", "district_id": None, "province_id": "84_VN129"},
           {"id": "2150101", "name": "Phường Tân Long", "district_id": "21501", "province_id": "215", "new_id": "84_T"},
           {"id": "84_T", "name": "Phường Quan Triều", "district_id": None, "province_id": "84_VN110"},
-          {"id": "84_V", "name": "Phường Vạn Xuân", "district_id": None, "province_id": "84_VN110"}],
+          {"id": "84_V", "name": "Phường Vạn Xuân", "district_id": None, "province_id": "84_VN110"},
+          # Tên trùng: hai xã cũ Tân Cương ở hai huyện, nhập vào hai xã mới khác nhau, một trong đó cũng tên Tân Cương.
+          {"id": "2150102", "name": "Xã Tân Cương", "district_id": "21501", "province_id": "215", "new_id": "84_N"},
+          {"id": "2150201", "name": "Xã Tân Cương", "district_id": "21502", "province_id": "215", "new_id": "84_T"},
+          {"id": "84_N", "name": "Xã Tân Cương", "district_id": None, "province_id": "84_VN110"}],
 })
 
 
@@ -36,7 +41,16 @@ GEO = VnGeo({
     ("Ấp 2 xã Phú Túc, Bến Tre cũ", "84_P", "Ấp 2", "lẫn"),                         # xã mới + tỉnh cũ
     ("Ấp 2 xã Phú Túc, Châu Thành, Vĩnh Long", "8110307", "Ấp 2", "cũ"),            # huyện cũ + tỉnh mới
     ("431 lê quang sung F9 Q6 tp hcm", "7010709", "431 lê quang sung", "cũ"),
+    ("431 lê quang sung. P 9. Q 6. TP HCM", "7010709", "431 lê quang sung", "cũ"),
     ("119 phường Mỹ Đình 1 Nam Từ Liêm HN", "1012101", "119", "cũ"),
+    # ── nới 19/12/2026 (chấm trên 778 đơn Sale đã xác nhận: nhận 477 → 543 đơn, không thêm đơn nào sai xã) ──
+    ("xóm 3 xã Tân Cương tỉnh Thái Nguyên", "84_N", "xóm 3", "mới"),               # kiểu mới → xã mới, dù xã cũ trùng tên
+    ("xóm 3 xã Tân Cương huyện Phú Bình Thái Nguyên", "2150201", "xóm 3", "cũ"),    # có huyện thì vẫn theo huyện
+    ("Ấp 2 Phú Túc Châu Thành", "8110307", "Ấp 2", "cũ"),                           # không chữ xã, huyện đứng liền sau
+    ("khu 6 Phú Túc Bến Tre", "84_P", "khu 6", "lẫn"),                              # số thuộc về "khu", không phải số nhà
+    ("Ấp 7phu tuc chau thanh ben tre", "8110307", "Ấp 7", "cũ"),                    # chữ dính số
+    ("12 Lê Lợi T T Phú Túc Châu Thành Bến Tre", "8110307", "12 Lê Lợi", "cũ"),     # "T T" = thị trấn
+    ("xã An Khánh huyện Châu Thành Bến Tre", "8110305", "xã An Khánh huyện Châu Thành Bến Tre", "cũ"),   # chỉ có tên xã
 ])
 def test_read_address(raw, commune, street, style):
     m = GEO.resolve(raw)
@@ -48,7 +62,9 @@ def test_read_address(raw, commune, street, style):
     "12 F9 tp hcm",                                                    # phường 9 của quận nào?
     "Ấp 2 xã An Khánh huyện Giồng Trôm Bến Tre",                       # xã không thuộc huyện khách ghi
     "Ấp 2 xã An Khánh, Hà Nội",                                        # xã không thuộc tỉnh khách ghi
-    "xã An Khánh huyện Châu Thành Bến Tre",                            # không có ấp / số nhà
+    "457 Phú Túc Bến Tre",                                             # số nhà + tên trơ: là tên đường
+    "xóm 3 xã Tân Cương Thái Nguyên cũ",                               # ghi rõ "cũ" mà không có huyện: xã Tân Cương nào?
+    "xóm 3 Châu tp Bến Tre",                                           # chữ bung từ viết tắt không ghép thành tên xã
     "153 kênh An Khánh phường Lạ huyện Châu Thành Bến Tre",            # chữ phường đi với tên khác
     "tổ 5 Tân Long phường Vạn Xuân Thái Nguyên",                       # hai xã cùng tỉnh, không có huyện phân xử
 ])
@@ -123,6 +139,16 @@ def test_seller_is_assigned_when_configured():
 
 def test_combo_must_match_its_own_text():
     assert learn_combos([sale(i, qty=8, price=12375, ship=0, cod=99000) for i in range(5)], 3, .7) == {}
+
+
+def test_combo_with_odd_cod_is_learned_from_two_orders():
+    """16 gói 159k: POS chia giá lẻ nên mỗi đơn Sale lệch nhau vài chục đồng — vẫn là một cách lên đơn."""
+    def big(i, price, cod):
+        o = sale(i, qty=16, price=price, ship=0, cod=cod)
+        return {**o, "note": o["note"].replace(COMBO, "[16 gói Bí Siêu Nụ giá: 159k + free ship]")}
+    learned = learn_combos([big(1, 9940, 159040), big(2, 9940, 159040), big(3, 9938, 159008)], 2, .7)
+    assert [c["cod"] for c in learned.values()] == [159040]
+    assert learn_combos([big(1, 9940, 159040)], 2, .7) == {}                               # một đơn mẫu thì chưa đủ
 
 
 def test_hand_typed_or_removed_products_are_not_learned():
