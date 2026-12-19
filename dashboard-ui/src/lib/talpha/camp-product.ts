@@ -34,6 +34,18 @@ export function campProductText(campaign?: string | null): string | null {
     return p[i].toUpperCase() === "TEST" && p[i + 1] ? `TEST · ${p[i + 1]}` : p[i];
 }
 
+/**
+ * Tên món ghi thêm SAU ô ngày: "LADI/SAUDI/LOC/Health Product - 01/Wellora Health Store/11-12/Thuốc mất ngủ". Saudi đặt ô sản
+ * phẩm bằng mã kho nên một mã gộp nhiều món (Health Product - 01 = thuốc mất ngủ + thuốc mọc răng, 19/12/2026).
+ * "TEST" / "Bản sao" ở ô đó không phải tên món.
+ */
+export function campProductNote(campaign?: string | null): string | null {
+    const p = String(campaign || "").split("/").map((x) => x.normalize("NFC").replace(/\s+/g, " ").trim());
+    const d = p.findIndex((x, i) => i >= 3 && /^\d{1,2}\s*[-.]\s*\d{1,2}(?!\d)/.test(x));
+    const note = d >= 0 ? p[d + 1] : "";
+    return note && !/^(test|copy|bản sao)/i.test(note) && /\p{L}/u.test(note) ? note : null;
+}
+
 /** Tên camp có ghi nước không — UTM của đơn chỉ được tin khi đúng dạng tên camp. */
 export const looksLikeCampaign = (s?: string | null) =>
     String(s || "").split("/").length >= 4 && String(s).split("/").some((x) => x.trim().toUpperCase() in CAMP_MARKETS);
@@ -46,7 +58,11 @@ export function campProduct(shop: string, campaign?: string | null): ProductRef 
     if (ma) return { sp: ma, ma, ten: productCodeName(ma) };
     const ten = ALIASES[campProductKey(text)] || text;
     const key = campProductKey(ten);
-    return key ? { sp: `CAMP:${key}`, ma: null, ten: ten.toUpperCase() } : null;
+    if (!key) return null;
+    const note = campProductNote(campaign);
+    return note
+        ? { sp: `CAMP:${key}|${campProductKey(note)}`, ma: null, ten: `${ten.toUpperCase()} · ${note}` }
+        : { sp: `CAMP:${key}`, ma: null, ten: ten.toUpperCase() };
 }
 
 /** Cùng một món gõ nhiều kiểu thì lấy kiểu ngắn nhất làm tên hiện. */

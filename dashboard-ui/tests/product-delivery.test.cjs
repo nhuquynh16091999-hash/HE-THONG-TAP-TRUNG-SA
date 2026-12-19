@@ -126,6 +126,13 @@ t("cùng món gõ nhiều kiểu gộp một dòng; món đánh số khác nhau 
     assert.strictEqual(u("Vòng Cỏ  4 Lá"), u("CỎ 4 LÁ"));
     assert.strictEqual(new Set(["VÒNG THÁNH GIÁ", "THÁNH GIÁ 1", "THÁNH GIÁ 2", "VÒNG CỔ TIM", "CỎ 4 LÁ"].map(u)).size, 5);
 });
+t("Saudi: tên món ghi sau ô ngày tách thành dòng riêng; không ghi, hoặc ghi TEST / Bản sao thì ở dòng chung", () => {
+    const s = (tail) => C.campProduct("SA", `LADI/SAUDI/LOC/Health Product - 01/Wellora Health Store/${tail}`);
+    assert.strictEqual(s("11-12/Thuốc mất ngủ").ten, "HEALTH PRODUCT - 01 · Thuốc mất ngủ");
+    assert.strictEqual(s("11-12/Thuốc mất ngủ").sp, s("10-12/ THUỐC  MẤT NGỦ").sp);
+    assert.notStrictEqual(s("11-12/Thuốc mất ngủ").sp, s("15-12/Thuốc mọc răng").sp);
+    assert.deepStrictEqual(["9-12", "9-12/TEST", "9-12 - Bản sao", "9-12/Bản sao"].map((x) => s(x).ten), Array(4).fill("HEALTH PRODUCT - 01"));
+});
 t("nước đặt tên theo mã 3 số thì mã thắng; UAE thì không", () => {
     assert.strictEqual(spCamp("TW", "TW/TUÂN/PHI/042/X/4-12"), "042");
     assert.strictEqual(spCamp("AEL", "UAE LDP/THÁI/PHI/080 - SET 24/X/07-12"), "CAMP:80SET24");
