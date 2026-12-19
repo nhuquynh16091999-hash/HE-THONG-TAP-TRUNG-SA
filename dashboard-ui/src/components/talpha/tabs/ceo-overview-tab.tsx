@@ -322,7 +322,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
             {!data.scoped && <ReportTable
                 emoji="👥"
                 title="Theo nhân viên"
-                note="Mỗi dòng là tab của người đó trong file TỔNG TEAM: tiền ads theo tên trong campaign, đơn theo người được gán trên POS. Dòng (không gán) — đơn chưa gán được ai, hoặc số của người đã nghỉ — không nằm trong dòng TỔNG, giống tab Tổng của Sheet."
+                note="Mỗi dòng là tab của người đó trong file TỔNG TEAM: tiền ads theo tên trong campaign, đơn theo người được gán trên POS. Dòng (không gán) là đơn của shop chưa nối được với ai. Dòng TỔNG TEAM gồm cả dòng này, bằng số tin Telegram ADS TỔNG (từ 19/12/2026; tháng ghi trước đó chưa gồm)."
                 columns={MARKETER_COLUMNS}
                 rows={marketerRows}
                 rowKey={m => m.tab}
@@ -339,7 +339,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 title="Theo thị trường"
                 note={data.scoped
                     ? "Tab từng nước của file TỔNG TEAM. Đơn và doanh số là mọi đơn đã chốt của shop POS nước đó, kể cả đơn chưa gán được marketer. Tiền ads chia theo mã nước ở ô đầu tên campaign (TW · SG · AE)."
-                    : "Tab từng nước của file TỔNG TEAM. Đơn và doanh số là mọi đơn đã chốt của shop POS nước đó, kể cả đơn chưa gán được marketer — nên cộng các nước lớn hơn dòng TỔNG TEAM đúng bằng dòng (không gán). Tiền ads chia theo mã nước ở ô đầu tên campaign (TW · SG · AE)."}
+                    : "Tab từng nước của file TỔNG TEAM. Đơn và doanh số là mọi đơn đã chốt của shop POS nước đó, kể cả đơn chưa gán được marketer — cộng các nước bằng dòng TỔNG TEAM. Tiền ads chia theo mã nước ở ô đầu tên campaign (TW · SG · AE)."}
                 columns={MARKET_COLUMNS(marketLabel)}
                 rows={data.markets}
                 rowKey={m => m.tab}
@@ -375,7 +375,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                     <>Mọi số đọc từ Sheet &ldquo;TỔNG TEAM THÁNG n&rdquo; (ID khai ở <code className="rounded bg-muted px-1 py-0.5 text-[11px]">talpha_rules.json → report_sheets</code>), do <code className="rounded bg-muted px-1 py-0.5 text-[11px]">format_all.py</code> ghi mỗi giờ. Sync hỏng thì Sheet đứng số cũ, tab này đứng theo. Muốn đổi cách tính thì sửa format_all.py — Sheet, bot Zalo và tab này đổi theo cùng lúc; đừng vá riêng ở tab.</>,
                     <>Doanh số = đơn đã chốt trên POS, trừ huỷ, đơn nháp và đơn trống (0 sản phẩm, 0 tiền); ngày tính theo giờ Việt Nam.</>,
                     <>DS giao TC = tiền các đơn mà hãng vận chuyển báo đã giao, không theo trạng thái ghi trên POS (từ 29/11/2026): UAE và UAE LDP theo trang WeShip, Đài / Singapore / Nhật theo bảng lên đơn của 3PL và 17TRACK (nối với đơn POS bằng số điện thoại khách), Việt Nam theo J&T qua POS. Hãng chưa báo kết thúc thì mới tin trạng thái POS. Trạng thái của hãng làm tươi mỗi giờ.</>,
-                    <>TỔNG chỉ gồm người trong team. Người ngoài team chạy chung TKQC và ô (không gán) không vào TỔNG. Riêng bảng Theo thị trường tính cả ô (không gán): doanh số một nước là mọi đơn đã chốt của shop POS nước đó, không cần tag marketer (từ 29/11/2026; tháng ghi trước ngày đó còn theo cách cũ cho tới khi dựng lại).</>,
+                    <>TỔNG là mọi đơn đã chốt của các shop POS, gồm cả ô (không gán), bằng số tin Telegram ADS TỔNG và bằng cộng bảng Theo thị trường (từ 19/12/2026; tháng ghi trước ngày đó TỔNG chưa gồm ô (không gán) cho tới khi dựng lại). Người ngoài team chạy chung TKQC không vào TỔNG.</>,
                     <>Số trước mốc gốc không tính — đổi mốc ở <code className="rounded bg-muted px-1 py-0.5 text-[11px]">talpha_rules.json → report_start_date</code>.</>,
                 ]}
             />

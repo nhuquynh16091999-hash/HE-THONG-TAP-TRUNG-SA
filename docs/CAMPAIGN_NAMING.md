@@ -77,6 +77,12 @@ Trước 07/12/2026 các mã này chưa khai: máy so NGUYÊN Ô nên `JAPAN LDP
 đơn landing mang tên camp đó ở UTM rơi "(không gán)" (camp "khác nước" với shop). Nước nào mở shop landing riêng
 (như UAE) thì chuyển mã LDP của nước đó sang thị trường mới ở `talpha_rules.json → market_aliases`.
 
+**Camp chạy tin nhắn: `<NƯỚC> MESS` là chính nước đó (19/12/2026).** Máy nhận `TW MESS` · `TAIWAN MESS` → Đài,
+`SING MESS` · `SG MESS` · `SGP MESS` · `SINGAPORE MESS` → Singapore, `UAE MESS` · `AE MESS` → UAE chat-sale (không
+phải UAE LDP), `JAPAN MESS` · `JP MESS` → Nhật, `SAUDI MESS` · `KSA MESS` → Saudi, `VN MESS` · `VIETNAM MESS` →
+Việt Nam. Trước ngày này chưa khai: 18–19/12/2026 có 944k tiền ads + 93 tin nhắn của `UAE MESS/TUÂN/…`,
+`SINGAPORE MESS/HƯỜNG/…`, `JAPAN MESS/HƯỜNG/…` nằm ở dòng Đài.
+
 **Camp chạy về landing page: tham số URL (UTM) phải mang MÃ SỐ.** Đơn landing không có page / ad_id — máy nối
 đơn về quảng cáo bằng mã ghi ở UTM, mã nào nằm ô nào cũng được (máy tra mã có thật, không tin vị trí), nhưng
 phải có ít nhất một mã. Mẫu nên dùng cho mọi quảng cáo landing (ô "Tham số URL" của quảng cáo):

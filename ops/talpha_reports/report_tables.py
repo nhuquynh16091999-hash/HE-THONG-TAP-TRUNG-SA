@@ -72,9 +72,15 @@ def grand_tab(cell: dict, days: list) -> list:  # cộng marketer TRONG TEAM + T
     # của người đã nghỉ nên cộng vào TỔNG là thổi số team lên (đo 01–02/09: +34,6tr).
     # TỔNG = đúng người đang chạy; tab "(không gán)" vẫn còn nguyên để CEO lọc tay.
     # Đây cũng là cách tin WhatsApp tính TỔNG TEAM — hai báo cáo nay khớp nhau.
+    # 19/12/2026 (Sỹ Anh: "báo cáo Tele và dashboard lệch nhau, đồng bộ đi"): TỔNG GỒM CẢ ô "(không gán)".
+    # Tin Telegram "ADS TỔNG" và bảng Theo thị trường (từ 29/11) đã đếm mọi đơn chốt của shop POS, riêng
+    # dòng TỔNG này bỏ đơn chưa gán → 18/12 Tele 65 đơn / 47,31tr mà Tổng quan 64 đơn / 46,62tr; 19/12
+    # 47 đơn so với 42; cả tháng 12 lệch 64 đơn / 71,6tr. Lý do bỏ hồi 02/09 (ô này ôm số người đã nghỉ)
+    # không còn: nay ô chỉ là đơn shop mình chưa nối được camp. Người NGOÀI TEAM vẫn loại (10/08).
+    # Hệ quả: tab Tổng = cộng các tab nước. Tháng đã ghi trước ngày này giữ số cũ tới khi dựng lại.
     pd={str(d):{"spend":0.0,"msg":0,"orders":0,"rev":0.0,"rev_gtc":0.0} for d in days}
     for k,c in cell.items():
-        if k[3] not in pd or k[0]==UNASSIGNED or str(k[0]).startswith(EXT_PREFIX): continue
+        if k[3] not in pd or str(k[0]).startswith(EXT_PREFIX): continue
         pd[k[3]]["spend"]+=c["spend"]; pd[k[3]]["msg"]+=c["msg"]; pd[k[3]]["orders"]+=c["orders"]; pd[k[3]]["rev"]+=c["cod"]/MONEY_DIV[k[1]]*RATE[k[1]]; pd[k[3]]["rev_gtc"]+=c["cod_gtc"]/MONEY_DIV[k[1]]*RATE[k[1]]
     rows=[H("Tiền (local)")]; tot={"spend":0,"msg":0,"orders":0,"rev":0,"rev_gtc":0}
     for d in days:
@@ -137,8 +143,8 @@ def team_summary_tabs(cell: dict, days: list, has_file: set) -> list:
     # bảng Theo thị trường chỉ hiện 12 đơn / 8,4 triệu (12 đơn có tag POS), 89 đơn landing chưa gán
     # được ai thì biến khỏi dòng nước. Tiền ads / tin nhắn nằm ở ô "(không gán)" của nước đó (camp của
     # người đã nghỉ) cũng vào — tab nước là số của NƯỚC, không phải của người.
-    # Hệ quả: cộng các tab nước = tab Tổng + tab "(không gán)". Tab Tổng và tab từng người KHÔNG đổi
-    # (TỔNG vẫn chỉ người trong team — CEO chốt 02/09). Người ngoài team vẫn loại như cũ (10/08).
+    # Từ 19/12/2026 tab Tổng cũng gồm ô "(không gán)" (grand_tab) → cộng các tab nước = tab Tổng.
+    # Tab từng người KHÔNG đổi. Người ngoài team vẫn loại như cũ (10/08).
     in_market_tab=lambda k: not str(k[0]).startswith(EXT_PREFIX)
     market_list=markets_with_data(cell, in_market_tab)
     if len(market_list)>1:

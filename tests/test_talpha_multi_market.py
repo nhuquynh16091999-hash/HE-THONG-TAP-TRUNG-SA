@@ -275,6 +275,16 @@ class TestLandingCampOfMarketWithShop:
         assert campaign_market("SG LDP/THAI/x")[0] == "Singapore" and campaign_market("SGP LDP/THAI/x")[0] == "Singapore"
         assert campaign_market("KSA LDP/S.ANH/x")[0] == "Saudi" and campaign_market("TW LDP/S.ANH/x") == ("Taiwan", "o_dau")
 
+    def test_mess_token_is_the_country_itself(self):
+        # 19/12/2026: camp tin nhắn ghi ô đầu "<NƯỚC> MESS" chưa khai → 18–19/12 có 944k tiền ads + 93 tin nhắn
+        # UAE / Sing / Nhật nằm ở dòng Đài (mặc định), tin Telegram từng nước và bảng Theo thị trường sai theo.
+        assert campaign_market("UAE MESS/TUÂN/PHI/BIRTHSTONE 3/Birthstone Story UAE/18-12") == ("UAE", "o_dau")
+        assert campaign_market("SINGAPORE MESS/HƯỜNG/PHI/VÒNG CỎ 4 LÁ/Velmora Jewels SGP/18-12") == ("Singapore", "o_dau")
+        assert campaign_market("JAPAN MESS/HƯỜNG/PHI/VÒNG CỎ 4 LÁ/Lumi Jewels/16-12") == ("Japan", "o_dau")
+        assert campaign_market("TAIWAN MESS/HƯỜNG/PHI/VÒNG CỎ 4 LÁ/Velmora Jewels/15-12") == ("Taiwan", "o_dau")
+        assert campaign_market("UAE MESS/TUÂN/x") == ("UAE", "o_dau")   # UAE chat-sale, không phải UAE LDP
+        assert campaign_market("SG MESS/THAI/x")[0] == "Singapore" and campaign_market("KSA MESS/S.ANH/x")[0] == "Saudi"
+
     def test_uae_ldp_stays_its_own_market(self):
         # UAE là nước DUY NHẤT landing có shop POS riêng → vẫn là thị trường riêng, không gộp về UAE.
         assert campaign_market("UAE LDP/THÁI/PHI/SET 9/Noura Gold UAE/02-12") == ("UAELDP", "o_dau")
@@ -373,12 +383,14 @@ class TestMarketTabTakesAllPosOrders:
         assert total[9] == round((120800 + 1080200) / MONEY_DIV["UAELDP"] * RATE["UAELDP"])
         assert total[10] == round(9900 / MONEY_DIV["UAELDP"] * RATE["UAELDP"])
 
-    def test_team_total_still_team_only(self):
-        # Tab Tổng không đổi (CEO chốt 02/09): chỉ người trong team → cộng tab nước = Tổng + (không gán).
+    def test_team_total_includes_unassigned(self):
+        # 19/12/2026 (Sỹ Anh: "Tele và dashboard lệch nhau, đồng bộ đi"): tab Tổng gồm cả ô "(không gán)"
+        # như tin Telegram "ADS TỔNG" và bảng Theo thị trường → cộng tab nước = Tổng. Người ngoài team vẫn loại.
         tabs, unassigned = self._tabs()
-        assert tabs["Tổng"][-1][6] == 12 + 3
+        assert tabs["Tổng"][-1][6] == 12 + 3 + 89
         assert tabs[unassigned][-1][6] == 89
-        assert tabs["UAE LDP"][-1][6] + tabs["UAE"][-1][6] == tabs["Tổng"][-1][6] + tabs[unassigned][-1][6]
+        assert tabs["UAE LDP"][-1][6] + tabs["UAE"][-1][6] == tabs["Tổng"][-1][6]
+        assert tabs["Tổng"][-1][10] == tabs["UAE LDP"][-1][10] + tabs["UAE"][-1][10]
 
     def test_external_people_still_excluded(self):
         tabs, _ = self._tabs()

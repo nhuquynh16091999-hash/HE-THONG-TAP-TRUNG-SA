@@ -74,8 +74,9 @@ function monthsInRange(from: string, to: string): string[] {
 // (cột 8 là "Tiền (local)") · "(không gán)" nếu có đơn chưa gán · một tab mỗi nước khi
 // có từ hai nước có số trở lên (cột 8 là mã tiền địa phương, tên tab là tên nước).
 // Tab NƯỚC = mọi đơn đã chốt của shop POS nước đó, kể cả đơn chưa gán marketer (Sỹ Anh chốt
-// 29/11/2026 — report_tables.team_summary_tabs) → cộng các tab nước = "Tổng" + "(không gán)".
-// Tháng ghi trước ngày đó (chưa dựng lại) thì tab nước còn theo luật cũ: chỉ người trong team.
+// 29/11/2026 — report_tables.team_summary_tabs). Từ 19/12/2026 tab "Tổng" cũng gồm ô "(không gán)"
+// (report_tables.grand_tab — cho khớp tin Telegram "ADS TỔNG") → cộng các tab nước = "Tổng".
+// Tháng ghi trước các ngày đó (chưa dựng lại) còn theo luật cũ: "Tổng" chỉ người trong team.
 function classifyTab(t: Tab): { loai: "team" | "unassigned" | "marketer" | "market"; code?: string } {
     if (t.title === "Tổng") return { loai: "team" };
     if (t.title === UNASSIGNED) return { loai: "unassigned" };

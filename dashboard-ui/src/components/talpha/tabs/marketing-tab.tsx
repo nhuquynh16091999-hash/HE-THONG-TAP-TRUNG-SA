@@ -186,7 +186,7 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                                 {unassigned && (unassigned.don > 0 || unassigned.ads > 0) && (
                                     <tr className="border-b border-border/60 text-muted-foreground">
                                         <td className="py-2 pl-2">—</td>
-                                        <td className="py-2 italic" title="Không nằm trong TỔNG của Sheet">(không gán)</td>
+                                        <td className="py-2 italic" title="Đơn của shop chưa nối được với ai, có trong TỔNG của Sheet từ 19/12/2026">(không gán)</td>
                                         <td className="py-2 text-right font-mono">{unassigned.ads > 0 ? formatVNDCompact(unassigned.ads) : "—"}</td>
                                         <td className="py-2 text-right font-mono">{unassigned.don}</td>
                                         <td className="py-2 text-right font-mono">{formatVNDCompact(unassigned.doanh_so)}</td>

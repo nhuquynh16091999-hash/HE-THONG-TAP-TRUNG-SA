@@ -302,6 +302,13 @@ t("camp thật của ba người ra đúng nước + đúng người (trước �
     assert.strictEqual(R.normCampMarketer("Huong"), "Huong");
     assert.strictEqual(R.normCampMarketer("tuan"), "Tuan");
 });
+t("camp tin nhắn: ô đầu '<NƯỚC> MESS' là chính nước đó (19/12/2026) — trước đó rơi về Đài", () => {
+    assert.deepStrictEqual(R.parseCampaign("UAE MESS/TUÂN/PHI/BIRTHSTONE 3/Birthstone Story UAE/18-12"), ["UAE", "Tuan"]);
+    assert.deepStrictEqual(R.parseCampaign("SINGAPORE MESS/HƯỜNG/PHI/VÒNG CỎ 4 LÁ/Velmora Jewels SGP/18-12"), ["Singapore", "Huong"]);
+    assert.deepStrictEqual(R.parseCampaign("JAPAN MESS/HƯỜNG/PHI/VÒNG CỎ 4 LÁ/Lumi Jewels/16-12"), ["Japan", "Huong"]);
+    assert.deepStrictEqual(R.campaignMarket("TAIWAN MESS/HƯỜNG/PHI/VÒNG CỎ 4 LÁ/Velmora Jewels/15-12"), { market: "Taiwan", source: "o_dau" });
+    assert.strictEqual(R.campaignMarket("KSA MESS/S.ANH/x").market, "Saudi");
+});
 t("'VN LDP' ở ô đầu là Việt Nam — không rơi về Đài (mặc định)", () => {
     assert.deepStrictEqual(R.campaignMarket("VN LDP/CHINH/PHI/HẠT GIỐNG/Kho Hạt Giống Việt/08-12"), { market: "Vietnam", source: "o_dau" });
     assert.strictEqual(R.campaignMarket("VN-LDP/CHINH/x").market, "Vietnam");
@@ -499,7 +506,7 @@ t("tỷ giá và số chia: Singapore 20.000 ÷100, UAE 7.000 ÷100", () => {
 t("thông tin nước cho giao diện: mã, ký hiệu tiền, trạng thái, mã trong tên campaign", () => {
     const m = Object.fromEntries(R.MARKETS_PUBLIC.markets.map((x) => [x.code, x]));
     assert.deepStrictEqual(Object.keys(m).sort(), ["AE", "AEL", "JP", "SA", "SG", "TW", "VN"]);
-    assert.deepStrictEqual(m.SA, { key: "Saudi", code: "SA", display: "Saudi", currency: "SAR", symbol: "SAR", rate_vnd: 7025, status: "active", tokens: ["SAUDI", "KSA", "SA", "SAUDI LDP", "SAUDI-LDP", "KSA LDP"] });
+    assert.deepStrictEqual(m.SA, { key: "Saudi", code: "SA", display: "Saudi", currency: "SAR", symbol: "SAR", rate_vnd: 7025, status: "active", tokens: ["SAUDI", "KSA", "SA", "SAUDI LDP", "SAUDI-LDP", "KSA LDP", "SAUDI MESS", "KSA MESS"] });
     assert.strictEqual(m.AEL.display, "UAE LDP");
     assert.strictEqual(m.AEL.symbol, "AED");
     assert.deepStrictEqual(m.AEL.tokens, ["UAELDP", "UAE LDP", "UAE-LDP", "LDPUAE", "AELDP"]);
