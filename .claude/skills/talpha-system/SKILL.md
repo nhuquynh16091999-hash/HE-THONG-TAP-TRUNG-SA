@@ -61,7 +61,7 @@ File tải lên   ────────► /api/talpha/{cod-recon, ads-recon,
    Chi tiêu gán về nước bằng **ô đầu tên campaign** (`TW` · `SG` · `AE` · `JP`).
 4. **Marketer của đơn** — rule 3 bậc: (a) tag POS (`marketer.$.name`);
    (b) không tag/ngoài team → camp nối theo nguồn đơn / `ad_id` → chủ campaign; (c) vẫn không →
-   "(không gán)". KHÔNG bỏ đơn lặng lẽ. Chạy lấn nước → số tính cho người cầm nước đó.
+   "(không gán)". KHÔNG bỏ đơn lặng lẽ. Chạy nước nào số cũng giữ tên người chạy (từ 01/12/2026; trước đó lấn nước → người cầm nước).
 5. **Đếm đơn bằng `order_uid`** (shop + id) — POS đánh số riêng từng shop.
 6. **Timezone**: `inserted_at` là UTC. Báo cáo gom đơn theo VN+7; spend theo tz từng TKQC
    → **từng ngày lệch, cả tháng khớp**. Không phải bug.

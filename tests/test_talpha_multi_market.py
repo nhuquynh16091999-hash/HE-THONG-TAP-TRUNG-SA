@@ -46,12 +46,19 @@ class TestMarketFromCampaignName:
         # 27/11/2026: UAE LDP (landing page) do Thái cầm.
         # 01/12/2026: Saudi do Sỹ Anh cầm (tự chạy camp đầu tiên).
         assert MARKET_OWNER == {"Taiwan": "SAnh", "Singapore": "Thai", "UAE": "Loc", "Japan": "SAnh", "UAELDP": "Thai", "Saudi": "SAnh"}
-        assert credited_marketer("Loc", "Taiwan") == "SAnh" and credited_marketer("Loc", "Singapore") == "Thai"
-        assert credited_marketer("Thai", "Taiwan") == "SAnh" and credited_marketer("Thuong", "Singapore") == "Thai"
+        assert credited_marketer("Loc", "Taiwan", "2026-11-30") == "SAnh" and credited_marketer("Loc", "Singapore", "2026-11-30") == "Thai"
+        assert credited_marketer("Thai", "Taiwan", "2026-11-30") == "SAnh" and credited_marketer("Thuong", "Singapore", "2026-11-30") == "Thai"
         # Đúng nước của team mình thì giữ nguyên — Đông Á gồm Đài + Nhật.
         assert credited_marketer("Loc", "UAE") == "Loc" and credited_marketer("Thang", "Japan") == "Thang"
         assert credited_marketer("Quynh", "Taiwan") == "Quynh" and credited_marketer("SAnh", "Japan") == "SAnh"
         assert credited_marketer("(không gán)", "Taiwan") == "(không gán)"
+
+    def test_cross_market_keeps_runner_from_december(self):
+        # Sỹ Anh chốt 19/12/2026: mkt không cầm nước cố định nữa, chạy chung lẫn lộn → số giữ tên người chạy.
+        # Mốc 01/12/2026 (cross_market_credit.until = 30/11): tháng đã chốt dựng lại không đổi.
+        for nv, mkt in (("Tuan", "UAE"), ("Huong", "Singapore"), ("Huong", "UAELDP"), ("Loc", "Saudi"), ("Loc", "UAELDP")):
+            assert credited_marketer(nv, mkt, "2026-12-01") == nv and credited_marketer(nv, mkt) == nv
+            assert credited_marketer(nv, mkt, "2026-11-30") == MARKET_OWNER[mkt]
 
     def test_inactive_marketer_credited_to_owner_from_stop_date(self):
         # Sỹ Anh chốt 03/11/2026: Thương không chạy từ tháng 10 — tag POS "Thương Thương" (Thương tạo
@@ -151,9 +158,9 @@ class TestUaeLdp:
         assert RULES["markets"]["UAELDP"]["shop_label"] == "AEL" and RULES["markets"]["UAELDP"]["shop_id"] == "101122738"
         # Thái chạy (team Đông Nam Á có UAELDP) → giữ số; người team khác chạy camp UAELDP → về Thái.
         assert credited_marketer("Thai", "UAELDP") == "Thai"
-        assert credited_marketer("Loc", "UAELDP") == "Thai" and credited_marketer("SAnh", "UAELDP") == "Thai"
+        assert credited_marketer("Loc", "UAELDP", "2026-11-30") == "Thai" and credited_marketer("SAnh", "UAELDP", "2026-11-30") == "Thai"
         # Thái chạy camp còn tên UAE/… (chưa đổi sang UAELDP) vẫn là lấn nước UAE → Lộc.
-        assert credited_marketer("Thai", "UAE") == "Loc"
+        assert credited_marketer("Thai", "UAE", "2026-11-30") == "Loc"
 
 
 class TestSaudi:
@@ -177,11 +184,11 @@ class TestSaudi:
         # Đo 01/12/2026 trên đơn thật đầu tiên: cod 14900 = 149 SAR → chia 100; 7.025đ/SAR.
         assert RATE["Saudi"] == 7025 and MONEY_DIV["Saudi"] == 100
         assert RULES["markets"]["Saudi"]["shop_label"] == "SA" and RULES["markets"]["Saudi"]["shop_id"] == "1022150309"
-        # Sỹ Anh là thành viên team Saudi → giữ số; người team khác chạy camp Saudi → về Sỹ Anh (người cầm nước),
-        # kể cả Quỳnh / Thắng của Đông Á (Saudi không còn là nước của Đông Á).
+        # Sỹ Anh là thành viên team Saudi → giữ số; người team khác chạy camp Saudi cũng giữ số
+        # của họ (19/12/2026 — thị trường mở 01/12 nên luật lấn nước cũ không chạm tới).
         assert credited_marketer("SAnh", "Saudi") == "SAnh"
-        assert credited_marketer("Thai", "Saudi") == "SAnh" and credited_marketer("Loc", "Saudi") == "SAnh"
-        assert credited_marketer("Thang", "Saudi") == "SAnh" and credited_marketer("Quynh", "Saudi") == "SAnh"
+        assert credited_marketer("Thai", "Saudi") == "Thai" and credited_marketer("Loc", "Saudi") == "Loc"
+        assert credited_marketer("Thang", "Saudi") == "Thang" and credited_marketer("Quynh", "Saudi") == "Quynh"
 
     def test_own_team_separate_from_dong_a(self):
         teams = RULES["access"]["teams"]
@@ -219,7 +226,7 @@ class TestNewMarketers13Dec:
         assert "Huong" in teams["dong_a"]["members"] and "Tuan" in teams["dong_a"]["members"] and teams["viet_nam"]["members"] == ["Chinh"]
         assert credited_marketer("Huong", "Taiwan") == "Huong" and credited_marketer("Tuan", "Taiwan") == "Tuan"
         assert credited_marketer("Chinh", "Vietnam") == "Chinh"
-        assert credited_marketer("Huong", "Saudi") == "SAnh"      # chạy lấn nước team khác → người cầm nước, như mọi thành viên
+        assert credited_marketer("Huong", "Saudi") == "Huong"     # chạy nước nào cũng giữ số (19/12/2026)
 
 
 class TestOrderCampaignFromUtm:

@@ -64,6 +64,9 @@ DISABLED_MARKETS   = [m for m in _MK if STATUS[m] == "disabled"]
 # Số một người chạy LẤN sang nước của team khác (camp cũ chưa đổi tên: Lộc còn camp Đài + Sing,
 # Thái còn camp Đài, Thương còn camp Sing) tính cho NGƯỜI CẦM nước đó. Thành viên team ở
 # access.teams.*.members, người cầm ở markets.*.owner. Người không thuộc team nào: giữ nguyên.
+# BỎ TỪ 01/12/2026 (Sỹ Anh chốt 19/12/2026: mkt không còn cầm nước cố định, chạy chung lẫn lộn):
+# số sau ngày cross_market_credit.until giữ tên người chạy. Số tới hết ngày đó vẫn theo luật cũ.
+CROSS_MARKET_CREDIT_UNTIL = (RULES.get("cross_market_credit") or {}).get("until") or ""
 PERSON_MARKETS = {}
 for _t in (RULES.get("access", {}).get("teams") or {}).values():
     if isinstance(_t, dict):
@@ -77,11 +80,14 @@ INACTIVE_SINCE = {k: v["inactive_from"] for k, v in RULES["marketers"].items()
 
 
 def credited_marketer(nv, mkt, date=None):
-    """Người được tính số của ô (nv, nước, ngày 'YYYY-MM-DD'): chạy lấn nước của team khác, hoặc
-    đã ngừng chạy tính tới ngày đó → người cầm nước đó. Không truyền ngày = số hiện tại."""
+    """Người được tính số của ô (nv, nước, ngày 'YYYY-MM-DD'): đã ngừng chạy tính tới ngày đó → người
+    cầm nước đó; chạy lấn nước của team khác → người cầm nước, CHỈ với số tới hết
+    CROSS_MARKET_CREDIT_UNTIL. Không truyền ngày = số hiện tại."""
     since = INACTIVE_SINCE.get(nv)
     if since and (date is None or str(date)[:10] >= since):
         return MARKET_OWNER.get(mkt) or nv
+    if date is None or str(date)[:10] > CROSS_MARKET_CREDIT_UNTIL:
+        return nv
     market = PERSON_MARKETS.get(nv)
     if market is None or mkt in market:
         return nv

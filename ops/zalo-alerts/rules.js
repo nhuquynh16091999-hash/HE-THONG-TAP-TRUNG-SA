@@ -192,6 +192,9 @@ function pickGroupsByName(groups, marketCodes) {
 
 // ── Ai cầm nước nào (Sỹ Anh chốt 10/10/2026) — ≡ credited_marketer bên talpha_rules.py ──
 // Số một người chạy LẤN sang nước của team khác (camp cũ chưa đổi tên) tính cho người cầm nước đó.
+// BỎ từ số ngày 01/12/2026 (Sỹ Anh chốt 19/12/2026: mkt chạy chung lẫn lộn, không cầm nước cố định) —
+// sau ngày cross_market_credit.until số giữ tên người chạy.
+const CROSS_MARKET_CREDIT_UNTIL = (RULES.cross_market_credit || {}).until || "";
 const MARKETS_BY_MARKETER = {};
 for (const t of Object.values(withoutNotes((RULES.access || {}).teams))) {
     if (!t || typeof t !== "object") continue;
@@ -204,11 +207,12 @@ const STOPPED_SINCE = Object.fromEntries(Object.entries(MARKETERS).filter(([, v]
 function creditedMarketer(key, marketKey, date) {
     const since = STOPPED_SINCE[key];
     if (since && (!date || String(date).slice(0, 10) >= since)) return MARKET_OWNERS[marketKey] || key;
+    if (!date || String(date).slice(0, 10) > CROSS_MARKET_CREDIT_UNTIL) return key;
     const ownMarkets = MARKETS_BY_MARKETER[key];
     if (!ownMarkets || ownMarkets.has(marketKey)) return key;
     return MARKET_OWNERS[marketKey] || key;
 }
-/** Chủ camp SAU khi chuyển số lấn nước — dùng cho mọi chỗ gom camp theo người. */
+/** Chủ camp được TÍNH SỐ hiện tại (người đã ngừng chạy → người cầm nước) — dùng cho mọi chỗ gom camp theo người. */
 function creditedCampaignOwner(cn) {
     const k = campaignOwner(cn);
     return k ? creditedMarketer(k, campaignMarket(cn).market) : null;

@@ -17,7 +17,7 @@ const compactMoney = (n) => {
     if (x >= 1_000) return `${Math.round(x / 1_000)}k`;
     return `${Math.round(x)}đ`;
 };
-// Chủ camp sau khi chuyển số lấn nước (Sỹ Anh chốt 10/10/2026) — cùng luật Sheet.
+// Chủ camp được tính số (chạy lấn nước giữ tên người chạy, Sỹ Anh chốt 19/12/2026) — cùng luật Sheet.
 const ownerLabel = (cn) => { const k = creditedCampaignOwner(cn); return k ? DISPLAY[k] || k : null; };
 
 // ── Chi tiết từng camp dưới mỗi page (Sỹ Anh yêu cầu 12/10/2026: "lấy thông số để tối ưu camp") ──

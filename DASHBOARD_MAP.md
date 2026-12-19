@@ -119,7 +119,8 @@ không ai biết. "API access blocked" là lỗi vĩnh viễn, không thử lạ
 
 Thành viên: Trung Đông — Lộc · Đông Nam Á — Thái · Đông Á — Sỹ Anh, Quỳnh, Thương, Thắng, Hường, Tuân (hai người sau từ 13/12/2026) · Việt Nam — Chinh (13/12/2026) · Saudi — Sỹ Anh (một người
 có tên ở nhiều team thì nước của mọi team đó đều là nước mình)
-(`access.teams.*.members`). **Chạy lấn nước** của team khác (camp cũ chưa đổi tên) thì tiền ads,
+(`access.teams.*.members`). **Từ số ngày 01/12/2026 mkt chạy chung lẫn lộn, số giữ tên NGƯỜI CHẠY ở mọi nước**
+(Sỹ Anh chốt 19/12/2026, `cross_market_credit.until`). Luật cũ, chỉ còn cho số tới hết 30/11: chạy lấn nước của team khác thì tiền ads,
 tin nhắn, đơn, doanh số tính cho **người cầm nước** đó (`markets.*.owner`): Đài → Sỹ Anh
 (từ 03/11/2026, trước là Thương), Singapore → Thái, UAE → Lộc, Nhật → Sỹ Anh (Sỹ Anh chốt
 10/10/2026), UAE LDP → Thái, Saudi → Sỹ Anh. **Người đã ngừng chạy** (`marketers.*.inactive_from` — Thương từ 01/10/2026): từ

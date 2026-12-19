@@ -24,8 +24,8 @@ const UNASSIGNED_TAB = "(không gán)";
 
 // Chủ campaign theo đúng luật của Sheet (xem chuCamp trong rules.js) — phần chi tiết phải
 // cộng lại khớp số đầu bài của chính tin đó.
-// camNuoc: tin của NHÓM MỘT NƯỚC — camp chạy lấn nước của team khác tính cho NGƯỜI CẦM nước đó
-// (rules.chuTinhSo, Sỹ Anh chốt 10/10/2026), cùng luật vòng ghi Sheet. Tin gộp cũ giữ chủ camp gốc.
+// camNuoc: tin của NHÓM MỘT NƯỚC — camp của người ĐÃ NGỪNG CHẠY tính cho NGƯỜI CẦM nước đó
+// (creditedCampaignOwner), cùng luật vòng ghi Sheet; chạy lấn nước thì giữ tên người chạy (19/12/2026). Tin gộp cũ giữ chủ camp gốc.
 function marketerOf(name, creditMarketOwner = false) {
     const key = creditMarketOwner ? creditedCampaignOwner(name) : campaignOwner(name);
     return key ? DISPLAY[key] || key : "";

@@ -119,10 +119,12 @@ const CAMPS = [
         assert.ok(c3.includes("chia mess theo tiền"), c3);
     });
 
-    await t("camp lấn nước tính cho người cầm nước (10/10/2026): Lộc chạy Đài → Sỹ Anh (cầm Đài từ 03/11/2026)", () => {
-        const { creditedCampaignOwner } = require("./rules");
-        assert.strictEqual(creditedCampaignOwner("TW/LỘC/PHI/042/Japan Prime Leather/26-9"), "SAnh");
-        assert.strictEqual(creditedCampaignOwner("SGP/LỘC/PHI/011/Lucky Silver Philippines/28-9"), "Thai");
+    await t("chạy lấn nước giữ tên người chạy (19/12/2026); số tới hết 30/11 vẫn về người cầm nước", () => {
+        const { creditedCampaignOwner, creditedMarketer } = require("./rules");
+        assert.strictEqual(creditedCampaignOwner("TW/LỘC/PHI/042/Japan Prime Leather/26-9"), "Loc");
+        assert.strictEqual(creditedCampaignOwner("UAE MESS/TUÂN/PHI/BIRTHSTONE 3/Birthstone Story UAE/18-12"), "Tuan");
+        assert.strictEqual(creditedMarketer("Huong", "Singapore", "2026-12-01"), "Huong");
+        assert.strictEqual(creditedMarketer("Loc", "Taiwan", "2026-11-30"), "SAnh");
         assert.strictEqual(creditedCampaignOwner("SGP/THƯƠNG/PHI/071/Biyaya/30-9"), "Thai");
         assert.strictEqual(creditedCampaignOwner("AE/LOC/PHI/040/x/1509"), "Loc");
     });

@@ -44,7 +44,7 @@ status GTC · pattern campaign test · phí 3PL · giá vốn SKU · ngưỡng R
 Rule CEO ba bậc (gán đơn về marketer) phía TS là `attributeOrder` + `buildAdidOwner`; phía
 Python `format_all.py` tự gán trong vòng ghi Sheet. Các hàm Python `attribute_order`,
 `parse_campaign`, `build_adid_owner`, `shipping_vnd` không còn nơi nào gọi nên đã gỡ 12/11/2026. Bot Zalo
-đọc cùng file JSON nhưng chỉ có phần nó cần (chủ camp `campaignOwner`, người cầm nước
+đọc cùng file JSON nhưng chỉ có phần nó cần (chủ camp `campaignOwner`, người được tính số
 `creditedCampaignOwner`, nước của camp `campaignMarket`). Mã nước chỉ nhận ở ô đầu tên camp
 (`camp_market_tokens_first_segment`, 11/11/2026 — `VN`) thì cả ba bản cùng soát: `isMarketToken` (TS, bot),
 `is_market_token` (Python).

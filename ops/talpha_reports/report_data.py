@@ -235,7 +235,8 @@ def _add_orders(orders: list, page_index: dict, pos_names: dict, camp_tab: dict,
 # ── LẤN NƯỚC → NGƯỜI CẦM NƯỚC (Sỹ Anh chốt 10/10/2026) ── tiền ads, tin nhắn, đơn, doanh số của
 # một người ở nước thuộc team khác (camp cũ chưa đổi tên) chuyển cho người cầm nước đó: Đài →
 # Sỹ Anh (từ 03/11/2026, trước là Thương), Singapore → Thái, UAE → Lộc (talpha_rules.credited_marketer).
-# Số của người đã ngừng chạy (Thương từ 01/10/2026) cũng chuyển theo ngày. Làm SAU khi gom đủ ads + đơn,
+# Từ số ngày 01/12/2026 KHÔNG chuyển lấn nước nữa (cross_market_credit, Sỹ Anh chốt 19/12/2026).
+# Số của người đã ngừng chạy (Thương từ 01/10/2026) vẫn chuyển theo ngày. Làm SAU khi gom đủ ads + đơn,
 # TRƯỚC khi ghi file — Sheet, file riêng và số cho bot Zalo cùng một cách tính.
 def _reassign_cross_market(cells):
     merged=collections.defaultdict(lambda:{"spend":0.0,"msg":0,"pur":0,"orders":0,"cod":0.0,"cod_gtc":0.0}); cross=collections.defaultdict(lambda:[0.0,0])
@@ -297,5 +298,5 @@ def collect_cells(pg, date_from: str, date_to: str) -> ReportCells:
                                purely_test_pages, cell, cell_test, _campaign_ids(Q, date_from, date_to))
     cell,_CROSS_MARKET=_reassign_cross_market(cell); cell_test,_=_reassign_cross_market(cell_test)
     for (_a,_b,_m),(_s,_o) in sorted(_CROSS_MARKET.items()):
-        print(f"LAN NUOC: {DISPLAY.get(_a,_a)} chay {_m} → tinh cho {DISPLAY.get(_b,_b)}: {_s:,.0f} d ads · {_o} don")
+        print(f"CHUYEN SO: {DISPLAY.get(_a,_a)} chay {_m} → tinh cho {DISPLAY.get(_b,_b)}: {_s:,.0f} d ads · {_o} don")
     return ReportCells(cell, cell_test, MATCH_COUNTS, EMPTY_ORDERS, DROPPED, MISSING_MARKET, PANCAKE_MESS, DELIVERY_STATS)
