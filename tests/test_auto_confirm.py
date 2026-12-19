@@ -4,7 +4,7 @@ from datetime import datetime
 import pytest
 
 from sync.core.vn_address import VnGeo, vn_phone
-from sync.talpha.auto_confirm_rules import decide, held_variations, learn_combos, mismatches, untouched
+from sync.talpha.auto_confirm_rules import decide, held_variations, learn_combos, mismatches, needs_review, untouched
 
 GEO = VnGeo({
     "P": [{"id": "811", "name": "Bến Tre", "new_id": "84_VN130"}, {"id": "84_VN130", "name": "Vĩnh Long"},
@@ -161,6 +161,17 @@ def test_hand_typed_or_removed_products_are_not_learned():
 def test_rejected_order_left_as_is_does_not_stop_the_job():
     o = order(9)
     assert untouched(o, {**o}) and not untouched(o, {**o, "items": [{}]}) and not untouched(o, {**o, "status": 1})
+
+
+def test_full_scan_only_when_something_changed():
+    cfg = {**CFG, "recheck_minutes": 10}
+    old, young = {**order(9), "updated_at": "a"}, {**order(10, inserted_at="2026-12-17T03:58:00.0"), "updated_at": "b"}
+    seen = {"at": 1000, "orders": {"9": "a"}}
+    assert not needs_review([], {}, cfg, NOW, 1000)
+    assert needs_review([old], {}, cfg, NOW, 1000)                                      # chưa xét bao giờ
+    assert not needs_review([old, young], seen, cfg, NOW, 1020)                        # đã xét + đơn quá mới
+    assert needs_review([{**old, "updated_at": "c"}], seen, cfg, NOW, 1020)             # đơn vừa bị sửa
+    assert needs_review([old], seen, cfg, NOW, 1000 + 600)                              # tới hạn xét lại
 
 
 def test_read_back():

@@ -1,7 +1,7 @@
 """
 sync/talpha/auto_confirm.py — TỰ XÁC NHẬN đơn landing trên POS (17/12/2026, Sỹ Anh chốt cho Việt Nam).
 
-Mỗi lượt (systemd talpha-auto-confirm.timer, 10 phút/lần): đơn Mới → chuẩn hoá địa chỉ (`sync/core/vn_address.py`) +
+Mỗi lượt (systemd talpha-auto-confirm.timer, 20 giây/lần — hỏi nhẹ một câu, chỉ quét đủ khi có đơn chưa xét): đơn Mới → chuẩn hoá địa chỉ (`sync/core/vn_address.py`) +
 điền sản phẩm / số gói / COD như Sale vẫn làm → "Đã xác nhận". Đơn không chắc thì KHÔNG đụng vào, để Sale
 (luật: `auto_confirm_rules.py`, số: talpha_rules.json → auto_confirm). Không tự đẩy sang J&T — kho vẫn gửi như cũ.
 
@@ -30,12 +30,14 @@ from sync.core.business_rules import pos_shops_from_markets  # noqa: E402
 from sync.core.credentials import load_credentials_to_env  # noqa: E402
 from sync.core.market_config import load_rules  # noqa: E402
 from sync.core.vn_address import VnGeo  # noqa: E402
-from sync.talpha.auto_confirm_rules import NEW, decide, held_variations, learn_combos, mismatches, untouched  # noqa: E402
+from sync.talpha.auto_confirm_rules import NEW, decide, held_variations, learn_combos, mismatches, needs_review, too_young, untouched  # noqa: E402
 
 POS_API = "https://pos.pages.fm/api/v1"
 DATA_DIR = os.path.join(ROOT, "data")
 OFF_FILE = os.path.join(DATA_DIR, "auto_confirm.off")
 LOG_FILE = os.path.join(DATA_DIR, "auto_confirm_log.jsonl")
+SEEN_FILE = os.path.join(DATA_DIR, ".auto_confirm_seen.json")   # đơn đã xét và để Sale — khỏi quét lại mỗi 20 giây
+PAGES_AT_ONCE = 4
 
 
 class PosError(Exception):
@@ -91,12 +93,31 @@ def load_geo(max_age_days: int) -> VnGeo:
 
 def fetch_orders(shop: str, key: str, days: int, now: datetime) -> list[dict]:
     since, out = (now - timedelta(days=days)).isoformat(), []
-    for page in range(1, 200):
-        rows = call("GET", f"/shops/{shop}/orders", key, params={"page": page, "page_size": 100}).get("data") or []
-        out += [o for o in rows if o["inserted_at"] >= since]
-        if len(rows) < 100 or rows[-1]["inserted_at"] < since:
-            break
+
+    def rows_of(page):
+        return call("GET", f"/shops/{shop}/orders", key, params={"page": page, "page_size": 100}).get("data") or []
+    with ThreadPoolExecutor(PAGES_AT_ONCE) as ex:
+        for first in range(1, 200, PAGES_AT_ONCE):
+            for rows in ex.map(rows_of, range(first, first + PAGES_AT_ONCE)):
+                out += [o for o in rows if o["inserted_at"] >= since]
+                if len(rows) < 100 or rows[-1]["inserted_at"] < since:
+                    return out
     return out
+
+
+def load_seen() -> dict:
+    try:
+        with open(SEEN_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_seen(market: str, orders: dict) -> None:
+    seen = {**load_seen(), market: {"at": time.time(), "orders": orders}}
+    with open(SEEN_FILE + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(seen, f)
+    os.replace(SEEN_FILE + ".tmp", SEEN_FILE)
 
 
 def sellable_variations(shop: str, key: str) -> set:
@@ -146,19 +167,21 @@ def run_market(market: str, shop: dict, cfg: dict, dry_run: bool) -> int:
         print(f"[{market}] chưa có khoá POS — bỏ qua", file=sys.stderr)
         return 1
     now = datetime.now(timezone.utc).replace(tzinfo=None)  # POS ghi inserted_at giờ UTC
-    if not call("GET", f"/shops/{shop['shop_id']}/orders", key, params={"filter_status[]": NEW, "page_size": 1}).get("data"):
-        print(f"[{market}] không có đơn Mới")
+    new = call("GET", f"/shops/{shop['shop_id']}/orders", key, params={"filter_status[]": NEW, "page_size": 100}).get("data") or []
+    if not dry_run and not needs_review(new, load_seen().get(market) or {}, cfg, now, time.time()):
         return 0
     orders = fetch_orders(shop["shop_id"], key, cfg["learn_days"], now)
     waiting = sorted((o for o in orders if o["status"] == NEW), key=lambda o: o["inserted_at"])
     geo = load_geo(cfg["geo_max_age_days"])
     combos = learn_combos(orders, cfg["combo_min_samples"], cfg["combo_min_share"], sellable_variations(shop["shop_id"], key))
     held = held_variations(orders, cfg["held_min_orders"])
-    done = 0
+    done, left = 0, {}
     for o in waiting:
         body, reason, match = decide(o, orders, geo, combos, held, cfg, now)
         if body is None:
             print(f"[{market}] đơn {o['id']}: để Sale — {reason}", flush=True)
+            if not too_young(o, cfg, now):
+                left[str(o["id"])] = o["updated_at"]
             continue
         if dry_run:
             print(f"[{market}] đơn {o['id']}: SẼ xác nhận (địa chỉ {match.style})")
@@ -169,6 +192,7 @@ def run_market(market: str, shop: dict, cfg: dict, dry_run: bool) -> int:
         problem = confirm(shop["shop_id"], key, o, body)
         if problem.startswith("từ chối"):
             log(market, o["id"], "để Sale", "POS " + problem)
+            left[str(o["id"])] = o["updated_at"]
         elif problem == "bỏ":
             print(f"[{market}] đơn {o['id']}: để Sale — vừa có người sửa")
         elif problem:
@@ -179,6 +203,8 @@ def run_market(market: str, shop: dict, cfg: dict, dry_run: bool) -> int:
         else:
             done += 1
             log(market, o["id"], "đã xác nhận", address=match.style, cod=body["cod"])
+    if not dry_run:
+        save_seen(market, left)
     return 0
 
 

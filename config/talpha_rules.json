@@ -2463,11 +2463,12 @@
       "trang suc": ["jewelry", "jewellery", "vong", "nhan", "day chuyen", "bong tai"]
     }
   },
-  "_auto_confirm_note": "TỰ XÁC NHẬN đơn landing trên POS (17/12/2026, Sỹ Anh chốt 'từ nay về sau áp dụng cho thị trường Việt Nam'): sync/talpha/auto_confirm.py, 10 phút/lần trên VPS. Địa chỉ khách gõ (cũ / mới / lẫn lộn) → xã trong danh mục POS, sản phẩm + số gói + COD theo cách Sale đã lên đơn với đúng câu combo đó, rồi chuyển 'Đã xác nhận'. Không chắc thì để nguyên cho Sale. Tồn kho POS âm là bình thường (không để hàng trong kho POS). min_age_minutes: đơn nằm ít nhất chừng này phút mới xử lý. max_age_hours: cũ hơn là Sale đã cố ý bỏ lại. duplicate_days: cùng SĐT có đơn trong chừng này ngày thì để Sale. combo_min_samples / combo_min_share: câu combo phải có từng này đơn mẫu và tỷ lệ lên đơn giống nhau. held_min_orders: sản phẩm có từng này đơn đang 'Chờ hàng' là Sale đang giữ → không xác nhận. learn_days: học từ đơn của chừng này ngày. Đơn khách bỏ dở (is_abandoned_order) luôn để Sale: 42% bị huỷ so với 5% ở đơn gửi hẳn.",
+  "_auto_confirm_note": "TỰ XÁC NHẬN đơn landing trên POS (17/12/2026, Sỹ Anh chốt 'từ nay về sau áp dụng cho thị trường Việt Nam'): sync/talpha/auto_confirm.py, 20 giây/lần trên VPS. Địa chỉ khách gõ (cũ / mới / lẫn lộn) → xã trong danh mục POS, sản phẩm + số gói + COD theo cách Sale đã lên đơn với đúng câu combo đó, rồi chuyển 'Đã xác nhận'. Không chắc thì để nguyên cho Sale. Tồn kho POS âm là bình thường (không để hàng trong kho POS). min_age_minutes: đơn nằm ít nhất chừng này phút mới xử lý (19/12/2026 Sỹ Anh chốt 'nhanh nhất có thể': 5 → 0,25 phút, đủ cho POS ghi xong đơn; đo 60 ngày: 4 / ~746 đơn gửi hẳn bị khách gửi lại trong 5 phút, đơn gửi lại vẫn để Sale vì trùng SĐT). recheck_minutes: đơn đã để Sale thì chừng này phút mới xét lại. max_age_hours: cũ hơn là Sale đã cố ý bỏ lại. duplicate_days: cùng SĐT có đơn trong chừng này ngày thì để Sale. combo_min_samples / combo_min_share: câu combo phải có từng này đơn mẫu và tỷ lệ lên đơn giống nhau. held_min_orders: sản phẩm có từng này đơn đang 'Chờ hàng' là Sale đang giữ → không xác nhận. learn_days: học từ đơn của chừng này ngày. Đơn khách bỏ dở (is_abandoned_order) luôn để Sale: 42% bị huỷ so với 5% ở đơn gửi hẳn.",
   "auto_confirm": {
     "defaults": {
       "enabled": false,
-      "min_age_minutes": 5,
+      "min_age_minutes": 0.25,
+      "recheck_minutes": 10,
       "max_age_hours": 24,
       "duplicate_days": 14,
       "combo_min_samples": 2,

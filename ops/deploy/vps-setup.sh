@@ -316,7 +316,7 @@ fi
 # ─────────────────────────────────────────────────────────────────────────
 # Tự xác nhận đơn landing Việt Nam trên POS (17/12/2026). Dừng khẩn: touch $APP_DIR/data/auto_confirm.off
 # Persistent=false: máy tắt rồi bật lại thì chờ lượt kế, không cần chạy bù.
-say "Tự xác nhận đơn Việt Nam · timer 10 phút"
+say "Tự xác nhận đơn Việt Nam · timer 20 giây"
 cat > /etc/systemd/system/talpha-auto-confirm.service <<EOF
 [Unit]
 Description=TALPHA — tự xác nhận đơn landing Việt Nam trên POS
@@ -329,15 +329,18 @@ WorkingDirectory=$APP_DIR
 EnvironmentFile=$APP_DIR/dashboard-ui/.env.local
 Environment=TALPHA_RULES=$APP_DIR/config/talpha_rules.json
 ExecStart=$APP_DIR/.venv/bin/python $APP_DIR/sync/talpha/auto_confirm.py
+# 20 giây một lượt: bỏ dòng Starting/Finished của systemd (mức info), giữ dòng của script và báo lỗi.
+SyslogLevel=notice
+LogLevelMax=notice
 TimeoutStartSec=900
 EOF
 cat > /etc/systemd/system/talpha-auto-confirm.timer <<'EOF'
 [Unit]
-Description=Tự xác nhận đơn landing Việt Nam, 10 phút/lần
+Description=Tự xác nhận đơn landing Việt Nam, 20 giây/lần
 
 [Timer]
-OnCalendar=*-*-* *:05/10:00
-RandomizedDelaySec=30
+OnCalendar=*-*-* *:*:00/20
+AccuracySec=1s
 Persistent=false
 
 [Install]

@@ -152,7 +152,7 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   rồi không ai đọc nữa. Vai chỉ đọc (`/api/query`, "CEO hỏi") bị REVOKE khỏi các bảng này —
   `pg_view.py → PRIVATE_TABLES`; thêm bảng riêng mới thì thêm vào đó. Còn là file: luật gốc
   `config/talpha_rules.json` (git) và chìa nội bộ `data/.internal_token`.
-* **Tự xác nhận đơn Việt Nam** (17/12/2026): `sync/talpha/auto_confirm.py` (VPS: `talpha-auto-confirm.timer`, 10 phút/lần;
+* **Tự xác nhận đơn Việt Nam** (17/12/2026): `sync/talpha/auto_confirm.py` (VPS: `talpha-auto-confirm.timer`, 20 giây/lần, chỉ quét đủ khi có đơn chưa xét;
   Docker KHÔNG chạy — hai nơi cùng ghi một đơn là hỏng) là chỗ DUY NHẤT tự SỬA đơn có sẵn trên POS: đơn landing Mới → địa chỉ chuẩn
   (`sync/core/vn_address.py` — khách gõ cũ / mới / lẫn lộn), sản phẩm + COD học từ đơn Sale đã làm cùng câu combo
   (`auto_confirm_rules.py`), chuyển "Đã xác nhận". Không chắc thì để nguyên cho Sale. Số ở `talpha_rules.json → auto_confirm`.

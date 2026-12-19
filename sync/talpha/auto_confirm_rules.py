@@ -80,6 +80,21 @@ def _time(s: str) -> datetime:
     return datetime.fromisoformat(s[:19])
 
 
+def too_young(o: dict, cfg: dict, now: datetime) -> bool:
+    return now - _time(o["inserted_at"]) < timedelta(minutes=cfg["min_age_minutes"])
+
+
+def needs_review(new: list[dict], seen: dict, cfg: dict, now: datetime, clock: float) -> bool:
+    """Có đáng quét đủ không: có đơn Mới đủ tuổi mà chưa xét (hoặc vừa bị sửa), hay đã lâu chưa xét lại đơn để Sale
+    (combo mới học được, Sale nhả hàng giữ… làm quyết định đổi dù đơn không đổi)."""
+    ready = [o for o in new if not too_young(o, cfg, now)]
+    if not ready:
+        return False
+    known = seen.get("orders") or {}
+    return clock - seen.get("at", 0) >= cfg["recheck_minutes"] * 60 \
+        or any(known.get(str(o["id"])) != o["updated_at"] for o in ready)
+
+
 def decide(o: dict, orders: list[dict], geo: VnGeo, combos: dict, held: set, cfg: dict, now: datetime) -> tuple[dict | None, str, Match | None]:
     """(thân PUT gửi POS, lý do, địa chỉ khớp). Thân None = để nguyên cho Sale."""
     fields = note_fields(o.get("note"))
@@ -98,7 +113,7 @@ def decide(o: dict, orders: list[dict], geo: VnGeo, combos: dict, held: set, cfg
         return leave("khách bỏ dở, chưa bấm gửi đơn")
     if o.get("items") or o.get("assigning_seller_id") or address.get("commune_id") or len(o.get("status_history") or []) > 1:
         return leave("Sale đang làm đơn này")
-    if age < timedelta(minutes=cfg["min_age_minutes"]):
+    if too_young(o, cfg, now):
         return leave("đơn vừa vào, chờ khách gửi lại / sửa")
     if age > timedelta(hours=cfg["max_age_hours"]):
         return leave("đơn cũ, Sale đã bỏ lại")
