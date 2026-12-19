@@ -7,7 +7,7 @@
   "_cost_rate_rmb_vnd_note": "Tỷ giá tệ → VND để quy GIÁ VỐN (products.*.cost_price_rmb) ở nơi không có tỷ giá của kỳ sao kê: view Postgres, tab P&L theo SP, CEO hỏi. Sổ đơn hàng vẫn ưu tiên tỷ giá của chính kỳ sao kê NAZA, chỉ lùi về số này khi kỳ đó không có. 3.860 = tỷ giá sheet TỔNG của NAZA kỳ 11/09/2026 — soát lại mỗi tháng. Trước 15/09/2026 số này gõ cứng trong order-ledger.ts, còn view (BigQuery thời đó) vẫn dùng 27 giá VND của hệ thống cũ (cao gấp mấy lần giá thật).",
   "_primary_market_note": "CHỈ dùng cho campaign KHÔNG ghi nước ở tên (tên cũ kiểu 'Lộc/Philippine/…'): tính về Đài — Sỹ Anh chốt 15/09/2026. Campaign mới phải ghi nước ở ô đầu (TW/SG/AE); thiếu thì báo cáo vẫn tính Đài nhưng liệt kê ra để sửa tên. Không dùng primary_market để suy nước của ĐƠN — nước của đơn là shop POS.",
   "_status_note": "markets.*.status: 'active' = đã nối shop POS, có tỷ giá và số chia, số tiền được tính; 'upcoming' = mới nhận ra trong tên campaign (chi tiêu tách đúng nước) nhưng CHƯA kéo đơn, CHƯA tính tiền. Chuyển sang active khi khai đủ shop_id + key + rate_vnd + pos_money_divisor (đo trên đơn thật, không đoán). 'disabled' (04/11/2026) = đã tắt: NGỪNG kéo đơn mới của shop, ẩn khỏi Sổ đơn, vận đơn, Kho, Ads Command Center, bot Zalo; GIỮ tỷ giá, số chia, đơn cũ, danh mục SP — báo cáo những ngày nước đó còn chạy không đổi, Tiền COD về vẫn mở để thu nốt tiền đơn cũ. Đừng xoá khối của nước đã tắt: xoá là đơn cũ mất tỷ giá.",
-  "_phone_note": "markets.*.phone — dựng link WhatsApp (wa.me) cho khách ở Sổ đơn hàng và Theo dõi vận đơn (Sỹ Anh yêu cầu 29/09/2026). cc = mã nước; national_len = số chữ số của số trong nước SAU khi bỏ số 0 đầu (trunk). Đo trên số thật 29/09/2026: Đài ghi 9 số 9xxxxxxxx (vài số có 0 đầu), Singapore 8 số (vài số đã có 65 đầu), UAE 9 số 5xxxxxxxx (một số có 05 đầu). Số không khớp luật thì KHÔNG dựng link — link sai là nhắn nhầm người. whatsapp: true/false bật tắt nút WhatsApp từng nước — Sỹ Anh chốt 29/09/2026 CHỈ UAE dùng WhatsApp (xác nhận đơn với khách), Đài và Singapore không.",
+  "_phone_note": "markets.*.phone — dựng link WhatsApp (wa.me) cho khách ở Sổ đơn hàng và Theo dõi vận đơn (Sỹ Anh yêu cầu 29/09/2026). cc = mã nước; national_len = số chữ số của số trong nước SAU khi bỏ số 0 đầu (trunk). Đo trên số thật 29/09/2026: Đài ghi 9 số 9xxxxxxxx (vài số có 0 đầu), Singapore 8 số (vài số đã có 65 đầu), UAE 9 số 5xxxxxxxx (một số có 05 đầu). Số không khớp luật thì KHÔNG dựng link — link sai là nhắn nhầm người. whatsapp: true/false bật tắt nút WhatsApp từng nước — Sỹ Anh chốt 29/09/2026 CHỈ UAE dùng WhatsApp (xác nhận đơn với khách), Đài và Singapore không; Saudi bật 01/12/2026, Nhật bật 19/12/2026 (khách là người nhập cư Philippines, Indonesia, Việt Nam). mobile = regex đầu số di động (đã bỏ số 0 đầu) — Nhật cần vì số bàn 048… cũng dài 10 chữ số, bằng số di động đã bỏ 0. wa_style \"jp\" = bộ câu riêng cho Japan Post (lib/talpha/whatsapp.ts → jpWaMessage).",
   "markets": {
     "Taiwan": {
       "shop_label": "TW",
@@ -138,7 +138,7 @@
       "pos_money_divisor_confirmed": true,
       "display": "Nhật Bản",
       "flag": "🇯🇵",
-      "phone": { "cc": "81", "national_len": 10, "trunk": "0", "whatsapp": false },
+      "phone": { "cc": "81", "national_len": 10, "trunk": "0", "mobile": "^[789]0", "wa_style": "jp", "whatsapp": true },
       "status": "active",
       "orders_from": "2026-10-08",
       "mess_source": "pancake",

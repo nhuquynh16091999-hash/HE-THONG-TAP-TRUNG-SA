@@ -122,7 +122,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     const m = d.market;
     const formatAmount = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString("vi-VN")} ${m.symbol}`;
     const updatedAt = shortTime(d.nguon.cap_nhat);
-    // Nút WhatsApp chỉ có ở nước bật whatsapp (UAE — Sỹ Anh chốt 29/09/2026). Có thì thêm một cột
+    // Nút WhatsApp chỉ có ở nước bật whatsapp (UAE 29/09, Saudi 01/12, Nhật 19/12/2026). Có thì thêm một cột
     // GHIM ngay sau số thứ tự: xác nhận đơn là việc làm hằng ngày, không bắt cuộn ngang mới thấy nút.
     const hasWa = rows.some((r) => r.wa);
     const WA_W = 116;
@@ -130,7 +130,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     // Hai cột "Xử lý" + "Ghi chú xử lý" đứng NGAY SAU nút WhatsApp (Sỹ Anh dời 01/12/2026: gọi khách xong đánh dấu + ghi
     // chú liền tay). Hai cột này KHÔNG ghim — ghim thêm ~320px thì màn 1180px còn chừng 400px cho phần cuộn; cuộn ngang thì
     // chúng trượt dưới cột WhatsApp, cột Mã đơn (ghim, left = orderColLeft) dừng sát cột WhatsApp như cũ. Nước không có nút
-    // WhatsApp (Sing, Nhật, Việt Nam) giữ hai cột ngay sau Mã đơn.
+    // WhatsApp (Sing, Việt Nam) giữ hai cột ngay sau Mã đơn.
     const pinTh = (h: string, left: number, w?: number, right?: boolean) => (
         <th key={h} style={{ left, ...(w ? { width: w, minWidth: w } : {}) }}
             className={cn("sticky top-0 z-40 bg-muted px-1.5 py-[6px]", right ? "text-right" : "text-left")}>{h}</th>

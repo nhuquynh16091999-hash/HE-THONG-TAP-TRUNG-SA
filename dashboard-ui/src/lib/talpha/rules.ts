@@ -8,6 +8,7 @@ import fs from "fs";
 import { RULES_JSON, MARKET_OVERRIDES_TEST_FILE } from "./config-path";
 import { getStartupData } from "./startup-data";
 import { applyMarketOverrides, resolveSameAs, type OverridesFile } from "./market-config";
+import type { PhoneRule } from "./whatsapp";
 import type { MarketInfo, MarketStatus, ProductCost, Rules } from "./rules-types";
 
 /** Thị trường nhập ở /admin → Thị trường: bảng market_overrides (15/11/2026 — trước đó file
@@ -159,13 +160,15 @@ export const MARKETS_PUBLIC: { primary: string | null; markets: MarketPublic[] }
 
 // ── Luật số điện thoại từng nước → nút WhatsApp (lib/talpha/whatsapp.ts) ──
 // Khoá = mã nước của shop (TW, SG, AE). CHỈ nước bật phone.whatsapp = true (Sỹ Anh chốt
-// 29/09/2026: chỉ UAE). Nước không có khoá ở đây thì không dựng link, nút không hiện.
-export const PHONE_RULES: Record<string, { cc: string; national_len: number; trunk?: string }> = Object.fromEntries(
+// 29/09/2026: chỉ UAE; Saudi từ 01/12, Nhật từ 19/12/2026). Nước không có khoá ở đây thì không dựng link, nút không hiện.
+export const PHONE_RULES: Record<string, PhoneRule> = Object.fromEntries(
     MARKET_ENTRIES
         .filter(([, v]) => v.phone?.whatsapp === true && /^\d{1,4}$/.test(String(v.phone.cc)) && Number(v.phone.national_len) > 0)
         .map(([, v]) => [v.shop_label, {
             cc: String(v.phone!.cc), national_len: Number(v.phone!.national_len),
             ...(v.phone!.trunk ? { trunk: String(v.phone!.trunk) } : {}),
+            ...(v.phone!.mobile ? { mobile: String(v.phone!.mobile) } : {}),
+            ...(v.phone!.wa_style === "jp" ? { wa_style: "jp" as const } : {}),
         }]),
 );
 

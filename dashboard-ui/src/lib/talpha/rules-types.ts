@@ -9,7 +9,7 @@ export type MarketInfo = {
     rate_vnd: number | null; pos_money_divisor: number | null;
     display?: string; status?: MarketStatus; flag?: string;
     orders_from?: string | null; pos_money_divisor_confirmed?: boolean;
-    phone?: { cc: string; national_len: number; trunk?: string; whatsapp?: boolean };
+    phone?: { cc: string; national_len: number; trunk?: string; mobile?: string; wa_style?: string; whatsapp?: boolean };
     /** "pancake" = Meta không báo số tin nhắn ở nước này (Nhật), đếm ở hộp thư Pancake. */
     mess_source?: string;
 };

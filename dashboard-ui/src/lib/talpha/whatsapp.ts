@@ -11,10 +11,22 @@
  * Hàm thuần — để test được.
  */
 
-export type PhoneRule = { cc: string; national_len: number; trunk?: string };
+export type PhoneRule = {
+    cc: string; national_len: number; trunk?: string;
+    /** Regex đầu số di động (đã bỏ số 0 đầu). Nhật: số bàn "048…" cũng dài 10 chữ số — không chặn là ra link sai. */
+    mobile?: string;
+    /** "jp" = bộ câu riêng cho Japan Post (jpWaMessage). */
+    wa_style?: "jp";
+};
 
-/** Một cụm chữ số → số quốc tế, hoặc null nếu không chắc. */
+/** Một cụm chữ số → số quốc tế, hoặc null nếu không chắc. Nước khai `mobile` thì số của nước đó phải là di động. */
 function toIntlNumber(digits: string, coPlus: boolean, r: PhoneRule): string | null {
+    const n = normalizeNumber(digits, coPlus, r);
+    if (n && r.mobile && n.startsWith(r.cc) && !new RegExp(r.mobile).test(n.slice(r.cc.length))) return null;
+    return n;
+}
+
+function normalizeNumber(digits: string, coPlus: boolean, r: PhoneRule): string | null {
     let d = digits;
     if (d.startsWith("00")) { d = d.slice(2); coPlus = true; }
     const trunk = r.trunk || "";
@@ -184,8 +196,8 @@ const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July
  *   đã giao                          → cảm ơn
  *   đang hoàn / đã hoàn / huỷ        → hỏi khách còn muốn nhận không
  */
-export function shipmentWaMessage(s: WaShipmentInput, opt: { tzOffset?: string } = {}): WaMessage {
-    const name = String(s.customer || "").trim().split(/\s+/)[0] || "there";
+export function shipmentWaMessage(s: WaShipmentInput, opt: { tzOffset?: string; name?: string } = {}): WaMessage {
+    const name = opt.name || String(s.customer || "").trim().split(/\s+/)[0] || "there";
     const awb = String(s.tracking || "").trim();
     const order = awb ? `your order (parcel ${awb})` : "your order";
     const amount = s.cod && s.cod > 0 ? `${Math.round(s.cod * 100) / 100} ${s.currency || ""}`.trim() : null;
@@ -276,6 +288,61 @@ export function shipmentWaMessage(s: WaShipmentInput, opt: { tzOffset?: string }
     };
 }
 
+/**
+ * Bộ câu cho Nhật (Sỹ Anh 19/12/2026: "làm link như các thị trường trung đông"). Khách là người nhập cư
+ * Philippines, Indonesia, Việt Nam; bảng đơn không ghi quốc tịch nên tin có tiếng Anh + một dòng Indonesia + một
+ * dòng Việt, người gửi xoá bớt được trước khi gửi. Khác Trung Đông: Japan Post không gọi trước, vắng nhà thì để
+ * phiếu trong hộp thư rồi giữ hàng ít ngày — nên hỏi ngày + khung giờ ở nhà, không nhắc "mở máy chờ tài xế".
+ * Đã giao / huỷ / hoàn / sự cố dùng câu chung của shipmentWaMessage.
+ */
+export function jpWaMessage(s: WaShipmentInput, opt: { tzOffset?: string } = {}): WaMessage {
+    // Tên Nhật viết họ trước — cắt lấy chữ đầu là gọi trống họ, nên giữ cả tên.
+    const full = String(s.customer || "").trim().replace(/\s+/g, " ");
+    const isKana = /[\u3040-\u30ff\u4e00-\u9fff]/.test(full);
+    const name = (isKana ? full : full.split(" ")[0]) || "there";
+    const awb = String(s.tracking || "").trim();
+    const order = awb ? `your order (parcel ${awb})` : "your order";
+    const amount = s.cod && s.cod > 0 ? `${Math.round(s.cod)} ${s.currency || "JPY"}` : null;
+    const st = String(s.status || "");
+
+    if (!st || st === "InfoReceived" || st === "NotFound" || st === "Pending" || st === "Draft") {
+        const lines = [`Hi ${name}, thank you for your order! Please confirm the details:`];
+        // Bảng đơn Nhật ghi mã nội bộ ("093 - SET 27", "011-ATTL …") — khách đọc không hiểu, bỏ dòng hàng.
+        const item = String(s.product || "").trim();
+        if (item && !/^\d{3}\s*-/.test(item)) lines.push(`- Item: ${item}${s.quantity && s.quantity > 1 && !/×\d/.test(item) ? ` x${s.quantity}` : ""}`);
+        if (amount) lines.push(`- Total: ${amount} (cash on delivery)`);
+        const address = String(s.address || "").replace(/\s+/g, " ").trim();
+        if (address) lines.push(`- Address: ${address}`);
+        if (awb) lines.push(`- Parcel: ${awb}`);
+        lines.push("", "Please reply with: 1) YES to confirm, 2) your full address with postal code, building name and room number, 3) the day and time you will be at home.",
+            "", "🇮🇩 Mohon balas YA, alamat lengkap (kode pos, nama gedung, nomor kamar), serta hari dan jam Anda ada di rumah.",
+            "🇻🇳 Anh/chị trả lời giúp: đồng ý nhận, địa chỉ đầy đủ (mã bưu điện, tên toà nhà, số phòng), ngày giờ có nhà ạ.");
+        return { kind: "Xác nhận đơn — xin địa chỉ đủ, giờ ở nhà", text: lines.join("\n") };
+    }
+    if (st === "InTransit" || st === "OutForDelivery") {
+        const out = st === "OutForDelivery";
+        return {
+            kind: out ? "Đang đi giao — nhắc ở nhà, chuẩn bị tiền" : "Đang trung chuyển — nhắc ở nhà, chuẩn bị tiền",
+            text: [
+                `Hi ${name}, ${order} ${out ? "is out for delivery" : "is on the way"} with Japan Post. Please be at home to receive it${amount ? ` and have ${amount} ready in cash` : ""}. If you will be out, reply with a day and time that suits you. Thank you!`,
+                "", `🇮🇩 Paket Anda sedang dikirim oleh Japan Post.${amount ? ` Mohon siapkan ${amount} tunai.` : ""} Jika tidak ada di rumah, balas hari dan jam yang cocok.`,
+                `🇻🇳 Đơn của anh/chị đang được bưu điện Nhật giao.${amount ? ` Anh/chị chuẩn bị ${amount} tiền mặt giúp em.` : ""} Nếu không có nhà, anh/chị nhắn lại ngày giờ nhận được ạ.`,
+            ].join("\n"),
+        };
+    }
+    if (st === "DeliveryFailure" && ["not_available", "no_response", "other"].includes(failReasonKey(s))) {
+        return {
+            kind: "Giao hỏng · khách vắng nhà — hỏi ngày giờ giao lại",
+            text: [
+                `Hi ${name}, Japan Post tried to deliver ${order} but you were not at home.${amount ? ` The payment is ${amount} in cash.` : ""} Please reply with the day and time you can receive it, or book redelivery with the slip in your mailbox. Japan Post keeps the parcel for only a few days before returning it. Thank you!`,
+                "", "🇮🇩 Japan Post sudah mengantar paket, tetapi Anda tidak di rumah. Hari dan jam berapa Anda bisa menerimanya? Paket akan dikembalikan jika tidak segera diterima.",
+                "🇻🇳 Bưu điện Nhật đã giao nhưng anh/chị vắng nhà. Anh/chị nhận được ngày nào, mấy giờ ạ? Để lâu hàng sẽ bị trả về.",
+            ].join("\n"),
+        };
+    }
+    return shipmentWaMessage(s, { ...opt, name });
+}
+
 /** Kiện hàng (khuôn Shipment của Theo dõi vận đơn) → đầu vào của shipmentWaMessage. Sổ đơn và
  *  Theo dõi vận đơn cùng đi qua đây — hai màn mở cùng một câu cho cùng một đơn. */
 export function shipmentWaInput(s: {
@@ -293,7 +360,7 @@ export function shipmentWaInput(s: {
 /** Link WhatsApp + loại tin cho một kiện — null khi số không chắc (như waLink). */
 export function shipmentWaLink(raw: string | null | undefined, r: PhoneRule | null | undefined, s: WaShipmentInput, opt: { tzOffset?: string } = {}): { href: string; kind: string } | null {
     if (!waNumber(raw, r)) return null;
-    const msg = shipmentWaMessage(s, opt);
+    const msg = r?.wa_style === "jp" ? jpWaMessage(s, opt) : shipmentWaMessage(s, opt);
     const href = waLink(raw, r, msg.text);
     return href ? { href, kind: msg.kind } : null;
 }

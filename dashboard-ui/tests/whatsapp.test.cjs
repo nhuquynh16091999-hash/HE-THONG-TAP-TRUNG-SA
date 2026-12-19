@@ -21,8 +21,8 @@ const AE = R.PHONE_RULES.AE;
 const TW = { cc: "886", national_len: 9, trunk: "0" }, SG = { cc: "65", national_len: 8 };
 
 console.log("── Luật WhatsApp khai ở talpha_rules.json ──");
-t("CHỈ UAE (và UAE LDP — cùng nước, 27/11/2026) + Saudi (01/12/2026) bật WhatsApp; Đài, Singapore không có luật → không có nút", () => {
-    assert.deepStrictEqual(Object.keys(R.PHONE_RULES), ["AE", "AEL", "SA"]);
+t("CHỈ UAE (và UAE LDP — cùng nước, 27/11/2026) + Saudi (01/12/2026) + Nhật (19/12/2026) bật WhatsApp; Đài, Singapore không có luật → không có nút", () => {
+    assert.deepStrictEqual(Object.keys(R.PHONE_RULES), ["AE", "JP", "AEL", "SA"]);
     // Saudi: số trên đơn shop thật (đo 01/12/2026) dạng 05xxxxxxxx — bỏ 0, thêm 966; 9 số / có sẵn mã nước cũng ra cùng link.
     assert.deepStrictEqual(R.PHONE_RULES.SA, { cc: "966", national_len: 9, trunk: "0" });
     for (const so of ["0551234567", "551234567", "+966551234567", "966 55 123 4567"]) {
@@ -83,6 +83,39 @@ t("9 số 5xxxxxxxx → +971; 05… bỏ 0; 971… giữ", () => {
 });
 t("không có luật nước → không dựng", () => {
     assert.strictEqual(W.waLink("563086727", null), null);
+});
+
+console.log("── Nhật (19/12/2026) ──");
+const JP = R.PHONE_RULES.JP;
+t("di động 070/080/090 → +81; số bàn 10 chữ số, đầu lạ → KHÔNG dựng link", () => {
+    for (const so of ["08012345678", "8012345678", "+818012345678", "81 80-1234-5678", "+81 080 1234 5678"]) {
+        assert.strictEqual(W.waNumber(so, JP), "818012345678", so);
+    }
+    assert.strictEqual(W.waNumber("07012345678", JP), "817012345678");
+    assert.strictEqual(W.waNumber("09012345678", JP), "819012345678");
+    for (const so of ["0481234567", "0312345678", "05012345678", "09612345678", "907012345678", ""]) {
+        assert.strictEqual(W.waNumber(so, JP), null, so);
+    }
+});
+t("khách vắng nhà → hỏi ngày giờ, đủ ba thứ tiếng, không nhắc chờ điện thoại tài xế; gọi đủ tên Katakana", () => {
+    const l = W.shipmentWaLink("08012345678", JP, { customer: "デラクルス マリア", status: "DeliveryFailure", sub_status: "DeliveryFailure_NoBody",
+        raw_status: "Đang giao hàng", last_event: "Absence. Attempted delivery. · KANI", tracking: "255500000000", cod: 9999, currency: "JPY" });
+    assert.ok(l.href.startsWith("https://wa.me/818012345678?text="), l.href);
+    const x = decodeURIComponent(l.href);
+    assert.ok(x.includes("Hi デラクルス マリア, Japan Post tried to deliver your order (parcel 255500000000)"), x);
+    assert.ok(x.includes("9999 JPY") && x.includes("Hari dan jam") && x.includes("anh/chị vắng nhà"), x);
+    assert.ok(!/delivery driver|undefined|null/.test(x), x);
+    assert.match(l.kind, /khách vắng nhà/);
+});
+t("chưa gửi → xin địa chỉ đủ + giờ ở nhà; sai địa chỉ và hoàn vẫn ra câu chung", () => {
+    const a = W.jpWaMessage({ customer: "Maria Santos", status: "InfoReceived", product: "Gold Cross", cod: 9999, currency: "JPY" });
+    assert.ok(a.text.startsWith("Hi Maria,") && a.text.includes("room number") && a.text.includes("at home"), a.text);
+    assert.ok(a.text.includes("- Item: Gold Cross"), a.text);
+    assert.ok(!W.jpWaMessage({ status: "InfoReceived", product: "093 - SET 27", quantity: 2 }).text.includes("SET 27"));
+    const b = W.jpWaMessage({ customer: "デラクルス マリア", status: "DeliveryFailure", sub_status: "DeliveryFailure_InvalidAddress" });
+    assert.ok(b.text.startsWith("Hi デラクルス マリア,") && b.text.includes("couldn't find your address"), b.text);
+    const c = W.jpWaMessage({ customer: "Maria Santos", status: "Exception", sub_status: "Exception_Returning" });
+    assert.ok(c.text.includes("is being returned to us"), c.text);
 });
 
 console.log("── Tin xác nhận đơn soạn sẵn ──");

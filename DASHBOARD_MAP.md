@@ -622,6 +622,11 @@ nước ở `talpha_rules.json → markets.*.phone.whatsapp` (Đài, Singapore: 
 `lib/talpha/whatsapp.ts` (mã nước, độ dài số trong nước, số 0 đầu); số không khớp luật thì
 không có nút, để khỏi nhắn nhầm người.
 
+**Nhật bật nút WhatsApp** (Sỹ Anh 19/12/2026 — khách là người nhập cư Philippines, Indonesia, Việt Nam): Sổ đơn hàng
+Nhật có nút như UAE/Saudi. Chỉ số di động 070/080/090 (`phone.mobile`) mới có link — số bàn 048… cũng dài
+10 chữ số, không chặn là ra link sai. Câu nhắn riêng (`phone.wa_style = "jp"` → `jpWaMessage`): tiếng Anh + một dòng
+Indonesia + một dòng Việt, hỏi ngày giờ ở nhà; đã giao / huỷ / hoàn / sự cố dùng câu chung.
+
 **KPI** (30/10/2026) chỉ có KPI cả team, đo trên doanh số bán được (đơn đã chốt):
 `talpha_rules.json → targets.monthly_revenue_vnd` — T10 600tr · T11 900tr · T12 1,2 tỷ. Thanh
 tiến độ ở hero tab Báo cáo; tháng không khai thì không có thanh.
