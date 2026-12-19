@@ -50,6 +50,7 @@ GEO = VnGeo({
     ("khu 6 Phú Túc Bến Tre", "84_P", "khu 6", "lẫn"),                              # số thuộc về "khu", không phải số nhà
     ("Ấp 7phu tuc chau thanh ben tre", "8110307", "Ấp 7", "cũ"),                    # chữ dính số
     ("12 Lê Lợi T T Phú Túc Châu Thành Bến Tre", "8110307", "12 Lê Lợi", "cũ"),     # "T T" = thị trấn
+    ("Chợ Phú Túc, xã Phú Túc, Châu Thành, Bến Tre", "8110307", "Chợ Phú Túc", "cũ"),   # tên nhắc hai lần (đơn 1191)
     ("xã An Khánh huyện Châu Thành Bến Tre", "8110305", "xã An Khánh huyện Châu Thành Bến Tre", "cũ"),   # chỉ có tên xã
 ])
 def test_read_address(raw, commune, street, style):

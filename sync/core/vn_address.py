@@ -247,6 +247,9 @@ class VnGeo:
             hits = [h for h in hits if h is top or (h.start, h.end) != (top.start, top.end)
                     or self.destination(h.commune) == top.commune["id"]]
         dest = self.destination(top.commune)
+        # "Điện lực Mỹ Hào, phường Mỹ Hào, Hưng Yên": tên nhắc hai lần, lần có chữ phường / xã mới là tên xã.
+        if not top.marked:
+            top = next((h for h in hits if h.marked and self.destination(h.commune) == dest), top)
         rivals = [h for h in hits if self.destination(h.commune) != dest]
         if any(h.score >= top.score - 1 for h in rivals):
             return Match(False, "nhiều xã cùng khớp")
