@@ -14,6 +14,10 @@
  *   % ads trên doanh số = tiền quảng cáo ÷ tiền COD mọi đơn đã chốt — cùng cách với các báo cáo khác của dashboard.
  *   % ads thực thu      = tiền quảng cáo ÷ tiền thu về ước tính. Chưa đơn nào có kết quả → null, không đoán.
  *
+ * GOM THEO SẢN PHẨM TRÊN CAMP (Sỹ Anh 19/12/2026: "chạy A ship B") — mỗi đơn về món camp của nó bán (camp-product.ts),
+ * hàng ship thật ghi ở `ship`. Nước nào quá nửa số đơn không tra được camp (UAE chat-sale: sale gõ tay, đơn không mang mã
+ * quảng cáo) thì vẫn gom theo hàng ship, và màn hình nói rõ điều đó.
+ *
  * Đơn ghép nhiều sản phẩm đếm vào TỪNG sản phẩm (kiện đó hoàn là cả hai món cùng hoàn), tiền đơn thì chia ra; dòng
  * tổng đếm mỗi đơn một lần. Đơn huỷ và đơn Mới chưa xác nhận không tính.
  *
@@ -37,7 +41,12 @@ export type DeliveryOrder = {
     vnd: number;
     /** Hàng trong đơn; qty chỉ dùng để chia tiền đơn. */
     products: { ref: ProductRef; qty: number }[];
+    /** Hàng ship thật — chỉ khi gom theo sản phẩm trên camp. */
+    ship?: ProductRef[];
+    tiktok?: boolean;
 };
+/** Đơn không biết từ camp nào — một dòng riêng, đứng cuối bảng. */
+export const NO_CAMP: ProductRef = { sp: "CAMP:?", ma: null, ten: "(chưa tra được camp)" };
 
 export type ProductDeliveryRow = Record<DeliveryGroup, number> & {
     sp: string; ma: string | null; ten: string;
@@ -54,12 +63,21 @@ export type ProductDeliveryRow = Record<DeliveryGroup, number> & {
     ti_le_ads_doanh_so: number | null;
     /** Tiền ads ÷ tiền thu về ước tính. */
     ti_le_ads: number | null;
+    /** Hàng đã ship cho các đơn này, nhiều nhất đứng đầu. Rỗng khi bảng gom theo hàng ship. */
+    ship: { ten: string; n: number }[];
+    /** Đơn từ TikTok: dashboard chưa có tiền ads TikTok nên các cột ads của dòng này thấp hơn thật. */
+    don_tiktok: number;
 };
 
-type Acc = Record<DeliveryGroup, number> & { don: number; doanh_so: number; vnd_giao: number; vnd_cho: number };
-const emptyAcc = (): Acc => ({ giao: 0, hoan: 0, hong: 0, dang_di: 0, chua_di: 0, don: 0, doanh_so: 0, vnd_giao: 0, vnd_cho: 0 });
+type Acc = Record<DeliveryGroup, number> & { don: number; doanh_so: number; vnd_giao: number; vnd_cho: number; tiktok: number; ship: Map<string, { ten: string; n: number }> };
+const emptyAcc = (): Acc => ({ giao: 0, hoan: 0, hong: 0, dang_di: 0, chua_di: 0, don: 0, doanh_so: 0, vnd_giao: 0, vnd_cho: 0, tiktok: 0, ship: new Map() });
 
-function add(a: Acc, g: DeliveryGroup, vnd: number) {
+function add(a: Acc, g: DeliveryGroup, vnd: number, o: DeliveryOrder) {
+    if (o.tiktok) a.tiktok++;
+    for (const r of new Map((o.ship || []).map((x) => [x.sp, x])).values()) {
+        const e = a.ship.get(r.sp);
+        if (e) e.n++; else a.ship.set(r.sp, { ten: r.ten, n: 1 });
+    }
     a[g]++; a.don++; a.doanh_so += vnd;
     if (g === "giao") a.vnd_giao += vnd;
     else if (g !== "hoan" && g !== "hong") a.vnd_cho += vnd;
@@ -75,6 +93,7 @@ function finish(ref: ProductRef, a: Acc, ads: number | null): ProductDeliveryRow
         ads_moi_don: ads !== null && a.don ? ads / a.don : null,
         ti_le_ads_doanh_so: ads !== null && a.doanh_so ? ads / a.doanh_so : null,
         ti_le_ads: ads !== null && revenue ? ads / revenue : null,
+        ship: [...a.ship.values()].sort((x, y) => y.n - x.n || x.ten.localeCompare(y.ten, "vi")), don_tiktok: a.tiktok,
     };
 }
 
@@ -131,11 +150,6 @@ export function linkAds(
     return { theo_sp, tong, chua_noi: chua_noi.sort((a, b) => b.spend - a.spend) };
 }
 
-/** Một đơn POS: camp mang nó về (null = không tra được) và hàng trong đơn. */
-export type PosAdOrder = { campaign_id: string | null; phone: string; day: string; refs: ProductRef[] };
-/** Một kiện trong bảng đối tác (Đài, Sing, Nhật). */
-export type PartnerParcel = { phone: string; day: string; refs: ProductRef[] };
-
 /** Camp → số đơn từng sản phẩm, đọc thẳng hàng trên đơn POS. */
 export function campaignProducts(orders: { campaign_id: string | null; refs: ProductRef[] }[]): Map<string, { ref: ProductRef; n: number }[]> {
     const out = new Map<string, { ref: ProductRef; n: number }[]>();
@@ -152,36 +166,30 @@ export function campaignProducts(orders: { campaign_id: string | null; refs: Pro
 }
 
 /**
- * Nước đọc bảng đối tác: POS ghi "Gold Heart Chain Necklace" trong khi bảng đối tác ghi "052 - SET9" → đọc hàng ở POS là
- * tiền ads một dòng, đơn một dòng. Nên nối KIỆN với đơn POS theo số điện thoại (cùng luật tracking.order_match với
- * ops/talpha_reports/carrier_delivery.py: mấy số cuối, lệch ngày có hạn, gần nhất thắng) rồi lấy hàng của kiện.
- * Camp chưa có kiện nào (đơn vừa lên, đối tác chưa nhập) thì tạm lấy hàng trên POS, chỉ món có mã 3 số.
+ * Nước đọc bảng đối tác (Đài, Sing, Nhật): KIỆN → đơn POS theo số điện thoại, cùng luật tracking.order_match với
+ * ops/talpha_reports/carrier_delivery.py: mấy số cuối, lệch ngày có hạn, gần nhất thắng. Trả hàm tra.
  */
-export function campaignProductsByParcel(
-    parcels: PartnerParcel[], orders: PosAdOrder[], opt: { digits: number; maxGapDays: number },
-): Map<string, { ref: ProductRef; n: number }[]> {
+export function parcelMatcher<T extends { phone: string; day: string }>(orders: T[], opt: { digits: number; maxGapDays: number }) {
     const phoneKey = (p: string) => { const d = p.replace(/\D/g, ""); return d.length >= 7 ? d.slice(-opt.digits) : ""; };
-    const byPhone = new Map<string, PosAdOrder[]>();
+    const byPhone = new Map<string, T[]>();
     for (const o of orders) {
         const k = phoneKey(o.phone), list = byPhone.get(k);
         if (!k) continue;
         if (list) list.push(o); else byPhone.set(k, [o]);
     }
-    const matched: { campaign_id: string | null; refs: ProductRef[] }[] = [];
-    for (const p of parcels) {
-        let best: { o: PosAdOrder; gap: number } | null = null;
+    return (p: { phone: string; day: string }): T | null => {
+        let best: { o: T; gap: number } | null = null;
         for (const o of byPhone.get(phoneKey(p.phone)) || []) {
             const gap = Math.abs(Date.parse(o.day) - Date.parse(p.day)) / 86_400_000;
             if (gap <= opt.maxGapDays && (!best || gap < best.gap)) best = { o, gap };
         }
-        if (best) matched.push({ campaign_id: best.o.campaign_id, refs: p.refs });
-    }
-    const out = campaignProducts(matched);
-    for (const [id, list] of campaignProducts(orders)) {
-        const coded = list.filter((x) => x.ref.ma);
-        if (!out.has(id) && coded.length) out.set(id, coded);
-    }
-    return out;
+        return best && best.o;
+    };
+}
+
+/** Tiền ads → sản phẩm trên camp: đọc thẳng tên camp. */
+export function adsByCampProduct(camps: AdCampaign[], productOf: (campaign: string) => ProductRef | null): LinkedAds {
+    return linkAds(camps, new Map(), [], productOf);
 }
 
 /** @param ads  tiền ads đã nối về sản phẩm (linkAds). null = người xem không có quyền xem tiền ads. */
@@ -194,7 +202,7 @@ export function buildProductDelivery(
     for (const o of orders) {
         const g = GROUP_OF[o.stage];
         if (!g) continue;
-        add(total, g, o.vnd);
+        add(total, g, o.vnd, o);
         // Cùng một sản phẩm hai dòng (hai màu) trong một đơn vẫn là MỘT đơn của sản phẩm đó.
         const merged = new Map<string, { ref: ProductRef; qty: number }>();
         for (const p of o.products) {
@@ -205,13 +213,13 @@ export function buildProductDelivery(
         for (const { ref, qty } of merged.values()) {
             let e = acc.get(ref.sp);
             if (!e) acc.set(ref.sp, e = { ref, a: emptyAcc() });
-            add(e.a, g, o.vnd * (qtyTotal > 0 ? qty / qtyTotal : 1 / merged.size));
+            add(e.a, g, o.vnd * (qtyTotal > 0 ? qty / qtyTotal : 1 / merged.size), o);
         }
     }
     // Sản phẩm có tiền ads mà kỳ này chưa ra đơn: vẫn phải hiện — đang đốt tiền.
     if (ads) for (const [sp, { ref }] of ads.theo_sp) if (!acc.has(sp)) acc.set(sp, { ref, a: emptyAcc() });
     const rows = [...acc.values()]
         .map(({ ref, a }) => finish(ref, a, ads ? ads.theo_sp.get(ref.sp)?.spend ?? 0 : null))
-        .sort((x, y) => y.don - x.don || (y.ads ?? 0) - (x.ads ?? 0) || x.ten.localeCompare(y.ten, "vi"));
+        .sort((x, y) => Number(x.sp === NO_CAMP.sp) - Number(y.sp === NO_CAMP.sp) || y.don - x.don || (y.ads ?? 0) - (x.ads ?? 0) || x.ten.localeCompare(y.ten, "vi"));
     return { rows, tong: finish({ sp: "TONG", ma: null, ten: "TỔNG" }, total, ads ? ads.tong : null) };
 }

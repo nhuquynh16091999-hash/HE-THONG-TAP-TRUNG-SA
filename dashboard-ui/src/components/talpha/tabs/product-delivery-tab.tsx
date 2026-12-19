@@ -10,7 +10,8 @@ import { cn, formatMoney, formatNumber, formatVNDCompact } from "../utils";
 import { ReportTable, DASH, type Column } from "../report";
 
 /*
- * Giao hàng theo sản phẩm (Sỹ Anh yêu cầu 17/12/2026, thay tab Theo dõi vận đơn): mỗi sản phẩm của một nước giao được bao
+ * Giao hàng theo sản phẩm (Sỹ Anh yêu cầu 17/12/2026, thay tab Theo dõi vận đơn): mỗi sản phẩm ĐANG CHẠY TRÊN CAMP của một
+ * nước (19/12/2026: chạy A ship B, nên hàng ship chỉ ghi nhỏ dưới tên) giao được bao
  * nhiêu, hoàn bao nhiêu, tốn bao nhiêu tiền ads — để quyết định chạy tiếp hay dừng. Số từ /api/talpha/product-delivery;
  * cách tính ở lib/talpha/product-delivery.ts. Tra từng kiện thì sang Sổ đơn hàng, bấm ô chặng.
  */
@@ -23,6 +24,8 @@ const GAP = 0.1;
 interface Data {
     from: string; to: string;
     market: { code: string; display: string };
+    /** "camp" = gom theo sản phẩm trên camp; "hang" = nước này đơn không mang dấu camp, gom theo hàng ship. */
+    gom: "camp" | "hang";
     rows: ProductDeliveryRow[]; tong: ProductDeliveryRow;
     /** null = người xem không có quyền xem tiền ads. */
     ads: { chua_noi: { ten: string; spend: number }[] } | null;
@@ -73,10 +76,22 @@ function StageBar({ r }: { r: ProductDeliveryRow }) {
 
 const sub = (text: string) => <span className="block whitespace-nowrap text-[11px] font-normal text-muted-foreground">{text}</span>;
 
+/** Món ship thật của các đơn một camp; rê chuột xem đủ. */
+function shipLine(r: ProductDeliveryRow) {
+    if (!r.ship.length) return null;
+    const text = (list: ProductDeliveryRow["ship"]) => list.map((x) => `${x.ten} (${x.n})`).join(" · ");
+    const more = r.ship.length - 2;
+    return (
+        <span title={text(r.ship)} className="block text-[11px] font-normal leading-tight text-muted-foreground">
+            ship {text(r.ship.slice(0, 2))}{more > 0 && ` · +${more} món`}
+        </span>
+    );
+}
+
 function buildColumns(data: Data): Column<ProductDeliveryRow>[] {
     const avg = data.tong.ti_le_giao;
     const columns: Column<ProductDeliveryRow>[] = [
-        { key: "ten", label: "Sản phẩm", cellClassName: "whitespace-nowrap font-medium text-foreground", render: (r) => r.ten },
+        { key: "ten", label: data.gom === "camp" ? "Sản phẩm trên camp" : "Hàng ship", cellClassName: "min-w-[150px] max-w-[190px] font-medium text-foreground", render: (r) => <>{r.ten}{r.sp !== "TONG" && shipLine(r)}</> },
         { key: "don", label: "Đơn", align: "right", title: "Đơn đã chốt, trừ đơn huỷ và đơn Mới chưa xác nhận", render: (r) => (r.don ? formatNumber(r.don) : DASH) },
         { key: "chang", label: "Đơn đang ở đâu", render: (r) => <StageBar r={r} /> },
         {
@@ -94,7 +109,7 @@ function buildColumns(data: Data): Column<ProductDeliveryRow>[] {
     if (data.ads) columns.push(
         {
             key: "ads", label: "Tiền ads", align: "right",
-            render: (r) => <>{money(r.ads)}{r.ads && r.ads_moi_don ? sub(`${formatMoney(r.ads_moi_don)} / đơn`) : null}</>,
+            render: (r) => <>{money(r.ads)}{r.ads && r.ads_moi_don ? sub(`${formatMoney(r.ads_moi_don)} / đơn`) : null}{r.don_tiktok ? sub("chưa gồm TikTok") : null}</>,
         },
         {
             key: "ti_le_ads_doanh_so", label: "% Ads / doanh số", align: "right",
@@ -179,7 +194,7 @@ function DeliveryTable({ data }: { data: Data }) {
     return (
         <>
             <ReportTable
-                title={`Giao hàng theo sản phẩm · ${data.market.display}`}
+                title={`Giao hàng theo ${data.gom === "camp" ? "sản phẩm trên camp" : "hàng ship"} · ${data.market.display}`}
                 note={<>
                     <span className="mb-1.5 flex flex-wrap gap-x-4 gap-y-1">
                         {GROUPS.map((g) => (
@@ -208,7 +223,18 @@ function DeliveryTable({ data }: { data: Data }) {
                 )}
             />
             <ul className="space-y-1 text-xs leading-relaxed text-muted-foreground">
-                {ads && <li>Tiền ads nối về sản phẩm bằng mã trong tên camp; camp không ghi mã thì chia theo các đơn camp đó mang về.</li>}
+                {data.gom === "camp" ? (
+                    <li>Mỗi đơn tính cho sản phẩm ghi trong tên camp đã mang đơn về; dòng nhỏ dưới tên là hàng thật đã ship.</li>
+                ) : (
+                    <li className="font-medium text-amber-700 dark:text-amber-400">
+                        {data.market.display}: đơn trên POS không ghi đến từ camp nào, nên bảng này gom theo hàng ship, chưa phải sản phẩm trên camp.
+                    </li>
+                )}
+                {ads && total.don_tiktok > 0 && (
+                    <li>
+                        {formatNumber(total.don_tiktok)} đơn đến từ TikTok nhưng dashboard chưa có tiền ads TikTok, nên tiền ads và % ads của các dòng đó thấp hơn thật.
+                    </li>
+                )}
                 {unlinked.length > 0 && (
                     <li>
                         {formatVNDCompact(unlinked.reduce((s, c) => s + c.spend, 0))} tiền ads chưa biết chạy món nào, chỉ cộng vào dòng tổng:{" "}
@@ -216,7 +242,7 @@ function DeliveryTable({ data }: { data: Data }) {
                         {unlinked.length > 5 && ` · và ${unlinked.length - 5} camp nữa`}
                     </li>
                 )}
-                <li>Đơn ghép nhiều sản phẩm được đếm ở từng sản phẩm, còn dòng tổng đếm một lần, nên cộng các dòng có thể lớn hơn tổng.</li>
+                {data.gom === "hang" && <li>Đơn ghép nhiều sản phẩm được đếm ở từng sản phẩm, còn dòng tổng đếm một lần, nên cộng các dòng có thể lớn hơn tổng.</li>}
             </ul>
         </>
     );

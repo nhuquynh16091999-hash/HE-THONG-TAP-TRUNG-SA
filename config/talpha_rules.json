@@ -2236,6 +2236,13 @@
     "MỌC TÓC VN": "075",
     "_tinh_tam_note": "Sỹ Anh chốt 25/09/2026: ba tên gõ tay này (đơn TW-428, 429, 436 · TW-380 · TW-402) chưa rõ là hàng gì nên TÍNH TẠM theo giá 075 - DEGO. Biết mã thật thì đổi sang mã đó, và sửa tên trên POS cho có mã."
   },
+  "camp_product_aliases": {
+    "_note": "Tên món ở ô sản phẩm của TÊN CAMP, gõ khác nhau mà cùng một món → tên chuẩn (tab Giao hàng theo SP, 19/12/2026: chạy A ship B nên gom theo món trên camp). Hoa thường, dấu, chữ 'VÒNG' và số 0 đứng trước đã tự bỏ qua (VÒNG THÁNH GIÁ 03 = THÁNH GIÁ 3), chỉ khai ở đây khi chữ khác hẳn. Các dòng dưới suy từ tên camp, Sỹ Anh chưa xác nhận — sai thì xoá dòng đó.",
+    "TG- 02 VÒNG THÁNH GIÁ 2 to": "THÁNH GIÁ 2",
+    "TG- 02 VÒNG THÁNH GIÁ": "THÁNH GIÁ 2",
+    "Magnesium 12 In 1 Complex": "MAGNESIUM 12IN1",
+    "1 VÒNG CỔ TIM 2": "VÒNG CỔ TIM 2"
+  },
   "partner_orders": {
     "_note": "Bảng đơn của đối tác 3PL (Google Sheet) nạp vào bảng Postgres `partner_orders` mỗi vòng talpha-sync (mỗi giờ) — để tra, đối chiếu với POS, dựng báo cáo lúc cần. Thay cả bảng trong một transaction; một bảng đọc lỗi thì giữ nguyên bảng cũ, không ghi nửa vời. Bảng phải CHIA SẺ quyền Người xem cho email tài khoản dịch vụ (talpha-dashboard@cty-507710.iam.gserviceaccount.com), KHÔNG để công khai — có tên, số điện thoại, địa chỉ khách.",
     "table": "partner_orders",

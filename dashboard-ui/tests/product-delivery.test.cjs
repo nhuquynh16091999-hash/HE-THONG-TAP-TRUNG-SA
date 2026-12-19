@@ -100,15 +100,47 @@ t("Saudi: camp ghi Jewelry - 02 mà đơn mang về là Jewelry - 03 → tin đ�
         P.campaignProducts([{ campaign_id: "1", refs: [p("Jewelry - 03"), p("Jewelry - 03")] }]), [p("Jewelry - 02")], () => null);
     assert.deepStrictEqual(spendOf(l), { [p("Jewelry - 03").sp]: 10 });
 });
-t("nước bảng đối tác: nối theo số điện thoại, lấy mã của kiện chứ không lấy tên trên POS", () => {
-    const pos = (campaign_id, phone, day, ten) => ({ campaign_id, phone, day, refs: K.resolveProducts("JP", { product_name: ten }) });
-    const kien = (phone, day, sku) => ({ phone, day, refs: K.resolveProducts("JP", { product_name: sku }) });
-    const m = P.campaignProductsByParcel(
-        [kien("+81 90-1234-5678", "2026-12-11", "052 - SET9"), kien("09012345678", "2026-11-01", "093 - SET 27"), kien("", "2026-12-11", "040 - X")],
-        [pos("c1", "09012345678", "2026-12-10", "Gold Heart Chain Necklace"), pos("c2", "08011112222", "2026-12-16", "099 - SET 31"),
-            pos("c3", "08033334444", "2026-12-16", "Heart Necklace")],
-        { digits: 8, maxGapDays: 7 });
-    assert.deepStrictEqual([...m].map(([c, l]) => [c, l.map((x) => [x.ref.sp, x.n])]), [["c1", [["052", 1]]], ["c2", [["099", 1]]]]);
+t("nước bảng đối tác: kiện nối đơn POS theo số điện thoại, đơn gần ngày nhất thắng, quá hạn thì thôi", () => {
+    const find = P.parcelMatcher([
+        { phone: "09012345678", day: "2026-12-10", id: "a" }, { phone: "+81 90-1234-5678", day: "2026-12-13", id: "b" }, { phone: "", day: "2026-12-11", id: "c" },
+    ], { digits: 8, maxGapDays: 7 });
+    assert.deepStrictEqual(["2026-12-11", "2026-12-14", "2026-11-01"].map((day) => find({ phone: "8190 1234 5678", day })?.id), ["a", "b", undefined]);
+    assert.strictEqual(find({ phone: "", day: "2026-12-11" }), null);
+});
+
+console.log("── Sản phẩm trên camp (chạy A ship B) ──");
+const C = require("../.test-build/camp-product.js");
+const spCamp = (shop, cn) => C.campProduct(shop, cn)?.sp;
+t("đọc đúng ô sản phẩm dù có hay không có ô tệp khách", () => {
+    assert.strictEqual(C.campProductText("UAE LDP/THÁI/PHI/SET 9/Noura Gold UAE/02-12"), "SET 9");
+    assert.strictEqual(C.campProductText("UAE/LOC/Jewelry - 05/Saudi Gold by Amara/27-11"), "Jewelry - 05");
+    assert.strictEqual(C.campProductText("LADI/SAUDI/LOC/Jewelry - 02/Malabar Shop JWR/9-12"), "Jewelry - 02");
+    assert.strictEqual(C.campProductText("VN LDP/ CHINH/VN/DAU COVE LUN/ Hạt Giống Nhà Nông/8-12"), "DAU COVE LUN");
+    assert.strictEqual(C.campProductText("{{campaign.name}}"), null);
+    assert.strictEqual(C.campProductText(null), null);
+});
+t("cùng món gõ nhiều kiểu gộp một dòng; món đánh số khác nhau thì KHÔNG gộp", () => {
+    const u = (sp) => spCamp("AEL", `UAE LDP/THÁI/PHI/${sp}/Elzaria Jewelry/1-12`);
+    assert.strictEqual(u("VÒNG THÁNH GIÁ 03"), u("THÁNH GIÁ 3"));
+    assert.strictEqual(u(" TG- 02 VÒNG THÁNH GIÁ 2 to "), u("THÁNH GIÁ 2"));
+    assert.strictEqual(u("Vòng Cỏ  4 Lá"), u("CỎ 4 LÁ"));
+    assert.strictEqual(new Set(["VÒNG THÁNH GIÁ", "THÁNH GIÁ 1", "THÁNH GIÁ 2", "VÒNG CỔ TIM", "CỎ 4 LÁ"].map(u)).size, 5);
+});
+t("nước đặt tên theo mã 3 số thì mã thắng; UAE thì không", () => {
+    assert.strictEqual(spCamp("TW", "TW/TUÂN/PHI/042/X/4-12"), "042");
+    assert.strictEqual(spCamp("AEL", "UAE LDP/THÁI/PHI/080 - SET 24/X/07-12"), "CAMP:80SET24");
+});
+t("hai đơn cùng camp ship hai món khác nhau: một dòng, hàng ship ghi riêng; đơn không rõ camp đứng cuối", () => {
+    const tg = C.campProduct("AEL", "UAE LDP/THÁI/PHI/THÁNH GIÁ 2/X/1-12");
+    const ship = (ten) => K.resolveProducts("AEL", { product_name: ten });
+    const o = (stage, r, ten, tiktok) => ({ stage, vnd: 100, products: [{ ref: r, qty: 1 }], ship: ship(ten), tiktok });
+    const r = P.buildProductDelivery([
+        o("da_nhan", tg, "Jewelry - 07", true), o("hoan", tg, "Jewelry - 04"), o("da_nhan", tg, "Jewelry - 07"),
+        ...Array(5).fill(o("hoan", P.NO_CAMP, "Jewelry - 07")),
+    ], P.adsByCampProduct([{ id: "1", ten: "UAE LDP/THÁI/PHI/VÒNG THÁNH GIÁ 02/Y/2-12", spend: 60 }], (cn) => C.campProduct("AEL", cn)));
+    assert.deepStrictEqual(r.rows.map((x) => [x.sp, x.don, x.giao]), [[tg.sp, 3, 2], [P.NO_CAMP.sp, 5, 0]]);
+    assert.deepStrictEqual(r.rows[0].ship.map((x) => x.n), [2, 1]);
+    assert.deepStrictEqual([r.rows[0].ads, r.rows[0].don_tiktok, r.tong.don], [60, 1, 8]);
 });
 
 console.log(`\n${pass} phép thử đạt`);

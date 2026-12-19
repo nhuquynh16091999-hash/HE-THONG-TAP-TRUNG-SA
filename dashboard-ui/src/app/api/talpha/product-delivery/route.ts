@@ -8,9 +8,10 @@ import { ledgerStatusLabel } from "@/lib/talpha/market-ledger";
 import { deliveryStage } from "@/lib/talpha/delivery-stage";
 import { filterByOrderDate, todayVn } from "@/lib/talpha/order-ledger";
 import { 
-    buildProductDelivery, campaignProducts, campaignProductsByParcel, linkAds,
-    type AdCampaign, type DeliveryOrder, type PartnerParcel, type PosAdOrder,
+    NO_CAMP, adsByCampProduct, buildProductDelivery, campaignProducts, linkAds, parcelMatcher,
+    type AdCampaign, type DeliveryOrder, type LinkedAds,
 } from "@/lib/talpha/product-delivery";
+import { campProduct, looksLikeCampaign, shortestNames } from "@/lib/talpha/camp-product";
 import { CODE_IN_NAME_BY_SHOP, productCodeName, resolveProducts, type ProductRef } from "@/lib/talpha/product-key";
 import { getAccess } from "@/lib/talpha/access";
 import { canTab } from "@/lib/talpha/access-rules";
@@ -23,8 +24,10 @@ export const dynamic = "force-dynamic";
 //   GET ?market=TW|SG|…&from&to=YYYY-MM-DD — đơn LÊN ĐƠN trong khoảng, gom theo sản phẩm.
 //
 // Đơn + trạng thái đọc ĐÚNG nguồn của Sổ đơn hàng: Đài = loadTwOrderLedger, nước khác = loadMarketShipments.
-// Tiền ads: camp của người trong team, nước theo tên camp (như P&L theo SP); nối về sản phẩm bằng mã 3 số trong tên
-// camp, rồi các đơn camp đó mang về, rồi tên sản phẩm trong tên camp — linkAds. P&L theo SP vẫn chỉ nối bằng mã 3 số.
+// Gom theo SẢN PHẨM TRÊN CAMP (19/12/2026, chạy A ship B): đơn → quảng cáo → tên camp → ô sản phẩm (camp-product.ts).
+// Đơn TikTok không có mã quảng cáo trong kho nhưng UTM ghi nguyên tên camp. Nước quá nửa đơn không tra được camp
+// (UAE chat-sale) thì gom theo hàng ship như cũ, tiền ads nối bằng linkAds. Trả `gom` = "camp" | "hang" để màn hình ghi rõ.
+// Tiền ads: camp của người trong team, nước theo tên camp (như P&L theo SP).
 // Người không có tab P&L theo SP (sale · vận đơn) chỉ nhận số giao hàng, không nhận tiền ads.
 // ═══════════════════════════════════════════════════════════════════
 
@@ -36,18 +39,20 @@ type ItemRow = { order_id: string; product_name: string | null; variation_name: 
 /** Chuỗi SKU của bảng đối tác ("042 - BLACK + 043 - COFFEE") → sản phẩm. Số lượng chỉ ghi chung cả đơn nên chia đều. */
 const fromSku = (shop: string, sku?: string | null) => resolveProducts(shop, { product_name: sku }).map((ref) => ({ ref, qty: 1 }));
 
-/** Đơn trong kỳ + (nước đọc bảng đối tác) MỌI kiện đã nạp, để biết camp nào bán món nào. */
-async function loadOrders(code: string, rateVnd: number, from: string, to: string): Promise<{ orders: DeliveryOrder[]; parcels: PartnerParcel[] | null }> {
-    const parcel = (r: { phone?: string | null; order_date?: string | null; ship_date?: string | null; sku?: string | null }): PartnerParcel => ({
-        phone: String(r.phone || ""), day: String(r.order_date || r.ship_date || "").slice(0, 10), refs: resolveProducts(code, { product_name: r.sku }),
+type LedgerOrder = DeliveryOrder & { order_id: string | null; phone: string; day: string };
+
+/** Đơn trong kỳ, kèm hàng ship. `byId` = sổ đơn lấy từ POS nên nối thẳng bằng mã đơn; còn lại (bảng đối tác) nối theo số điện thoại. */
+async function loadOrders(code: string, rateVnd: number, from: string, to: string): Promise<{ orders: LedgerOrder[]; byId: boolean }> {
+    const key = (r: { phone?: string | null; order_date?: string | null; ship_date?: string | null }) => ({
+        phone: String(r.phone || ""), day: String(r.order_date || r.ship_date || "").slice(0, 10),
     });
     if (code === "TW") {
         const { rows } = await loadTwOrderLedger(to);
         return {
             orders: filterByOrderDate(rows, from, to, todayVn()).map((r) => ({
-                stage: deliveryStage(r.status, r.status_raw), vnd: r.cod_twd * rateVnd, products: fromSku(code, r.sku),
+                stage: deliveryStage(r.status, r.status_raw), vnd: r.cod_twd * rateVnd, products: fromSku(code, r.sku), order_id: null, ...key(r),
             })),
-            parcels: rows.map(parcel),
+            byId: false,
         };
     }
     const tm = trackMarket(code);
@@ -71,6 +76,7 @@ async function loadOrders(code: string, rateVnd: number, from: string, to: strin
     const orders = inRange.map((s) => {
         const lines = items.get(String(s.order_id || ""));
         return {
+            order_id: String(s.order_id || "") || null, ...key(s),
             stage: deliveryStage(s.status, ledgerStatusLabel(s), !!s.track17_code),
             vnd: (Number(s.cod_local) || 0) * rateVnd,
             products: lines
@@ -78,52 +84,66 @@ async function loadOrders(code: string, rateVnd: number, from: string, to: strin
                 : fromSku(code, tm.source === "pos" ? null : s.sku),
         };
     });
-    return { orders, parcels: tm.source === "pos" ? null : shipments.map(parcel) };
+    return { orders, byId: tm.source === "pos" };
 }
 
-/** Tiền ads của một nước, nối về sản phẩm (linkAds). `known` = sản phẩm đã thấy trong đơn của kỳ. */
-async function loadAds(m: { key: string; code: string }, from: string, to: string, known: ProductRef[], parcels: PartnerParcel[] | null) {
-    const [campRows, orderRows] = await Promise.all([
-        query<{ campaign_id: string | null; campaign_name: string | null; spend: number }>(
-            `SELECT campaign_id, campaign_name, SUM(spend) AS spend FROM vw_fb_ads_std
-             WHERE date BETWEEN @from::date AND @to::date AND spend > 0 GROUP BY 1, 2`,
-            { from, to },
-        ),
-        // Đơn POS → quảng cáo → camp. Lấy MỌI đơn chứ không chỉ trong kỳ: camp chạy từ tháng trước vẫn biết bán món nào.
-        query<Omit<ItemRow, "quantity"> & { campaign_id: string | null; phone: string | null; day: string | null }>(
-            `WITH ad AS (SELECT ad_id, MAX(campaign_id) AS campaign_id FROM fb_ads_data WHERE ad_id IS NOT NULL GROUP BY 1),
-                  adset AS (SELECT adset_id, MAX(campaign_id) AS campaign_id FROM fb_adset_data WHERE adset_id IS NOT NULL GROUP BY 1)
-             SELECT o.order_id, COALESCE(ad.campaign_id, adset.campaign_id) AS campaign_id, s.bill_phone_number AS phone,
-                    to_char(o.order_date, 'YYYY-MM-DD') AS day, i.product_name, i.variation_name, i.barcode
-             FROM vw_orders_std o
-             LEFT JOIN ad ON ad.ad_id = o.resolved_ad_id::text
-             LEFT JOIN adset ON adset.adset_id = o.resolved_adset_id::text
-             LEFT JOIN sale_order s ON s.shop_id = o.shop_id AND s.id = o.order_id
-             LEFT JOIN order_items i ON i.shop_id = o.shop_id AND i.order_id = o.order_id
-             WHERE o.market = @m AND o.status_category NOT IN ('HUY', 'DON_THO')
-             ORDER BY o.order_id, i.product_name, i.variation_name`,
-            { m: m.code },
-        ),
-    ]);
-    const camps: AdCampaign[] = [];
-    for (const r of campRows) {
-        const ten = String(r.campaign_name || "");
-        if (campaignMarket(ten).market !== m.key || !parseCampaign(ten)[1]) continue;
-        camps.push({ id: String(r.campaign_id || ""), ten, spend: Number(r.spend) || 0 });
-    }
-    const posOrders = new Map<string, PosAdOrder>();
-    for (const r of orderRows) {
+type PosOrder = { order_id: string; campaign_id: string | null; camp: string | null; tiktok: boolean; phone: string; day: string; refs: ProductRef[] };
+
+/** MỌI đơn POS của nước (không chỉ trong kỳ) kèm camp mang nó về. */
+async function loadPosOrders(code: string): Promise<PosOrder[]> {
+    const rows = await query<Omit<ItemRow, "quantity"> & {
+        campaign_id: string | null; campaign_name: string | null; phone: string | null; day: string | null;
+        ads_source: string | null; utm_campaign: string | null; utm_medium: string | null; utm_content: string | null;
+    }>(
+        `WITH ad AS (SELECT ad_id, MAX(campaign_id) AS campaign_id FROM fb_ads_data WHERE ad_id IS NOT NULL GROUP BY 1),
+              adset AS (SELECT adset_id, MAX(campaign_id) AS campaign_id FROM fb_adset_data WHERE adset_id IS NOT NULL GROUP BY 1),
+              camp AS (SELECT DISTINCT ON (campaign_id) campaign_id, campaign_name FROM vw_fb_ads_std
+                       WHERE campaign_name IS NOT NULL ORDER BY campaign_id, date DESC)
+         SELECT o.order_id, camp.campaign_name, COALESCE(ad.campaign_id, adset.campaign_id) AS campaign_id,
+                s.bill_phone_number AS phone, to_char(o.order_date, 'YYYY-MM-DD') AS day, s.ads_source,
+                s.p_utm_campaign AS utm_campaign, s.p_utm_medium AS utm_medium, s.p_utm_content AS utm_content,
+                i.product_name, i.variation_name, i.barcode
+         FROM vw_orders_std o
+         LEFT JOIN ad ON ad.ad_id = o.resolved_ad_id::text
+         LEFT JOIN adset ON adset.adset_id = o.resolved_adset_id::text
+         LEFT JOIN camp ON camp.campaign_id = COALESCE(ad.campaign_id, adset.campaign_id)
+         LEFT JOIN sale_order s ON s.shop_id = o.shop_id AND s.id = o.order_id
+         LEFT JOIN order_items i ON i.shop_id = o.shop_id AND i.order_id = o.order_id
+         WHERE o.market = @m AND o.status_category NOT IN ('HUY', 'DON_THO')
+         ORDER BY o.order_id, i.product_name, i.variation_name`,
+        { m: code },
+    );
+    const out = new Map<string, PosOrder>();
+    for (const r of rows) {
         const k = String(r.order_id);
-        let o = posOrders.get(k);
-        if (!o) posOrders.set(k, o = { campaign_id: r.campaign_id, phone: String(r.phone || ""), day: r.day || "", refs: [] });
-        if (r.product_name || r.variation_name) o.refs.push(...resolveProducts(m.code, r));
+        let o = out.get(k);
+        if (!o) out.set(k, o = {
+            order_id: k, campaign_id: r.campaign_id, phone: String(r.phone || ""), day: r.day || "", refs: [],
+            camp: r.campaign_name || [r.utm_campaign, r.utm_medium, r.utm_content].find(looksLikeCampaign) || null,
+            tiktok: /tiktok/i.test(r.ads_source || ""),
+        });
+        if (r.product_name || r.variation_name) o.refs.push(...resolveProducts(code, r));
     }
-    const ordersOf = parcels
-        ? campaignProductsByParcel(parcels, [...posOrders.values()], { digits: ORDER_MATCH.phone_digits || 8, maxGapDays: ORDER_MATCH.max_gap_days || 7 })
-        : campaignProducts([...posOrders.values()]);
-    const hasCode = CODE_IN_NAME_BY_SHOP[m.code] !== false;
-    return linkAds(camps, ordersOf, [...known, ...[...ordersOf.values()].flat().map((x) => x.ref)], (cn) => {
-        const ma = hasCode ? parseProductCode(cn) : null;
+    return [...out.values()];
+}
+
+/** Camp có tiêu tiền trong kỳ của một nước, chỉ người trong team. */
+async function loadCamps(marketKey: string, from: string, to: string): Promise<AdCampaign[]> {
+    const rows = await query<{ campaign_id: string | null; campaign_name: string | null; spend: number }>(
+        `SELECT campaign_id, campaign_name, SUM(spend) AS spend FROM vw_fb_ads_std
+         WHERE date BETWEEN @from::date AND @to::date AND spend > 0 GROUP BY 1, 2`,
+        { from, to },
+    );
+    return rows.map((r) => ({ id: String(r.campaign_id || ""), ten: String(r.campaign_name || ""), spend: Number(r.spend) || 0 }))
+        .filter((c) => campaignMarket(c.ten).market === marketKey && parseCampaign(c.ten)[1]);
+}
+
+/** Gom theo hàng ship (nước không tra được camp): mã 3 số trong tên camp → đơn camp mang về → tên sản phẩm trong tên camp. */
+function adsByShippedProduct(code: string, camps: AdCampaign[], orders: LedgerOrder[], pos: PosOrder[]): LinkedAds {
+    const ordersOf = campaignProducts(pos);
+    const known = [...orders.flatMap((o) => o.products.map((p) => p.ref)), ...[...ordersOf.values()].flat().map((x) => x.ref)];
+    return linkAds(camps, ordersOf, known, (cn) => {
+        const ma = CODE_IN_NAME_BY_SHOP[code] === false ? null : parseProductCode(cn);
         return ma ? { sp: ma, ma, ten: productCodeName(ma) } : null;
     });
 }
@@ -143,11 +163,30 @@ export async function GET(req: NextRequest) {
     try {
         const access = await getAccess(req);
         const showAds = !!access && canTab(access, "product-pnl");
-        const { orders, parcels } = await loadOrders(code, m.rate_vnd, from, to);
-        const ads = showAds ? await loadAds(m, from, to, orders.flatMap((o) => o.products.map((p) => p.ref)), parcels) : null;
+        const [{ orders, byId }, pos, camps] = await Promise.all([
+            loadOrders(code, m.rate_vnd, from, to), loadPosOrders(m.code), showAds ? loadCamps(m.key, from, to) : null,
+        ]);
+        const posById = new Map(pos.map((o) => [o.order_id, o]));
+        const byPhone = parcelMatcher(pos, { digits: ORDER_MATCH.phone_digits || 8, maxGapDays: ORDER_MATCH.max_gap_days || 7 });
+        const linked = orders.map((o) => {
+            const p = byId ? posById.get(o.order_id || "") : byPhone(o);
+            return { o, tiktok: !!p?.tiktok, ref: campProduct(code, p?.camp) };
+        });
+        const byCamp = linked.filter((x) => x.ref).length * 2 >= linked.length;
+        const names = shortestNames([
+            ...linked.flatMap((x) => x.ref || []), ...(camps || []).flatMap((c) => campProduct(code, c.ten) || []),
+        ]);
+        const named = (r: ProductRef | null) => r && (names.get(r.sp) || r);
+        const rowsIn: DeliveryOrder[] = linked.map(({ o, ref, tiktok }) => (byCamp
+            ? { stage: o.stage, vnd: o.vnd, products: [{ ref: named(ref) || NO_CAMP, qty: 1 }], ship: o.products.map((p) => p.ref), tiktok }
+            : { stage: o.stage, vnd: o.vnd, products: o.products, tiktok }));
+        const ads = camps && (byCamp
+            ? adsByCampProduct(camps, (cn) => named(campProduct(code, cn)))
+            : adsByShippedProduct(code, camps, orders, pos));
         return NextResponse.json({
             from, to, market: { code: m.code, display: m.display },
-            ...buildProductDelivery(orders, ads),
+            gom: byCamp ? "camp" : "hang",
+            ...buildProductDelivery(rowsIn, ads),
             ads: ads && { chua_noi: ads.chua_noi.map(({ ten, spend }) => ({ ten, spend })) },
         });
     } catch (e) {
