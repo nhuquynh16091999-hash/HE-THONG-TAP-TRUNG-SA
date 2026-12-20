@@ -90,11 +90,6 @@ export async function productImage(id: number): Promise<{ key: string; mime: str
     const [r] = await query(`SELECT product_key, mime, bytes FROM ai_kb_images WHERE id = @id AND product_key IS NOT NULL AND deleted_at IS NULL`, { id });
     return r ? { key: r.product_key, mime: r.mime, bytes: Buffer.from(r.bytes) } : null;
 }
-/** Ảnh sản phẩm đầu tiên (không tính ảnh phản hồi) trong hồ sơ của một món — nút WhatsApp ở Sổ đơn hàng chép ảnh này. */
-export async function firstProductImage(key: string): Promise<{ mime: string; bytes: Buffer } | null> {
-    const [r] = await query(`SELECT mime, bytes FROM ai_kb_images WHERE product_key = @key AND kind = 'product' AND deleted_at IS NULL ORDER BY id LIMIT 1`, { key });
-    return r ? { mime: r.mime, bytes: Buffer.from(r.bytes) } : null;
-}
 export async function removeProductImage(id: number, actor: string) {
     await query(`UPDATE ai_kb_images SET deleted_at = now(), updated_at = now(), updated_by = @actor WHERE id = @id AND product_key IS NOT NULL`, { id, actor });
 }

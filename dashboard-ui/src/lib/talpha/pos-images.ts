@@ -113,35 +113,3 @@ export async function fetchPosInventory(revalidate = 300): Promise<PosInventory>
     }
     return { stock, catalog, variationToCode, marketTotals, shops: shops.length, ok };
 }
-
-/** Ảnh sản phẩm chỉ nằm ở kho ảnh của Pancake — máy chủ không tải hộ địa chỉ nào khác. */
-export function isPosImageUrl(url: string): boolean {
-    try {
-        const u = new URL(url);
-        return u.protocol === "https:" && /(^|\.)(pancake\.vn|pages\.fm)$/.test(u.hostname);
-    } catch { return false; }
-}
-
-/** Ảnh của một mã 3 số ("097") trên shop POS của MỘT nước; null = chưa có ảnh. POS không đọc được thì ném lỗi,
- *  kẻo báo nhầm "chưa có ảnh". Không in địa chỉ gọi POS ra log — trong đó có khoá. */
-export async function fetchProductPhotoUrl(shopName: string, code: string): Promise<string | null> {
-    const s = loadShops().find((x) => x.name === shopName);
-    const label = SHOP_POS.find((x) => x.name === shopName)?.label || "";
-    if (!s?.api_key) throw new Error(`shop ${shopName} chưa có khoá POS`);
-    let page = 1, pages = 1;
-    do {
-        const r = await fetch(`${s.api_url}/shops/${s.shop_id}/products/variations?api_key=${s.api_key}&page_number=${page}&page_size=100`,
-            { signal: AbortSignal.timeout(20000), next: { revalidate: 300 } });
-        if (!r.ok) throw new Error(`POS ${shopName}: HTTP ${r.status}`);
-        const j = await r.json();
-        pages = j.total_pages || 1;
-        for (const v of j.data ?? []) {
-            const p = v.product || {};
-            if (productKey(label, p.name || v.custom_id || "") !== code) continue;
-            const img = (Array.isArray(v.images) && v.images[0]) || p.image;
-            if (img) return String(img);
-        }
-        page++;
-    } while (page <= pages && page <= 15);
-    return null;
-}

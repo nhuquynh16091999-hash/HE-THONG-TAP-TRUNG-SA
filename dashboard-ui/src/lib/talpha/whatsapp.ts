@@ -123,8 +123,7 @@ export type WaShipmentInput = {
     cod?: number | null; currency?: string | null; address?: string | null;
 };
 /** `kind` = loại tin bằng tiếng Việt, hiện ở nút cho anh em biết sẽ gửi gì. */
-/** `photo` = tin nên gửi kèm ảnh sản phẩm: nút WhatsApp chép sẵn ảnh để dán (wa-photo.ts). */
-export type WaMessage = { kind: string; text: string; photo?: boolean };
+export type WaMessage = { kind: string; text: string };
 
 /** Lý do giao hỏng đọc từ chữ gốc của hãng — câu nào khớp trước thắng. */
 const FAIL_REASONS: { key: string; re: RegExp }[] = [
@@ -336,7 +335,6 @@ export function jpWaMessage(s: WaShipmentInput, opt: { tzOffset?: string } = {})
         return {
             // Nguyên văn câu Sỹ Anh đưa 20/12/2026 (chỉ tiếng Anh); máy chỉ chèn thêm mã vận đơn.
             kind: "Giao hỏng · khách vắng nhà — nhắc quét QR hẹn giao lại",
-            photo: true,
             text: [
                 "Hello! 😊", "",
                 "We would like to inform you that a delivery attempt was made for your order; however, it could not be completed as there was no one home to receive it.", "",
@@ -367,9 +365,9 @@ export function shipmentWaInput(s: {
 }
 
 /** Link WhatsApp + loại tin cho một kiện — null khi số không chắc (như waLink). */
-export function shipmentWaLink(raw: string | null | undefined, r: PhoneRule | null | undefined, s: WaShipmentInput, opt: { tzOffset?: string } = {}): { href: string; kind: string; photo: boolean } | null {
+export function shipmentWaLink(raw: string | null | undefined, r: PhoneRule | null | undefined, s: WaShipmentInput, opt: { tzOffset?: string } = {}): { href: string; kind: string } | null {
     if (!waNumber(raw, r)) return null;
     const msg = r?.wa_style === "jp" ? jpWaMessage(s, opt) : shipmentWaMessage(s, opt);
     const href = waLink(raw, r, msg.text);
-    return href ? { href, kind: msg.kind, photo: !!msg.photo } : null;
+    return href ? { href, kind: msg.kind } : null;
 }

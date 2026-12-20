@@ -107,8 +107,6 @@ t("khách vắng nhà → câu Sỹ Anh đưa 20/12/2026: nhắc phiếu trong h
     assert.ok(W.jpWaMessage({ status: "DeliveryFailure" }).text.includes("your tracking number to request"));
     assert.ok(!/delivery driver|undefined|null/.test(x), x);
     assert.match(l.kind, /khách vắng nhà/);
-    assert.strictEqual(l.photo, true);
-    assert.strictEqual(W.shipmentWaLink("08012345678", JP, { status: "InTransit" }).photo, false);
 });
 t("chưa gửi → xin địa chỉ đủ + giờ ở nhà; sai địa chỉ và hoàn vẫn ra câu chung", () => {
     const a = W.jpWaMessage({ customer: "Maria Santos", status: "InfoReceived", product: "Gold Cross", cod: 9999, currency: "JPY" });
