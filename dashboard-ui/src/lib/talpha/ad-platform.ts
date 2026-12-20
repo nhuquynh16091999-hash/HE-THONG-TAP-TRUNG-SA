@@ -17,3 +17,17 @@ export function splitSpend(rows: { account_name?: string | null; spend: number }
     for (const r of rows) { if (isTikTokAccount(r.account_name)) tiktok += Number(r.spend) || 0; else meta += Number(r.spend) || 0; }
     return { meta, tiktok };
 }
+
+/**
+ * Tìm dòng ads của một đơn: theo ad_id (Meta), không có thì theo mã camp TikTok nằm trong `utm_id` của link đặt hàng
+ * (đơn TikTok không có ad_id). Không khớp thì trả undefined, không đoán.
+ */
+export function orderAdFinder(ads: { ad_id?: string | null; campaign_id?: string | null; account_name?: string | null }[]) {
+    const byAd = new Map<string, number>(), byTikTokCamp = new Map<string, number>();
+    ads.forEach((ad, i) => {
+        if (ad.ad_id) byAd.set(ad.ad_id, i);
+        if (isTikTokAccount(ad.account_name) && ad.campaign_id) byTikTokCamp.set(ad.campaign_id, i);
+    });
+    return (order: { ad_id?: string | null; utm_id?: string | null }): number | undefined =>
+        (order.ad_id ? byAd.get(order.ad_id) : undefined) ?? (order.utm_id ? byTikTokCamp.get(order.utm_id) : undefined);
+}

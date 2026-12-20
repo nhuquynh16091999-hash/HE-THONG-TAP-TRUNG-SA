@@ -12,7 +12,7 @@ import { DEFAULT_POS_TZ, dateInTz } from "./time";
 import { fetchMetaAds, fetchAccountTimezones } from "./meta-ads";
 import { fetchPOSHybrid } from "./pos-orders";
 import { fetchTikTokAds } from "./tiktok-ads";
-import { isTikTokAccount, splitSpend } from "@/lib/talpha/ad-platform";
+import { isTikTokAccount, orderAdFinder, splitSpend } from "@/lib/talpha/ad-platform";
 
 /** Khoảng ngày + cờ lọc route đã đọc từ request (xem route.ts). */
 export type RealtimeParams = {
@@ -66,27 +66,25 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
     const ads = restricted ? adsAll.filter((ad) => canSee(campaignMarket(ad.campaign_name).market)) : adsAll;
     const orders = restricted ? ordersAll.filter((o: any) => canSee(o.shop_name)) : ordersAll;
 
-    // Build ad_id → ad index map for O(1) lookup
-    const adIdMap = new Map<string, number>();
-    ads.forEach((ad, idx) => {
-        if (ad.ad_id) adIdMap.set(ad.ad_id, idx);
-    });
+    // Đơn → dòng ads: Meta theo ad_id, TikTok theo mã camp trong utm_id của link đặt hàng.
+    const findAd = orderAdFinder(ads);
 
     // Map orders to ads. An order counts toward [fromDate, toDate] only if its
     // day — computed in the matched ad account's timezone (so POS day = Meta day)
     // — falls in range. Unmatched orders use the POS-native VN day.
-    const matchedOrders: any[] = [];        // khớp ad_id (gán vào ad cụ thể)
+    const matchedOrders: any[] = [];        // khớp ad_id (gán vào ad cụ thể) hoặc mã camp TikTok
     const pendingOrders: any[] = [];        // trong cửa sổ ngày VN nhưng chưa khớp ad_id → thử fallback
     const unmatchedOrders: any[] = [];      // vẫn không nối được sau fallback
     // GTC thật (giao thành công) — gom song song với doanh thu 100%
     let unmatchedDeliveredVnd = 0;
     let deliveredOrderCount = 0;
+    let tiktokMatchedCount = 0;
     let fallbackMatchedCount = 0;
     let fallbackAmbiguousCount = 0; // đơn trùng ≥2 campaign — cố ý KHÔNG nối
 
     for (const order of orders) {
-        if (order.ad_id && adIdMap.has(order.ad_id)) {
-            const adIdx = adIdMap.get(order.ad_id)!;
+        const adIdx = findAd(order);
+        if (adIdx !== undefined) {
             const tz = accountTz[ads[adIdx].account_id] || DEFAULT_POS_TZ;
             const bizDate = dateInTz(order.inserted_at, tz);
             if (bizDate < fromDate || bizDate > toDate) continue; // outside this account's day window
@@ -100,6 +98,7 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
                 customer: order.customer_name,
             });
             matchedOrders.push(order);
+            if (isTikTokAccount(ads[adIdx].account_name)) tiktokMatchedCount += 1;
         } else {
             const bizDate = dateInTz(order.inserted_at, DEFAULT_POS_TZ);
             if (bizDate < fromDate || bizDate > toDate) continue; // outside VN day window
@@ -295,7 +294,8 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
             // Phần tin nhắn đếm ở Pancake (nước Meta không báo) — null khi không có camp nước đó.
             mess_pancake: messPancake,
             matched_orders: matchedOrders.length + fallbackMatchedCount,
-            matched_via_adid: matchedOrders.length,
+            matched_via_adid: matchedOrders.length - tiktokMatchedCount,
+            matched_via_tiktok: tiktokMatchedCount,
             matched_via_fallback: fallbackMatchedCount,
             unmatched_orders: unmatchedOrders.length,
             unmatched_ambiguous: fallbackAmbiguousCount, // trùng ≥2 campaign, cố ý không nối

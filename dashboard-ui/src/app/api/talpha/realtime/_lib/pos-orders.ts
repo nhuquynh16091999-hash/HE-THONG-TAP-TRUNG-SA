@@ -13,7 +13,7 @@ async function fetchPOSFromDb(fromDate: string, toDate: string) {
     try {
         const rows = await query(`
             SELECT
-                id, shop_label AS shop_name, ad_id, page_id, total_price, cod,
+                id, shop_label AS shop_name, ad_id, p_utm_id, page_id, total_price, cod,
                 inserted_at,
                 safe_json(marketer) ->> 'name' AS marketer, status, status_name, status_category,
                 bill_full_name AS customer_name
@@ -34,6 +34,7 @@ async function fetchPOSFromDb(fromDate: string, toDate: string) {
                 id: String(row.id || ''),
                 shop_name: shopName,
                 ad_id: row.ad_id ? String(row.ad_id) : null,
+                utm_id: row.p_utm_id ? String(row.p_utm_id) : null,
                 page_id: row.page_id ? String(row.page_id) : null,
                 marketer: String(row.marketer || ''),
                 total_price_local: priceLocal,
@@ -101,6 +102,7 @@ async function fetchPOSFromDirectAPI(shops: YamlConfig["poscake"]["shops"], star
                         id: String(o.id || ''),
                         shop_name: shopName,
                         ad_id: o.ad_id ? String(o.ad_id) : null,
+                        utm_id: o.p_utm_id ? String(o.p_utm_id) : null,
                         page_id: o.page_id ? String(o.page_id) : null,
                         marketer: marketerName,
                         total_price_local: priceLocal,
