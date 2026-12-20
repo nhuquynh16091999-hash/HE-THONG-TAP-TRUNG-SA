@@ -123,6 +123,7 @@ export function mergeRetrieved(items: RetrievedItem[], topK: number): RetrievedI
  *      CHƯA gắn mục (ảnh chung của page, vd ảnh tự học từ tin chào hàng) trước, rồi ảnh gắn mục khác.
  *   3. Ảnh phản hồi của khách (không gắn = ảnh chung của page) theo luật page — "when_doubt" chỉ khi câu khách có cụm nghi ngờ / hỏi
  *      review (`doubt`, cụm ở feedback_doubt_keywords).
+ * Ảnh từ hồ sơ sản phẩm (fromProfile) là của cả nước, page này có thể không bán món đó → chỉ theo đường 1.
  * Ảnh sản phẩm chưa gắn mục KHÔNG tự gửi theo ngữ cảnh (không biết ảnh nói về gì) — chỉ khi khách xin ảnh.
  */
 export function offerImages(all: KbImage[], merged: RetrievedItem[], feedback: "never" | "when_doubt" | "always", doubt: boolean, wantsImages = false): KbImage[] {
@@ -130,7 +131,7 @@ export function offerImages(all: KbImage[], merged: RetrievedItem[], feedback: "
     const feedbackOk = feedback === "always" || (feedback === "when_doubt" && doubt);
     const product = all.filter((im) => im.kind === "product");
     const linked = product.filter((im) => im.entryId !== null && ids.has(im.entryId));
-    const general = wantsImages ? [...product.filter((im) => im.entryId === null), ...product.filter((im) => im.entryId !== null && !ids.has(im.entryId))] : [];
+    const general = wantsImages ? [...product.filter((im) => im.entryId === null), ...product.filter((im) => im.entryId !== null && !ids.has(im.entryId) && !im.fromProfile)] : [];
     const fb = all.filter((im) => im.kind === "feedback" && feedbackOk && (im.entryId === null || ids.has(im.entryId)));
     return [...linked, ...general, ...fb].slice(0, 24);
 }

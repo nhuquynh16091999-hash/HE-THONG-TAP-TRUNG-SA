@@ -192,12 +192,12 @@ export async function deleteImage(q: QueryFn, scope: Scope, id: number) {
 
 export async function imagePageId(q: QueryFn, id: number): Promise<string | null> {
     const [r] = await q(`SELECT page_id FROM ai_kb_images WHERE id = @id AND deleted_at IS NULL`, { id });
-    return r ? String(r.page_id) : null;
+    return r?.page_id ? String(r.page_id) : null;
 }
 
-export async function imageBytes(q: QueryFn, id: number): Promise<{ mime: string; bytes: Buffer; pageId: string } | null> {
-    const [r] = await q(`SELECT page_id, mime, bytes FROM ai_kb_images WHERE id = @id AND deleted_at IS NULL`, { id });
-    return r ? { mime: r.mime, bytes: Buffer.from(r.bytes), pageId: String(r.page_id) } : null;
+export async function imageBytes(q: QueryFn, id: number): Promise<{ mime: string; bytes: Buffer; pageId: string | null; productKey: string | null } | null> {
+    const [r] = await q(`SELECT page_id, product_key, mime, bytes FROM ai_kb_images WHERE id = @id AND deleted_at IS NULL`, { id });
+    return r ? { mime: r.mime, bytes: Buffer.from(r.bytes), pageId: r.page_id ?? null, productKey: r.product_key ?? null } : null;
 }
 
 // ─── Bộ câu hỏi mẫu ────────────────────────────────────────────────

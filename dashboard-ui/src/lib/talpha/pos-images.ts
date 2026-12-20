@@ -12,6 +12,7 @@
 
 import { getCredential } from "@/lib/talpha/credentials";
 import { ACTIVE_MARKETS, SHOP2MKT, SHOP_POS } from "@/lib/talpha/rules";
+import { productKey } from "@/lib/talpha/product-profile";
 
 interface Shop { name: string; api_url: string; api_key: string; shop_id: string }
 
@@ -36,18 +37,6 @@ export function posMarketKey(shopName: string): string {
     return (label || shopName).toLowerCase();
 }
 
-
-/**
- * Chuẩn hoá mã SKU cho khớp giữa POS, đơn hàng và bảng tồn.
- * Ưu tiên tiền tố số (bỏ số 0 đầu): "015"→"15", "16-Green"→"16", "0100…"→"100".
- * Không bắt đầu bằng số thì lấy token đầu, viết hoa ("X-A", "SPTEST").
- */
-export function normCode(raw: string): string {
-    const s = (raw ?? "").trim();
-    const num = s.match(/^0*(\d+)/);
-    if (num) return num[1];
-    return s.split(/\s+/)[0].toUpperCase();
-}
 
 // remain_quantity có thể là số hoặc object {warehouse_id: qty} → gộp về 1 số.
 function remainQty(rq: unknown): number {
@@ -103,12 +92,16 @@ export async function fetchPosInventory(revalidate = 300): Promise<PosInventory>
             pages = j.total_pages || 1;
             for (const v of j.data ?? []) {
                 const p = v.product || {};
-                const code = normCode(p.name || v.custom_id || "");
+                // Khoá theo MÓN (20/12/2026): trước lấy chữ đầu của tên nên mọi "Jewelry - 0x" dồn thành một dòng, 23 loại
+                // "Hạt giống …" dồn thành một — tồn và tốc độ bán của từng món không đọc được.
+                const code = productKey(mk.toUpperCase(), p.name || v.custom_id || "");
                 if (!code) continue;
                 if (v.id) variationToCode.set(String(v.id), code); // để map đơn hàng (order_items.variation_id)
                 stock[mk][code] = (stock[mk][code] || 0) + actualStock(v);
-                if (!catalog.has(code)) {
-                    const img = (Array.isArray(v.images) && v.images[0]) || p.image || null;
+                const img = (Array.isArray(v.images) && v.images[0]) || p.image || null;
+                const seen = catalog.get(code);
+                if (seen && !seen.img && img) seen.img = img;      // shop này chưa có ảnh, shop kia có
+                if (!seen) {
                     const cat = Array.isArray(p.categories) && p.categories[0] ? (p.categories[0].name || "") : "";
                     catalog.set(code, { code, name: String(p.name || "").trim() || code, cat, img });
                 }

@@ -948,6 +948,19 @@ t("ngôn ngữ quen của page + chốt ngôn ngữ câu ngắn (28/11/2026: 'co
     assert.ok(!T.sameLanguage("vi", "tl"));
 });
 
+t("hồ sơ sản phẩm đã duyệt vào mục POS; ảnh hồ sơ chỉ đi với đúng món", () => {
+    const K = require(B + "kb-pos.js"), RSP = require(B + "router-support.js");
+    const p = { productId: "9", code: "J8", name: "Jewelry - 08", description: "", categories: [], variants: [{ id: "v1", name: "", price: 149, stock: 5 }] };
+    const shop = { shopId: "1", market: "AE", currency: "AED" };
+    const plain = K.productToKb(p, shop, { key: "AE:JEWELRY - 08" });
+    const full = K.productToKb(p, shop, { key: "AE:JEWELRY - 08", name: "Dây thép", aliases: "steel chain, dây", text: "Chất liệu: thép" });
+    assert.ok(plain.title === "Jewelry - 08" && !plain.metadata.has_profile && plain.metadata.product_key === "AE:JEWELRY - 08");
+    assert.ok(full.title === "Dây thép" && full.content.includes("Tên trong kho: Jewelry - 08") && full.content.includes("Chất liệu: thép"));
+    assert.ok(full.keywords.includes("steel chain") && full.metadata.variants[0].id === "v1" && full.sourceRef === plain.sourceRef && full.hash !== plain.hash);
+    const all = [{ id: 1, pageId: "p", entryId: 10, kind: "product", title: "", fromProfile: true }, { id: 2, pageId: "p", entryId: 11, kind: "product", title: "", fromProfile: true }];
+    assert.deepStrictEqual(RSP.offerImages(all, [{ entry: { id: 10 } }], "never", false, true).map((i) => i.id), [1]);
+});
+
 (async () => {
     for (const [name, fn] of asyncTests) {
         try { await fn(); ok++; console.log("  ✓", name); } catch (e) { console.error("  ✗", name); console.error(e); process.exit(1); }

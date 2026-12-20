@@ -14,3 +14,7 @@
 # Kết quả soi nhóm bán khác / đối thủ (kho POS nhóm kia chỉ có tồn kho, kênh TikTok công khai,
 # Ad Library) — số tham chiếu, KHÔNG phải secret. Tab Khách hàng → Soi đối thủ đọc file này (lib/talpha/competitor-research.ts).
 !competitor_research.json
+
+# Bản nháp hồ sơ sản phẩm (ảnh bao bì + landing page), KHÔNG phải secret. Tab Sản phẩm & Kho → chi tiết đọc file này
+# (lib/talpha/product-profile-store.ts).
+!product_profiles_seed.json

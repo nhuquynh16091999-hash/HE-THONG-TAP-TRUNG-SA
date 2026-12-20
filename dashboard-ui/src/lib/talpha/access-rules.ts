@@ -193,6 +193,8 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/product-pnl": { tabs: ["product-pnl"] },
     "/api/talpha/product-costs": { tabs: ["product-pnl"] },
     "/api/talpha/inventory": { tabs: ["products", "overview"] },
+    // Hồ sơ sản phẩm cho AI Chatbot (20/12/2026) — route tự cắt món theo shop của người xem; duyệt: chỉ giám đốc.
+    "/api/talpha/product-profile": { tabs: ["products"] },
     "/api/talpha/marketer-perf": { tabs: ["marketing"] },
     // Số tham chiếu tệp khách (config/customer_segments.json) — route tự cắt thị trường theo team.
     "/api/talpha/customer-segments": { tabs: ["customer-segments"] },

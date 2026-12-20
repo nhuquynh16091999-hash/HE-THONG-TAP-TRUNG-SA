@@ -303,7 +303,7 @@ người ta đã gửi nhau hết mở được.**
 | 💼 Kế toán (cả mục chỉ giám đốc, 18/12/2026) | Lãi lỗ (04/11/2026) | `tabs/income-statement-tab.tsx` | `/api/talpha/income-statement` (TỔNG TEAM + kiện 3PL + sao kê + kho `operating_expenses`) |
 | | Tiền COD về | `tabs/cod-recon-tab.tsx` | `/api/talpha/order-ledger` + `cod-recon` + `cod-actions` (Đài) · `cod-recon/market` (Singapore, UAE) |
 | | Thanh toán quảng cáo (chỉ giám đốc) | `tabs/ads-recon-tab.tsx` | `/api/talpha/ads-recon` |
-| 📦 Sản phẩm | Sản phẩm & Kho | `tabs/products-tab.tsx` | `/api/talpha/inventory` |
+| 📦 Sản phẩm | Sản phẩm & Kho | `tabs/products-tab.tsx` · `tabs/products/product-detail.tsx` (chi tiết) | `/api/talpha/inventory` · `/api/talpha/product-profile` (20/12/2026): bấm một dòng → hồ sơ sản phẩm cho AI Chatbot (bảng `product_profiles`, ảnh ở `ai_kb_images.product_key`, migration 0017), số liệu đơn 60 ngày, combo, landing page. Bản nháp máy soạn ở `config/product_profiles_seed.json`; AI chỉ đọc hồ sơ ĐÃ DUYỆT (chỉ giám đốc duyệt), ghép vào mục `pos_sync` khi đồng bộ (`kb-sync.ts`). Mỗi món một khoá `productKey()` ở `lib/talpha/product-profile.ts` (UAE LDP chung UAE, Saudi riêng) — bảng tồn cũng gom theo khoá này |
 | 👤 Marketer | Marketing & Ads | `tabs/marketing-tab.tsx` | `/api/query` (số Meta) + `sheet-report?from&to` (từng người, KPI) |
 | 🎯 Quảng cáo | Chi phí quảng cáo | `tabs/ad-spend-tab.tsx` | `/api/talpha/ad-spend` |
 | | Ads Command Center | `app/talpha/ads-command-center/page.tsx` (+ `_components/`) | `/api/talpha/realtime` |

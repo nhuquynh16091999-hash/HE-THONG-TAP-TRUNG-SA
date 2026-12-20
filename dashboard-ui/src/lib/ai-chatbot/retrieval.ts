@@ -144,7 +144,7 @@ export function renderKnowledge(items: RetrievedItem[], maxChars: number, now: n
         const e = it.entry;
         const origin = e.isOfficial ? "dữ liệu chính thức" : e.source === "learning" ? "FAQ đã duyệt" : "admin bổ sung";
         const facts = productFacts(e, it.stalePrice, now);
-        const body = [e.content.trim().slice(0, 1800), facts].filter(Boolean).join("\n");
+        const body = [e.content.trim().slice(0, e.metadata?.has_profile ? 2800 : 1800), facts].filter(Boolean).join("\n");
         const block = `[#${e.id}] ${e.title} (${e.kind} · ${origin})\n${body}`;
         if (used + block.length > maxChars && blocks.length) break;
         blocks.push(block.slice(0, maxChars));

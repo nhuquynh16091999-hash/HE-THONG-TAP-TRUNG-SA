@@ -9,6 +9,8 @@
 import { query } from "@/lib/db";
 import { getCredential } from "@/lib/talpha/credentials";
 import { DISABLED_MARKETS, RULES, SHOP_POS, posMoneyDivisor } from "@/lib/talpha/rules";
+import { approvedProfiles } from "@/lib/talpha/product-profile-store";
+import { productKey, renderProfile, type ProfileInfo } from "@/lib/talpha/product-profile";
 import { groupPosProducts, productToKb } from "./kb-pos";
 
 const PAGE_SIZE = 100;
@@ -36,6 +38,11 @@ export function syncPosKnowledge(actor: string): Promise<KbSyncShopResult[]> {
     if (!running) running = doSync(actor).finally(() => { running = null; });
     return running;
 }
+/** Vừa sửa hồ sơ sản phẩm: lượt đang chạy có thể đã đọc hồ sơ cũ → chờ xong rồi chạy lượt mới. */
+export async function resyncAfterProfileChange(actor: string) {
+    if (running) await running.catch(() => undefined);
+    return syncPosKnowledge(actor);
+}
 export const kbSyncRunning = () => running !== null;
 
 async function fetchShop(apiUrl: string, shopId: string, key: string): Promise<Record<string, unknown>[]> {
@@ -54,9 +61,15 @@ async function fetchShop(apiUrl: string, shopId: string, key: string): Promise<R
     return out;
 }
 
+function kbProfile(key: string, profiles: Map<string, ProfileInfo>) {
+    const info = profiles.get(key);
+    return info ? { key, name: info.name, aliases: info.aliases, text: renderProfile(info) } : { key };
+}
+
 async function doSync(actor: string): Promise<KbSyncShopResult[]> {
     const markets = RULES.markets as Record<string, { currency?: string; status?: string }>;
     const results: KbSyncShopResult[] = [];
+    const profiles = await approvedProfiles();
     for (const s of SHOP_POS) {
         if (DISABLED_MARKETS.has(s.name) || (markets[s.name]?.status || "active") !== "active") continue;
         const key = getCredential(s.bien_key);
@@ -73,7 +86,8 @@ async function doSync(actor: string): Promise<KbSyncShopResult[]> {
             const byRef = new Map(existing.map((e) => [e.source_ref, e]));
             const seen = new Set<string>();
             for (const p of products) {
-                const k = productToKb(p, { shopId: s.shop_id, market: s.label, currency: markets[s.name]?.currency || "" });
+                const k = productToKb(p, { shopId: s.shop_id, market: s.label, currency: markets[s.name]?.currency || "" },
+                    kbProfile(productKey(s.label, p.name), profiles));
                 seen.add(k.sourceRef);
                 const cur = byRef.get(k.sourceRef);
                 const metadata = JSON.stringify({ ...k.metadata, hash: k.hash });

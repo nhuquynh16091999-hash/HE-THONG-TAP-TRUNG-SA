@@ -66,27 +66,35 @@ export function groupPosProducts(items: Raw[], divisor: number): PosProduct[] {
     return [...byId.values()].filter((p) => p.name && p.variants.length);
 }
 
+/** Hồ sơ ở tab Sản phẩm & Kho (20/12/2026): `key` luôn có; name / aliases / text chỉ khi hồ sơ ĐÃ DUYỆT. */
+export type KbProductProfile = { key: string; name?: string; aliases?: string; text?: string };
+
 /** Một sản phẩm → các trường của mục KB. Giá / tồn kho nằm ở metadata (chỉ đưa AI khi còn tươi — retrieval.ts). */
-export function productToKb(p: PosProduct, shop: { shopId: string; market: string; currency: string }) {
+export function productToKb(p: PosProduct, shop: { shopId: string; market: string; currency: string }, profile?: KbProductProfile) {
     const content = [
         p.code ? `Mã sản phẩm: ${p.code}` : "",
+        profile?.text ? `${profile.name ? `Tên trong kho: ${p.name}\n` : ""}${profile.text}` : "",
         p.description,
         p.categories.length ? `Danh mục: ${p.categories.join(", ")}` : "",
     ].filter(Boolean).join("\n");
+    const title = profile?.name || p.name;
+    const aliases = (profile?.aliases || "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
     const metadata = {
         currency: shop.currency,
         product_id: p.productId,
         shop_id: shop.shopId,
+        ...(profile ? { product_key: profile.key } : {}),
+        ...(profile?.text ? { has_profile: true } : {}),
         // id biến thể (29/11/2026) — AI lên đơn POS theo variation_id (order-rules.ts → orderCatalog).
         variants: p.variants.slice(0, 30).map((v) => ({ id: v.id, name: v.name, price: v.price, stock: v.stock })),
     };
     return {
         sourceRef: `pos:${shop.shopId}:${p.productId}`,
-        title: p.name.slice(0, 300),
+        title: title.slice(0, 300),
         content: content.slice(0, 6000),
-        keywords: [...new Set([p.code, ...p.categories].filter((x): x is string => !!x))].slice(0, 20),
+        keywords: [...new Set([p.code, ...(profile?.text ? [p.name, ...aliases] : []), ...p.categories].filter((x): x is string => !!x))].slice(0, 20),
         metadata,
-        hash: simpleHash(JSON.stringify([p.name, content, metadata.variants])),
+        hash: simpleHash(JSON.stringify([title, content, metadata.variants])),
     };
 }
 

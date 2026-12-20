@@ -6,6 +6,7 @@ import { canWriteKbScope } from "@/lib/ai-chatbot/admin-store";
 import {
     createImage, deleteImage, IMAGE_MAX_BYTES, imageBytes, imagePageId, listImages, sniffImageMime, updateImage,
 } from "@/lib/ai-chatbot/admin-pages";
+import { canSeeProduct, productShops } from "@/lib/talpha/product-profile-store";
 import { bad, canSeePage, intParam, ok, readJson, scopeOf, serverError } from "@/lib/ai-chatbot/route-helpers";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +44,8 @@ export async function GET(req: NextRequest) {
         const id = intParam(sp.get("id"));
         if (id && sp.get("raw") === "1") {
             const img = await imageBytes(query, id);
-            if (!img || !(await canSeePage(scope, img.pageId))) return bad("Không có ảnh này", 404);
+            // Ảnh hồ sơ sản phẩm (không thuộc page): nhật ký AI hiện ảnh đã gửi — người thấy sản phẩm đó thì xem được.
+            if (!img || !(img.pageId ? await canSeePage(scope, img.pageId) : scope.full || canSeeProduct(await productShops(), img.productKey || "", scope.codes))) return bad("Không có ảnh này", 404);
             return new NextResponse(new Uint8Array(img.bytes), {
                 headers: { "Content-Type": img.mime, "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" },
             });

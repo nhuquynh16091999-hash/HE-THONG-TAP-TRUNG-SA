@@ -31,7 +31,10 @@ export interface StatusSummary {
 }
 
 export interface SkuRow {
+    /** Khoá món (lib/talpha/product-profile.ts → productKey): "097", "AE:JEWELRY - 08"… */
     code: string;
+    /** Mã shop POS có món này ("AE", "AEL"…). Ảnh chụp tồn cũ không có. */
+    shops?: string[];
     name: string;
     cat: string;
     img?: string;

@@ -146,6 +146,7 @@ export async function buildInventoryPayload(
         const days = perDay && total > 0 ? Math.round(total / perDay) : null;
         skuMatrix.push({
             code,
+            shops: KEYS.filter((mk) => pos.stock[mk]?.[code] !== undefined).map((mk) => mk.toUpperCase()),
             name: info?.name || code,
             cat: info?.cat || "",
             img: info?.img || undefined,

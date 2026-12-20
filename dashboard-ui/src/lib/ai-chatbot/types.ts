@@ -77,7 +77,8 @@ export interface PostalPort {
     advise(market: string, address: OrderAddress): Promise<PostalAdvice>;
 }
 
-export type KbImage = { id: number; pageId: string; entryId: number | null; kind: "product" | "feedback"; title: string };
+export type KbImage = { id: number; pageId: string; entryId: number | null; kind: "product" | "feedback"; title: string;
+    /** Ảnh từ hồ sơ sản phẩm (chung cả nước) — chỉ đưa khi câu trả lời dùng đúng mục sản phẩm đó. */ fromProfile?: boolean };
 export type ImageFile = { id: number; mime: string; bytes: Uint8Array; filename: string };
 
 export type PosRuleKind = "first_message" | "keyword" | "regex" | "intent";

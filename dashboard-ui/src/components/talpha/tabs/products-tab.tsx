@@ -13,6 +13,9 @@ import { KpiTile, KpiRow } from "../report";
 import { formatNumber } from "../utils";
 import TabSkeleton from "@/components/ui/tab-skeleton";
 import type { InventoryPayload, SortKey } from "./products/types";
+import { ProductDetail, STATUS_PILL } from "./products/product-detail";
+import { Pill, useApi } from "./ai-chatbot/shared";
+import type { SkuRow } from "../data/inventory";
 import { Thumb, CHART_COLORS, STATUS_STYLE, SortTh, daysColor } from "./products/inventory-ui";
 
 // Cột tồn theo từng kho đã bỏ 11/09/2026. Sáu kho GCC ngừng bán từ 05/09 nên POS
@@ -35,6 +38,9 @@ export default function TALPHAProductsTab(_props: Props) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [reloadAt, setReloadAt] = useState(0);
+    // Hồ sơ sản phẩm cho AI Chatbot (20/12/2026): tình trạng mọi món + món đang mở.
+    const [open, setOpen] = useState<SkuRow | null>(null);
+    const profiles = useApi<{ products: Record<string, { status: keyof typeof STATUS_PILL; filled: number; total: number; images: number; name: string | null }> }>("/api/talpha/product-profile");
 
     useEffect(() => {
         let alive = true;
@@ -106,10 +112,11 @@ export default function TALPHAProductsTab(_props: Props) {
     // ─── Lọc + sắp xếp ma trận SKU ───
     const filtered = useMemo(() => {
         const q = search.trim().toLowerCase();
+        const profileName = (code: string) => profiles.data?.products[code]?.name || "";
         let rows = SKU_MATRIX.filter(r => {
             if (statusFilter !== "all" && r.status !== statusFilter) return false;
             if (mktFilter !== "all" && !(r.mkt || "").includes(mktFilter)) return false;
-            if (q && !(`${r.code} ${r.name} ${r.mkt}`.toLowerCase().includes(q))) return false;
+            if (q && !(`${r.code} ${r.name} ${profileName(r.code)} ${r.mkt}`.toLowerCase().includes(q))) return false;
             return true;
         });
         rows = [...rows].sort((a, b) => {
@@ -117,7 +124,7 @@ export default function TALPHAProductsTab(_props: Props) {
             return sortDir === "desc" ? (bv as number) - (av as number) : (av as number) - (bv as number);
         });
         return rows;
-    }, [SKU_MATRIX, statusFilter, mktFilter, search, sortKey, sortDir]);
+    }, [SKU_MATRIX, statusFilter, mktFilter, search, sortKey, sortDir, profiles.data]);
 
     // Danh sách marketer có SP đang chạy (để lọc)
     const mktList = useMemo(() => {
@@ -370,24 +377,26 @@ export default function TALPHAProductsTab(_props: Props) {
                     <table className="w-full text-sm">
                         <thead className="sticky top-0 z-10 bg-card">
                             <tr className="border-b border-border text-xs text-muted-foreground">
-                                <th className="py-2 pl-2 text-left">Mã</th>
+                                <th className="py-2 pl-2 text-left">Shop</th>
                                 <th className="py-2 px-2 text-left">Sản phẩm</th>
                                 <SortTh label="Tổng" sk="total" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
                                 <SortTh label="Bán/ngày" sk="perDay" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
                                 <SortTh label="Đủ bán" sk="days" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
                                 <th className="py-2 px-2 text-left">Trạng thái</th>
                                 <th className="py-2 px-2 text-left">MKT</th>
+                                <th className="py-2 px-2 text-left">Hồ sơ cho AI</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {filtered.map((r, i) => (
-                                <tr key={`${r.code}-${i}`} className="border-b border-border/50 hover:bg-muted/40">
-                                    <td className="py-2 pl-2 font-mono text-xs text-muted-foreground whitespace-nowrap">{r.code}</td>
+                            {filtered.map((r, i) => { const profile = profiles.data?.products[r.code]; return (
+                                <tr key={`${r.code}-${i}`} className="cursor-pointer border-b border-border/50 hover:bg-muted/40" onClick={() => setOpen(r)}>
+                                    <td className="py-2 pl-2 font-mono text-xs text-muted-foreground whitespace-nowrap">{r.shops?.join(" · ") || r.code}</td>
                                     <td className="py-2 px-2 max-w-[260px] text-foreground" title={r.name}>
                                         <div className="flex items-center gap-2">
                                             <Thumb src={r.img} name={r.name} />
                                             <div className="min-w-0">
-                                                <div className="truncate">{r.name}</div>
+                                                <button type="button" className="block max-w-full truncate text-left font-medium hover:underline" onClick={(e) => { e.stopPropagation(); setOpen(r); }}>{r.name}</button>
+                                                {profile?.name && profile.name !== r.name && <div className="truncate text-xs text-muted-foreground">{profile.name}</div>}
                                                 {r.cat && <span className="text-[10px] text-muted-foreground">{r.cat}</span>}
                                             </div>
                                         </div>
@@ -399,8 +408,12 @@ export default function TALPHAProductsTab(_props: Props) {
                                         <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-medium whitespace-nowrap ${STATUS_STYLE[r.status] ?? "bg-muted text-muted-foreground"}`}>{r.status}</span>
                                     </td>
                                     <td className="py-2 px-2 text-xs text-muted-foreground whitespace-nowrap">{r.mkt || "—"}</td>
+                                    <td className="py-2 px-2 text-xs whitespace-nowrap">
+                                        {profile ? <span className="flex items-center gap-1.5"><Pill tone={STATUS_PILL[profile.status].tone}>{STATUS_PILL[profile.status].label}</Pill>
+                                            <span className="text-muted-foreground">{profile.filled}/{profile.total} ô · {profile.images} ảnh</span></span> : "—"}
+                                    </td>
                                 </tr>
-                            ))}
+                            ); })}
                             {filtered.length === 0 && (
                                 <tr><td colSpan={12} className="py-6 text-center italic text-muted-foreground">Không có SKU khớp bộ lọc</td></tr>
                             )}
@@ -408,7 +421,8 @@ export default function TALPHAProductsTab(_props: Props) {
                     </table>
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">
-                    Hiển thị {filtered.length}/{SKU_MATRIX.length} SKU · <span className="text-muted-foreground/60">·</span> = hết tại kho · <span className="text-rose-500">(số)</span> = tồn âm/lỗi sổ · — = không phân phối
+                    Hiển thị {filtered.length}/{SKU_MATRIX.length} SKU · <span className="text-muted-foreground/60">·</span> = hết tại kho · <span className="text-rose-500">(số)</span> = tồn âm/lỗi sổ · — = không phân phối · Bấm một dòng để xem chi tiết và điền hồ sơ cho AI.
+                    {profiles.error && <span className="text-rose-600"> Không tải được hồ sơ sản phẩm: {profiles.error}</span>}
                 </p>
             </div>
 
@@ -428,6 +442,7 @@ export default function TALPHAProductsTab(_props: Props) {
                     </ol>
                 </div>
             )}
+            {open && <ProductDetail key={open.code} sku={open} onClose={() => setOpen(null)} onSaved={profiles.reload} />}
         </div>
     );
 }
