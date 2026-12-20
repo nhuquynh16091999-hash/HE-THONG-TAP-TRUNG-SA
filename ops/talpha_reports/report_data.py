@@ -80,6 +80,11 @@ def parse_camp(cn):
     return mkt,nv,prod
 
 
+# Tên tài khoản TikTok trong kho ads bắt đầu bằng tiền tố này (≡ TIKTOK_PREFIX ở dashboard-ui/src/lib/talpha/ad-platform.ts).
+# Ô "tiktok" là PHẦN TikTok nằm trong "spend", không phải cộng thêm.
+TIKTOK_PREFIX="TikTok - "
+
+
 def _add_ads(query, date_from: str, date_to: str, camp_tab: dict, cell: dict, cell_test: dict,
              test_pages: set, main_pages: set) -> tuple[dict, dict]:
     """Tiền ads / tin nhắn / purchases theo campaign vào ô. Trả (DROPPED, MISSING_MARKET)."""
@@ -92,7 +97,7 @@ def _add_ads(query, date_from: str, date_to: str, camp_tab: dict, cell: dict, ce
     # vẫn tính Đài (Sỹ Anh chốt), nhưng gom lại để in cảnh báo: có Singapore, UAE rồi thì
     # một campaign Singapore quên ghi "SG/" sẽ lặng lẽ chạy vào số của Đài.
     MISSING_MARKET=collections.defaultdict(float)
-    for r in query(f"SELECT date, campaign_name, SUM(spend)::float8 spend, SUM(messaging_conversations_started)::bigint msg, SUM(purchases)::bigint pur FROM fb_ads_data WHERE date BETWEEN '{date_from}' AND '{date_to}' GROUP BY 1, 2"):
+    for r in query(f"SELECT date, campaign_name, SUM(spend)::float8 spend, COALESCE(SUM(spend) FILTER (WHERE starts_with(account_name, '{TIKTOK_PREFIX}')), 0)::float8 tiktok, SUM(messaging_conversations_started)::bigint msg, SUM(purchases)::bigint pur FROM fb_ads_data WHERE date BETWEEN '{date_from}' AND '{date_to}' GROUP BY 1, 2"):
         mkt,nv,prod=parse_camp(r.campaign_name)
         if not mkt or not nv:
             _p=[x.strip() for x in (r.campaign_name or '').split('/')]
@@ -111,7 +116,7 @@ def _add_ads(query, date_from: str, date_to: str, camp_tab: dict, cell: dict, ce
         if pid:
             (test_pages if t else main_pages).add(pid)
         tab=camp_tab.get(r.campaign_name) or "(khác)"
-        c=(cell_test if t else cell)[(nv,mkt,tab,str(r.date))]; c["spend"]+=r.spend or 0; c["pur"]+=r.pur or 0
+        c=(cell_test if t else cell)[(nv,mkt,tab,str(r.date))]; c["spend"]+=r.spend or 0; c["tiktok"]+=r.tiktok or 0; c["pur"]+=r.pur or 0
         # Nước lấy tin nhắn từ Pancake (Nhật): BỎ số Meta (luôn 0 ở Nhật) — số thật cộng ở khối dưới.
         if mkt not in MESS_PANCAKE: c["msg"]+=r.msg or 0
     return DROPPED, MISSING_MARKET
@@ -239,7 +244,7 @@ def _add_orders(orders: list, page_index: dict, pos_names: dict, camp_tab: dict,
 # Số của người đã ngừng chạy (Thương từ 01/10/2026) vẫn chuyển theo ngày. Làm SAU khi gom đủ ads + đơn,
 # TRƯỚC khi ghi file — Sheet, file riêng và số cho bot Zalo cùng một cách tính.
 def _reassign_cross_market(cells):
-    merged=collections.defaultdict(lambda:{"spend":0.0,"msg":0,"pur":0,"orders":0,"cod":0.0,"cod_gtc":0.0}); cross=collections.defaultdict(lambda:[0.0,0])
+    merged=collections.defaultdict(lambda:{"spend":0.0,"tiktok":0.0,"msg":0,"pur":0,"orders":0,"cod":0.0,"cod_gtc":0.0}); cross=collections.defaultdict(lambda:[0.0,0])
     for (nv,mkt,tab,d),c in cells.items():
         nv2=credited_marketer(nv,mkt,d)
         if nv2!=nv: cross[(nv,nv2,mkt)][0]+=c["spend"]; cross[(nv,nv2,mkt)][1]+=c["orders"]
@@ -251,11 +256,11 @@ def _reassign_cross_market(cells):
 def collect_cells(pg, date_from: str, date_to: str) -> ReportCells:
     """Đọc số tháng [date_from, date_to] (giờ VN) và gom vào ô — đúng thứ tự các bước của bản cũ."""
     Q = partial(run_select, pg)
-    cell=collections.defaultdict(lambda:{"spend":0.0,"msg":0,"pur":0,"orders":0,"cod":0.0,"cod_gtc":0.0})
+    cell=collections.defaultdict(lambda:{"spend":0.0,"tiktok":0.0,"msg":0,"pur":0,"orders":0,"cod":0.0,"cod_gtc":0.0})
     # ── CAMP TEST (duyệt 06/07): campaign chứa từ "test/TEST/Test" = test sản phẩm →
     # TÁCH khỏi mọi báo cáo doanh số (file thị trường + TỔNG marketer + TỔNG TEAM),
     # gom vào 1 file Test riêng cho mỗi marketer (chung mọi thị trường, tab theo page).
-    cell_test=collections.defaultdict(lambda:{"spend":0.0,"msg":0,"pur":0,"orders":0,"cod":0.0,"cod_gtc":0.0})
+    cell_test=collections.defaultdict(lambda:{"spend":0.0,"tiktok":0.0,"msg":0,"pur":0,"orders":0,"cod":0.0,"cod_gtc":0.0})
     test_pages=set(); main_pages=set()  # page thuộc camp test / camp thường (để chia đơn không có ad_id)
     # ── NỐI ĐƠN → CAMPAIGN THEO NGUỒN ĐƠN (Sỹ Anh chốt 17/09/2026) ──
     # Đơn lấy từ POS → cột "Nguồn đơn" (tên page) → khớp ô tên page trong tên camp Meta → ra camp

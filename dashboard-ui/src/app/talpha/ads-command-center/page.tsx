@@ -14,7 +14,7 @@ import { KpiCard } from "./_components/ui";
 import type { RealtimeCampaign, RealtimeData } from "./_components/types";
 import { AccountCampaigns } from "./_components/account-campaigns";
 import { PlatformBadge } from "@/components/talpha/platform-badge";
-import { accountLabel, isTikTokAccount } from "@/lib/talpha/ad-platform";
+import { NO_SPEND_ACCOUNT, accountLabel, isTikTokAccount } from "@/lib/talpha/ad-platform";
 import { UnmatchedOrders } from "./_components/unmatched-orders";
 
 // Tên TKQC KHÔNG hard-code ở đây — đọc từ response /api/talpha/realtime
@@ -194,9 +194,9 @@ export default function TALPHAAdsCommandCenterPage() {
                                         <div>
                                             <div className="flex items-center gap-1.5 text-left text-xs font-medium">
                                                 {accountLabel(getAccountName(accId))}
-                                                {isTikTokAccount(getAccountName(accId)) && <PlatformBadge account={getAccountName(accId)} className="text-pink-300" />}
+                                                {accId !== NO_SPEND_ACCOUNT.id && <PlatformBadge account={getAccountName(accId)} className={isTikTokAccount(getAccountName(accId)) ? "text-pink-300" : "text-blue-300"} />}
                                             </div>
-                                            <div className="text-left font-mono text-[9px] text-slate-500">{accId.replace(/^tiktok_/, "")}</div>
+                                            <div className="text-left font-mono text-[9px] text-slate-500">{accId === NO_SPEND_ACCOUNT.id ? "" : accId.replace(/^tiktok_/, "")}</div>
                                         </div>
                                         {selectedAccount === accId && <Check className="h-3 w-3 text-amber-400" />}
                                     </button>
@@ -303,7 +303,7 @@ export default function TALPHAAdsCommandCenterPage() {
                         </div>
                         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                             <KpiCard icon={Wallet} accent="slate" label="Chi phí Ads" value={formatVNDCompact(summary.total_spend_vnd)}
-                                sub={summary.tiktok_spend_vnd ? <>Meta {formatVNDCompact(summary.meta_spend_vnd || 0)} · TikTok {formatVNDCompact(summary.tiktok_spend_vnd)}</> : undefined} />
+                                sub={<>Facebook {formatVNDCompact(summary.meta_spend_vnd || 0)} · TikTok {formatVNDCompact(summary.tiktok_spend_vnd || 0)}</>} />
                             <KpiCard icon={ShoppingCart} accent="purple" label="Đơn Meta" value={String(summary.total_meta_purchases)} sub="Purchases từ Meta API" />
                             <KpiCard icon={Package} accent="blue" label="Đơn POS" value={String(summary.total_pos_orders)}
                                 sub={<>Match <b className="text-emerald-400">{summary.matched_orders}</b>{summary.matched_via_fallback ? <span className="text-slate-500"> (fallback {summary.matched_via_fallback})</span> : null} · Chưa <b className="text-amber-400">{summary.unmatched_orders}</b></>} />

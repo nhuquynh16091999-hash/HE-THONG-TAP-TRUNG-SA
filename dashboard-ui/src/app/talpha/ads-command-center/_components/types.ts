@@ -22,7 +22,7 @@ export interface Summary {
     /** Phần mess đếm ở Pancake (Nhật) — null khi không có camp nước đó. */
     mess_pancake?: { nuoc: string[]; tong: number; ok: boolean } | null;
     total_pos_orders: number; total_meta_purchases: number; blended_roas: number;
-    matched_via_adid?: number; matched_via_fallback?: number; unmatched_ambiguous?: number;
+    matched_via_adid?: number; matched_via_utm?: number; matched_via_fallback?: number; unmatched_ambiguous?: number;
     accounts_fetched: number; shops_fetched: number;
     matched_revenue_vnd: number; unmatched_revenue_vnd: number;
     // GTC thật (giao thành công) — rule báo cáo Sheet, thay ước lượng 65%

@@ -3,6 +3,7 @@ export const ROAS_GOOD = 2.5;
 
 // Nhãn tiếng Việt cho lý do đơn CHƯA MAP được vào campaign
 export const UNMATCH_REASON_LABEL: Record<string, string> = {
+    khong_dau_vet: "Không có mã quảng cáo, mã camp hay page (đơn nhập tay / chat)",
     khong_ad_id: "Không có ad_id & không khớp fallback",
     trung_nhieu_campaign: "Trùng ≥2 campaign (không đoán)",
     marketer_ngoai_team: "Marketer ngoài team",

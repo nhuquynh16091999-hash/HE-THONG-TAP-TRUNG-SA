@@ -31,7 +31,8 @@ import {
 
 interface Props { dateRange?: { from: Date; to: Date }; projectId?: string }
 
-interface Metrics { ads: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number }
+/** ads_tiktok = phần TikTok nằm trong ads. */
+interface Metrics { ads: number; ads_tiktok: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number }
 type MarketerRow = Metrics & { tab: string; display: string; ngoaiTong?: boolean };
 type MarketRow = Metrics & { tab: string; code: string | null };
 type DayRow = Metrics & { date: string };
@@ -208,8 +209,8 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                     emoji="💸"
                     label="Tiền ads"
                     value={formatVNDCompact(t.ads)}
-                    sub={`${formatNumber(t.mess)} tin nhắn · ${t.mess > 0 ? formatVNDCompact(t.ads / t.mess) : DASH}/tin`}
-                    tooltip="Cột TỔNG TIỀN ADS của tab Tổng: chi tiêu Meta + TikTok của campaign có tên người trong team."
+                    sub={`Facebook ${formatVNDCompact(t.ads - t.ads_tiktok)} · TikTok ${formatVNDCompact(t.ads_tiktok)}`}
+                    tooltip="Cột TỔNG TIỀN ADS của tab Tổng: chi tiêu Facebook (Meta) + TikTok của campaign có tên người trong team."
                 />
                 <KpiTile
                     emoji="💰"
@@ -231,7 +232,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                     emoji="🎯"
                     label="Tỷ lệ chốt"
                     value={pctText(pClose, 2)}
-                    sub={`CPO ${t.don > 0 ? formatVNDCompact(t.ads / t.don) : DASH}`}
+                    sub={`CPO ${t.don > 0 ? formatVNDCompact(t.ads / t.don) : DASH} · ${formatNumber(t.mess)} tin, ${t.mess > 0 ? formatVNDCompact(t.ads / t.mess) : DASH}/tin`}
                     tooltip="Số đơn ÷ số tin nhắn. CPO = tiền ads ÷ số đơn."
                 />
                 <KpiTile
@@ -259,7 +260,8 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 tone={profit >= 0 ? "good" : "bad"}
                 segments={[
                     { color: "bg-slate-400", value: Math.max(0, t.doanh_so - revenue), label: "Hoàn dự kiến" },
-                    { color: "bg-rose-400", value: t.ads, label: "Tiền ads" },
+                    { color: "bg-rose-400", value: t.ads - t.ads_tiktok, label: "Ads Facebook" },
+                    { color: "bg-violet-400", value: t.ads_tiktok, label: "Ads TikTok" },
                     { color: "bg-amber-400", value: ship, label: "Phí ship" },
                     { color: "bg-sky-400", value: cogs, label: "Giá vốn" },
                     { color: "bg-emerald-500", value: Math.max(0, profit), label: "Lãi gộp" },
@@ -280,7 +282,8 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                         hasRates
                             ? { label: "Đơn hoàn dự kiến", hint: `giao thành công ${((expected.periodRate ?? 1) * 100).toFixed(1)}%${expected.marketsMissingRate.length ? ` · ${expected.marketsMissingRate.map(c => marketName(c)).join(", ")} lấy bình quân` : ""}`, value: formatMoney(t.doanh_so - revenue), kind: "minus" }
                             : { label: "Đơn hoàn dự kiến", hint: "chưa đo được tỉ lệ giao — đang coi giao hết", value: DASH, kind: "minus", missing: true },
-                        { label: "Tiền ads", value: formatMoney(t.ads), kind: "minus" },
+                        { label: "Ads Facebook", value: formatMoney(t.ads - t.ads_tiktok), kind: "minus" },
+                        { label: "Ads TikTok", value: formatMoney(t.ads_tiktok), kind: "minus" },
                         costs && costs.orders_no_ship < costs.orders
                             ? { label: "Phí ship", hint: costs.orders_no_ship ? `ước tính · ${costs.orders_no_ship} đơn chưa có bảng giá` : "ước tính — xem tab P&L", value: formatMoney(ship), kind: "minus" }
                             : { label: "Phí ship", hint: costs ? "chưa có bảng giá 3PL" : "không đọc được", value: DASH, kind: "minus", missing: true },
@@ -328,7 +331,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 rowKey={m => m.tab}
                 empty="Kỳ này chưa có số của ai"
                 footer={<TotalRow cells={[
-                    "TỔNG TEAM", money(t.ads), formatNumber(t.mess), formatNumber(t.don), pctText(pClose, 2),
+                    "TỔNG TEAM", money(t.ads), adsPart(t.ads - t.ads_tiktok), adsPart(t.ads_tiktok), formatNumber(t.mess), formatNumber(t.don), pctText(pClose, 2),
                     money(t.doanh_so), pctText(pAds), money(t.ds_giao_tc), adsLight(t),
                 ]} />}
             />}
@@ -358,7 +361,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 rowKey={d => d.date}
                 empty="Chưa có ngày nào có số trong khoảng này"
                 footer={<TotalRow cells={[
-                    "TỔNG", money(t.ads), formatNumber(t.mess), t.mess > 0 ? money(t.ads / t.mess) : DASH,
+                    "TỔNG", money(t.ads), adsPart(t.ads - t.ads_tiktok), adsPart(t.ads_tiktok), formatNumber(t.mess), t.mess > 0 ? money(t.ads / t.mess) : DASH,
                     formatNumber(t.don), pctText(pClose, 2), money(t.doanh_so), money(t.ds_giao_tc), pctText(pAds),
                 ]} />}
             />
@@ -386,6 +389,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
 /* ═══════════ Định nghĩa cột — tách khỏi phần render cho gọn ═══════════ */
 
 const money = (n: number) => formatMoney(n);
+const adsPart = (n: number) => (n > 0 ? money(n) : DASH);
 // Người không tiêu đồng nào và không có đơn: không có gì để chấm, hiện gạch chứ không đèn đỏ.
 const adsLight = (s: Metrics) =>
     (s.ads === 0 && s.doanh_so === 0 ? DASH : <LightEmoji light={lightForAdsPct(adsPct(s) ?? undefined)} />);
@@ -412,7 +416,9 @@ const MARKETER_COLUMNS: Column<MarketerRow>[] = [
         cellClassName: m => cn("font-medium", m.ngoaiTong ? "text-muted-foreground italic" : "text-foreground"),
         render: m => m.display,
     },
-    { key: "ads", label: "Tiền ads", align: "right", render: m => (m.ads > 0 ? money(m.ads) : DASH) },
+    { key: "ads", label: "Tổng ads", align: "right", render: m => adsPart(m.ads) },
+    { key: "ads_fb", label: "Ads Facebook", align: "right", render: m => adsPart(m.ads - m.ads_tiktok) },
+    { key: "ads_tiktok", label: "Ads TikTok", align: "right", render: m => adsPart(m.ads_tiktok) },
     { key: "mess", label: "Tin nhắn", align: "right", render: m => formatNumber(m.mess) },
     { key: "don", label: "Đơn", align: "right", render: m => formatNumber(m.don) },
     { key: "chot", label: "Chốt", align: "right", title: "Số đơn ÷ tin nhắn", render: m => pctText(closeRate(m), 2) },
@@ -424,7 +430,9 @@ const MARKETER_COLUMNS: Column<MarketerRow>[] = [
 
 const MARKET_COLUMNS = (marketLabel: (m: MarketRow) => string): Column<MarketRow>[] => [
     { key: "tab", label: "Thị trường", cellClassName: "font-medium text-foreground", render: m => marketLabel(m) },
-    { key: "ads", label: "Tiền ads", align: "right", render: m => money(m.ads) },
+    { key: "ads", label: "Tổng ads", align: "right", render: m => money(m.ads) },
+    { key: "ads_fb", label: "Ads Facebook", align: "right", render: m => adsPart(m.ads - m.ads_tiktok) },
+    { key: "ads_tiktok", label: "Ads TikTok", align: "right", render: m => adsPart(m.ads_tiktok) },
     { key: "mess", label: "Tin nhắn", align: "right", render: m => formatNumber(m.mess) },
     { key: "don", label: "Đơn", align: "right", render: m => formatNumber(m.don) },
     { key: "doanh_so", label: "Doanh số", align: "right", render: m => money(m.doanh_so) },
@@ -435,7 +443,9 @@ const MARKET_COLUMNS = (marketLabel: (m: MarketRow) => string): Column<MarketRow
 
 const DAY_COLUMNS: Column<DayRow>[] = [
     { key: "date", label: "Ngày", cellClassName: "font-medium text-foreground", render: d => formatDmy(d.date) },
-    { key: "ads", label: "Tiền ads", align: "right", render: d => money(d.ads) },
+    { key: "ads", label: "Tổng ads", align: "right", render: d => money(d.ads) },
+    { key: "ads_fb", label: "Ads Facebook", align: "right", render: d => adsPart(d.ads - d.ads_tiktok) },
+    { key: "ads_tiktok", label: "Ads TikTok", align: "right", render: d => adsPart(d.ads_tiktok) },
     { key: "mess", label: "Tin nhắn", align: "right", render: d => formatNumber(d.mess) },
     { key: "gia_tn", label: "Giá/tin", align: "right", render: d => (d.mess > 0 ? money(d.ads / d.mess) : DASH) },
     { key: "don", label: "Đơn", align: "right", render: d => formatNumber(d.don) },

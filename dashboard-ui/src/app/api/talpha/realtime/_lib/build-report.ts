@@ -12,6 +12,7 @@ import { DEFAULT_POS_TZ, dateInTz } from "./time";
 import { fetchMetaAds, fetchAccountTimezones } from "./meta-ads";
 import { fetchPOSHybrid } from "./pos-orders";
 import { fetchTikTokAds } from "./tiktok-ads";
+import { fetchMissingCamps } from "./kho-camps";
 import { isTikTokAccount, orderAdFinder, splitSpend } from "@/lib/talpha/ad-platform";
 
 /** Khoảng ngày + cờ lọc route đã đọc từ request (xem route.ts). */
@@ -55,6 +56,11 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
         withTikTok ? fetchTikTokAds(fromDate, toDate, warnings) : null,
     ]);
     const adsAll = tiktok ? [...metaAds, ...tiktok.ads] : metaAds;
+    // Camp thiếu (tài khoản Meta từ chối / camp có đơn mà không tiêu trong kỳ): chỉ trang Ads Command Center cần,
+    // bot vẫn chỉ nhận số Meta sống.
+    if (withTikTok && !activeOnly) {
+        adsAll.push(...await fetchMissingCamps(ordersAll, new Set(adsAll.map((a: any) => String(a.campaign_id))), fromDate, toDate, warnings));
+    }
 
     // Phân quyền theo team (05/10/2026): người xem một phần nước chỉ giữ quảng cáo của
     // campaign mang nước team mình ở tên (campaignMarket — cùng luật Sheet tách chi tiêu)
@@ -66,19 +72,20 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
     const ads = restricted ? adsAll.filter((ad) => canSee(campaignMarket(ad.campaign_name).market)) : adsAll;
     const orders = restricted ? ordersAll.filter((o: any) => canSee(o.shop_name)) : ordersAll;
 
-    // Đơn → dòng ads: Meta theo ad_id, TikTok theo mã camp trong utm_id của link đặt hàng.
+    // Đơn → ads: theo mã quảng cáo (ad_id, utm_content); không có thì theo mã camp (utm_id) của link đặt hàng.
     const findAd = orderAdFinder(ads);
+    const accountOfCamp = new Map<string, string>(ads.map((a: any) => [String(a.campaign_id), a.account_id]));
 
     // Map orders to ads. An order counts toward [fromDate, toDate] only if its
     // day — computed in the matched ad account's timezone (so POS day = Meta day)
     // — falls in range. Unmatched orders use the POS-native VN day.
     const matchedOrders: any[] = [];        // khớp ad_id (gán vào ad cụ thể) hoặc mã camp TikTok
+    const campOrders: any[] = [];           // khớp mã camp (utm_id) — gán vào CAMP, không biết quảng cáo nào
     const pendingOrders: any[] = [];        // trong cửa sổ ngày VN nhưng chưa khớp ad_id → thử fallback
     const unmatchedOrders: any[] = [];      // vẫn không nối được sau fallback
     // GTC thật (giao thành công) — gom song song với doanh thu 100%
     let unmatchedDeliveredVnd = 0;
     let deliveredOrderCount = 0;
-    let tiktokMatchedCount = 0;
     let fallbackMatchedCount = 0;
     let fallbackAmbiguousCount = 0; // đơn trùng ≥2 campaign — cố ý KHÔNG nối
 
@@ -98,7 +105,10 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
                 customer: order.customer_name,
             });
             matchedOrders.push(order);
-            if (isTikTokAccount(ads[adIdx].account_name)) tiktokMatchedCount += 1;
+        } else if (order.utm_id && accountOfCamp.has(order.utm_id)) {
+            const bizDate = dateInTz(order.inserted_at, accountTz[accountOfCamp.get(order.utm_id)!] || DEFAULT_POS_TZ);
+            if (bizDate < fromDate || bizDate > toDate) continue;
+            campOrders.push(order);
         } else {
             const bizDate = dateInTz(order.inserted_at, DEFAULT_POS_TZ);
             if (bizDate < fromDate || bizDate > toDate) continue; // outside VN day window
@@ -143,6 +153,15 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
         }
     }
 
+    // ─── Đơn landing: mã camp nằm ngay trong link đặt hàng (utm_id) → gán vào đúng camp đó ───
+    const campById = new Map<string, any>([...campaignMap.values()].map((c) => [String(c.campaign_id), c]));
+    for (const order of campOrders) {
+        const camp = campById.get(order.utm_id);
+        camp.orders += 1;
+        camp.revenue_vnd += order.total_price_vnd;
+        if (order.delivered) { camp.revenue_delivered_vnd += order.total_price_vnd; deliveredOrderCount += 1; }
+    }
+
     // ─── Fallback: nối pendingOrders vào campaign theo marketer+market+page_id ───
     // (rule map của báo cáo Sheet). Gán ở cấp CAMPAIGN (không phải ad cụ thể) để
     // không phá attribution ad_id. NGUYÊN TẮC: chỉ nối khi khoá trỏ về ĐÚNG 1
@@ -170,6 +189,7 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
             // Không nối chắc chắn → báo cáo là "chưa map" kèm lý do (không đoán)
             let reason: string;
             if (k && ambiguousKeys.has(k)) { reason = 'trung_nhieu_campaign'; fallbackAmbiguousCount += 1; }
+            else if (!order.ad_id && !order.utm_id && !order.page_id) reason = 'khong_dau_vet';
             else if (!marketerKey) reason = 'marketer_ngoai_team';
             else if (!order.page_id) reason = 'thieu_page_id';
             else if (!order.shop_name || order.shop_name === 'Unknown') reason = 'thieu_thi_truong';
@@ -205,7 +225,8 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
     }
 
     // Calculate ROAS per campaign
-    const campaigns = Array.from(campaignMap.values()).map(c => ({
+    // Camp dựng thêm từ kho mà không có tiền lẫn đơn trong kỳ (đơn rơi ngoài ngày đang xem) thì bỏ.
+    const campaigns = Array.from(campaignMap.values()).filter((c) => c.spend_vnd > 0 || c.orders > 0 || c.ads.some((a: any) => a.ad_id)).map(c => ({
         ...c,
         roas: c.spend_vnd > 0 ? Math.round((c.revenue_vnd / c.spend_vnd) * 100) / 100 : 0,
         cpm_vnd: c.impressions > 0 ? (c.spend_vnd / c.impressions) * 1000 : 0,
@@ -274,8 +295,8 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
         // Danh sách 14 TKQC từ talpha.yaml — client dùng làm dropdown + tên hiển thị
         accounts: [
             ...accountIds.map((id) => ({ id, name: accountNames[id] || id })),
-            // Chỉ tài khoản TikTok có tiêu tiền trong kỳ và người xem được xem (đã lọc nước ở `ads`).
-            ...[...new Map(ads.filter((a) => isTikTokAccount(a.account_name)).map((a) => [a.account_id, { id: a.account_id, name: a.account_name }])).values()],
+            // Tài khoản ngoài danh bạ Meta (TikTok, camp lấy từ kho) — chỉ cái có camp đang hiện.
+            ...[...new Map(campaigns.filter((c) => !accountIds.includes(c.account_id)).map((c) => [c.account_id, { id: c.account_id, name: c.account_name }])).values()],
         ],
         // Lần gần nhất đọc màn hình TikTok Ads — null khi không ghép TikTok / chưa có số.
         tiktok_read_at: tiktok?.readAt ?? null,
@@ -293,13 +314,13 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
             total_messages: totalMessages,
             // Phần tin nhắn đếm ở Pancake (nước Meta không báo) — null khi không có camp nước đó.
             mess_pancake: messPancake,
-            matched_orders: matchedOrders.length + fallbackMatchedCount,
-            matched_via_adid: matchedOrders.length - tiktokMatchedCount,
-            matched_via_tiktok: tiktokMatchedCount,
+            matched_orders: matchedOrders.length + campOrders.length + fallbackMatchedCount,
+            matched_via_adid: matchedOrders.length,
+            matched_via_utm: campOrders.length,
             matched_via_fallback: fallbackMatchedCount,
             unmatched_orders: unmatchedOrders.length,
             unmatched_ambiguous: fallbackAmbiguousCount, // trùng ≥2 campaign, cố ý không nối
-            total_pos_orders: matchedOrders.length + fallbackMatchedCount + unmatchedOrders.length,
+            total_pos_orders: matchedOrders.length + campOrders.length + fallbackMatchedCount + unmatchedOrders.length,
             total_meta_purchases: totalPurchases,
             blended_roas: totalSpendVnd > 0 ? Math.round((totalRevenueVnd / totalSpendVnd) * 100) / 100 : 0,
             accounts_fetched: accountIds.length,

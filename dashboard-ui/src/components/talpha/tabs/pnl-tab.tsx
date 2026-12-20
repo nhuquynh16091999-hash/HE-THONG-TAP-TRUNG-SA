@@ -24,7 +24,8 @@ import { expectedByDeliveryRate, type MarketDeliveryRate } from "@/lib/talpha/pn
 
 interface Props { dateRange?: { from: Date; to: Date }; projectId?: string }
 
-interface Metrics { ads: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number }
+/** ads_tiktok = phần TikTok nằm trong ads. */
+interface Metrics { ads: number; ads_tiktok: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number }
 interface SheetReport {
     from: string; to: string; start_date: string | null;
     missing_months: string[];
@@ -196,7 +197,7 @@ export default function TALPHAPnLTab({ dateRange }: Props) {
                     sub={periodRate == null ? DASH : `giao thành công ${(periodRate * 100).toFixed(1)}%`}
                     tone={marketsMissingRate.length ? "warn" : "neutral"}
                     tooltip="Doanh số × tỉ lệ giao thành công của từng nước. Phần còn lại là tiền đơn hoàn dự kiến — không thu về." />
-                <KpiTile emoji="💸" label="Tiền ads" value={formatVNDCompact(t.ads)} sub={`${pctText(t.ads, t.doanh_so)} doanh số`} />
+                <KpiTile emoji="💸" label="Tiền ads" value={formatVNDCompact(t.ads)} sub={`Facebook ${formatVNDCompact(t.ads - t.ads_tiktok)} · TikTok ${formatVNDCompact(t.ads_tiktok)}`} />
                 <KpiTile emoji="🚚" label="Phí ship" value={formatVNDCompact(ship)}
                     sub={marketsMissingShip.length ? `thiếu ${marketsMissingShip.map(m => marketName(m.code)).join(", ")}` : `${pctText(ship, t.doanh_so)} doanh số`}
                     tone={marketsMissingShip.length ? "warn" : "neutral"}
@@ -221,7 +222,8 @@ export default function TALPHAPnLTab({ dateRange }: Props) {
                 tone={profit >= 0 ? "good" : "bad"}
                 segments={[
                     { color: "bg-slate-400", value: Math.max(0, t.doanh_so - revenue), label: "Hoàn dự kiến" },
-                    { color: "bg-rose-400", value: t.ads, label: "Tiền ads" },
+                    { color: "bg-rose-400", value: t.ads - t.ads_tiktok, label: "Ads Facebook" },
+                    { color: "bg-violet-400", value: t.ads_tiktok, label: "Ads TikTok" },
                     { color: "bg-amber-400", value: ship, label: "Phí ship" },
                     { color: "bg-sky-400", value: cogs, label: "Giá vốn" },
                     { color: "bg-emerald-500", value: Math.max(0, profit), label: "Lãi gộp" },
@@ -231,7 +233,8 @@ export default function TALPHAPnLTab({ dateRange }: Props) {
                     rows={[
                         { label: "Doanh số (đơn đã chốt)", value: formatMoney(t.doanh_so), kind: "base" },
                         { label: "Đơn hoàn dự kiến", hint: periodRate == null ? "chưa đo được tỉ lệ giao" : `giao thành công ${(periodRate * 100).toFixed(1)}% → hoàn ${((1 - periodRate) * 100).toFixed(1)}%`, value: formatMoney(t.doanh_so - revenue), kind: "minus" },
-                        { label: "Tiền ads", value: formatMoney(t.ads), kind: "minus" },
+                        { label: "Ads Facebook", value: formatMoney(t.ads - t.ads_tiktok), kind: "minus" },
+                        { label: "Ads TikTok", value: formatMoney(t.ads_tiktok), kind: "minus" },
                         marketsMissingShip.length && !ship
                             ? { label: "Phí ship", hint: "chưa có sao kê 3PL", value: DASH, kind: "minus", missing: true }
                             : { label: "Phí ship", hint: marketsMissingShip.length ? `ước tính · thiếu ${marketsMissingShip.map(m => marketName(m.code)).join(", ")}` : "ước tính — Đài theo sao kê NAZA, Singapore theo bảng giá", value: formatMoney(ship), kind: "minus" },

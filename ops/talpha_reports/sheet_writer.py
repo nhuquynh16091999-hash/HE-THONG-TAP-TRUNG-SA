@@ -9,7 +9,7 @@ máy) thì format_all không ghi Sheet, số vẫn vào Postgres. write_file() X
 import re
 import time
 
-from report_tables import market_file_tabs, safe, test_tab
+from report_tables import SHEET_COLUMNS, market_file_tabs, safe, test_tab
 
 DG=(.21,.34,.14);ORG=(.96,.69,.52);PCH=(.99,.89,.84);PNK=(.93,.76,.84);LBL=(.87,.92,.97);BLU=(.74,.84,.93);GRN=(.66,.82,.56);GRND=(.78,.94,.81);YEL=(1.,1.,0.);WHT=(1,1,1);RED=(.86,0.,0.)
 
@@ -91,7 +91,7 @@ class SheetWriter:
         rq=[{"updateSpreadsheetProperties":{"properties":{"locale":"vi_VN"},"fields":"locale"}},{"updateSheetProperties":{"properties":{"sheetId":first.id,"title":tabs[0][0],"gridProperties":{"rowCount":nr,"columnCount":14}},"fields":"title,gridProperties"}}]
         for t,_ in tabs[1:]: rq.append({"addSheet":{"properties":{"title":t,"gridProperties":{"rowCount":nr,"columnCount":14}}}})
         self.do(lambda: sh.batch_update({"requests":rq}))
-        self.do(lambda: sh.values_batch_update({"valueInputOption":"RAW","data":[{"range":f"'{t}'!A1","values":rows} for t,rows in tabs]}))
+        self.do(lambda: sh.values_batch_update({"valueInputOption":"RAW","data":[{"range":f"'{t}'!A1","values":[r[:SHEET_COLUMNS] for r in rows]} for t,rows in tabs]}))
         wm={w.title:w.id for w in self.do(lambda: sh.worksheets())}
         fr=[]
         for t,_ in tabs: fr+=freq(wm[t],nr)

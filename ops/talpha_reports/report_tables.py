@@ -14,22 +14,28 @@ from talpha_rules import RATE, LOCALCUR, MONEY_DIV, ALLM, DISPLAY, UNASSIGN
 _MARKET_NAMES = {m: v.get("display", m) for m, v in RULES_MARKETS.items()}
 
 
-def H(local): return ["Ngày","TỔNG TIỀN ADS","SỐ TIN NHẮN","Giá Tiền/TN","CPO","Tỷ lệ chốt","Số đơn",local,"Tỉ giá","Doanh Số","DS Giao TC","% Ads/DT","% Ads/DT giao","TB đơn"]
+# Cột thứ 15 (20/12/2026): phần TikTok nằm TRONG cột TỔNG TIỀN ADS, cho dashboard tách Facebook / TikTok. CHỈ vào Postgres:
+# file Google Sheet giữ 14 cột như cũ (sheet_writer.write_file cắt ở SHEET_COLUMNS).
+TIKTOK_COLUMN="ADS TIKTOK"
+SHEET_COLUMNS=14
+
+
+def H(local): return ["Ngày","TỔNG TIỀN ADS","SỐ TIN NHẮN","Giá Tiền/TN","CPO","Tỷ lệ chốt","Số đơn",local,"Tỉ giá","Doanh Số","DS Giao TC","% Ads/DT","% Ads/DT giao","TB đơn",TIKTOK_COLUMN]
 
 
 def drow(day,c,rate,div):
     # X13: `div` là số chia của CHÍNH thị trường đó (MONEY_DIV) — GCC 100, Đài 1.
     # Gõ thẳng /100 ở đây là làm tiền Đài tụt 100 lần trên Sheet.
     s=c["spend"];m=c["msg"];o=c["orders"];rev=c["cod"]/div*rate;loc=c["cod"]/div;gtc=c["cod_gtc"]/div*rate
-    return [day,round(s),m,round(s/m) if m else 0,round(s/o) if o else 0,round(o/m*100,2) if m else 0,o,round(loc),rate,round(rev),round(gtc),round(s/rev*100,2) if rev else 0,round(s/gtc*100,2) if gtc else 0,round(rev/o) if o else 0]
+    return [day,round(s),m,round(s/m) if m else 0,round(s/o) if o else 0,round(o/m*100,2) if m else 0,o,round(loc),rate,round(rev),round(gtc),round(s/rev*100,2) if rev else 0,round(s/gtc*100,2) if gtc else 0,round(rev/o) if o else 0,round(c["tiktok"])]
 
 
 def market_tab(cells, rate, local, div, days: list) -> list:
-    pd={str(d):{"spend":0.0,"msg":0,"orders":0,"cod":0.0,"cod_gtc":0.0} for d in days}
+    pd={str(d):{"spend":0.0,"tiktok":0.0,"msg":0,"orders":0,"cod":0.0,"cod_gtc":0.0} for d in days}
     for k,c in cells.items():
         if k[3] in pd:
-            for kk in("spend","msg","orders","cod","cod_gtc"): pd[k[3]][kk]+=c[kk]
-    rows=[H(local)]; tot={"spend":0,"msg":0,"orders":0,"cod":0,"cod_gtc":0}
+            for kk in("spend","tiktok","msg","orders","cod","cod_gtc"): pd[k[3]][kk]+=c.get(kk,0)
+    rows=[H(local)]; tot={"spend":0,"tiktok":0,"msg":0,"orders":0,"cod":0,"cod_gtc":0}
     for d in days:
         c=pd[str(d)]; rows.append(drow(d.strftime("%d/%m/%Y"),c,rate,div))
         for kk in tot: tot[kk]+=c[kk]
@@ -38,15 +44,15 @@ def market_tab(cells, rate, local, div, days: list) -> list:
 
 def vrow(day,c):
     s=c["spend"];m=c["msg"];o=c["orders"];rev=c["rev"];gtc=c["rev_gtc"]
-    return [day,round(s),m,round(s/m) if m else 0,round(s/o) if o else 0,round(o/m*100,2) if m else 0,o,"","",round(rev),round(gtc),round(s/rev*100,2) if rev else 0,round(s/gtc*100,2) if gtc else 0,round(rev/o) if o else 0]
+    return [day,round(s),m,round(s/m) if m else 0,round(s/o) if o else 0,round(o/m*100,2) if m else 0,o,"","",round(rev),round(gtc),round(s/rev*100,2) if rev else 0,round(s/gtc*100,2) if gtc else 0,round(rev/o) if o else 0,round(c["tiktok"])]
 
 
 def combined_tab(nv, cell: dict, days: list) -> list:  # cộng tất cả thị trường, VND
-    pd={str(d):{"spend":0.0,"msg":0,"orders":0,"rev":0.0,"rev_gtc":0.0} for d in days}
+    pd={str(d):{"spend":0.0,"tiktok":0.0,"msg":0,"orders":0,"rev":0.0,"rev_gtc":0.0} for d in days}
     for k,c in cell.items():
         if k[0]!=nv or k[3] not in pd: continue
-        pd[k[3]]["spend"]+=c["spend"]; pd[k[3]]["msg"]+=c["msg"]; pd[k[3]]["orders"]+=c["orders"]; pd[k[3]]["rev"]+=c["cod"]/MONEY_DIV[k[1]]*RATE[k[1]]; pd[k[3]]["rev_gtc"]+=c["cod_gtc"]/MONEY_DIV[k[1]]*RATE[k[1]]
-    rows=[H("Tiền (local)")]; tot={"spend":0,"msg":0,"orders":0,"rev":0,"rev_gtc":0}
+        pd[k[3]]["spend"]+=c["spend"]; pd[k[3]]["tiktok"]+=c.get("tiktok",0); pd[k[3]]["msg"]+=c["msg"]; pd[k[3]]["orders"]+=c["orders"]; pd[k[3]]["rev"]+=c["cod"]/MONEY_DIV[k[1]]*RATE[k[1]]; pd[k[3]]["rev_gtc"]+=c["cod_gtc"]/MONEY_DIV[k[1]]*RATE[k[1]]
+    rows=[H("Tiền (local)")]; tot={"spend":0,"tiktok":0,"msg":0,"orders":0,"rev":0,"rev_gtc":0}
     for d in days:
         c=pd[str(d)]; rows.append(vrow(d.strftime("%d/%m/%Y"),c))
         for kk in tot: tot[kk]+=c[kk]
@@ -54,11 +60,11 @@ def combined_tab(nv, cell: dict, days: list) -> list:  # cộng tất cả thị
 
 
 def test_tab(nv, cell_test: dict, days: list, prod=None) -> list:  # file TEST: gộp mọi thị trường (VND); prod=None → tất cả sản phẩm test
-    pd={str(d):{"spend":0.0,"msg":0,"orders":0,"rev":0.0,"rev_gtc":0.0} for d in days}
+    pd={str(d):{"spend":0.0,"tiktok":0.0,"msg":0,"orders":0,"rev":0.0,"rev_gtc":0.0} for d in days}
     for k,c in cell_test.items():
         if k[0]!=nv or (prod is not None and k[2]!=prod) or k[3] not in pd: continue
-        pd[k[3]]["spend"]+=c["spend"]; pd[k[3]]["msg"]+=c["msg"]; pd[k[3]]["orders"]+=c["orders"]; pd[k[3]]["rev"]+=c["cod"]/MONEY_DIV[k[1]]*RATE[k[1]]; pd[k[3]]["rev_gtc"]+=c["cod_gtc"]/MONEY_DIV[k[1]]*RATE[k[1]]
-    rows=[H("Tiền (local)")]; tot={"spend":0,"msg":0,"orders":0,"rev":0,"rev_gtc":0}
+        pd[k[3]]["spend"]+=c["spend"]; pd[k[3]]["tiktok"]+=c.get("tiktok",0); pd[k[3]]["msg"]+=c["msg"]; pd[k[3]]["orders"]+=c["orders"]; pd[k[3]]["rev"]+=c["cod"]/MONEY_DIV[k[1]]*RATE[k[1]]; pd[k[3]]["rev_gtc"]+=c["cod_gtc"]/MONEY_DIV[k[1]]*RATE[k[1]]
+    rows=[H("Tiền (local)")]; tot={"spend":0,"tiktok":0,"msg":0,"orders":0,"rev":0,"rev_gtc":0}
     for d in days:
         c=pd[str(d)]; rows.append(vrow(d.strftime("%d/%m/%Y"),c))
         for kk in tot: tot[kk]+=c[kk]
@@ -78,11 +84,11 @@ def grand_tab(cell: dict, days: list) -> list:  # cộng marketer TRONG TEAM + T
     # 47 đơn so với 42; cả tháng 12 lệch 64 đơn / 71,6tr. Lý do bỏ hồi 02/09 (ô này ôm số người đã nghỉ)
     # không còn: nay ô chỉ là đơn shop mình chưa nối được camp. Người NGOÀI TEAM vẫn loại (10/08).
     # Hệ quả: tab Tổng = cộng các tab nước. Tháng đã ghi trước ngày này giữ số cũ tới khi dựng lại.
-    pd={str(d):{"spend":0.0,"msg":0,"orders":0,"rev":0.0,"rev_gtc":0.0} for d in days}
+    pd={str(d):{"spend":0.0,"tiktok":0.0,"msg":0,"orders":0,"rev":0.0,"rev_gtc":0.0} for d in days}
     for k,c in cell.items():
         if k[3] not in pd or str(k[0]).startswith(EXT_PREFIX): continue
-        pd[k[3]]["spend"]+=c["spend"]; pd[k[3]]["msg"]+=c["msg"]; pd[k[3]]["orders"]+=c["orders"]; pd[k[3]]["rev"]+=c["cod"]/MONEY_DIV[k[1]]*RATE[k[1]]; pd[k[3]]["rev_gtc"]+=c["cod_gtc"]/MONEY_DIV[k[1]]*RATE[k[1]]
-    rows=[H("Tiền (local)")]; tot={"spend":0,"msg":0,"orders":0,"rev":0,"rev_gtc":0}
+        pd[k[3]]["spend"]+=c["spend"]; pd[k[3]]["tiktok"]+=c.get("tiktok",0); pd[k[3]]["msg"]+=c["msg"]; pd[k[3]]["orders"]+=c["orders"]; pd[k[3]]["rev"]+=c["cod"]/MONEY_DIV[k[1]]*RATE[k[1]]; pd[k[3]]["rev_gtc"]+=c["cod_gtc"]/MONEY_DIV[k[1]]*RATE[k[1]]
+    rows=[H("Tiền (local)")]; tot={"spend":0,"tiktok":0,"msg":0,"orders":0,"rev":0,"rev_gtc":0}
     for d in days:
         c=pd[str(d)]; rows.append(vrow(d.strftime("%d/%m/%Y"),c))
         for kk in tot: tot[kk]+=c[kk]

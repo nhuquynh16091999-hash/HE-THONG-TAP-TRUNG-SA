@@ -4,7 +4,7 @@ import { formatVNDCompact, cn } from "@/components/talpha/utils";
 import { ROAS_GOOD } from "./constants";
 import { Pill, roasTone } from "./ui";
 import { PlatformBadge } from "@/components/talpha/platform-badge";
-import { accountLabel, isTikTokAccount } from "@/lib/talpha/ad-platform";
+import { NO_SPEND_ACCOUNT, accountLabel, isTikTokAccount } from "@/lib/talpha/ad-platform";
 import type { AdDetail, RealtimeCampaign } from "./types";
 
 /** Một TKQC: dòng tổng của tài khoản + bảng campaign, bấm campaign mở danh sách ads. */
@@ -28,9 +28,9 @@ export function AccountCampaigns({ accId, accCampaigns, getAccountName, expanded
                     <div>
                         <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-white">
                             {accountLabel(getAccountName(accId))}
-                            {tiktok && <PlatformBadge account={getAccountName(accId)} className="normal-case tracking-normal text-pink-300" />}
+                            {accId !== NO_SPEND_ACCOUNT.id && <PlatformBadge account={getAccountName(accId)} className={cn("normal-case tracking-normal", tiktok ? "text-pink-300" : "text-blue-300")} />}
                         </h2>
-                        <div className="font-mono text-[9px] text-slate-500">{accId.replace(/^tiktok_/, "")}</div>
+                        <div className="font-mono text-[9px] text-slate-500">{accId === NO_SPEND_ACCOUNT.id ? "Camp có đơn nhưng tài khoản quảng cáo đang không cho đọc số — tiền ads thiếu, không phải 0đ" : accId.replace(/^tiktok_/, "")}</div>
                     </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -81,7 +81,7 @@ export function AccountCampaigns({ accId, accCampaigns, getAccountName, expanded
                                             <div className="max-w-[280px] whitespace-normal text-xs font-medium leading-tight text-white">{c.campaign_name}</div>
                                             <div className="mt-0.5 text-[9px] text-slate-500">{tiktok ? "số theo camp" : `${c.ads_count} ads`}</div>
                                         </td>
-                                        <td className="px-2 py-2.5 text-right font-mono text-xs text-slate-200">{formatVNDCompact(c.spend_vnd)}</td>
+                                        <td className="px-2 py-2.5 text-right font-mono text-xs text-slate-200">{accId === NO_SPEND_ACCOUNT.id ? "?" : formatVNDCompact(c.spend_vnd)}</td>
                                         <td className="px-2 py-2.5 text-right font-mono text-[10px]">
                                             <div className="text-slate-400">CPM {formatVNDCompact(c.cpm_vnd)}</div>
                                             <div className="text-indigo-400">CTR {c.ctr.toFixed(2)}%</div>

@@ -413,3 +413,19 @@ class TestMarketTabTakesAllPosOrders:
         }
         tabs = dict(team_summary_tabs(cell, [datetime.date(2026, 11, 28)], set()))
         assert tabs["UAE LDP"][-1][6] == 4
+
+    def test_tiktok_column_is_part_of_total_ads(self):
+        # 20/12/2026 (Sỹ Anh: "tiền ads tách ra thành ads fb và tiktok"): cột thứ 15 chỉ vào Postgres,
+        # 14 cột đầu (file Google Sheet) giữ nguyên.
+        import datetime
+        from report_tables import SHEET_COLUMNS, TIKTOK_COLUMN, team_summary_tabs
+        base = {"msg": 0, "pur": 0, "orders": 1, "cod": 9900.0, "cod_gtc": 0.0}
+        cell = {
+            ("Thai", "UAELDP", "(khác)", "2026-12-19"): {**base, "spend": 300.0, "tiktok": 200.0},
+            ("Loc", "UAE", "(khác)", "2026-12-19"): {**base, "spend": 50.0, "tiktok": 0.0},
+        }
+        tabs = dict(team_summary_tabs(cell, [datetime.date(2026, 12, 19)], set()))
+        for rows in tabs.values():
+            assert rows[0].index(TIKTOK_COLUMN) == SHEET_COLUMNS and rows[0][SHEET_COLUMNS - 1] == "TB đơn"
+        assert (tabs["Tổng"][-1][1], tabs["Tổng"][-1][14]) == (350, 200)
+        assert (tabs["Thai"][-1][14], tabs["UAE LDP"][-1][14], tabs["Loc"][-1][14]) == (200, 200, 0)

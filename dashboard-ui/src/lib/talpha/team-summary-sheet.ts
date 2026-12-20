@@ -43,14 +43,15 @@ export async function readMonthTabs(yearMonth: string): Promise<Tab[] | null> {
         .filter((t) => t.head.includes("TỔNG TIỀN ADS"));
 }
 
-export type Metrics = { ads: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number };
-export const emptyMetrics = (): Metrics => ({ ads: 0, mess: 0, don: 0, doanh_so: 0, ds_giao_tc: 0 });
+/** `ads_tiktok` = phần TikTok nằm TRONG `ads` (không cộng thêm). Tháng ghi trước 20/12/2026 chưa có cột này → 0. */
+export type Metrics = { ads: number; ads_tiktok: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number };
+export const emptyMetrics = (): Metrics => ({ ads: 0, ads_tiktok: 0, mess: 0, don: 0, doanh_so: 0, ds_giao_tc: 0 });
 export const addMetrics = (a: Metrics, b: Metrics) => {
-    a.ads += b.ads; a.mess += b.mess; a.don += b.don; a.doanh_so += b.doanh_so; a.ds_giao_tc += b.ds_giao_tc;
+    a.ads += b.ads; a.ads_tiktok += b.ads_tiktok; a.mess += b.mess; a.don += b.don; a.doanh_so += b.doanh_so; a.ds_giao_tc += b.ds_giao_tc;
 };
 function readRow(head: string[], r: unknown[]): Metrics {
     const g = (column: string) => parseVnNumber(r[head.indexOf(column)]);
-    return { ads: g("TỔNG TIỀN ADS"), mess: g("SỐ TIN NHẮN"), don: g("Số đơn"), doanh_so: g("Doanh Số"), ds_giao_tc: g("DS Giao TC") };
+    return { ads: g("TỔNG TIỀN ADS"), ads_tiktok: g("ADS TIKTOK"), mess: g("SỐ TIN NHẮN"), don: g("Số đơn"), doanh_so: g("Doanh Số"), ds_giao_tc: g("DS Giao TC") };
 }
 
 // "15/09/2026" → "2026-09-15"; dòng "TỔNG" và dòng lạ → null.

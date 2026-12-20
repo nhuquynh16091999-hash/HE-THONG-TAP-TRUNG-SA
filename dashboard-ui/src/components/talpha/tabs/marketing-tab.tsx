@@ -13,10 +13,17 @@ import { PlatformBadge } from "../platform-badge";
 import { accountLabel, isTikTokAccount, splitSpend } from "@/lib/talpha/ad-platform";
 
 // Một dòng của file TỔNG TEAM (/api/talpha/sheet-report?from&to) — cùng số với tab Tổng quan.
-type Metrics = { ads: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number };
+// ads_tiktok = phần TikTok nằm trong ads; thiếu khi xem theo team (marketer-perf không tách).
+type Metrics = { ads: number; ads_tiktok?: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number };
 type MarketerRow = Metrics & { tab: string; display: string };
 
 interface Props { dateRange?: { from: Date; to: Date }; projectId?: string }
+
+/** Hai ô Facebook / TikTok của tiền ads. Không có số tách thì gạch ngang, không coi như 0. */
+function AdsSplitCells({ m }: { m: Metrics }) {
+    const cell = (n: number | undefined) => <td className="py-2 pl-2 text-right font-mono text-muted-foreground">{n && n > 0 ? formatVNDCompact(n) : "—"}</td>;
+    return <>{cell(m.ads_tiktok === undefined ? undefined : m.ads - m.ads_tiktok)}{cell(m.ads_tiktok)}</>;
+}
 
 export default function TALPHAMarketingTab({ dateRange }: Props) {
     const [loading, setLoading] = useState(true);
@@ -132,7 +139,7 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
         <div className="space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 {[
-                    { label: "Chi phí Ads (VND)", value: formatVNDCompact(summary.spend), sub: byPlatform.tiktok > 0 ? `Meta ${formatVNDCompact(byPlatform.meta)} · TikTok ${formatVNDCompact(byPlatform.tiktok)}` : "", icon: DollarSign, color: "text-amber-600 dark:text-amber-400" },
+                    { label: "Chi phí Ads (VND)", value: formatVNDCompact(summary.spend), sub: byPlatform.tiktok > 0 ? `Facebook ${formatVNDCompact(byPlatform.meta)} · TikTok ${formatVNDCompact(byPlatform.tiktok)}` : "", icon: DollarSign, color: "text-amber-600 dark:text-amber-400" },
                     { label: "Messages", value: summary.messages.toLocaleString("vi-VN"), icon: MessageCircle, color: "text-blue-600 dark:text-blue-400" },
                     { label: "Impressions", value: summary.impressions.toLocaleString("vi-VN"), icon: Users, color: "text-purple-600 dark:text-purple-400" },
                     { label: "CPM (VND)", value: formatVNDCompact(summary.cpm), icon: TrendingUp, color: "text-cyan-600 dark:text-cyan-400" },
@@ -165,7 +172,9 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                                 <tr className="text-muted-foreground text-xs border-b border-border">
                                     <th className="text-left py-2 pl-2 font-medium">#</th>
                                     <th className="text-left py-2 font-medium">Marketer</th>
-                                    <th className="text-right py-2 font-medium">Tiền ads</th>
+                                    <th className="text-right py-2 font-medium">Tổng ads</th>
+                                    <th className="text-right py-2 font-medium">Facebook</th>
+                                    <th className="text-right py-2 font-medium">TikTok</th>
                                     <th className="text-right py-2 font-medium">Đơn</th>
                                     <th className="text-right py-2 font-medium">Doanh số</th>
                                     <th className="text-right py-2 font-medium">% Ads/DT</th>
@@ -181,6 +190,7 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                                             {m.mess > 0 && <span className="ml-1 text-xs text-muted-foreground">· {m.mess.toLocaleString("vi-VN")} tin</span>}
                                         </td>
                                         <td className="py-2 text-right text-amber-600 dark:text-amber-400 font-mono">{m.ads > 0 ? formatVNDCompact(m.ads) : "—"}</td>
+                                        <AdsSplitCells m={m} />
                                         <td className="py-2 text-right text-blue-600 dark:text-blue-400 font-mono">{m.don}</td>
                                         <td className="py-2 text-right text-emerald-600 dark:text-emerald-400 font-mono">{formatVNDCompact(m.doanh_so)}</td>
                                         <td className="py-2 text-right font-mono text-muted-foreground">{m.doanh_so > 0 && m.ads > 0 ? `${((m.ads / m.doanh_so) * 100).toFixed(1)}%` : "—"}</td>
@@ -192,6 +202,7 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                                         <td className="py-2 pl-2">—</td>
                                         <td className="py-2 italic" title="Đơn của shop chưa nối được với ai, có trong TỔNG của Sheet từ 19/12/2026">(không gán)</td>
                                         <td className="py-2 text-right font-mono">{unassigned.ads > 0 ? formatVNDCompact(unassigned.ads) : "—"}</td>
+                                        <AdsSplitCells m={unassigned} />
                                         <td className="py-2 text-right font-mono">{unassigned.don}</td>
                                         <td className="py-2 text-right font-mono">{formatVNDCompact(unassigned.doanh_so)}</td>
                                         <td className="py-2 text-right font-mono">—</td>

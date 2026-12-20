@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import { isTikTokAccount } from "@/lib/talpha/ad-platform";
 
-/** Nhãn Meta / TikTok cạnh tên tài khoản quảng cáo. */
+/** Nhãn Facebook / TikTok cạnh tên tài khoản quảng cáo. */
 export function PlatformBadge({ account, className }: { account: string | null | undefined; className?: string }) {
     const tiktok = isTikTokAccount(account);
     return (
@@ -10,7 +10,7 @@ export function PlatformBadge({ account, className }: { account: string | null |
             tiktok ? "bg-pink-500/15 text-pink-600 dark:text-pink-300" : "bg-blue-500/15 text-blue-600 dark:text-blue-300",
             className,
         )}>
-            {tiktok ? "TikTok" : "Meta"}
+            {tiktok ? "TikTok" : "Facebook"}
         </span>
     );
 }

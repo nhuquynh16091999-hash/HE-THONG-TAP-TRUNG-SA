@@ -18,16 +18,16 @@ export function splitSpend(rows: { account_name?: string | null; spend: number }
     return { meta, tiktok };
 }
 
+/** Nhóm chứa camp có đơn mà chưa hệ thống nào đọc được tiền ads (tài khoản Meta từ chối khoá). */
+export const NO_SPEND_ACCOUNT = { id: "chua_doc_duoc_tien", name: "Chưa đọc được tiền ads" };
+
 /**
- * Tìm dòng ads của một đơn: theo ad_id (Meta), không có thì theo mã camp TikTok nằm trong `utm_id` của link đặt hàng
- * (đơn TikTok không có ad_id). Không khớp thì trả undefined, không đoán.
+ * Tìm dòng quảng cáo của một đơn theo MÃ QUẢNG CÁO: ad_id của POS, không có thì utm_content của link đặt hàng (mẫu
+ * link landing ghi mã quảng cáo ở đó; nhiều camp ghi chữ thì không khớp). Không khớp → undefined, không đoán.
  */
-export function orderAdFinder(ads: { ad_id?: string | null; campaign_id?: string | null; account_name?: string | null }[]) {
-    const byAd = new Map<string, number>(), byTikTokCamp = new Map<string, number>();
-    ads.forEach((ad, i) => {
-        if (ad.ad_id) byAd.set(ad.ad_id, i);
-        if (isTikTokAccount(ad.account_name) && ad.campaign_id) byTikTokCamp.set(ad.campaign_id, i);
-    });
-    return (order: { ad_id?: string | null; utm_id?: string | null }): number | undefined =>
-        (order.ad_id ? byAd.get(order.ad_id) : undefined) ?? (order.utm_id ? byTikTokCamp.get(order.utm_id) : undefined);
+export function orderAdFinder(ads: { ad_id?: string | null }[]) {
+    const byAd = new Map<string, number>();
+    ads.forEach((ad, i) => { if (ad.ad_id) byAd.set(ad.ad_id, i); });
+    return (order: { ad_id?: string | null; utm_content?: string | null }): number | undefined =>
+        (order.ad_id ? byAd.get(order.ad_id) : undefined) ?? (order.utm_content ? byAd.get(order.utm_content) : undefined);
 }
