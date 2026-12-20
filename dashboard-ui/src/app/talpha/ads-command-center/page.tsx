@@ -13,6 +13,8 @@ import { ROAS_GOOD, todayStr, DATE_PRESETS } from "./_components/constants";
 import { KpiCard } from "./_components/ui";
 import type { RealtimeCampaign, RealtimeData } from "./_components/types";
 import { AccountCampaigns } from "./_components/account-campaigns";
+import { PlatformBadge } from "@/components/talpha/platform-badge";
+import { accountLabel, isTikTokAccount } from "@/lib/talpha/ad-platform";
 import { UnmatchedOrders } from "./_components/unmatched-orders";
 
 // Tên TKQC KHÔNG hard-code ở đây — đọc từ response /api/talpha/realtime
@@ -59,7 +61,7 @@ export default function TALPHAAdsCommandCenterPage() {
         setLoading(true); setError(null);
         try {
             const res = await axios.get(`/api/talpha/realtime`, {
-                params: { from_date: f, to_date: t },
+                params: { from_date: f, to_date: t, tiktok: 1 },
                 timeout: 60000, // longer timeout for bigger date ranges
             });
             setData(res.data); setSyncedAt(new Date());
@@ -122,7 +124,7 @@ export default function TALPHAAdsCommandCenterPage() {
     const deliveredRoas = summary?.delivered_roas || 0;
     const deliveredProfit = deliveredRev - (summary?.total_spend_vnd || 0);
     const profit100 = (summary?.total_revenue_vnd || 0) - (summary?.total_spend_vnd || 0);
-    const cpaMsg = summary && summary.total_messages > 0 ? summary.total_spend_vnd / summary.total_messages : 0;
+    const cpaMsg = summary && summary.total_messages > 0 ? (summary.meta_spend_vnd ?? summary.total_spend_vnd) / summary.total_messages : 0;
 
     const toggleCampaign = (id: string) => {
         setExpandedCampaign(prev => prev === id ? null : id);
@@ -190,8 +192,11 @@ export default function TALPHAAdsCommandCenterPage() {
                                     <button key={accId} onClick={() => { setSelectedAccount(accId); setIsAccountDropdownOpen(false); }}
                                         className={`flex w-full items-center justify-between px-4 py-2 text-sm hover:bg-white/5 ${selectedAccount === accId ? "bg-amber-600/20 text-amber-300" : "text-slate-300"}`}>
                                         <div>
-                                            <div className="text-xs font-medium">{getAccountName(accId)}</div>
-                                            <div className="font-mono text-[9px] text-slate-500">{accId}</div>
+                                            <div className="flex items-center gap-1.5 text-left text-xs font-medium">
+                                                {accountLabel(getAccountName(accId))}
+                                                {isTikTokAccount(getAccountName(accId)) && <PlatformBadge account={getAccountName(accId)} className="text-pink-300" />}
+                                            </div>
+                                            <div className="text-left font-mono text-[9px] text-slate-500">{accId.replace(/^tiktok_/, "")}</div>
                                         </div>
                                         {selectedAccount === accId && <Check className="h-3 w-3 text-amber-400" />}
                                     </button>
@@ -246,8 +251,16 @@ export default function TALPHAAdsCommandCenterPage() {
                             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                             <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
                         </span>
-                        LIVE • Direct API
+                        LIVE • Meta + POS
                     </span>
+                    {data && (
+                        <span title="TikTok không cho lấy số trực tiếp: số được đọc từ TikTok Ads Manager 5 lần mỗi ngày"
+                            className="rounded-md border border-pink-500/30 bg-pink-500/15 px-2 py-0.5 text-[10px] font-bold text-pink-300">
+                            TikTok • {data.tiktok_read_at
+                                ? `đọc lúc ${new Date(data.tiktok_read_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}`
+                                : "chưa có số"}
+                        </span>
+                    )}
                     <label className="flex cursor-pointer items-center gap-1 text-[10px] text-slate-400">
                         <input type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)} className="h-3 w-3 accent-emerald-500" />
                         Auto 60s
@@ -289,7 +302,8 @@ export default function TALPHAAdsCommandCenterPage() {
                             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400" title="Doanh số ĐẶT: mọi đơn (cod hoặc total_price), khác DS Giao TC của các tab đọc kho số">DS đặt (100% đơn)</span>
                         </div>
                         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                            <KpiCard icon={Wallet} accent="slate" label="Chi phí Ads" value={formatVNDCompact(summary.total_spend_vnd)} />
+                            <KpiCard icon={Wallet} accent="slate" label="Chi phí Ads" value={formatVNDCompact(summary.total_spend_vnd)}
+                                sub={summary.tiktok_spend_vnd ? <>Meta {formatVNDCompact(summary.meta_spend_vnd || 0)} · TikTok {formatVNDCompact(summary.tiktok_spend_vnd)}</> : undefined} />
                             <KpiCard icon={ShoppingCart} accent="purple" label="Đơn Meta" value={String(summary.total_meta_purchases)} sub="Purchases từ Meta API" />
                             <KpiCard icon={Package} accent="blue" label="Đơn POS" value={String(summary.total_pos_orders)}
                                 sub={<>Match <b className="text-emerald-400">{summary.matched_orders}</b>{summary.matched_via_fallback ? <span className="text-slate-500"> (fallback {summary.matched_via_fallback})</span> : null} · Chưa <b className="text-amber-400">{summary.unmatched_orders}</b></>} />

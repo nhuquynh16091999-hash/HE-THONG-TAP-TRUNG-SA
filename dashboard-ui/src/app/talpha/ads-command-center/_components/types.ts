@@ -15,6 +15,8 @@ export interface RealtimeCampaign {
 }
 
 export interface Summary {
+    /** Phần của từng nền tảng trong total_spend_vnd. */
+    meta_spend_vnd?: number; tiktok_spend_vnd?: number;
     total_spend_vnd: number; total_revenue_vnd: number; total_orders: number;
     total_messages: number; matched_orders: number; unmatched_orders: number;
     /** Phần mess đếm ở Pancake (Nhật) — null khi không có camp nước đó. */
@@ -31,6 +33,8 @@ export interface RealtimeData {
     source: string; fetched_at: string; duration_ms: number;
     warnings?: string[]; // cảnh báo cap phân trang từ route (Meta 10 trang / POS 200 trang)
     accounts?: { id: string; name: string }[]; // 14 TKQC từ talpha.yaml (qua realtime route)
+    /** Lần gần nhất đọc số TikTok (không phải số sống như Meta). */
+    tiktok_read_at?: string | null;
     summary: Summary; campaigns: RealtimeCampaign[]; unmatched_orders: any[];
     unmatched_by_shop: Record<string, { count: number; revenue_vnd: number }>;
     unmatched_by_reason?: Record<string, { count: number; revenue_vnd: number }>;

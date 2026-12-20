@@ -3,6 +3,8 @@ import { ChevronDown, ChevronRight, TrendingUp, Wallet, ShoppingCart, Package, C
 import { formatVNDCompact, cn } from "@/components/talpha/utils";
 import { ROAS_GOOD } from "./constants";
 import { Pill, roasTone } from "./ui";
+import { PlatformBadge } from "@/components/talpha/platform-badge";
+import { accountLabel, isTikTokAccount } from "@/lib/talpha/ad-platform";
 import type { AdDetail, RealtimeCampaign } from "./types";
 
 /** Một TKQC: dòng tổng của tài khoản + bảng campaign, bấm campaign mở danh sách ads. */
@@ -14,6 +16,7 @@ export function AccountCampaigns({ accId, accCampaigns, getAccountName, expanded
     const accRevenue = accCampaigns.reduce((s, c) => s + c.revenue_vnd, 0);
     const accOrders = accCampaigns.reduce((s, c) => s + c.orders, 0);
     const accPurchases = accCampaigns.reduce((s, c) => s + c.purchases, 0);
+    const tiktok = isTikTokAccount(getAccountName(accId));
     const accRoas = accSpend > 0 ? accRevenue / accSpend : 0;
 
     return (
@@ -23,8 +26,11 @@ export function AccountCampaigns({ accId, accCampaigns, getAccountName, expanded
                 <div className="flex items-center gap-3">
                     <div className="h-8 w-1.5 rounded-full bg-gradient-to-b from-amber-400 to-orange-500" />
                     <div>
-                        <h2 className="text-sm font-bold uppercase tracking-wider text-white">{getAccountName(accId)}</h2>
-                        <div className="font-mono text-[9px] text-slate-500">{accId}</div>
+                        <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-white">
+                            {accountLabel(getAccountName(accId))}
+                            {tiktok && <PlatformBadge account={getAccountName(accId)} className="normal-case tracking-normal text-pink-300" />}
+                        </h2>
+                        <div className="font-mono text-[9px] text-slate-500">{accId.replace(/^tiktok_/, "")}</div>
                     </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -73,7 +79,7 @@ export function AccountCampaigns({ accId, accCampaigns, getAccountName, expanded
                                         </td>
                                         <td className="px-2 py-2.5">
                                             <div className="max-w-[280px] whitespace-normal text-xs font-medium leading-tight text-white">{c.campaign_name}</div>
-                                            <div className="mt-0.5 text-[9px] text-slate-500">{c.ads_count} ads</div>
+                                            <div className="mt-0.5 text-[9px] text-slate-500">{tiktok ? "số theo camp" : `${c.ads_count} ads`}</div>
                                         </td>
                                         <td className="px-2 py-2.5 text-right font-mono text-xs text-slate-200">{formatVNDCompact(c.spend_vnd)}</td>
                                         <td className="px-2 py-2.5 text-right font-mono text-[10px]">
@@ -82,12 +88,12 @@ export function AccountCampaigns({ accId, accCampaigns, getAccountName, expanded
                                         </td>
                                         <td className="px-2 py-2.5 text-right font-mono text-xs text-indigo-400"
                                             title={c.mess_nguon === "pancake" ? "Meta không báo tin nhắn ở Nhật — số này đếm hội thoại mới trên Pancake của page ghi trong tên camp" : undefined}>
-                                            {c.messages || 0}{c.mess_nguon === "pancake" ? <span className="ml-0.5 text-[9px] text-amber-400">P</span> : null}
+                                            {tiktok ? "-" : c.messages || 0}{c.mess_nguon === "pancake" ? <span className="ml-0.5 text-[9px] text-amber-400">P</span> : null}
                                         </td>
                                         <td className="px-2 py-2.5 text-right font-mono text-xs text-indigo-300">
                                             {c.messages > 0 ? formatVNDCompact(c.spend_vnd / c.messages) : '-'}
                                         </td>
-                                        <td className={cn("px-2 py-2.5 text-right font-mono font-bold", c.purchases > 0 ? 'text-purple-400' : 'text-slate-600')}>{c.purchases || 0}</td>
+                                        <td className={cn("px-2 py-2.5 text-right font-mono font-bold", c.purchases > 0 ? 'text-purple-400' : 'text-slate-600')}>{tiktok ? "-" : c.purchases || 0}</td>
                                         <td className={cn("px-2 py-2.5 text-right font-mono font-bold", c.orders > 0 ? 'text-blue-400' : 'text-slate-600')}>{c.orders}</td>
                                         <td className={cn("px-2 py-2.5 text-right font-mono text-xs", c.revenue_vnd > 0 ? 'font-bold text-emerald-400' : 'text-slate-600')}>
                                             {c.revenue_vnd > 0 ? formatVNDCompact(c.revenue_vnd) : '-'}
@@ -101,7 +107,7 @@ export function AccountCampaigns({ accId, accCampaigns, getAccountName, expanded
 
                                     {/* Expanded ads detail */}
                                     {isExpanded && c.ads.map((ad: AdDetail) => (
-                                        <tr key={ad.ad_id} className="border-l-2 border-amber-500/40 bg-[#0F0E0B]/80">
+                                        <tr key={ad.ad_id || c.campaign_id} className="border-l-2 border-amber-500/40 bg-[#0F0E0B]/80">
                                             <td className="px-2 py-1.5"></td>
                                             <td className="px-2 py-1.5 pl-6">
                                                 <div className="max-w-[260px] whitespace-normal text-[10px] leading-tight text-slate-300">{ad.ad_name}</div>

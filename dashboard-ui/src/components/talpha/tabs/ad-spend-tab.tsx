@@ -336,6 +336,7 @@ export default function TALPHAAdSpendTab({ dateRange }: Props) {
             <p className="text-xs text-muted-foreground">
                 Chi tiêu lấy từ <span className="font-mono">fb_ads_data</span>, cột <span className="font-mono">date</span> theo múi giờ
                 của từng tài khoản quảng cáo. Số Meta trả về <b>đã là VND</b> — không quy đổi thêm lần nào.
+                Số TikTok đọc từ màn hình TikTok Ads Manager 5 lần mỗi ngày; tài khoản tính bằng USD đã quy ra VND.
             </p>
         </div>
     );

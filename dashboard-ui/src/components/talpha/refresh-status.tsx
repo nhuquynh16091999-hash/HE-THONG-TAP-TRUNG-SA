@@ -150,6 +150,10 @@ export default function RefreshStatusButton() {
                                     {status.bao_cao ? `${formatDateTime(status.bao_cao.luc)} · ${status.bao_cao.ok ? "xong" : "HỎNG"}` : "chưa có"}
                                 </dd>
                             </div>
+                            <div className="flex justify-between gap-3">
+                                <dt className="text-muted-foreground">Đọc ads TikTok lần cuối</dt>
+                                <dd className="text-right text-foreground">{status.tiktok_luc ? formatDateTime(status.tiktok_luc) : "chưa có"}</dd>
+                            </div>
                         </dl>
 
                         {status.lan_keo_cuoi && !status.lan_keo_cuoi.ok && status.lan_keo_cuoi.loi && (
@@ -177,6 +181,7 @@ export default function RefreshStatusButton() {
                         <p className="text-[11px] leading-snug text-muted-foreground">
                             Tự cập nhật mỗi giờ: kéo đơn + chi tiêu phút :00, dựng báo cáo (Tổng quan, P&amp;L, Marketing) phút :20.
                             Ads Command Center và Kho thì luôn hỏi thẳng Meta / POS.
+                            Ads TikTok đọc 5 lần mỗi ngày (khoảng 9h, 12h, 15h, 19h, 23h).
                         </p>
 
                         {notice && (
@@ -201,7 +206,7 @@ export default function RefreshStatusButton() {
                                 </button>
                             )}
                         </div>
-                        <p className="text-[11px] text-muted-foreground">Kéo đơn POS + chi tiêu Meta rồi dựng lại báo cáo — mất khoảng 1–3 phút.</p>
+                        <p className="text-[11px] text-muted-foreground">Kéo đơn POS + chi tiêu Meta rồi dựng lại báo cáo — mất khoảng 1–3 phút. Không kéo được TikTok.</p>
                     </div>
                 </>
             )}

@@ -65,7 +65,7 @@ export type ProductDeliveryRow = Record<DeliveryGroup, number> & {
     ti_le_ads: number | null;
     /** Hàng đã ship cho các đơn này, nhiều nhất đứng đầu. Rỗng khi bảng gom theo hàng ship. */
     ship: { ten: string; n: number }[];
-    /** Đơn từ TikTok: dashboard chưa có tiền ads TikTok nên các cột ads của dòng này thấp hơn thật. */
+    /** Đơn từ TikTok. Kho có tiền ads TikTok từ 01/10/2026 (lib/talpha/ad-platform.ts). */
     don_tiktok: number;
 };
 

@@ -181,7 +181,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                             ? <> Chỉ số của team: cộng các tab nước <strong>{data.markets.map(marketLabel).join(", ") || "của team"}</strong> trong file — mọi đơn đã chốt của shop POS các nước đó.</>
                             : <> Số tổng chỉ tính người trong team; bảng Theo thị trường tính mọi đơn của shop POS từng nước.</>}
                         {" "}Doanh số là đơn đã chốt (trừ huỷ, nháp, đơn trống), quy VND theo tỷ giá
-                        từng nước · tiền ads là số thật từ Meta
+                        từng nước · tiền ads là số thật từ Meta và TikTok
                         {data.start_date && <> · tính từ <strong>{formatDmy(data.start_date)}</strong>, trước đó dữ liệu chưa đủ</>}.
                     </>
                 }
@@ -209,7 +209,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                     label="Tiền ads"
                     value={formatVNDCompact(t.ads)}
                     sub={`${formatNumber(t.mess)} tin nhắn · ${t.mess > 0 ? formatVNDCompact(t.ads / t.mess) : DASH}/tin`}
-                    tooltip="Cột TỔNG TIỀN ADS của tab Tổng: chi tiêu Meta của campaign có tên người trong team."
+                    tooltip="Cột TỔNG TIỀN ADS của tab Tổng: chi tiêu Meta + TikTok của campaign có tên người trong team."
                 />
                 <KpiTile
                     emoji="💰"

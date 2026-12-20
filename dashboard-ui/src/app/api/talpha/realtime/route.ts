@@ -19,6 +19,9 @@ export async function GET(request: Request) {
     // the active filter widens the match pool WITHOUT inflating period spend. Pass
     // ?active_only=true to restrict to active campaigns again.
     const activeOnly = searchParams.get('active_only') === 'true'; // default: false (match all spending ads)
+    // Camp TikTok (kho số, đọc vài lần mỗi ngày) chỉ ghép khi trang Ads Command Center xin ?tiktok=1. Bot Zalo
+    // dùng route này cho tin "camp đang chạy" theo giờ nên vẫn chỉ nhận số Meta sống.
+    const withTikTok = searchParams.get('tiktok') === '1';
     // The from/to labels are interpreted per-account: Meta returns each account's
     // insights in its own timezone, and POS orders are bucketed to match (below).
     const vnToday = new Date().toLocaleDateString('sv-SE', { timeZone: DEFAULT_POS_TZ });
@@ -32,7 +35,7 @@ export async function GET(request: Request) {
 
     try {
         return NextResponse.json(await buildRealtimeReport(request, {
-            startTime, activeOnly, fromDate, toDate, todayUtc, fetchFrom, fetchTo,
+            startTime, activeOnly, withTikTok, fromDate, toDate, todayUtc, fetchFrom, fetchTo,
         }));
     } catch (error: any) {
         console.error("Realtime API error:", error);

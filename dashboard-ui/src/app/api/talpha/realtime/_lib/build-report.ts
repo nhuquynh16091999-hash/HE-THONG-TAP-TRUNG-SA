@@ -11,11 +11,15 @@ import { parseCampaign, fallbackKey } from "./campaign-keys";
 import { DEFAULT_POS_TZ, dateInTz } from "./time";
 import { fetchMetaAds, fetchAccountTimezones } from "./meta-ads";
 import { fetchPOSHybrid } from "./pos-orders";
+import { fetchTikTokAds } from "./tiktok-ads";
+import { isTikTokAccount, splitSpend } from "@/lib/talpha/ad-platform";
 
 /** Khoảng ngày + cờ lọc route đã đọc từ request (xem route.ts). */
 export type RealtimeParams = {
     startTime: number;
     activeOnly: boolean;
+    /** Ghép thêm camp TikTok từ kho số. */
+    withTikTok: boolean;
     fromDate: string;
     toDate: string;
     todayUtc: string;
@@ -26,7 +30,7 @@ export type RealtimeParams = {
 // ═══ MAIN: Map ads ↔ orders by ad_id ═══
 // `request` chỉ dùng để hỏi quyền người xem (getAccess) — lọc nước TRƯỚC khi ghép đơn↔quảng cáo.
 export async function buildRealtimeReport(request: Request, params: RealtimeParams) {
-    const { startTime, activeOnly, fromDate, toDate, todayUtc, fetchFrom, fetchTo } = params;
+    const { startTime, activeOnly, withTikTok, fromDate, toDate, todayUtc, fetchFrom, fetchTo } = params;
     const cfg = loadConfig();
     // TKQC: danh bạ tự động (lib/talpha/ad-accounts.ts, 04/11/2026) — TK thuộc loại vào báo cáo mà token còn
     // thấy, tên lấy từ Meta. Trước đó đọc talpha.yaml (ad_account_ids + ad_account_names gõ tay).
@@ -44,11 +48,13 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
     const warnings: string[] = [];
 
     // Fetch in parallel (account timezones resolve alongside the main fetches)
-    const [adsAll, ordersAll, accountTz] = await Promise.all([
+    const [metaAds, ordersAll, accountTz, tiktok] = await Promise.all([
         fetchMetaAds(tokenFor, accountIds, accountNames, activeOnly, fromDate, toDate, warnings),
         fetchPOSHybrid(shops, fetchFrom, fetchTo, todayUtc, warnings),
         fetchAccountTimezones(tokenFor, accountIds),
+        withTikTok ? fetchTikTokAds(fromDate, toDate, warnings) : null,
     ]);
+    const adsAll = tiktok ? [...metaAds, ...tiktok.ads] : metaAds;
 
     // Phân quyền theo team (05/10/2026): người xem một phần nước chỉ giữ quảng cáo của
     // campaign mang nước team mình ở tên (campaignMarket — cùng luật Sheet tách chi tiêu)
@@ -180,7 +186,7 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
     // camp, chia cho các camp cùng page theo click Messenger (cùng luật tin mỗi giờ của bot), rồi
     // chia tiếp xuống từng ad cùng luật. Pancake hỏng thì giữ số Meta và nói ra trong warnings.
     let messPancake: { nuoc: string[]; tong: number; ok: boolean } | null = null;
-    const campPk = [...campaignMap.values()].filter((c) => MESS_PANCAKE.includes(campaignMarket(c.campaign_name).market || ""));
+    const campPk = [...campaignMap.values()].filter((c) => !isTikTokAccount(c.account_name) && MESS_PANCAKE.includes(campaignMarket(c.campaign_name).market || ""));
     if (campPk.length) {
         const marketNames = MESS_PANCAKE.map((k) => MARKETS_PUBLIC.markets.find((m) => m.key === k)?.display || k).join(", ");
         const pk = await pancakeMessByCampaign(campPk, fromDate, toDate, startTime + 40_000);
@@ -225,6 +231,7 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
 
     // Summary totals
     const totalSpendVnd = campaigns.reduce((s, c) => s + c.spend_vnd, 0);
+    const spendByPlatform = splitSpend(campaigns.map((c) => ({ account_name: c.account_name, spend: c.spend_vnd })));
     const matchedRevenueVnd = campaigns.reduce((s, c) => s + c.revenue_vnd, 0);
     const matchedDeliveredVnd = campaigns.reduce((s, c) => s + (c.revenue_delivered_vnd || 0), 0);
     const matchedOrderCount = campaigns.reduce((s, c) => s + c.orders, 0);
@@ -260,15 +267,23 @@ export async function buildRealtimeReport(request: Request, params: RealtimePara
     const posSource = hasDb && hasDirect ? 'Kho+API' : hasDb ? 'Kho' : 'Direct API';
 
     return {
-        source: `META:Direct|POS:${posSource}`,
+        source: `META:Direct${tiktok ? '|TIKTOK:Kho' : ''}|POS:${posSource}`,
         fetched_at: new Date().toISOString(),
         duration_ms: Date.now() - startTime,
         // Cảnh báo cap phân trang — rỗng khi dữ liệu lấy trọn
         warnings,
         // Danh sách 14 TKQC từ talpha.yaml — client dùng làm dropdown + tên hiển thị
-        accounts: accountIds.map((id) => ({ id, name: accountNames[id] || id })),
+        accounts: [
+            ...accountIds.map((id) => ({ id, name: accountNames[id] || id })),
+            // Chỉ tài khoản TikTok có tiêu tiền trong kỳ và người xem được xem (đã lọc nước ở `ads`).
+            ...[...new Map(ads.filter((a) => isTikTokAccount(a.account_name)).map((a) => [a.account_id, { id: a.account_id, name: a.account_name }])).values()],
+        ],
+        // Lần gần nhất đọc màn hình TikTok Ads — null khi không ghép TikTok / chưa có số.
+        tiktok_read_at: tiktok?.readAt ?? null,
         summary: {
             total_spend_vnd: totalSpendVnd,
+            meta_spend_vnd: spendByPlatform.meta,
+            tiktok_spend_vnd: spendByPlatform.tiktok,
             total_revenue_vnd: totalRevenueVnd,
             matched_revenue_vnd: matchedRevenueVnd,
             unmatched_revenue_vnd: unmatchedRevenueVnd,

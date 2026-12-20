@@ -117,7 +117,8 @@ export default function AdAccountsTab() {
                         gán thêm TK cho người dùng hệ thống trong Business Manager là vòng sync sau có số, không phải
                         khai ở đâu. Chi tiêu của tất cả đều được kéo về;
                         chỉ TK thuộc loại <strong className="text-slate-300">vào báo cáo</strong> mới cộng vào số các tab,
-                        báo cáo tháng và bot. Đổi loại có tác dụng ngay.
+                        báo cáo tháng và bot. Đổi loại có tác dụng ngay. Trang này chỉ có TK Meta: ads TikTok đọc từ màn hình
+                        TikTok Ads Manager 5 lần mỗi ngày, luôn tính vào báo cáo, xem ở Ads Command Center và tab Marketing.
                     </p>
                 </div>
                 <button

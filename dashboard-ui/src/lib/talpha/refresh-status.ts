@@ -14,6 +14,7 @@
 // phút không ai nhận thì đóng lại, báo rõ, không quay mãi.
 // ═══════════════════════════════════════════════════════════════════
 import { query } from "@/lib/db";
+import { TIKTOK_PREFIX } from "@/lib/talpha/ad-platform";
 
 /** Tên TKQC / shop đọc lỗi trong vòng chạy — daily_guarded.sh đặt đầu `detail` theo nhãn
  *  "TKQC_LOI=a; b || SHOP_LOI=… || MAT_QUYEN=… || TKQC_BO_QUA=…". Không có nhãn = không mục nào lỗi.
@@ -51,6 +52,8 @@ export type RefreshStatus = {
     lan_keo_ok: string | null;
     /** Vòng dựng báo cáo gần nhất (Tổng quan, P&L, Marketing đọc số của vòng này). */
     bao_cao: { luc: string; ok: boolean; loi: ReturnType<typeof parseFetchErrors> } | null;
+    /** Lần gần nhất đọc số TikTok Ads từ màn hình (không đi cùng lượt kéo mỗi giờ). */
+    tiktok_luc: string | null;
     /** Máy có lịch Docker ghi sổ + nhận nút "Cập nhật ngay" không. */
     co_lich: boolean;
 };
@@ -66,7 +69,7 @@ export async function getRefreshStatus(): Promise<RefreshStatus> {
     await tryOr(() => query(
         `UPDATE refresh_requests SET status = 'failed', finished_at = now()
          WHERE status = 'pending' AND requested_at < now() - interval '${UNCLAIMED_MINUTES} minutes'`), []);
-    const [running, lastSync, lastOk, yc, bc, coLich] = await Promise.all([
+    const [running, lastSync, lastOk, yc, bc, coLich, tt] = await Promise.all([
         tryOr(() => query<JobRun>(
             `SELECT job, started_at, triggered_by FROM job_runs
              WHERE status = 'running' AND started_at > now() - interval '3 hours' ORDER BY started_at`), []),
@@ -85,6 +88,9 @@ export async function getRefreshStatus(): Promise<RefreshStatus> {
         tryOr(() => query<{ ts: string; ok: boolean; detail: string | null }>(
             "SELECT ts, ok, detail FROM sync_health ORDER BY ts DESC LIMIT 1"), []),
         tryOr(() => query<{ co: boolean }>("SELECT EXISTS (SELECT 1 FROM job_runs) AS co"), []),
+        tryOr(() => query<{ luc: string | null }>(
+            "SELECT max(sync_time)::timestamp AT TIME ZONE 'UTC' AS luc FROM fb_ads_all WHERE account_name LIKE @p",
+            { p: `${TIKTOK_PREFIX}%` }), []),
     ]);
     const c = lastSync[0];
     const realLastSync = lastOk[0]?.luc ?? null;
@@ -101,6 +107,7 @@ export async function getRefreshStatus(): Promise<RefreshStatus> {
         } : null,
         lan_keo_ok: realLastSync,
         bao_cao: bc[0] ? { luc: bc[0].ts, ok: !!bc[0].ok, loi: parseFetchErrors(bc[0].detail) } : null,
+        tiktok_luc: tt[0]?.luc ?? null,
         co_lich: !!coLich[0]?.co,
     };
 }

@@ -9,6 +9,8 @@ import {
 import { TrendingUp, DollarSign, Users, MessageCircle } from "lucide-react";
 import TabSkeleton from "@/components/ui/tab-skeleton";
 import { formatVNDCompact } from "../utils";
+import { PlatformBadge } from "../platform-badge";
+import { accountLabel, isTikTokAccount, splitSpend } from "@/lib/talpha/ad-platform";
 
 // Một dòng của file TỔNG TEAM (/api/talpha/sheet-report?from&to) — cùng số với tab Tổng quan.
 type Metrics = { ads: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number };
@@ -103,7 +105,7 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                 }
 
                 setAccounts((results[0].data || []).map((r: any) => ({
-                    account_id: r.account_name || "Unknown",
+                    account_name: r.account_name || "Unknown", account_id: accountLabel(r.account_name) || "Unknown",
                     spend: r.spend || 0, messages: r.messages || 0,
                     impressions: r.impressions || 0, clicks: r.clicks || 0, campaigns: r.campaigns || 0,
                 })));
@@ -124,12 +126,13 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
     }, [dateRange]);
 
     if (loading) return <TabSkeleton />;
+    const byPlatform = splitSpend(accounts);
 
     return (
         <div className="space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 {[
-                    { label: "Chi phí Ads (VND)", value: formatVNDCompact(summary.spend), icon: DollarSign, color: "text-amber-600 dark:text-amber-400" },
+                    { label: "Chi phí Ads (VND)", value: formatVNDCompact(summary.spend), sub: byPlatform.tiktok > 0 ? `Meta ${formatVNDCompact(byPlatform.meta)} · TikTok ${formatVNDCompact(byPlatform.tiktok)}` : "", icon: DollarSign, color: "text-amber-600 dark:text-amber-400" },
                     { label: "Messages", value: summary.messages.toLocaleString("vi-VN"), icon: MessageCircle, color: "text-blue-600 dark:text-blue-400" },
                     { label: "Impressions", value: summary.impressions.toLocaleString("vi-VN"), icon: Users, color: "text-purple-600 dark:text-purple-400" },
                     { label: "CPM (VND)", value: formatVNDCompact(summary.cpm), icon: TrendingUp, color: "text-cyan-600 dark:text-cyan-400" },
@@ -140,6 +143,7 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                             <span className="text-xs text-muted-foreground">{kpi.label}</span>
                         </div>
                         <div className={`text-2xl font-bold ${kpi.color}`}>{kpi.value}</div>
+                        {"sub" in kpi && kpi.sub && <div className="mt-1 text-[11px] text-muted-foreground">{kpi.sub}</div>}
                     </div>
                 ))}
             </div>
@@ -205,7 +209,7 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                         <BarChart data={accounts} layout="vertical">
                             <CartesianGrid strokeDasharray="3 3" stroke="#B1AEA0" strokeOpacity={0.25} />
                             <XAxis type="number" tick={{ fill: "#8A8675", fontSize: 11 }} tickFormatter={v => formatVNDCompact(v)} />
-                            <YAxis type="category" dataKey="account_id" tick={{ fill: "#8A8675", fontSize: 10 }} width={140} />
+                            <YAxis type="category" dataKey="account_name" tickFormatter={accountLabel} tick={{ fill: "#8A8675", fontSize: 10 }} width={140} />
                             <Tooltip cursor={{ fill: "rgba(148,163,184,0.15)" }}
                                 contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, color: "hsl(var(--foreground))" }}
                                 formatter={(v: number) => [formatVNDCompact(v), ""]} />
@@ -214,11 +218,11 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                     </ResponsiveContainer>
                     <div className="mt-4 space-y-2">
                         {accounts.map((a: any, i: number) => (
-                            <div key={i} className="flex items-center justify-between text-xs text-muted-foreground border-b border-border/40 pb-1">
-                                <span className="font-medium text-foreground">{a.account_id}</span>
-                                <div className="flex gap-4">
+                            <div key={i} className="flex items-center justify-between gap-3 text-xs text-muted-foreground border-b border-border/40 pb-1">
+                                <span className="flex items-center gap-1.5 font-medium text-foreground">{a.account_id}<PlatformBadge account={a.account_name} /></span>
+                                <div className="flex shrink-0 gap-4 whitespace-nowrap">
                                     <span>{a.campaigns} campaigns</span>
-                                    <span>{a.messages.toLocaleString("vi-VN")} msgs</span>
+                                    {!isTikTokAccount(a.account_name) && <span>{a.messages.toLocaleString("vi-VN")} msgs</span>}
                                     <span className="text-amber-600 dark:text-amber-400 font-mono">{formatVNDCompact(a.spend)}</span>
                                 </div>
                             </div>

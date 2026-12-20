@@ -109,7 +109,7 @@ function buildColumns(data: Data): Column<ProductDeliveryRow>[] {
     if (data.ads) columns.push(
         {
             key: "ads", label: "Tiền ads", align: "right",
-            render: (r) => <>{money(r.ads)}{r.ads && r.ads_moi_don ? sub(`${formatMoney(r.ads_moi_don)} / đơn`) : null}{r.don_tiktok ? sub("chưa gồm TikTok") : null}</>,
+            render: (r) => <>{money(r.ads)}{r.ads && r.ads_moi_don ? sub(`${formatMoney(r.ads_moi_don)} / đơn`) : null}</>,
         },
         {
             key: "ti_le_ads_doanh_so", label: "% Ads / doanh số", align: "right",
@@ -232,7 +232,7 @@ function DeliveryTable({ data }: { data: Data }) {
                 )}
                 {ads && total.don_tiktok > 0 && (
                     <li>
-                        {formatNumber(total.don_tiktok)} đơn đến từ TikTok nhưng dashboard chưa có tiền ads TikTok, nên tiền ads và % ads của các dòng đó thấp hơn thật.
+                        {formatNumber(total.don_tiktok)} đơn đến từ TikTok; tiền ads đã gồm TikTok từ 01/10/2026. Camp TikTok không ghi nước và người ở tên thì không tính vào đây.
                     </li>
                 )}
                 {unlinked.length > 0 && (
