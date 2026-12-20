@@ -100,7 +100,7 @@ t("di động 070/080/090 → +81; số bàn 10 chữ số, đầu lạ → KHÔ
 t("khách vắng nhà → câu Sỹ Anh đưa 20/12/2026: nhắc phiếu trong hộp thư, quét QR, kèm mã vận đơn", () => {
     const l = W.shipmentWaLink("08012345678", JP, { customer: "デラクルス マリア", status: "DeliveryFailure", sub_status: "DeliveryFailure_NoBody",
         raw_status: "Đang giao hàng", last_event: "Absence. Attempted delivery. · KANI", tracking: "255500000000", cod: 9999, currency: "JPY" });
-    assert.ok(l.href.startsWith("https://wa.me/818012345678?text="), l.href);
+    assert.ok(l.href.startsWith("https://api.whatsapp.com/send?phone=818012345678&text="), l.href);
     const x = decodeURIComponent(l.href);
     assert.ok(x.includes("text=Hello! 😊\n\nWe would like to inform you") && x.endsWith("Thank you very much! 🙏"), x);
     assert.ok(x.includes("scan the QR code on the notice") && x.includes("your tracking number (255500000000) to request a redelivery"), x);
@@ -142,7 +142,7 @@ t("hàng đã ghi ×2 thì không thêm số lượng lần nữa", () => {
 });
 t("link kèm tin: mã hoá URL, mở đúng số", () => {
     const l = W.waLink("563086727", AE, "Hi Ann,\nTotal: 119 AED");
-    assert.strictEqual(l, "https://wa.me/971563086727?text=Hi%20Ann%2C%0ATotal%3A%20119%20AED");
+    assert.strictEqual(l, "https://api.whatsapp.com/send?phone=971563086727&text=Hi%20Ann%2C%0ATotal%3A%20119%20AED");
 });
 
 console.log("── Tin theo trạng thái giao (01/12/2026) ──");
@@ -260,7 +260,7 @@ t("giao hỏng → đèn đỏ kèm lý do, link WhatsApp mở câu THEO LÝ DO 
     assert.strictEqual(r.light, "do");
     assert.match(r.light_note, /Giao không thành công/);
     assert.strictEqual(r.status_vi, "Giao hỏng, chờ giao lại");
-    assert.ok(r.wa.startsWith("https://wa.me/971563086727?text=Hi%20Maria"), r.wa);
+    assert.ok(r.wa.startsWith("https://api.whatsapp.com/send?phone=971563086727&text=Hi%20Maria"), r.wa);
     const text = decodeURIComponent(r.wa);
     assert.ok(text.includes("was refused at delivery") && text.includes("parcel VS1"), text);
     assert.ok(text.includes("already tried 2 times"), text);
@@ -349,7 +349,7 @@ t("sổ: đơn Mới đèn vàng + câu 'xác nhận trên POS'; hàng lấy ở
     assert.strictEqual(r.tracking, "");
     assert.strictEqual(r.cod_vnd, 149 * 7025);
     assert.strictEqual(r.wa_kind, "Xác nhận đơn");
-    assert.ok(r.wa.startsWith("https://wa.me/966551234567?text="), r.wa);
+    assert.ok(r.wa.startsWith("https://api.whatsapp.com/send?phone=966551234567&text="), r.wa);
     assert.ok(decodeURIComponent(r.wa).includes("- Item: Cross Necklace ×2"), r.wa);
 });
 t("đơn Mới xếp cùng đơn đã chốt theo ngày lên đơn (mới trước), không đổi nhãn của đơn đã chốt", () => {

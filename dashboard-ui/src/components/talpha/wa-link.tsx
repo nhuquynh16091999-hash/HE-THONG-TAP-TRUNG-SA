@@ -25,7 +25,7 @@ export default function WaLink({ href, kind, size = "md", className, market, pho
     const [busy, setBusy] = useState(false);
     const [note, setNote] = useState<{ ok: boolean; note: string } | null>(null);
     if (!href) return null;
-    const phone = href.replace(/^https:\/\/wa\.me\//, "+").replace(/\?.*$/, "");
+    const phone = `+${/(?:wa\.me\/|[?&]phone=)(\d+)/.exec(href)?.[1] || ""}`;
     const withPhoto = !!market && !!photo?.length;
     const canCopy = () => withPhoto && window.matchMedia("(pointer: fine)").matches
         && typeof ClipboardItem !== "undefined" && !!navigator.clipboard?.write;

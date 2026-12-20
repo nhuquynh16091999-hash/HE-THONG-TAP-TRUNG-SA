@@ -67,12 +67,13 @@ export function waNumber(raw: string | null | undefined, r: PhoneRule | null | u
 
 /**
  * Link mở khung chat WhatsApp với khách, hoặc null nếu số không chắc. Có `text` thì khung chat
- * mở sẵn tin soạn sẵn — người gửi vẫn sửa được trước khi bấm gửi.
+ * mở sẵn tin soạn sẵn — người gửi vẫn sửa được trước khi bấm gửi. Link có chữ đi thẳng api.whatsapp.com: wa.me chuyển tiếp
+ * làm hỏng emoji thành "�" (Sỹ Anh gặp 20/12/2026, đo bằng curl — 😊 ra %EF%BF%BD).
  */
 export function waLink(raw: string | null | undefined, r: PhoneRule | null | undefined, text?: string | null): string | null {
     const n = waNumber(raw, r);
     if (!n) return null;
-    return text ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : `https://wa.me/${n}`;
+    return text ? `https://api.whatsapp.com/send?phone=${n}&text=${encodeURIComponent(text)}` : `https://wa.me/${n}`;
 }
 
 /**
