@@ -231,6 +231,8 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/product-delivery": { tabs: ["product-delivery"], market: "param" },
     "/api/talpha/order-ledger": { tabs: ["order-ledger", "cod-recon"], market: "TW" },
     "/api/talpha/order-ledger/market": { tabs: ["order-ledger"], market: "param" },
+    // Ảnh sản phẩm cho nút WhatsApp chép (20/12/2026) — chỉ đọc shop POS của nước ghi ở ?market=.
+    "/api/talpha/order-ledger/photo": { tabs: ["order-ledger"], market: "param" },
     // Hai cột nhập tay "Xử lý" + "Ghi chú xử lý" của Sổ đơn (01/12/2026) — mọi nước kể cả Đài đi qua ?market=;
     // ai thấy Sổ đơn của nước đó (sale · vận đơn, leader) thì đọc và ghi được.
     "/api/talpha/order-handling": { tabs: ["order-ledger"], market: "param" },

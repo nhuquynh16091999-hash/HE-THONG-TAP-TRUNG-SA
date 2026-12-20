@@ -97,15 +97,18 @@ t("di động 070/080/090 → +81; số bàn 10 chữ số, đầu lạ → KHÔ
         assert.strictEqual(W.waNumber(so, JP), null, so);
     }
 });
-t("khách vắng nhà → hỏi ngày giờ, đủ ba thứ tiếng, không nhắc chờ điện thoại tài xế; gọi đủ tên Katakana", () => {
+t("khách vắng nhà → câu Sỹ Anh đưa 20/12/2026: nhắc phiếu trong hộp thư, quét QR, kèm mã vận đơn", () => {
     const l = W.shipmentWaLink("08012345678", JP, { customer: "デラクルス マリア", status: "DeliveryFailure", sub_status: "DeliveryFailure_NoBody",
         raw_status: "Đang giao hàng", last_event: "Absence. Attempted delivery. · KANI", tracking: "255500000000", cod: 9999, currency: "JPY" });
     assert.ok(l.href.startsWith("https://wa.me/818012345678?text="), l.href);
     const x = decodeURIComponent(l.href);
-    assert.ok(x.includes("Hi デラクルス マリア, Japan Post tried to deliver your order (parcel 255500000000)"), x);
-    assert.ok(x.includes("9999 JPY") && x.includes("Hari dan jam") && x.includes("anh/chị vắng nhà"), x);
+    assert.ok(x.includes("text=Hello! 😊\n\nWe would like to inform you") && x.endsWith("Thank you very much! 🙏"), x);
+    assert.ok(x.includes("scan the QR code on the notice") && x.includes("your tracking number (255500000000) to request a redelivery"), x);
+    assert.ok(W.jpWaMessage({ status: "DeliveryFailure" }).text.includes("your tracking number to request"));
     assert.ok(!/delivery driver|undefined|null/.test(x), x);
     assert.match(l.kind, /khách vắng nhà/);
+    assert.strictEqual(l.photo, true);
+    assert.strictEqual(W.shipmentWaLink("08012345678", JP, { status: "InTransit" }).photo, false);
 });
 t("chưa gửi → xin địa chỉ đủ + giờ ở nhà; sai địa chỉ và hoàn vẫn ra câu chung", () => {
     const a = W.jpWaMessage({ customer: "Maria Santos", status: "InfoReceived", product: "Gold Cross", cod: 9999, currency: "JPY" });

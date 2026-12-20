@@ -625,7 +625,10 @@ không có nút, để khỏi nhắn nhầm người.
 **Nhật bật nút WhatsApp** (Sỹ Anh 19/12/2026 — khách là người nhập cư Philippines, Indonesia, Việt Nam): Sổ đơn hàng
 Nhật có nút như UAE/Saudi. Chỉ số di động 070/080/090 (`phone.mobile`) mới có link — số bàn 048… cũng dài
 10 chữ số, không chặn là ra link sai. Câu nhắn riêng (`phone.wa_style = "jp"` → `jpWaMessage`): tiếng Anh + một dòng
-Indonesia + một dòng Việt, hỏi ngày giờ ở nhà; đã giao / huỷ / hoàn / sự cố dùng câu chung.
+Indonesia + một dòng Việt, hỏi ngày giờ ở nhà; riêng giao hỏng vì vắng nhà dùng nguyên văn câu tiếng Anh Sỹ Anh đưa 20/12/2026 (nhắc phiếu
+trong hộp thư, quét QR hẹn giao lại, kèm mã vận đơn) và KÈM ẢNH: bấm nút trên máy tính là chép ảnh sản phẩm vào bộ nhớ tạm rồi mở khung chat để dán
+(`wa-photo.ts`, `/api/talpha/order-ledger/photo`). Ảnh lấy ở hồ sơ sản phẩm (Sản phẩm & Kho → bấm một dòng), chưa có thì sản phẩm cùng mã 3 số trên shop POS Nhật, theo hàng thực gửi; chưa có ảnh
+thì nút báo "Chưa có ảnh 097" và vẫn mở tin chữ; đã giao / huỷ / hoàn / sự cố dùng câu chung.
 
 **KPI** (30/10/2026) chỉ có KPI cả team, đo trên doanh số bán được (đơn đã chốt):
 `talpha_rules.json → targets.monthly_revenue_vnd` — T10 600tr · T11 900tr · T12 1,2 tỷ. Thanh

@@ -225,6 +225,7 @@ t("cột Xử lý / Ghi chú xử lý của Sổ đơn (order-handling): ai th�
 t("tiền tố dài nhất thắng: order-ledger/market khác order-ledger", () => {
     assert.deepStrictEqual(A.apiRule("/api/talpha/order-ledger/market").market, "param");
     assert.deepStrictEqual(A.apiRule("/api/talpha/order-ledger").market, "TW");
+    assert.deepStrictEqual(A.apiRule("/api/talpha/order-ledger/photo").market, "param");
     assert.strictEqual(A.apiRule("/api/talpha/order-ledgerX"), null);
 });
 t("Giao hàng theo SP: theo nước của team; sale thấy số giao nhưng không có tab P&L theo SP nên route bỏ tiền ads", () => {

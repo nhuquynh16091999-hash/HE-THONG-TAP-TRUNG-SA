@@ -20,7 +20,7 @@ type Row = {
     key: string; order_no: string; order_date: string | null; ship_date: string | null;
     tracking: string; carrier: string; status: string | null; status_vi: string; raw_status: string | null;
     last_event: string | null; last_event_time: string | null; fail_count: number | null;
-    sku: string; quantity: number | null; customer: string; phone: string; wa: string | null; wa_kind?: string | null;
+    sku: string; quantity: number | null; customer: string; phone: string; wa: string | null; wa_kind?: string | null; wa_photo?: string[];
     city: string; address: string; note: string; marketer: string; cod_local: number; cod_vnd: number | null;
     light: Light; light_note: string;
 };
@@ -203,7 +203,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
 
             {narrow ? (
                 <CardList key={`${stage}|${q}`} ds={shown} tong={rows.length} khoa={(r) => r.key}
-                    ve={(r) => <MarketOrderCard r={r} tien={formatAmount} xuLy={<>
+                    ve={(r) => <MarketOrderCard market={code} r={r} tien={formatAmount} xuLy={<>
                         <HandlingStatusCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} />
                         <HandlingNoteCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save}
                             className="w-full basis-full border-border py-1 text-[12.5px]" />
@@ -237,7 +237,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                                 <td className={cn("sticky left-0 z-20 w-[34px] min-w-[34px] border-b border-border bg-card px-1.5 py-[3px] text-right tabular-nums text-muted-foreground/60", PIN_TINT[r.light])}>{i + 1}</td>
                                 {hasWa && (
                                     <td style={{ left: 34, width: WA_W, minWidth: WA_W }} className={cn("sticky z-20 border-b border-border bg-card px-1.5 py-1", PIN_TINT[r.light])}>
-                                        {r.wa ? <WaLink href={r.wa} kind={r.wa_kind} /> : <span className={cn("text-[10.5px]", C.faint)} title="Số điện thoại không đúng dạng — sửa trên POS">số sai</span>}
+                                        {r.wa ? <WaLink href={r.wa} kind={r.wa_kind} market={code} photo={r.wa_photo} /> : <span className={cn("text-[10.5px]", C.faint)} title="Số điện thoại không đúng dạng — sửa trên POS">số sai</span>}
                                     </td>
                                 )}
                                 {hasWa && handlingCells}
@@ -311,7 +311,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
 
 /** Thẻ một đơn Singapore / UAE cho điện thoại. Nút WhatsApp (UAE) luôn hiện — xác nhận đơn là
  *  việc hằng ngày, không bắt mở thẻ mới thấy. Hai ô "Xử lý" + ghi chú (`xuLy`) cũng luôn hiện, cùng hàng với nút. */
-function MarketOrderCard({ r, tien: formatAmount, xuLy: handlingControls }: { r: Row; tien: (n: number) => string; xuLy: ReactNode }) {
+function MarketOrderCard({ r, market, tien: formatAmount, xuLy: handlingControls }: { r: Row; market: string; tien: (n: number) => string; xuLy: ReactNode }) {
     return (
         <OrderCard
             light={r.light} ma={r.order_no}
@@ -321,7 +321,7 @@ function MarketOrderCard({ r, tien: formatAmount, xuLy: handlingControls }: { r:
             dong={<>{r.customer || "(chưa có tên)"}{r.city ? ` · ${r.city}` : ""} · lên đơn {d6(r.order_date)}</>}
             ghiChu={r.light_note}
             nhan={r.marketer ? <span className={cn("rounded-full px-1.5 py-px text-[10.5px] font-semibold", mkCls(r.marketer))}>{r.marketer}</span> : undefined}
-            nut={<div className="flex flex-wrap items-center gap-2">{r.wa && <WaLink href={r.wa} kind={r.wa_kind} />}{handlingControls}</div>}
+            nut={<div className="flex flex-wrap items-center gap-2">{r.wa && <WaLink href={r.wa} kind={r.wa_kind} market={market} photo={r.wa_photo} />}{handlingControls}</div>}
             chiTiet={[
                 ["Sự kiện cuối", r.last_event ? `${r.last_event}${r.last_event_time ? ` · ${shortTime(r.last_event_time)}` : ""}` : null],
                 ["Điện thoại", r.phone ? <a href={`tel:${r.phone}`} className="font-mono text-violet-600 dark:text-violet-300">{r.phone}</a> : null],

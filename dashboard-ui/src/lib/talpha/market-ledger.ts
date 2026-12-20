@@ -20,6 +20,7 @@
 import { TERMINAL, type Shipment, type TrackAlert } from "./tracking";
 import { shipmentWaInput, shipmentWaLink, type PhoneRule } from "./whatsapp";
 import { DRAFT_STATUS } from "./delivery-stage";
+import { productCodes } from "./order-ledger-keys";
 import type { PosOrderRow } from "./weship";
 
 export type Light = "xanh" | "vang" | "do" | "xam";
@@ -47,6 +48,8 @@ export type MarketLedgerRow = {
     wa: string | null;
     /** Loại tin trong `wa`, tiếng Việt ("Giao hỏng lần 2 · ngoài vùng giao — xin địa chỉ khác"). */
     wa_kind: string | null;
+    /** Mã sản phẩm cần gửi kèm ảnh (20/12/2026) — theo hàng THỰC GỬI trong đơn. Rỗng = tin không kèm ảnh. */
+    wa_photo: string[];
     city: string;
     address: string;
     note: string;
@@ -204,6 +207,7 @@ export function buildMarketLedger(
             phone: s.phone || "",
             wa: wa?.href ?? null,
             wa_kind: wa?.kind ?? null,
+            wa_photo: wa?.photo ? productCodes(p?.sku) : [],
             city: s.city || "",
             address: s.address || "",
             note: s.note || "",

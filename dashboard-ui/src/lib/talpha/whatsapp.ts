@@ -122,7 +122,8 @@ export type WaShipmentInput = {
     cod?: number | null; currency?: string | null; address?: string | null;
 };
 /** `kind` = loại tin bằng tiếng Việt, hiện ở nút cho anh em biết sẽ gửi gì. */
-export type WaMessage = { kind: string; text: string };
+/** `photo` = tin nên gửi kèm ảnh sản phẩm: nút WhatsApp chép sẵn ảnh để dán (wa-photo.ts). */
+export type WaMessage = { kind: string; text: string; photo?: boolean };
 
 /** Lý do giao hỏng đọc từ chữ gốc của hãng — câu nào khớp trước thắng. */
 const FAIL_REASONS: { key: string; re: RegExp }[] = [
@@ -332,11 +333,18 @@ export function jpWaMessage(s: WaShipmentInput, opt: { tzOffset?: string } = {})
     }
     if (st === "DeliveryFailure" && ["not_available", "no_response", "other"].includes(failReasonKey(s))) {
         return {
-            kind: "Giao hỏng · khách vắng nhà — hỏi ngày giờ giao lại",
+            // Nguyên văn câu Sỹ Anh đưa 20/12/2026 (chỉ tiếng Anh); máy chỉ chèn thêm mã vận đơn.
+            kind: "Giao hỏng · khách vắng nhà — nhắc quét QR hẹn giao lại",
+            photo: true,
             text: [
-                `Hi ${name}, Japan Post tried to deliver ${order} but you were not at home.${amount ? ` The payment is ${amount} in cash.` : ""} Please reply with the day and time you can receive it, or book redelivery with the slip in your mailbox. Japan Post keeps the parcel for only a few days before returning it. Thank you!`,
-                "", "🇮🇩 Japan Post sudah mengantar paket, tetapi Anda tidak di rumah. Hari dan jam berapa Anda bisa menerimanya? Paket akan dikembalikan jika tidak segera diterima.",
-                "🇻🇳 Bưu điện Nhật đã giao nhưng anh/chị vắng nhà. Anh/chị nhận được ngày nào, mấy giờ ạ? Để lâu hàng sẽ bị trả về.",
+                "Hello! 😊", "",
+                "We would like to inform you that a delivery attempt was made for your order; however, it could not be completed as there was no one home to receive it.", "",
+                "📦 The courier has left a delivery notice in your mailbox.", "",
+                "Please check your mailbox and scan the QR code on the notice to reschedule your delivery for a more convenient date and time.", "",
+                `Alternatively, you may use your tracking number${awb ? ` (${awb})` : ""} to request a redelivery.`, "",
+                "⚠️ Please ensure you arrange to receive your package before the holding period expires—as indicated on the notice—to prevent the order from being returned to us.", "",
+                "We truly want to ensure your package reaches you successfully! ❤️", "",
+                "Thank you very much! 🙏",
             ].join("\n"),
         };
     }
@@ -358,9 +366,9 @@ export function shipmentWaInput(s: {
 }
 
 /** Link WhatsApp + loại tin cho một kiện — null khi số không chắc (như waLink). */
-export function shipmentWaLink(raw: string | null | undefined, r: PhoneRule | null | undefined, s: WaShipmentInput, opt: { tzOffset?: string } = {}): { href: string; kind: string } | null {
+export function shipmentWaLink(raw: string | null | undefined, r: PhoneRule | null | undefined, s: WaShipmentInput, opt: { tzOffset?: string } = {}): { href: string; kind: string; photo: boolean } | null {
     if (!waNumber(raw, r)) return null;
     const msg = r?.wa_style === "jp" ? jpWaMessage(s, opt) : shipmentWaMessage(s, opt);
     const href = waLink(raw, r, msg.text);
-    return href ? { href, kind: msg.kind } : null;
+    return href ? { href, kind: msg.kind, photo: !!msg.photo } : null;
 }
