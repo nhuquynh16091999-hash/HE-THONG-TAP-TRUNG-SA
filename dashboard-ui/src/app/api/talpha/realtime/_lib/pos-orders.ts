@@ -1,5 +1,5 @@
 import { query } from "@/lib/db";
-import { EXCHANGE_RATES, posMoneyDivisor, isDelivered } from "@/lib/talpha/rules";
+import { EXCHANGE_RATES, SHOP2MKT, posMoneyDivisor, isDelivered } from "@/lib/talpha/rules";
 import { normalizeMarket } from "./campaign-keys";
 import type { YamlConfig } from "./config";
 import { addDaysStr } from "./time";
@@ -23,7 +23,9 @@ async function fetchPOSFromDb(fromDate: string, toDate: string) {
             ORDER BY inserted_at DESC
         `, { fromDate, toDate });
         for (const row of rows) {
-            const shopName = normalizeMarket(row.shop_name); // shop_label code → POS full name
+            // Mã shop → tên nước. Tra SHOP2MKT trước: "AEL" (UAE LDP) không nằm trong market_aliases nên
+            // normalizeMarket để nguyên "AEL" → không có tỷ giá → doanh số 0đ (sửa 20/12/2026).
+            const shopName = SHOP2MKT[row.shop_name] ?? normalizeMarket(row.shop_name);
             // Nước chưa khai tỷ giá → 0, KHÔNG dùng số dự phòng. Bản cũ rơi về 6.850 — tỷ giá AED
             // thời GCC — nên tiền của mọi nước lạ bị nhân 6.850 mà không báo gì.
             const rate = EXCHANGE_RATES[shopName] ?? 0;

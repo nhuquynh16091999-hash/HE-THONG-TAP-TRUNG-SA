@@ -139,6 +139,8 @@ t("UAE LDP (27/11/2026): shop landing page là thị trường RIÊNG — mã ô
     assert.strictEqual(R.posMoneyDivisor("UAELDP"), 100);
     assert.strictEqual(R.EXCHANGE_RATES.UAELDP, 7000);
     assert.strictEqual(R.SHOP2MKT.AEL, "UAELDP");
+    // Mọi nhãn shop trong kho phải ra được tỷ giá của nước mình — thiếu là doanh số 0đ.
+    for (const [ma, nuoc] of Object.entries(R.SHOP2MKT)) assert.ok(nuoc in R.EXCHANGE_RATES, ma);
     assert.deepStrictEqual(R.SHOP_POS.find((s) => s.label === "AEL"),
         { name: "UAELDP", label: "AEL", shop_id: "101122738", api_url: R.POS_API_URL, bien_key: "TALPHA_POSCAKE_AEL_KEY" });
     assert.deepStrictEqual(R.campaignMarket("UAELDP/THÁI/PHI/VÒNG THÁNH GIÁ/Elzaria Jewelry/26-11"), { market: "UAELDP", source: "o_dau" });
