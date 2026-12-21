@@ -2237,8 +2237,9 @@
     "_tinh_tam_note": "Sỹ Anh chốt 25/09/2026: ba tên gõ tay này (đơn TW-428, 429, 436 · TW-380 · TW-402) chưa rõ là hàng gì nên TÍNH TẠM theo giá 075 - DEGO. Biết mã thật thì đổi sang mã đó, và sửa tên trên POS cho có mã."
   },
   "product_profiles": {
-    "_note": "Hồ sơ sản phẩm cho AI Chatbot (20/12/2026, lib/talpha/product-profile.ts). shop_groups: shop bán chung kho hàng → dùng chung một hồ sơ (UAE LDP = UAE, cùng ảnh cùng mã trên POS). Saudi KHÔNG chung: 'Jewelry - 01' của Saudi là món khác. landing_hosts: tên miền landing page của mình — máy chủ chỉ đọc ảnh từ các tên miền này. image_hosts: máy chủ ảnh được phép tải về.",
+    "_note": "Hồ sơ sản phẩm cho AI Chatbot (20/12/2026, lib/talpha/product-profile.ts). shop_groups: shop bán chung kho hàng → dùng chung một hồ sơ (UAE LDP = UAE, cùng ảnh cùng mã trên POS). Saudi KHÔNG chung: 'Jewelry - 01' của Saudi là món khác. landing_hosts: tên miền landing page của mình — máy chủ chỉ đọc ảnh từ các tên miền này. image_hosts: máy chủ ảnh được phép tải về. country_names (21/12/2026): tên gọi THÊM của từng nước (ngoài tên hiện, khoá và mã shop ở markets) — chỉ dùng để chuyển hồ sơ 17 ô cũ sang khuôn mới: dòng giá / giao hàng mở đầu bằng tên nước ('Nhật: 1 bộ 7.499 yên') về đúng phần riêng nước đó.",
     "shop_groups": {"AEL": "AE"},
+    "country_names": {"JP": ["Nhật", "Japan"], "TW": ["Đài"], "AE": ["Dubai"], "SA": ["Ả Rập"]},
     "landing_hosts": ["antalo.io.vn", "hanamart.io.vn", "zenvorashop.website", "novexastore.site", "seaviro.site", "anshin.io.vn"],
     "image_hosts": ["content.pancake.vn", "statics.pancake.vn"]
   },

@@ -8,8 +8,9 @@
 // ═══════════════════════════════════════════════════════════════════
 import { RULES } from "./rules";
 import { CODE_IN_NAME_BY_SHOP, nameKey } from "./product-key";
+import { normalizeInfo, type ProfileCountry } from "./product-profile-fields";
 
-type ProfileRules = { shop_groups?: Record<string, string>; landing_hosts?: string[]; image_hosts?: string[] };
+type ProfileRules = { shop_groups?: Record<string, string>; landing_hosts?: string[]; image_hosts?: string[]; country_names?: Record<string, string[]> };
 export const PROFILE_RULES = ((RULES as unknown as { product_profiles?: ProfileRules }).product_profiles || {}) as ProfileRules;
 
 export function productKey(shopLabel: string, name: string): string {
@@ -22,6 +23,43 @@ export function productKey(shopLabel: string, name: string): string {
 }
 
 export * from "./product-profile-fields";
+
+// ─── Nước của hồ sơ (21/12/2026) ─────────────────────────────────────
+// Phần riêng từng nước khoá theo mã shop GỐC của nhóm: UAE LDP (AEL) bán hàng kho UAE nên dùng phần của AE.
+
+/** Mã shop → mã nước của hồ sơ ("AEL" → "AE"). */
+export const countryOf = (shopLabel: string) => {
+    const s = String(shopLabel || "").toUpperCase();
+    return PROFILE_RULES.shop_groups?.[s] || s;
+};
+
+/** Các nước chọn được ở "+ Thêm nước", theo thứ tự markets; nước gộp nhóm (UAE LDP) nhập vào nước gốc. */
+export function profileCountries(): ProfileCountry[] {
+    const markets = RULES.markets as Record<string, { shop_label?: string; display?: string; flag?: string; currency?: string }>;
+    const out = new Map<string, ProfileCountry>();
+    for (const [key, m] of Object.entries(markets)) {
+        if (key.startsWith("_") || !m?.shop_label) continue;
+        const code = countryOf(m.shop_label);
+        const names = [m.display, key, m.shop_label, ...(PROFILE_RULES.country_names?.[code] || [])].filter((x): x is string => !!x);
+        const cur = out.get(code);
+        if (cur) cur.names = [...new Set([...cur.names, ...names])];
+        else out.set(code, { code, label: m.display || key, flag: m.flag || "", currency: m.currency || "", names: [...new Set(names)] });
+    }
+    return [...out.values()];
+}
+
+/** Mã shop của các nước đã chọn (ảnh giới hạn nước): UAE → AE + AEL. */
+export function shopsOfCountries(codes: string[]): string[] {
+    const want = new Set(codes);
+    const labels = Object.values(RULES.markets as Record<string, { shop_label?: string }>).map((m) => String(m?.shop_label || "").toUpperCase()).filter(Boolean);
+    return [...new Set([...codes, ...labels.filter((l) => want.has(countryOf(l)))])];
+}
+
+/** Món chỉ bán một nước có khoá kèm nước ("VN:HẠT GIỐNG…", "AE:JEWELRY - 01") → nước đó; món mã 3 số → null. */
+export const keyCountry = (key: string) => key.match(/^([A-Z]{2,6}):/)?.[1] || null;
+
+/** Hồ sơ đọc từ kho / bản nháp → khuôn mới (hồ sơ 17 ô cũ tự chuyển). */
+export const readProfile = (key: string, raw: unknown) => normalizeInfo(raw, { countries: profileCountries(), only: keyCountry(key) });
 
 // ─── Đọc ghi chú đơn landing ─────────────────────────────────────────
 

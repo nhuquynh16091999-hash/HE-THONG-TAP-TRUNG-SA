@@ -9,11 +9,19 @@ import { IMAGE_MAX_BYTES, sniffImageMime } from "@/lib/ai-chatbot/admin-pages";
 import { configPath } from "./config-path";
 import { SHOP2MKT, RULES, posMoneyDivisor } from "./rules";
 import {
-    comboFromNote, imagesFromHtml, landingFromNote, landingProductFromNote, ownImageUrl, productKey, sanitizeInfo, type ProfileInfo,
+    comboFromNote, countryOf, imageKindOf, imagesFromHtml, landingFromNote, landingProductFromNote, ownImageUrl, productKey, readProfile,
+    shopsOfCountries, type ProfileInfo,
 } from "./product-profile";
 
 export type ShopProduct = { shop: string; market: string; flag: string; currency: string; name: string; variationId: string; price: number | null; image: string | null };
-export type ProfileRow = { info: ProfileInfo; status: "draft" | "approved" | "seed" | "empty"; updatedAt: string | null; updatedBy: string | null; approvedBy: string | null };
+/**
+ * oldForm: hồ sơ CÒN khuôn 17 ô cũ — info là bản máy vừa chuyển, chưa ai lưu (lưu là ghi đè bằng khuôn mới, không giữ bản cũ).
+ * unsure: dòng giá / giao hàng cũ không rõ nước.
+ */
+export type ProfileRow = {
+    info: ProfileInfo; status: "draft" | "approved" | "seed" | "empty"; updatedAt: string | null; updatedBy: string | null; approvedBy: string | null;
+    oldForm: boolean; unsure: string[];
+};
 
 /** Khoá món → các dòng sản phẩm ở từng shop (bảng product_catalog, làm mới mỗi ngày). */
 export async function productShops(): Promise<Map<string, ShopProduct[]>> {
@@ -39,10 +47,10 @@ export async function productShops(): Promise<Map<string, ShopProduct[]>> {
 export const canSeeProduct = (shops: Map<string, ShopProduct[]>, key: string, codes: string[]) =>
     (shops.get(key) || []).some((p) => codes.includes(p.shop));
 
-function seeds(): Record<string, ProfileInfo> {
+function seeds(): Record<string, unknown> {
     try {
         const raw = JSON.parse(fs.readFileSync(configPath("product_profiles_seed.json"), "utf8")) as { products?: Record<string, unknown> };
-        return Object.fromEntries(Object.entries(raw.products || {}).map(([k, v]) => [k, sanitizeInfo(v)]));
+        return raw.products || {};
     } catch (e) {
         console.error("[ho-so-sp] không đọc được bản nháp soạn sẵn:", e instanceof Error ? e.message : e);
         return {};
@@ -51,9 +59,18 @@ function seeds(): Record<string, ProfileInfo> {
 
 export async function allProfiles(): Promise<Map<string, ProfileRow>> {
     const out = new Map<string, ProfileRow>();
-    for (const [k, info] of Object.entries(seeds())) out.set(k, { info, status: "seed", updatedAt: null, updatedBy: null, approvedBy: null });
+    for (const [k, raw] of Object.entries(seeds())) {
+        const { legacy, ...p } = readProfile(k, raw);
+        out.set(k, { ...p, oldForm: !!legacy, status: "seed", updatedAt: null, updatedBy: null, approvedBy: null });
+    }
     const rows = await query(`SELECT product_key, info, status, updated_at, updated_by, approved_by FROM product_profiles`);
-    for (const r of rows) out.set(r.product_key, { info: sanitizeInfo(r.info), status: r.status, updatedAt: r.updated_at, updatedBy: r.updated_by, approvedBy: r.approved_by });
+    for (const r of rows) {
+        const { legacy, ...p } = readProfile(r.product_key, r.info);
+        out.set(r.product_key, {
+            ...p, oldForm: !!legacy,
+            status: r.status, updatedAt: r.updated_at, updatedBy: r.updated_by, approvedBy: r.approved_by,
+        });
+    }
     return out;
 }
 
@@ -61,13 +78,14 @@ export async function allProfiles(): Promise<Map<string, ProfileRow>> {
 export async function approvedProfiles(): Promise<Map<string, ProfileInfo>> {
     try {
         const rows = await query(`SELECT product_key, info FROM product_profiles WHERE status = 'approved'`);
-        return new Map(rows.map((r) => [r.product_key, sanitizeInfo(r.info)]));
+        return new Map(rows.map((r) => [r.product_key, readProfile(r.product_key, r.info).info]));
     } catch (e) {
         if (/product_profiles.* does not exist/i.test(String(e))) return new Map();
         throw e;
     }
 }
 
+/** Lưu khuôn mới — ghi đè info; hồ sơ 17 ô cũ không giữ lại bản nào. */
 export async function saveProfile(key: string, info: ProfileInfo, status: "draft" | "approved", actor: string) {
     await query(`INSERT INTO product_profiles (product_key, info, status, updated_by, approved_at, approved_by)
         VALUES (@key, @info::jsonb, @status, @actor, CASE WHEN @status = 'approved' THEN now() END, CASE WHEN @status = 'approved' THEN @actor END)
@@ -82,9 +100,15 @@ export async function imageCounts(): Promise<Map<string, number>> {
     const rows = await query(`SELECT product_key, count(*)::int AS n FROM ai_kb_images WHERE product_key IS NOT NULL AND deleted_at IS NULL GROUP BY 1`);
     return new Map(rows.map((r) => [r.product_key, Number(r.n)]));
 }
-export async function listProductImages(key: string) {
-    const rows = await query(`SELECT id, kind, title, source_ref FROM ai_kb_images WHERE product_key = @key AND deleted_at IS NULL ORDER BY id`, { key });
-    return rows.map((r) => ({ id: Number(r.id), kind: r.kind as "product" | "feedback", title: r.title as string, source: (r.source_ref || null) as string | null }));
+export type ProductImage = { id: number; title: string; source: string | null; tags: string[]; countries: string[] };
+
+/** Ảnh của món theo thứ tự gửi. countries: mã nước (cột markets lưu mã shop đã nở theo nhóm → gộp lại). */
+export async function listProductImages(key: string): Promise<ProductImage[]> {
+    const rows = await query(`SELECT id, title, source_ref, tags, markets FROM ai_kb_images WHERE product_key = @key AND deleted_at IS NULL ORDER BY sort_order, id`, { key });
+    return rows.map((r) => ({
+        id: Number(r.id), title: r.title as string, source: (r.source_ref || null) as string | null,
+        tags: (r.tags || []) as string[], countries: [...new Set(((r.markets || []) as string[]).map(countryOf))],
+    }));
 }
 export async function productImage(id: number): Promise<{ key: string; mime: string; bytes: Buffer } | null> {
     const [r] = await query(`SELECT product_key, mime, bytes FROM ai_kb_images WHERE id = @id AND product_key IS NOT NULL AND deleted_at IS NULL`, { id });
@@ -96,16 +120,33 @@ export async function removeProductImage(id: number, actor: string) {
 
 export class ImageError extends Error {}
 
-export async function addProductImage(key: string, bytes: Buffer, v: { kind: "product" | "feedback"; title: string; source: string | null }, actor: string): Promise<number> {
+export async function addProductImage(key: string, bytes: Buffer, v: { tags: string[]; countries: string[]; title: string; source: string | null }, actor: string): Promise<number> {
     if (bytes.length > IMAGE_MAX_BYTES) throw new ImageError("Ảnh tối đa 3 MB, thu nhỏ rồi tải lại");
     const mime = sniffImageMime(bytes);
     if (!mime) throw new ImageError("File không phải ảnh JPG / PNG / WEBP / GIF");
-    const rows = await query(`INSERT INTO ai_kb_images (page_id, product_key, kind, title, mime, bytes, size, sha256, source_ref, created_by, updated_by)
-        VALUES (NULL, @key, @kind, @title, @mime, @bytes, @size, @sha256, @source, @actor, @actor)
+    // Ảnh mới xếp CUỐI hàng gửi.
+    const rows = await query(`INSERT INTO ai_kb_images (page_id, product_key, kind, title, mime, bytes, size, sha256, source_ref, tags, markets, sort_order, created_by, updated_by)
+        VALUES (NULL, @key, @kind, @title, @mime, @bytes, @size, @sha256, @source, @tags::text[], @markets::text[],
+            (SELECT COALESCE(max(sort_order), 0) + 1 FROM ai_kb_images WHERE product_key = @key AND deleted_at IS NULL), @actor, @actor)
         ON CONFLICT (product_key, sha256) WHERE deleted_at IS NULL AND product_key IS NOT NULL DO NOTHING RETURNING id`,
-    { key, kind: v.kind, title: v.title.slice(0, 200), mime, bytes, size: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex"), source: v.source, actor });
+    { key, kind: imageKindOf(v.tags), title: v.title.slice(0, 200), mime, bytes, size: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
+        source: v.source, tags: v.tags, markets: shopsOfCountries(v.countries), actor });
     if (!rows.length) throw new ImageError("Sản phẩm đã có đúng ảnh này");
     return Number(rows[0].id);
+}
+
+/** Sửa tag / nước / tên ảnh. Cột kind cũ đi theo tag (đường gửi ảnh hiện tại còn đọc nó). */
+export async function updateProductImage(id: number, v: { tags: string[]; countries: string[]; title: string }, actor: string) {
+    await query(`UPDATE ai_kb_images SET tags = @tags::text[], markets = @markets::text[], kind = @kind, title = @title, updated_at = now(), updated_by = @actor
+        WHERE id = @id AND product_key IS NOT NULL AND deleted_at IS NULL`,
+    { id, tags: v.tags, markets: shopsOfCountries(v.countries), kind: imageKindOf(v.tags), title: v.title.slice(0, 200), actor });
+}
+
+/** Xếp lại thứ tự gửi: ids theo thứ tự mới, chỉ ảnh của đúng món này. */
+export async function reorderProductImages(key: string, ids: number[], actor: string) {
+    await query(`UPDATE ai_kb_images i SET sort_order = o.pos, updated_at = now(), updated_by = @actor
+        FROM unnest(@ids::bigint[]) WITH ORDINALITY AS o(id, pos)
+        WHERE i.id = o.id AND i.product_key = @key AND i.deleted_at IS NULL`, { key, ids, actor });
 }
 
 /** Tải ảnh về từ máy chủ ảnh cho phép (không theo chuyển hướng). */

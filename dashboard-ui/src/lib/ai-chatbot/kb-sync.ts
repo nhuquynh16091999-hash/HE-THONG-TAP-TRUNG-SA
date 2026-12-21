@@ -10,7 +10,7 @@ import { query } from "@/lib/db";
 import { getCredential } from "@/lib/talpha/credentials";
 import { DISABLED_MARKETS, RULES, SHOP_POS, posMoneyDivisor } from "@/lib/talpha/rules";
 import { approvedProfiles } from "@/lib/talpha/product-profile-store";
-import { productKey, renderProfile, type ProfileInfo } from "@/lib/talpha/product-profile";
+import { countryOf, productKey, renderProfile, type ProfileInfo } from "@/lib/talpha/product-profile";
 import { groupPosProducts, productToKb } from "./kb-pos";
 
 const PAGE_SIZE = 100;
@@ -61,9 +61,10 @@ async function fetchShop(apiUrl: string, shopId: string, key: string): Promise<R
     return out;
 }
 
-function kbProfile(key: string, profiles: Map<string, ProfileInfo>) {
+/** Hồ sơ đã duyệt của món → chữ cho mục KB của MỘT shop: phần chung + phần riêng nước của shop đó (21/12/2026), không lẫn giá nước khác. */
+function kbProfile(key: string, profiles: Map<string, ProfileInfo>, shopLabel: string) {
     const info = profiles.get(key);
-    return info ? { key, name: info.name, aliases: info.aliases, text: renderProfile(info) } : { key };
+    return info ? { key, name: info.name, aliases: info.aliases, text: renderProfile(info, countryOf(shopLabel)) } : { key };
 }
 
 async function doSync(actor: string): Promise<KbSyncShopResult[]> {
@@ -87,7 +88,7 @@ async function doSync(actor: string): Promise<KbSyncShopResult[]> {
             const seen = new Set<string>();
             for (const p of products) {
                 const k = productToKb(p, { shopId: s.shop_id, market: s.label, currency: markets[s.name]?.currency || "" },
-                    kbProfile(productKey(s.label, p.name), profiles));
+                    kbProfile(productKey(s.label, p.name), profiles, s.label));
                 seen.add(k.sourceRef);
                 const cur = byRef.get(k.sourceRef);
                 const metadata = JSON.stringify({ ...k.metadata, hash: k.hash });

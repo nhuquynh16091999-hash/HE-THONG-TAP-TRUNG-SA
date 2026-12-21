@@ -134,12 +134,16 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
         async pageImages(pageId: string): Promise<KbImage[]> {
             const rows = await q(`SELECT id, page_id, entry_id, kind, title FROM ai_kb_images
                 WHERE page_id = @pageId AND enabled AND deleted_at IS NULL ORDER BY id`, { pageId });
-            // Ảnh hồ sơ sản phẩm ĐÃ DUYỆT (migration 0017) của nước page này, gắn vào mục sản phẩm POS cùng khoá.
+            // Ảnh hồ sơ sản phẩm ĐÃ DUYỆT (migration 0017) của nước page này, gắn vào mục sản phẩm POS cùng khoá. Từ migration 0018: ảnh
+            // giới hạn nước (markets = mã shop) chỉ đi page nước đó; ảnh "Giấy chứng nhận" KHÔNG đi đường này — luồng chat theo tag (bước
+            // sau) mới gửi, và chỉ khi hồ sơ có bằng chứng.
             const shared = await q(`SELECT i.id, e.id AS entry_id, i.kind, i.title FROM ai_kb_images i
                 JOIN product_profiles pp ON pp.product_key = i.product_key AND pp.status = 'approved'
                 JOIN ai_kb_entries e ON e.source = 'pos_sync' AND e.metadata->>'product_key' = i.product_key AND e.enabled AND e.deleted_at IS NULL
                 JOIN pancake_pages p ON p.page_id = @pageId AND p.market = e.market
-                WHERE i.enabled AND i.deleted_at IS NULL ORDER BY i.id`, { pageId });
+                WHERE i.enabled AND i.deleted_at IS NULL AND NOT ('certificate' = ANY(i.tags))
+                  AND (cardinality(i.markets) = 0 OR e.market = ANY(i.markets))
+                ORDER BY i.sort_order, i.id`, { pageId });
             const toImage = (r: Record<string, any>, fromProfile: boolean): KbImage => ({ id: Number(r.id), pageId, entryId: r.entry_id === null ? null : Number(r.entry_id),
                 kind: r.kind === "feedback" ? "feedback" : "product", title: r.title || "", ...(fromProfile ? { fromProfile } : {}) });
             return [...rows.map((r) => toImage(r, false)), ...shared.map((r) => toImage(r, true))];

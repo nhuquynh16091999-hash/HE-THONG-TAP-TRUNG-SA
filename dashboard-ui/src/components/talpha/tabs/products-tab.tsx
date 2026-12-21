@@ -410,7 +410,7 @@ export default function TALPHAProductsTab(_props: Props) {
                                     <td className="py-2 px-2 text-xs text-muted-foreground whitespace-nowrap">{r.mkt || "—"}</td>
                                     <td className="py-2 px-2 text-xs whitespace-nowrap">
                                         {profile ? <span className="flex items-center gap-1.5"><Pill tone={STATUS_PILL[profile.status].tone}>{STATUS_PILL[profile.status].label}</Pill>
-                                            <span className="text-muted-foreground">{profile.filled}/{profile.total} ô · {profile.images} ảnh</span></span> : "—"}
+                                            <span className="text-muted-foreground">{profile.filled}/{profile.total} mục · {profile.images} ảnh</span></span> : "—"}
                                     </td>
                                 </tr>
                             ); })}

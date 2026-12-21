@@ -1,114 +1,24 @@
 "use client";
 
-// Chi tiết sản phẩm (20/12/2026) — bấm một dòng ở bảng SKU. Trái: số liệu thật (giá, combo, landing page) + ảnh; phải: hồ sơ người dùng
-// điền. Hồ sơ ĐÃ DUYỆT mới vào kiến thức của AI Chatbot (api/talpha/product-profile).
+// Chi tiết sản phẩm (20/12/2026) — bấm một dòng ở bảng SKU. Trái: ảnh + tag (product-images.tsx), số liệu thật (giá, combo, landing
+// page); phải: hồ sơ người dùng điền (profile-form.tsx — khuôn mới 21/12/2026: một ô nội dung chung + phần riêng từng nước). Hồ sơ ĐÃ
+// DUYỆT mới vào kiến thức của AI Chatbot (api/talpha/product-profile).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Check, Copy, ImagePlus, Trash2, X } from "lucide-react";
+import { Copy, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PROFILE_FIELDS, completeness, renderProfile, riskyClaims, type ProfileFieldId, type ProfileInfo } from "@/lib/talpha/product-profile-fields";
-import { ActionButton, ErrorBox, Loading, Notice, Pill, api, btnCls, fmtNum, fmtTime, inputCls, useApi } from "../ai-chatbot/shared";
+import { completeness, renderProfile, type ProfileInfo } from "@/lib/talpha/product-profile-fields";
+import { ActionButton, ErrorBox, Loading, Pill, api, btnCls, fmtNum, fmtTime, useApi } from "../ai-chatbot/shared";
 import type { SkuRow } from "../../data/inventory";
-
-type Top = { value: string; orders: number };
-type Detail = {
-    info: ProfileInfo; status: "draft" | "approved" | "seed" | "empty"; updatedAt: string | null; updatedBy: string | null; approvedBy: string | null;
-    products: { shop: string; market: string; flag: string; currency: string; name: string; price: number | null; image: string | null }[];
-    facts: { shops: { shop: string; orders: number; qty: number; combos: Top[] }[]; landings: Top[]; soldAs: Top[] };
-    images: { id: number; kind: "product" | "feedback"; title: string; source: string | null }[];
-    can_approve: boolean; can_write: boolean;
-};
-type Suggest = { pos: string[]; landings: { page: string; images: string[]; error: string | null }[] };
-
-const API = "/api/talpha/product-profile";
+import { ProfileForm } from "./profile-form";
+import { ProductImages } from "./product-images";
+import { PROFILE_API as API, type Detail } from "./profile-types";
 export const STATUS_PILL: Record<Detail["status"], { tone: "green" | "amber" | "blue" | "slate"; label: string }> = {
     approved: { tone: "green", label: "AI đang dùng" },
     draft: { tone: "blue", label: "Nháp, chưa duyệt" },
     seed: { tone: "amber", label: "Máy soạn, chưa duyệt" },
     empty: { tone: "slate", label: "Chưa có" },
 };
-const LONG = new Set<ProfileFieldId>(["description", "material", "benefits", "usage", "cautions", "pricing", "shipping", "faq", "forbidden", "evidence"]);
-
-function Images({ sku, d, reload, onError }: { sku: SkuRow; d: Detail; reload: () => void; onError: (t: string) => void }) {
-    const [kind, setKind] = useState<"product" | "feedback">("product");
-    const [suggest, setSuggest] = useState<Suggest | null>(null);
-    const [busy, setBusy] = useState(false);
-    const input = useRef<HTMLInputElement>(null);
-    const have = new Set(d.images.map((i) => i.source));
-
-    const run = async (jobs: (() => Promise<unknown>)[]) => {
-        setBusy(true);
-        const errs: string[] = [];
-        for (const j of jobs) { try { await j(); } catch (e) { errs.push(e instanceof Error ? e.message : String(e)); } }
-        setBusy(false); onError(errs.join(" · ")); reload();
-    };
-    const upload = (files: FileList | null) => run(Array.from(files || []).slice(0, 20).map((file) => () => {
-        const fd = new FormData();
-        fd.append("key", sku.code); fd.append("kind", kind); fd.append("file", file);
-        return api(API, { method: "POST", body: fd });
-    }));
-    const take = (url: string) => run([() => api(API, { json: { key: sku.code, url, kind: "product", title: d.info.name || sku.name } })]);
-    const groups = suggest ? [{ page: "Ảnh trên POS", images: suggest.pos, error: null }, ...suggest.landings] : [];
-
-    return (
-        <section>
-            <h4 className="mb-2 text-sm font-semibold text-foreground">Ảnh cho AI gửi khách ({d.images.length})</h4>
-            {d.images.length > 0 ? (
-                <div className="grid grid-cols-3 gap-2">
-                    {d.images.map((im) => (
-                        <div key={im.id} className="relative overflow-hidden rounded-lg border border-border">
-                            {/* eslint-disable-next-line @next/next/no-img-element -- ảnh qua API có đăng nhập */}
-                            <img src={`${API}?image=${im.id}`} alt={im.title} loading="lazy" className="aspect-square w-full bg-muted object-cover" />
-                            {im.kind === "feedback" && <span className="absolute left-1 top-1"><Pill tone="blue">Phản hồi</Pill></span>}
-                            {d.can_write && (
-                                <button type="button" disabled={busy} aria-label={`Bỏ ảnh ${im.title}`} className="absolute right-1 top-1 rounded-md bg-background/90 p-1 text-rose-600 hover:bg-background"
-                                    onClick={() => { if (window.confirm("Bỏ ảnh này? AI sẽ không gửi ảnh này nữa.")) void run([() => api(`${API}?id=${im.id}`, { method: "DELETE" })]); }}>
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                            )}
-                        </div>
-                    ))}
-                </div>
-            ) : <p className="text-xs text-muted-foreground">Chưa có ảnh nào.</p>}
-            {d.can_write && (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <select aria-label="Loại ảnh" value={kind} onChange={(e) => setKind(e.target.value as "product" | "feedback")} className={cn(inputCls, "w-auto")}>
-                        <option value="product">Ảnh sản phẩm</option>
-                        <option value="feedback">Ảnh phản hồi của khách</option>
-                    </select>
-                    <button type="button" className={btnCls} disabled={busy} onClick={() => input.current?.click()}><ImagePlus className="h-4 w-4" /> {busy ? "Đang xử lý…" : "Tải ảnh lên"}</button>
-                    <ActionButton onClick={async () => { try { setSuggest(await api<Suggest>(`${API}?key=${encodeURIComponent(sku.code)}&suggest=1`)); } catch (e) { onError(String(e)); } }}>Tìm ảnh có sẵn</ActionButton>
-                    <input ref={input} type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" aria-label="Chọn ảnh"
-                        onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
-                </div>
-            )}
-            {kind === "feedback" && <div className="mt-2"><Notice tone="warn">Che tên, ảnh đại diện và số điện thoại của khách trước khi tải lên.</Notice></div>}
-            {suggest && (
-                <div className="mt-3 space-y-3 rounded-lg border border-border p-2">
-                    <p className="text-xs text-muted-foreground">Bấm vào ảnh đúng sản phẩm để thêm. Ảnh landing page có thể in chữ quảng cáo, xem kỹ trước khi lấy.</p>
-                    {groups.map((g) => (
-                        <div key={g.page}>
-                            <div className="mb-1 truncate text-xs font-medium text-foreground">{g.page}</div>
-                            {g.images.length ? (
-                                <div className="grid grid-cols-5 gap-1.5">
-                                    {g.images.map((u) => (
-                                        <button key={u} type="button" disabled={busy || have.has(u)} onClick={() => take(u)} aria-label={have.has(u) ? "Đã thêm" : "Thêm ảnh này"}
-                                            className={cn("relative overflow-hidden rounded-md border border-border hover:border-orange-400", have.has(u) && "opacity-50")}>
-                                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                                            <img src={u} alt="" loading="lazy" referrerPolicy="no-referrer" className="aspect-square w-full bg-muted object-cover" />
-                                            {have.has(u) && <Check className="absolute right-1 top-1 h-4 w-4 rounded bg-background text-emerald-600" />}
-                                        </button>
-                                    ))}
-                                </div>
-                            ) : <p className="text-xs text-muted-foreground">{g.error ? `Không đọc được: ${g.error}` : "Không có ảnh"}</p>}
-                        </div>
-                    ))}
-                </div>
-            )}
-        </section>
-    );
-}
-
 function Facts({ d, sku }: { d: Detail; sku: SkuRow }) {
     const shops = [...new Map(d.products.map((p) => [p.shop, p])).values()];
     return (
@@ -160,7 +70,8 @@ export function ProductDetail({ sku, onClose, onSaved }: { sku: SkuRow; onClose:
     const [edits, setEdits] = useState<ProfileInfo>({});
     const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
     const info = useMemo(() => ({ ...(d?.info || {}), ...edits }), [d, edits]);
-    const dirty = Object.entries(edits).some(([k, v]) => (d?.info[k as ProfileFieldId] || "") !== v);
+    const set = (patch: Partial<ProfileInfo>) => setEdits((x) => ({ ...x, ...patch }));
+    const dirty = (Object.keys(edits) as (keyof ProfileInfo)[]).some((k) => JSON.stringify(edits[k] || "") !== JSON.stringify(d?.info[k] || ""));
     const close = () => { if (!dirty || window.confirm("Chưa lưu. Đóng và bỏ phần vừa sửa?")) onClose(); };
     const closeRef = useRef(close);
     useEffect(() => { closeRef.current = close; });
@@ -183,8 +94,7 @@ export function ProductDetail({ sku, onClose, onSaved }: { sku: SkuRow; onClose:
             onSaved();
         } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); }
     };
-    const done = completeness(info);
-    const risky = riskyClaims(info);
+    const done = completeness(info, d?.selling || []);
 
     // Đưa ra ngoài body: khung tab có khoảng cách giữa các khối, nằm trong đó thì lớp phủ bị đẩy xuống.
     return createPortal(
@@ -196,7 +106,7 @@ export function ProductDetail({ sku, onClose, onSaved }: { sku: SkuRow; onClose:
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                             <span>Tên kho: {sku.name}</span>
                             {d && <Pill tone={STATUS_PILL[d.status].tone}>{STATUS_PILL[d.status].label}</Pill>}
-                            {d && <span>Đã điền {done.filled}/{done.total} ô chính</span>}
+                            {d && <span title={done.missing.length ? `Còn thiếu: ${done.missing.join(", ")}` : undefined}>Đã điền {done.filled}/{done.total} mục</span>}
                             {d?.updatedAt && <span>{d.updatedBy} sửa {fmtTime(d.updatedAt)}</span>}
                         </div>
                     </div>
@@ -205,26 +115,11 @@ export function ProductDetail({ sku, onClose, onSaved }: { sku: SkuRow; onClose:
                 {error ? <div className="p-4"><ErrorBox>{error}</ErrorBox></div> : !d ? <div className="p-4"><Loading /></div> : (
                     <>
                         <div className="grid flex-1 gap-6 overflow-y-auto p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-                            <div className="space-y-6"><Images sku={sku} d={d} reload={reload} onError={(t) => setMsg(t ? { ok: false, text: t } : null)} /><Facts d={d} sku={sku} /></div>
-                            <section className="space-y-3">
-                                <h4 className="text-sm font-semibold text-foreground">Thông tin cho AI</h4>
-                                {d.status === "seed" && <Notice tone="warn">Máy soạn sẵn từ ảnh bao bì và landing page. Đọc lại, sửa chỗ sai rồi mới duyệt. AI chưa dùng bản này.</Notice>}
-                                {risky.length > 0 && (
-                                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                                        <div className="flex items-center gap-1.5 font-medium"><AlertTriangle className="h-4 w-4" /> Câu cần bằng chứng trước khi duyệt</div>
-                                        <ul className="mt-1 list-disc space-y-0.5 pl-5">{risky.map((r, i) => <li key={i}>{r.field}: {r.text}</li>)}</ul>
-                                    </div>
-                                )}
-                                {PROFILE_FIELDS.map((f) => (
-                                    <label key={f.id} className="block">
-                                        <span className="mb-1 block text-xs font-medium text-foreground">{f.label}{f.core && !info[f.id] && <span className="ml-1.5 font-normal text-amber-600 dark:text-amber-400">còn trống</span>}</span>
-                                        {LONG.has(f.id)
-                                            ? <textarea className={cn(inputCls, "resize-y")} rows={Math.min(8, Math.max(2, Math.ceil((info[f.id] || "").length / 70) + (info[f.id] || "").split("\n").length - 1))} maxLength={f.max}
-                                                placeholder={f.hint} value={info[f.id] || ""} disabled={!d.can_write} onChange={(e) => setEdits((x) => ({ ...x, [f.id]: e.target.value }))} />
-                                            : <input className={inputCls} maxLength={f.max} placeholder={f.hint} value={info[f.id] || ""} disabled={!d.can_write} onChange={(e) => setEdits((x) => ({ ...x, [f.id]: e.target.value }))} />}
-                                    </label>
-                                ))}
-                            </section>
+                            <div className="space-y-6">
+                                <ProductImages sku={sku} d={d} info={info} set={set} reload={reload} onError={(t) => setMsg(t ? { ok: false, text: t } : null)} />
+                                <Facts d={d} sku={sku} />
+                            </div>
+                            <ProfileForm d={d} info={info} set={set} />
                         </div>
                         <footer className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
                             <button type="button" className={btnCls} onClick={async () => {
