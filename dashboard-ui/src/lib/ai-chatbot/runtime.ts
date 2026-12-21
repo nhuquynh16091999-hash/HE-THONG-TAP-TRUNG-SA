@@ -15,6 +15,7 @@ import { formatEscalation, sendTelegram, TELEGRAM_TOKEN_VAR } from "./telegram";
 import { AiError, type AiChatRequest, type AiChatResult, type AiPort, type NotifierPort, type PosPort, type PostalPort } from "./types";
 import { createPosPort } from "./pos-orders";
 import { createPostalPort } from "./postal-store";
+import { createPgFocus } from "./focus-pg";
 import { vnDayStart, vnMonthStart, type RouterDeps } from "./router";
 
 /** Khối gốc ở talpha_rules.json → ai_chatbot. */
@@ -286,6 +287,7 @@ export function routerDeps(pageId: string | null = null): RouterDeps {
         log: (m) => console.log(m),
         pos: posPort(),
         postal: postalPort(),
+        focus: createPgFocus(),
     };
 }
 

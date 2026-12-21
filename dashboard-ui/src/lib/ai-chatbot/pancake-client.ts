@@ -268,6 +268,17 @@ export function createPancakeClient(o: PancakeClientOptions) {
                 return { ok: false, error: e instanceof Error ? e.message : String(e) };
             }
         },
+        // Chuyển Sale (21/12/2026): hội thoại CHƯA ĐỌC nổi lên đầu hộp thư Pancake — API không có lệnh ghim (soát openapi 20/12/2026).
+        async markUnread(pageId, conversationId) {
+            try {
+                const a = await o.auth(pageId);
+                const j = await call(pageId, "POST", `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/conversations/${encodeURIComponent(conversationId)}/unread`,
+                    { page_access_token: a.pageToken || "" }, {});
+                return j && j.success === false ? { ok: false, error: String(j.message || "Pancake từ chối") } : { ok: true };
+            } catch (e) {
+                return { ok: false, error: e instanceof Error ? e.message : String(e) };
+            }
+        },
     };
     return port;
 }

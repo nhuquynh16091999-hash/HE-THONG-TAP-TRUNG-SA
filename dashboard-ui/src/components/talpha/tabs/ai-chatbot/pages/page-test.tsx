@@ -1,7 +1,7 @@
 "use client";
 
-// Cài đặt theo page → Chạy thử: chat thử với AI đúng như page này (kiến thức + ảnh + cài đặt riêng của page; KHÔNG gửi cho khách,
-// bỏ qua giờ làm việc) + Bộ câu hỏi mẫu: lưu câu hay gặp, sửa kiến thức xong chạy lại cả bộ, xem câu nào trả lời khác đi.
+// Cài đặt theo page → Chạy thử: chat thử với AI đúng như page này (hồ sơ sản phẩm + ảnh + cài đặt riêng của page; KHÔNG gửi cho khách,
+// bỏ qua giờ làm việc) + Bộ câu hỏi mẫu: lưu câu hay gặp, sửa hồ sơ sản phẩm xong chạy lại cả bộ, xem câu nào trả lời khác đi.
 import { useEffect, useState } from "react";
 import { Bot, Play, Plus, Send, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -70,7 +70,7 @@ function ResultView({ res }: { res: Res }) {
                 </div>
             )}
             {res.retrieved?.length > 0 && <p className="text-xs text-muted-foreground">Dữ liệu dùng: {res.retrieved.map((x) => `#${x.id} ${x.title} (${x.score})`).join(" · ")}</p>}
-            {res.learning?.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">Sẽ vào AI Learning: {res.learning.join(" · ")}</p>}
+            {res.learning?.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">AI chưa trả lời được: {res.learning.join(" · ")}</p>}
             <details><summary className="cursor-pointer text-xs text-muted-foreground">Các bước ({res.trace?.length || 0})</summary>
                 <ol className="mt-1 space-y-0.5 text-xs">{(res.trace || []).map((s, i) => <li key={i}>{s.ok ? "✓" : "✗"} <b>{s.step}</b>{s.detail ? ` — ${s.detail}` : ""}</li>)}</ol></details>
         </div>
@@ -105,11 +105,12 @@ function Chat({ page }: { page: PageItem }) {
     return (
         <Card title={<span className="flex items-center gap-2"><Bot className="h-4 w-4 text-orange-500" /> Chat thử (không gửi cho khách)</span>}
             actions={lines.length ? <button type="button" className={btnCls} onClick={() => { setLines([]); setRes(null); setOrderDraft(null); }}>Hội thoại mới</button> : null}>
-            <p className="mb-2 text-xs text-muted-foreground">AI trả lời đúng như với khách thật của page này (kiến thức, ảnh, giọng, chủ đề cấm), nhưng không gửi gì. Có gọi AI thật (tính tiền, tối đa 20 lượt / 10 phút). Câu trả lời
+            <p className="mb-2 text-xs text-muted-foreground">AI trả lời đúng như với khách thật của page này (hồ sơ sản phẩm, ảnh, giọng, chủ đề cấm), nhưng không gửi gì. Có gọi AI thật (tính tiền, tối đa 20 lượt / 10 phút). Câu trả lời
                 của AI được thêm vào hội thoại — nhắn tiếp để thử hỏi nối.</p>
             {lines.length > 0 && (
                 <div className="mb-2 space-y-1 rounded-lg bg-muted/40 p-2 text-sm">
-                    {lines.map((l, i) => <div key={i} className={l.from === "customer" ? "" : "text-right text-muted-foreground"}>{l.from === "customer" ? "👤 " : "🏪 "}{l.text}</div>)}
+                    {/* Giữ xuống dòng như khách thấy trên Messenger — tin chào / câu AI nhiều dòng (21/12/2026). */}
+                    {lines.map((l, i) => <div key={i} className={l.from === "customer" ? "whitespace-pre-wrap" : "ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-lg bg-background/70 px-2 py-1 text-muted-foreground"}>{l.from === "customer" ? "👤 " : "🏪 "}{l.text}</div>)}
                 </div>
             )}
             <div className="flex gap-2">
@@ -158,7 +159,7 @@ function TestCases({ page, flash }: { page: PageItem; flash: { ok: (t: string) =
             <ActionButton primary onClick={() => post({ action: "run" }, "Đang chạy cả bộ (mỗi câu một lượt AI) — kết quả tự hiện")} disabled={!cases.length || !!data?.running}>
                 <Play className="h-4 w-4" /> {data?.running ? `Đang chạy ${data.running.done}/${data.running.total}…` : "Chạy cả bộ"}</ActionButton>
         }>
-            <p className="mb-2 text-xs text-muted-foreground">Lưu những câu khách hay hỏi. Sửa kiến thức / cài đặt xong bấm <b>Chạy cả bộ</b> — câu nào trả lời KHÁC lần trước được đánh dấu để xem lại.
+            <p className="mb-2 text-xs text-muted-foreground">Lưu những câu khách hay hỏi. Sửa hồ sơ sản phẩm / cài đặt xong bấm <b>Chạy cả bộ</b> — câu nào trả lời KHÁC lần trước được đánh dấu để xem lại.
                 Tối đa 30 câu / lượt, 3 lượt / 30 phút; tự dừng khi chi phí AI hôm nay chạm nửa trần ngày (để bot thật không hết trần).</p>
             <div className="mb-3 flex gap-2">
                 <textarea className={cn(inputCls, "min-h-[44px]")} placeholder={"Mỗi dòng một câu, vd:\nship về Đài Trung mất mấy ngày?\ncó được kiểm tra hàng trước khi trả tiền không?"} value={q} onChange={(e) => setQ(e.target.value)} />

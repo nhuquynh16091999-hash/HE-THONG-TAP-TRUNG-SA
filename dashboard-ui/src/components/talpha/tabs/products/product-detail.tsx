@@ -90,7 +90,10 @@ export function ProductDetail({ sku, onClose, onSaved }: { sku: SkuRow; onClose:
             await api(API, { method: "PUT", json: { key: sku.code, info, approve } });
             await reload();
             setEdits({});
-            setMsg({ ok: true, text: approve ? "Đã duyệt. Kiến thức của AI Chatbot đang cập nhật, mất khoảng một phút." : "Đã lưu nháp." });
+            // Duyệt có tác dụng NGAY: page chat theo sản phẩm đọc thẳng hồ sơ; kiến thức cũ đồng bộ nền trong vài giây (21/12/2026 — câu cũ
+            // "đang cập nhật, mất khoảng một phút" đứng yên mãi nên người dùng tưởng chưa duyệt xong).
+            const at = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+            setMsg({ ok: true, text: approve ? `Đã duyệt lúc ${at} — AI Chatbot dùng bản này ngay.` : "Đã lưu nháp." });
             onSaved();
         } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); }
     };

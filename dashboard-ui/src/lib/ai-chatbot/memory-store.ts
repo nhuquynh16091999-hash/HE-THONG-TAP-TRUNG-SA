@@ -36,6 +36,10 @@ export class MemoryStore implements RouterStore {
         if (run.costUsd) this.cost.push({ at: this.now(), usd: run.costUsd });
         return id;
     }
+    async archiveRun(runId: number) {
+        const r = this.runs.find((x) => x.id === runId);
+        if (r && !r.turnMessageId.includes("#redo")) r.turnMessageId = `${r.turnMessageId}#redo${r.id}`;
+    }
     async getConversationState(pageId: string, conversationId: string) { return this.states.get(this.k(pageId, conversationId)) || null; }
     async saveConversationState(s: ConversationState) {
         const cur = this.states.get(this.k(s.pageId, s.conversationId));

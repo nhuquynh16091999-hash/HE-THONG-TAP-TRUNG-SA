@@ -14,6 +14,9 @@ import { PAGE_STATUS_LABELS } from "@/lib/ai-chatbot/page-policy";
 import { PANCAKE_PUBLIC_V1 } from "@/lib/ai-chatbot/pancake-client";
 import { loadSettings, pageTokenVar, runtime, syncPageTokens } from "@/lib/ai-chatbot/runtime";
 import { bad, canSeePage, ok, readJson, scopeOf, serverError } from "@/lib/ai-chatbot/route-helpers";
+import { productOptions } from "@/lib/talpha/camp-products-store";
+import { countryOf } from "@/lib/talpha/product-profile";
+import { allProfiles } from "@/lib/talpha/product-profile-store";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +32,9 @@ export const dynamic = "force-dynamic";
 //   POST {action: "reload"}                   → hỏi Pancake: thêm page mới nối vào hộp thư + đọc token page (syncPageTokens)
 //   POST {action: "reveal_token", page_id}    → token page thật (ghi log ai xem)
 //   POST {action: "save_token", page_id, token} → dán tay token page (thử với Pancake trước khi lưu)
-//   POST {action: "save_settings", page_id, settings} → lưu cài đặt riêng (thay cả phần riêng; khoá bỏ = theo chung)
+//   POST {action: "save_settings", page_id, settings} → lưu cài đặt riêng (thay cả phần riêng; khoá bỏ = theo chung). Không gửi
+//        khoá `product` thì GIỮ món đang có (món lưu ở tab "Sản phẩm & camp" — save_product, 21/12/2026).
+//   POST {action: "save_product", page_id, product: {key, greeting}} → CHỈ đổi món mặc định + chào hàng của page, phần khác giữ nguyên
 //   POST {action: "copy_from", page_id, from_page_id, what: {settings, kb, images, tests}} → chép từ page khác
 // Xem: người có tab (page thuộc nước của mình); thao tác: CHỈ giám đốc ĐĂNG NHẬP (không chìa nội bộ / chế độ công khai — có token).
 const PAGE_ID = /^[\w.:-]{1,80}$/;
@@ -53,7 +58,13 @@ export async function GET(req: NextRequest) {
             // Nước máy TỰ TRA mã bưu chính từ địa chỉ · Telegram báo Sale có bật không (đơn lỗi / không rõ chỉ tới Sale qua Telegram).
             general.postal_markets = Object.entries(S.order_countries).filter(([, r]) => r.postal_lookup).map(([k]) => k);
             general.telegram_on = !!S.telegram.enabled && !!S.telegram.chat_id;
-            return ok({ settings: await getPageSettings(query, settingsFor), general });
+            // Món chọn làm món mặc định của page (chat theo sản phẩm, 21/12/2026): món bán ở nước của page, kèm hồ sơ đã duyệt chưa.
+            const [pm] = await query<{ market: string | null }>("SELECT market FROM pancake_pages WHERE page_id = @p", { p: settingsFor });
+            const country = pm?.market ? countryOf(pm.market) : null;
+            const profiles = await allProfiles();
+            const products = (await productOptions()).filter((o) => !country || o.countries.includes(country))
+                .map((o) => ({ key: o.key, name: o.name, approved: profiles.get(o.key)?.status === "approved" }));
+            return ok({ settings: await getPageSettings(query, settingsFor), general, products });
         }
         if (sp.get("candidates") === "1") {
             const search = (sp.get("q") || "").trim().slice(0, 100) || null;
@@ -179,11 +190,27 @@ export async function POST(req: NextRequest) {
             return ok({ ok: true });
         }
         if (action === "save_settings") {
-            const n = normalizePageSettings(b.settings);
+            const incoming: Record<string, unknown> = b.settings && typeof b.settings === "object" ? { ...b.settings } : {};
+            if (!("product" in incoming)) {
+                const cur = await getPageSettings(query, pageId);
+                if (cur.product !== undefined) incoming.product = cur.product;
+            }
+            const n = normalizePageSettings(incoming);
             if (n.errors.length) return bad(n.errors);
             if (!(await savePageSettings(query, scope, pageId, n.value as Record<string, unknown>))) return bad("Page chưa được chọn", 404);
             console.log(`[ai-chatbot] ${scope.actor} lưu cài đặt riêng page ${pageId}: ${Object.keys(n.value).join(", ") || "(về theo chung)"}`);
             return ok({ ok: true, settings: n.value });
+        }
+        if (action === "save_product") {
+            const key = String(b.product?.key || "").trim().slice(0, 120);
+            const greeting = b.product?.greeting === true;
+            const next: Record<string, unknown> = { ...(await getPageSettings(query, pageId)) };
+            if (key || greeting) next.product = { key, greeting }; else delete next.product;
+            const n = normalizePageSettings(next);
+            if (n.errors.length) return bad(n.errors);
+            if (!(await savePageSettings(query, scope, pageId, n.value as Record<string, unknown>))) return bad("Page chưa được chọn", 404);
+            console.log(`[ai-chatbot] ${scope.actor} đổi món page ${pageId}: ${key || "(không có)"}${greeting ? " · AI chào hàng" : ""}`);
+            return ok({ ok: true, product: (n.value as Record<string, unknown>).product ?? null });
         }
         if (action === "copy_from") {
             const from = String(b.from_page_id || "");

@@ -39,6 +39,8 @@ function setup(o = {}) {
     ];
     let settings = S.normalizeSettings({
         enabled: true, mode: "live", debounce_seconds: 10, pos_grace_seconds: 30, pause_tags: ["AI CHAT"],
+        // Phép thử cũ soát cả tag → bật lại (mặc định tắt từ 21/12/2026); không cộng độ trễ ngẫu nhiên, không đánh dấu chưa đọc.
+        tags_enabled: true, reply_jitter_seconds: 0, handoff_mark_unread: false,
         own_sender_names: ["Public API"], telegram: { enabled: true, chat_id: "-100123" }, confidence_threshold: 0.75,
         pricing: { "*": { input_per_m: 1, output_per_m: 2 } }, ...(o.settings || {}),
     }).settings;
@@ -67,6 +69,7 @@ function setup(o = {}) {
             return res;
         },
         async addTag(p, c, name) { this.tags.push(name); return { ok: true }; },
+        unread: [], async markUnread(p, c) { this.unread.push(c); return { ok: true }; },
         imgSends: [], imgResult: { ok: true, messageId: "IMG1" }, imgEchoId: null,
         async sendImages(p, c, files) {
             this.imgSends.push(files.map((f) => f.id));
@@ -98,6 +101,7 @@ function setup(o = {}) {
         links: () => ({ dashboardUrl: "https://dash/talpha/messages", pancakeUrl: null }),
         ...(o.noPos ? {} : { pos }),
         ...(o.postal ? { postal: o.postal } : {}),
+        ...(o.focus ? { focus: o.focus } : {}),
     };
     const run = (attempt = 1) => R.processTurn({ jobId: 1, pageId: "P1", conversationId: "C1", attempt, source: "test" }, deps);
     return {
@@ -1427,6 +1431,17 @@ t("LÊN ĐƠN: trần số câu trả lời / giờ KHÔNG cắt ngang đơn đa
     plain.conv.messages.push({ id: "c9", kind: "customer", at: NOW0 + 4 * MIN, text: "Kem Hydra Boost dùng thế nào ạ?" });
     assert.strictEqual((await plain.run()).reason, "reply_limit");
 });
+t("Trần câu AI theo TỪNG hội thoại: quá N câu / giờ hoặc M câu / 24 giờ thì chuyển Sale; hội thoại khác không bị ảnh hưởng (21/12/2026)", async () => {
+    const old = (conv, hoursAgo) => ({ pageId: "P1", conversationId: conv, decision: "answered", createdAt: NOW0 - hoursAgo * 3600_000 });
+    const LIM = { max_replies_per_conversation_hour: 30, max_replies_per_conversation_day: 3 };
+    const day = setup({ settings: LIM });
+    day.store.runs.push(old("C1", 3), old("C1", 5), old("C1", 20));
+    assert.strictEqual((await day.run()).reason, "reply_limit_day");
+    // câu cũ hơn 24 giờ không tính; câu của hội thoại khác không tính
+    const ok = setup({ settings: LIM });
+    ok.store.runs.push(old("C1", 3), old("C1", 5), old("C1", 30), old("C2", 1), old("C2", 2));
+    assert.strictEqual((await ok.run()).decision, "answered");
+});
 t("LÊN ĐƠN: bản đọc lại quá cũ (khách 'ok' sau 4 giờ — lượt trước bị bỏ, Sale có thể đã lên đơn) → KHÔNG tạo, đọc lại đơn", async () => {
     const s = orderSetup();
     const { st } = await toConfirm(s);
@@ -1578,6 +1593,268 @@ t("LÊN ĐƠN: khách khiếu nại giữa lúc đặt → chuyển Sale và b�
     const r = await next(s, st, "sao lâu thế, tôi muốn khiếu nại", ORDER_CLS("tôi muốn khiếu nại", "complaint"), EX(), null);
     assert.strictEqual(r.reason, "intent:complaint");
     assert.strictEqual([...s.store.orders.values()][0].status, "handed_off");
+});
+
+// ═══ Chat theo SẢN PHẨM (21/12/2026): camp → món, hồ sơ món làm kiến thức, tin chào soạn sẵn, không tag, chưa đọc ═══
+const F = require(B + "focus-step.js");
+const FOCUS = (o = {}) => ({
+    key: "AE:JEWELRY - 03", name: "Bộ dây chuyền tim", country: "AE", source: "camp", campaignId: "52518460120401",
+    campaignName: "UAE MESS/TUÂN/PHI/SET 9/Marikit Gold UAE/19-12", approved: true,
+    knowledge: "SẢN PHẨM KHÁCH ĐANG HỎI: Bộ dây chuyền tim\n\nRIÊNG NƯỚC KHÁCH ĐANG Ở:\n1 set 149 AED, 2 set 249 AED. Giao 3-5 ngày.",
+    greeting: "Hello dear 💛\n---\n1 set 149 AED, 2 sets 249 AED", images: [{ id: 501, title: "chào", tags: ["greeting"] }, { id: 502, title: "", tags: ["variant:Vàng"] }, { id: 503, title: "", tags: ["feedback"] }],
+    ...o,
+});
+const focusPort = (value, sent = []) => ({ calls: [], async resolve(o) { this.calls.push(o); return value; }, async sentImageIds() { return sent; } });
+const FIRST = () => [{ id: "f1", kind: "customer", at: NOW0 - MIN, text: "Hi, I want to know more" }];
+const PRODUCT_SETTINGS = { product: { key: "", greeting: true } };
+
+t("SP 1. tin đầu + page bật AI chào hàng → gửi tin chào soạn sẵn + ảnh Chào hàng, KHÔNG gọi AI, không tag", async () => {
+    const s = setup({ messages: FIRST(), rules: [], focus: focusPort(FOCUS()), settings: { tags_enabled: false } });
+    s.store.pages.get("P1").settings = PRODUCT_SETTINGS;
+    s.store.images = [{ id: 501, pageId: "", entryId: null, kind: "product", title: "" }];
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered");
+    assert.strictEqual(r.reason, "greeting");
+    assert.deepStrictEqual(s.chat.sends, ["Hello dear 💛", "1 set 149 AED, 2 sets 249 AED"]);
+    assert.deepStrictEqual(s.chat.imgSends, [[501]]);
+    assert.strictEqual(s.ai.calls.length, 0);
+    assert.deepStrictEqual(s.chat.tags, []);
+    assert.strictEqual(s.deps.focus.calls[0].adId, null);
+});
+t("SP 2. page chưa bật AI chào hàng → tin đầu vẫn để AI trả lời theo hồ sơ món (không truy xuất kiến thức page)", async () => {
+    const s = setup({ messages: FIRST(), rules: [], focus: focusPort(FOCUS()), kb: [], settings: { tags_enabled: false } });
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, primary_intent: "product_info", questions: [{ text: "I want to know more", intent: "product_info" }], language: "en" });
+    s.ai.queue.generate.push({ answer: "Sure! 1 set is 149 AED.", language: "en", used_source_ids: [1], confidence: 0.9, unanswered: [] });
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered", r.reason);
+    const gen = s.ai.calls.find((c) => c.purpose === "generate");
+    assert.ok(gen.messages.map((m) => m.content).join("\n").includes("1 set 149 AED, 2 set 249 AED"), "hồ sơ món phải vào <knowledge>");
+    assert.deepStrictEqual(s.chat.sends, ["Sure! 1 set is 149 AED."]);
+    assert.deepStrictEqual(lastRun(s).retrieved.map((x) => x.id), [1]);
+});
+t("SP 3. hồ sơ món CHƯA duyệt → chuyển Sale, không gọi AI, đánh dấu chưa đọc, không tag / Telegram", async () => {
+    const s = setup({ focus: focusPort(FOCUS({ approved: false, knowledge: "" })), settings: { tags_enabled: false, handoff_mark_unread: true, telegram: { enabled: false, chat_id: "" } } });
+    const r = await s.run();
+    assert.strictEqual(r.decision, "escalated");
+    assert.strictEqual(r.reason, "product_not_ready");
+    assert.strictEqual(s.ai.calls.length, 0);
+    assert.deepStrictEqual(s.chat.unread, ["C1"]);
+    assert.deepStrictEqual(s.chat.tags, []);
+    assert.strictEqual(s.notifier.sent.length, 0);
+});
+t("SP 4. khách hỏi 'are you a bot?' → chuyển Sale ngay, không gọi AI", async () => {
+    const BQ = ["are you a bot", "ban la bot", "bot a"];
+    const s = setup({ text: "Are you a bot?", focus: focusPort(FOCUS()), settings: { handoff_mark_unread: true, bot_question_keywords: BQ } });
+    const r = await s.run();
+    assert.strictEqual(r.reason, "asked_if_bot");
+    assert.strictEqual(s.ai.calls.length, 0);
+    assert.deepStrictEqual(s.chat.unread, ["C1"]);
+    const vi = setup({ text: "bạn là bot à", focus: focusPort(FOCUS()), settings: { bot_question_keywords: BQ } });
+    assert.strictEqual((await vi.run()).reason, "asked_if_bot");
+});
+t("SP 5. không có món (camp chưa nối, page không có món mặc định) → chạy như cũ theo kiến thức page", async () => {
+    const s = setup({ focus: focusPort(null) });
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered");
+    assert.deepStrictEqual(s.chat.sends, [GENERATE_OK.answer]);
+});
+t("SP 6. chờ: debounce + độ trễ cố định theo lượt; tin ĐẦU ở page AI chào hàng chỉ chờ greeting_wait_seconds", async () => {
+    const T6 = { debounce_seconds: 8, pos_grace_seconds: 5, reply_jitter_seconds: 4, greeting_wait_seconds: 5 };
+    const s = setup({ messages: [{ id: "m8", kind: "customer", at: NOW0 - 60_000, text: "Hi" }, { id: "m8p", kind: "human", at: NOW0 - 50_000, text: "Chào bạn" },
+        { id: "m9", kind: "customer", at: NOW0 - 2000, text: "Hello?" }], settings: T6 });
+    const r = await s.run();
+    assert.strictEqual(r.kind, "requeue");
+    const wait = (r.runAfter - (NOW0 - 2000)) / 1000;
+    assert.ok(wait >= 8 && wait <= 12, `chờ ${wait} giây`);
+    // tin đầu, page bật AI chào hàng → 5 giây
+    const g = setup({ messages: [{ id: "f1", kind: "customer", at: NOW0 - 2000, text: "Hi" }], rules: [], focus: focusPort(FOCUS()), settings: { ...T6, tags_enabled: false } });
+    g.store.pages.get("P1").settings = PRODUCT_SETTINGS;
+    const rg = await g.run();
+    assert.deepStrictEqual([rg.kind, (rg.runAfter - (NOW0 - 2000)) / 1000], ["requeue", 5]);
+    // page không bật AI chào hàng → tin đầu vẫn chờ như thường
+    const n = setup({ messages: [{ id: "f1", kind: "customer", at: NOW0 - 2000, text: "Hi" }], rules: [], settings: T6 });
+    const rn = await n.run();
+    assert.ok((rn.runAfter - (NOW0 - 2000)) / 1000 >= 8);
+    assert.strictEqual(F.turnJitterSeconds("m9", 5), F.turnJitterSeconds("m9", 5));
+    for (const id of ["a", "b", "c", "m123", "x9"]) { const j = F.turnJitterSeconds(id, 5); assert.ok(j >= 0 && j <= 5); }
+    assert.strictEqual(F.turnJitterSeconds("a", 0), 0);
+});
+t("SP 7. tin chào: --- tách tin, [ảnh] đặt chỗ ảnh, không có [ảnh] thì ảnh sau tin đầu", () => {
+    assert.deepStrictEqual(F.greetingParts("Hi\n---\nGiá 149\n---\nChọn mẫu nào ạ?"),
+        [{ kind: "text", text: "Hi" }, { kind: "images" }, { kind: "text", text: "Giá 149" }, { kind: "text", text: "Chọn mẫu nào ạ?" }]);
+    assert.deepStrictEqual(F.greetingParts("Hi\nshop đây\n[ảnh]\nGiá 149"),
+        [{ kind: "text", text: "Hi\nshop đây" }, { kind: "images" }, { kind: "text", text: "Giá 149" }]);
+    assert.deepStrictEqual(F.greetingParts("  "), []);
+});
+t("SP 8. ảnh của món: không gửi lại ảnh đã gửi (trừ ảnh Mẫu), ảnh phản hồi theo luật page", () => {
+    const f = FOCUS();
+    const ids = (x) => x.map((im) => im.id);
+    assert.deepStrictEqual(ids(F.focusOffered(f, [501, 502], "when_doubt", false)), [502]);
+    assert.deepStrictEqual(ids(F.focusOffered(f, [], "when_doubt", true)), [501, 502, 503]);
+    assert.deepStrictEqual(ids(F.focusOffered(f, [], "never", true)), [501, 502]);
+    const offered = F.focusOffered(f, [], "always", false);
+    assert.ok(offered.find((im) => im.id === 502).title.includes("mẫu Vàng"));
+    assert.strictEqual(offered.find((im) => im.id === 503).kind, "feedback");
+    assert.deepStrictEqual(ids(F.pickFocusImages({ imageIds: [502, 999] }, offered, 5, false)), [502]);
+    assert.deepStrictEqual(ids(F.pickFocusImages({ imageIds: [] }, offered, 5, true)), [501, 502]);
+});
+const AE_TURN = (text) => [{ id: "m2", kind: "customer", at: NOW0 - MIN, text }];
+t("SP 1b. khách bấm quảng cáo: tin hệ thống của Meta (ad_click, 'đã trả lời một quảng cáo', câu chào mẫu QC) không chặn tin chào của AI", async () => {
+    const AD = () => [
+        { id: "s1", kind: "system", at: NOW0 - 5000, text: "" },
+        { id: "s2", kind: "system", at: NOW0 - 4000, text: "Maria đã trả lời một quảng cáo." },
+        { id: "s3", kind: "system", at: NOW0 - 4000, text: "Hi dear! 💛 Thank you for your interest in our 18K Saudi Gold Heart Necklace" },
+        { id: "c1", kind: "customer", at: NOW0 - 3000, text: "What is the promo price today?" },
+    ];
+    const s = setup({ messages: AD(), rules: [], focus: focusPort(FOCUS()), settings: { tags_enabled: false } });
+    s.store.pages.get("P1").settings = PRODUCT_SETTINGS;
+    s.setNow(NOW0 + 60_000);
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, r.reason], ["answered", "greeting"], JSON.stringify(r.trace));
+    assert.strictEqual(s.ai.calls.length, 0);
+    // Botcake / Sale đã trả lời trước đó → không phải khách mới, không chào lại
+    const old = setup({ messages: [...AD(), { id: "b1", kind: "botcake", at: NOW0 - 2500, text: "Hi" }, { id: "c2", kind: "customer", at: NOW0 - 2000, text: "price?" }],
+        rules: [], focus: focusPort(FOCUS()), settings: { tags_enabled: false } });
+    old.store.pages.get("P1").settings = PRODUCT_SETTINGS;
+    old.setNow(NOW0 + 60_000);
+    assert.notStrictEqual((await old.run()).reason, "greeting");
+});
+t("SP 9. page chưa đặt ngôn ngữ, không kiến thức riêng: AI đoán 'vi' cho câu Taglish ngắn → theo ngôn ngữ nước của page (21/12/2026)", async () => {
+    const mk = (settings) => {
+        const s = setup({ messages: AE_TURN("hm po 1set"), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings });
+        s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "vi", questions: [{ text: "1 set bao nhiêu tiền?", intent: "price" }] });
+        s.ai.queue.generate.push({ ...GENERATE_OK, answer: "1 set is AED 149, dear 💛", language: "en", used_source_ids: [] });
+        return s;
+    };
+    const s = mk({ market_language: { AE: "en" } });
+    await s.run();
+    // "po" là tiếng Tagalog → Tagalog (khách Philippines ở UAE); quan trọng là KHÔNG còn tiếng Việt
+    const sys = s.ai.calls[1].system;
+    assert.ok(!sys.includes("Write in Vietnamese") && /Write in (Tagalog|Filipino|English)/.test(sys), sys.match(/Write in [^.]+/)?.[0]);
+    const en = mk({ market_language: { AE: "en" } });
+    en.store.kb = [];
+    en.conv.messages[0].text = "hm 1set";
+    await en.run();
+    assert.ok(en.ai.calls[1].system.includes("Write in English"), en.ai.calls[1].system.match(/Write in [^.]+/)?.[0]);
+    // chưa khai ngôn ngữ nước → giữ như cũ (theo bộ phân loại)
+    const old = mk({});
+    await old.run();
+    assert.ok(old.ai.calls[1].system.includes("Write in Vietnamese"));
+    // khách gõ tiếng Việt có dấu ở page UAE → vẫn tiếng Việt
+    const vi = setup({ messages: AE_TURN("Giá 1 set bao nhiêu vậy shop?"), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings: { market_language: { AE: "en" } } });
+    vi.ai.queue.classify.push({ ...CLASSIFY_OK, language: "vi" });
+    await vi.run();
+    assert.ok(vi.ai.calls[1].system.includes("Write in Vietnamese"));
+});
+t("SP 10. AI trả lời một phần (hứa xem lại rồi báo) → hội thoại CHƯA ĐỌC để Sale thấy, dù Telegram tắt", async () => {
+    const s = setup({ messages: AE_TURN("how much 1 set and how long is the chain?"), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()),
+        settings: { handoff_mark_unread: true, tags_enabled: false, telegram: { enabled: false, chat_id: "" } } });
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", questions: [{ text: "Price of 1 set?", intent: "price" }, { text: "Chain length?", intent: "product_info" }] });
+    s.ai.queue.generate.push({ answer: "1 set is AED 149 💛\n\nLet me check the exact chain length and get back to you right away 🙏", language: "en",
+        used_source_ids: [1], confidence: 0.9, unanswered: ["Chain length?"] });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, r.reason], ["answered", "answered_partial"], JSON.stringify(r.trace));
+    assert.strictEqual(s.chat.sends.length, 1);
+    assert.deepStrictEqual(s.chat.unread, ["C1"]);
+    assert.ok(r.trace.some((x) => x.step === "mark_unread" && x.ok));
+    // trả lời đủ → không đánh dấu
+    const full = setup({ messages: AE_TURN("how much 1 set?"), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings: { handoff_mark_unread: true } });
+    full.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", questions: [{ text: "Price of 1 set?", intent: "price" }] });
+    full.ai.queue.generate.push({ answer: "1 set is AED 149 💛", language: "en", used_source_ids: [1], confidence: 0.9, unanswered: [] });
+    assert.strictEqual((await full.run()).reason, "answered");
+    assert.deepStrictEqual(full.chat.unread, []);
+});
+
+t("SP 11. chat theo sản phẩm: khách mới chọn số lượng → AI trả lời (hỏi thông tin đặt hàng); gửi thông tin có SĐT → Sale lên đơn", async () => {
+    const pick = setup({ messages: AE_TURN("2 po"), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()) });
+    // bộ phân loại bật needs_human cho câu đặt hàng (như máy thật trả về) — vẫn để AI hỏi thông tin
+    pick.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "order", needs_human: true, questions: [{ text: "I want 2 sets", intent: "order" }] });
+    pick.ai.queue.generate.push({ answer: "Great choice dear 😍 2 sets is AED 249. Please send your full name, phone, emirate and area 💛", language: "en",
+        used_source_ids: [1], confidence: 0.9, unanswered: [] });
+    const r = await pick.run();
+    assert.deepStrictEqual([r.decision, pick.chat.sends.length], ["answered", 1], JSON.stringify(r.trace));
+    // khách GỬI thông tin (có SĐT) → AI cảm ơn + nói bước tiếp (theo hồ sơ), rồi đánh dấu chưa đọc cho Sale lên đơn
+    const info = setup({ messages: AE_TURN("Maria Santos 0501234567 dubai al barsha bldg 12, receive on Jan 5"), rules: [], kb: [], page: { market: "AE" },
+        focus: focusPort(FOCUS()), settings: { handoff_mark_unread: true, tags_enabled: false } });
+    info.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "order", needs_human: true, questions: [{ text: "Order details, receive Jan 5", intent: "order" }] });
+    info.ai.queue.generate.push({ answer: "Thank you, dear 💛 Noted! On Jan 5 we'll message you to confirm, then ship it right away 🚚", language: "en",
+        used_source_ids: [1], confidence: 0.9, unanswered: [] });
+    const ri = await info.run();
+    assert.deepStrictEqual([ri.decision, ri.reason, info.chat.sends.length], ["answered", "answered_order_info", 1], JSON.stringify(ri.trace));
+    assert.deepStrictEqual(info.chat.unread, ["C1"]);
+    assert.ok(!info.ai.calls[0].messages[0].content.includes("0501234567"), "SĐT không gửi cho AI");
+    // khách đòi gặp người kèm câu đặt hàng → vẫn chuyển Sale
+    const human = setup({ messages: AE_TURN("2 sets but i want to talk to staff"), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()) });
+    human.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "order", needs_human: true,
+        questions: [{ text: "I want 2 sets", intent: "order" }, { text: "Talk to staff", intent: "human_support" }] });
+    assert.strictEqual((await human.run()).reason, "intent:human_support");
+    // page không chat theo sản phẩm → như cũ: ý định đặt hàng chuyển Sale
+    const old = setup({ text: "lấy 2 hộp" });
+    old.ai.queue.classify.push({ ...CLASSIFY_OK, primary_intent: "order", questions: [{ text: "Lấy 2 hộp", intent: "order" }] });
+    assert.strictEqual((await old.run()).reason, "intent:order");
+});
+t("SP 12. luật thật: câu hỏi 'bot à' viết tắt / Taglish đều chuyển Sale (talpha_rules.json → bot_question_keywords)", () => {
+    const TX = require(B + "text.js");
+    const kws = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../../config/talpha_rules.json"), "utf8")).ai_chatbot.bot_question_keywords;
+    for (const q of ["r u a bot?", "R U BOT", "are u a bot po", "bot ba to?", "tao ka ba?", "can i talk to real person", "Are you a bot?"]) assert.ok(TX.keywordHit(q, kws), q);
+    for (const q of ["how much 2 sets", "about the necklace", "i bought one before"]) assert.strictEqual(TX.keywordHit(q, kws), null, q);
+});
+
+t("SP 13. 'hm' = how much (chat_shorthand) được chú thích cho AI; câu xã giao không số ở chat theo sản phẩm không bị loại vì thiếu nguồn", async () => {
+    const TX = require(B + "text.js");
+    const M = { hm: "how much", "hw much": "how much" };
+    assert.strictEqual(TX.annotateShorthand("hm po 2 set?", M), "hm [= how much] po 2 set?");
+    assert.strictEqual(TX.annotateShorthand("HM?", M), "HM [= how much]?");
+    assert.strictEqual(TX.annotateShorthand("hmm", M), "hmm");
+    assert.strictEqual(TX.annotateShorthand("ahm ok, hw much", M), "ahm ok, hw much [= how much]");
+    const s = setup({ messages: AE_TURN("hm"), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings: { chat_shorthand: { hm: "how much (hỏi giá)" } } });
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "price", questions: [{ text: "How much?", intent: "price" }] });
+    s.ai.queue.generate.push({ answer: "1 set is AED 149 💛", language: "en", used_source_ids: [1], confidence: 0.9, unanswered: [] });
+    await s.run();
+    assert.ok(s.ai.calls[0].messages[0].content.includes("hm [= how much (hỏi giá)]"), s.ai.calls[0].messages[0].content.slice(0, 400));
+    // câu xã giao, không trích nguồn, không số → vẫn gửi
+    const st = setup({ messages: AE_TURN("ok thanks"), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()) });
+    st.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "general", questions: [{ text: "Thanks", intent: "general" }] });
+    st.ai.queue.generate.push({ answer: "You're welcome, dear 💛", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [] });
+    assert.strictEqual((await st.run()).decision, "answered");
+    // có số mà không trích nguồn → vẫn loại
+    const num = setup({ messages: AE_TURN("price?"), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()) });
+    num.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "price", questions: [{ text: "Price?", intent: "price" }] });
+    num.ai.queue.generate.push({ answer: "It's AED 149 💛", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [] });
+    assert.ok(String((await num.run()).reason).startsWith("answer_rejected:no_source"));
+});
+
+t("SP 14. 'Xét lại ngay' (job manual): lượt đã chuyển Sale / bỏ qua được xét lại, lượt cũ giữ trong nhật ký; lượt quét thường và lượt đã trả lời thì không", async () => {
+    const manual = (s) => R.processTurn({ jobId: 2, pageId: "P1", conversationId: "C1", attempt: 1, source: "manual" }, s.deps);
+    // Lượt bị chuyển Sale → lượt quét sau thấy "đã quyết" và thôi
+    const s = setup({ text: "Shop có serum không?" });
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, primary_intent: "product_info", questions: [{ text: "Có serum không?", intent: "product_info" }], search_queries: ["serum"], product_mentions: [] });
+    assert.strictEqual((await s.run()).decision, "escalated");
+    assert.strictEqual((await s.run()).reason, "already_decided:escalated");
+    // Sale bấm "Xét lại ngay" (route bỏ tạm dừng trước) → AI xét lại và trả lời
+    s.store.states.set("P1|C1", { ...s.store.states.get("P1|C1"), pausedUntil: null, pausedReason: null });
+    const sendsBefore = s.chat.sends.length;
+    const r = await manual(s);
+    assert.strictEqual(r.decision, "answered", r.reason);
+    assert.strictEqual(s.chat.sends.length, sendsBefore + 1);
+    assert.strictEqual(s.store.runs.length, 2);
+    assert.ok(s.store.runs[0].turnMessageId.startsWith("m2#redo"), s.store.runs[0].turnMessageId);
+    assert.strictEqual(s.store.runs[1].turnMessageId, "m2");
+    assert.ok(r.trace.some((x) => x.step === "redo"));
+    // Bấm lần nữa: lượt AI đã trả lời → không gửi câu thứ hai
+    assert.strictEqual((await manual(s)).reason, "already_decided:answered");
+    assert.strictEqual(s.chat.sends.length, sendsBefore + 1);
+
+    // Tin quá max_turn_age: lượt quét bỏ qua, Sale bấm thì vẫn xét (trong 23 giờ — Messenger chỉ cho nhắn khách trong 24 giờ)
+    const old = setup({ now: NOW0 + 3 * 3600e3 });
+    assert.strictEqual((await old.run()).reason, "too_old");
+    assert.strictEqual((await manual(old)).decision, "answered");
+    const tooOld = setup({ now: NOW0 + 25 * 3600e3 });
+    assert.strictEqual((await manual(tooOld)).reason, "too_old");
+    // Ngoài giờ AI làm việc: Sale bấm vẫn xét
+    const night = setup({ settings: { active_hours: { enabled: true, start: "00:00", end: "00:01", days: [0, 1, 2, 3, 4, 5, 6] } } });
+    assert.strictEqual((await night.run()).reason, "outside_hours");
+    assert.strictEqual((await manual(night)).decision, "answered");
 });
 
 (async () => {

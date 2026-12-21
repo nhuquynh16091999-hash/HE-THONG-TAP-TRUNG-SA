@@ -1,6 +1,6 @@
 "use client";
 
-// AI Chatbot — thành phần dùng chung cho 5 tab (Tổng quan · Kiến thức · AI Learning · Nhật ký · Cài đặt).
+// AI Chatbot — thành phần dùng chung cho các tab (Tổng quan · Cài đặt theo page · Camp → Sản phẩm · Nhật ký · Cài đặt).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, ChevronLeft, ChevronRight, Inbox, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";

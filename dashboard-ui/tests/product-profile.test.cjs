@@ -138,4 +138,19 @@ for (const [key, raw] of Object.entries(seed)) {
     const [shop, name] = key.includes(":") ? key.split(":") : ["TW", key];
     assert.strictEqual(P.productKey(shop, name), key, `nháp ${key} sai khoá`);
 }
+// Tin chào / tin nhắc theo nước (21/12/2026): mã nước hợp lệ, cắt độ dài; có câu cần bằng chứng thì cũng soát; chữ cho AI theo món.
+{
+    const info = P.sanitizeInfo({ name: "Bộ dây chuyền tim", content: "## Mô tả\nDây chuyền", countries: { AE: "1 set 149 AED" },
+        greetings: { AE: "Hello\n---\n149 AED", xx: "bỏ", TW: " " }, reminders: { AE: "Còn hàng ạ" } });
+    assert.deepStrictEqual(info.greetings, { AE: "Hello\n---\n149 AED" });
+    assert.deepStrictEqual(info.reminders, { AE: "Còn hàng ạ" });
+    assert.ok(!P.isLegacyInfo({ greetings: { AE: "x" }, description: "cũ" }), "có greetings = khuôn mới");
+    assert.ok(P.riskyClaims({ ...info, greetings: { AE: "Real 18K gold vàng thật" } }).some((r) => r.field === "Tin chào AE"));
+    const k = P.focusKnowledge(info, "AE", "Camp này giảm còn 129 AED");
+    assert.ok(k.startsWith("SẢN PHẨM KHÁCH ĐANG HỎI: Bộ dây chuyền tim"));
+    assert.ok(k.includes("1 set 149 AED") && k.includes("Camp này giảm còn 129 AED"));
+    assert.ok(!k.includes("Hello"), "tin chào không vào kiến thức");
+    assert.ok(!P.focusKnowledge(info, "TW").includes("149 AED"), "nước khác không thấy giá UAE");
+}
+
 console.log(`product-profile: OK (${Object.keys(seed).length} bản nháp)`);

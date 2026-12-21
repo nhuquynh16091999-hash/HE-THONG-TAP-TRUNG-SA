@@ -106,10 +106,10 @@ Botcake / Sale đã trả lời thì AI im. POS trả lời chậm hơn khoảng
 
 ## 6. Phân quyền
 
-Tab 🧠 AI Chatbot mặc định **chỉ giám đốc** (không đổi quyền ai đang có). Cho leader xem / sửa kiến thức + Learning + Nhật ký
-của nước mình: thêm `"ai-overview", "ai-knowledge", "ai-learning", "ai-logs"` vào `talpha_rules.json →
-access.roles.leader.tabs` (route đã tự cắt theo nước). Leader có tab "Cài đặt theo page" thì xem page nước mình + sửa kiến thức / ảnh /
-câu hỏi mẫu của page đó; chọn / xoá / bật tắt page, cài đặt riêng, token page: chỉ giám đốc. "Cài đặt chung" luôn chỉ giám đốc.
+Từ 21/12/2026 (Tuân: "cho tất cả mn dùng AI chatbot đi") leader, marketer, sale có `"ai-overview", "ai-knowledge", "ai-logs"` trong
+`talpha_rules.json → access.roles.*.tabs` (route tự cắt theo nước): xem page nước mình, chạy thử, câu hỏi mẫu, Nhật ký AI (cả nút Sale tiếp
+nhận / Bật lại AI / Xét lại ngay), chọn món cho camp mình thấy (marketer chỉ camp mang tên mình). Chọn / xoá / bật tắt page, món + cài đặt
+riêng của page, nước, token page: chỉ giám đốc. "Cài đặt chung" luôn chỉ giám đốc (`DIRECTOR_ONLY_TABS`).
 
 ## 7. Chạy test
 

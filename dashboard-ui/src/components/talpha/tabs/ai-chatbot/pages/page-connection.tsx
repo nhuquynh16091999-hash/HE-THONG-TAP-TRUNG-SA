@@ -1,12 +1,13 @@
 "use client";
 
-// Cài đặt theo page → Tổng quan: trạng thái, token page (bản che + xem + chép + dán tay), lượt AI 7 ngày, kiến thức theo loại.
+// Cài đặt theo page → khối "Kết nối" (cuối tab Cài đặt): nước, token page (bản che + xem + chép + dán tay), quét tin, lỗi gần nhất;
+// + dòng số lượt AI 7 ngày ở đầu page. Trước 21/12/2026 là tab "Tổng quan" riêng (page-overview.tsx) — gộp lại cho gọn (user).
 import { useState } from "react";
 import { Check, Copy, Eye, EyeOff, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import SearchableSelect from "@/components/ui/searchable-select";
-import { ActionButton, Card, Stat, api, fmtTime, inputCls } from "../shared";
-import { KIND_LABELS, type PageItem } from "./types";
+import { ActionButton, Card, api, fmtTime, inputCls } from "../shared";
+import type { PageItem } from "./types";
 
 /** Token page: bản che + con mắt (lấy token thật khi bấm — máy chủ ghi log ai xem) + chép. Tải lại trang là che. */
 export function PageTokenReveal({ pageId, masked }: { pageId: string; masked: string }) {
@@ -79,14 +80,29 @@ function PageMarketPicker({ page, codes, onChanged, flash }: {
     );
 }
 
-export function PageOverview({ page, canToken, marketCodes, onChanged, flash }: {
+/** Một dòng số lượt AI 7 ngày (đầu page). */
+export function PageStatsLine({ page }: { page: PageItem }) {
+    const r = page.runs7 || { received: 0, answered: 0, shadow: 0, escalated: 0, skipped: 0, error: 0 };
+    const part = (n: number, label: string, cls = "") => <span><b className={cn("tabular-nums", cls)}>{n}</b> {label}</span>;
+    return (
+        <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+            <span>7 ngày:</span>
+            {part(r.received, "tin khách", "text-foreground")}
+            {part(r.answered, "AI trả lời", "text-emerald-600 dark:text-emerald-400")}
+            {r.shadow > 0 && part(r.shadow, "thử", "text-sky-600 dark:text-sky-400")}
+            {part(r.escalated, "chuyển Sale", "text-amber-600 dark:text-amber-400")}
+            {part(r.skipped + r.error, "bỏ qua / lỗi")}
+            {page.last_run_at && <span>· gần nhất {fmtTime(page.last_run_at)}</span>}
+        </p>
+    );
+}
+
+export function PageConnection({ page, canToken, marketCodes, onChanged, flash }: {
     page: PageItem; canToken: boolean; marketCodes: { code: string; name: string }[]; onChanged: () => void;
     flash: { ok: (t: string) => void; err: (e: unknown) => void };
 }) {
     const [pasting, setPasting] = useState(false);
     const [token, setToken] = useState("");
-    const r7 = page.runs7 || { received: 0, answered: 0, shadow: 0, escalated: 0, skipped: 0, error: 0 };
-    const kinds = Object.entries(page.kb_by_kind || {}).sort((a, b) => b[1] - a[1]);
     const saveToken = async () => {
         try {
             await api("/api/talpha/ai-chatbot/pages", { json: { action: "save_token", page_id: page.page_id, token: token.trim() } });
@@ -94,14 +110,6 @@ export function PageOverview({ page, canToken, marketCodes, onChanged, flash }: 
         } catch (e) { flash.err(e); }
     };
     return (
-        <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-                <Stat label="Tin khách 7 ngày" value={r7.received} />
-                <Stat label="AI trả lời" value={r7.answered} tone="green" />
-                <Stat label="Thử (không gửi)" value={r7.shadow} tone="blue" />
-                <Stat label="Chuyển Sale" value={r7.escalated} tone="amber" />
-                <Stat label="Bỏ qua / lỗi" value={r7.skipped + r7.error} hint={page.last_run_at ? `gần nhất ${fmtTime(page.last_run_at)}` : undefined} />
-            </div>
             <Card title="Kết nối">
                 <dl className="grid gap-x-4 gap-y-2 text-sm md:grid-cols-[160px_1fr]">
                     <dt className="text-muted-foreground">Mã page</dt><dd className="font-mono text-xs">{page.page_id}{page.platform ? ` · ${page.platform}` : ""}</dd>
@@ -110,9 +118,9 @@ export function PageOverview({ page, canToken, marketCodes, onChanged, flash }: 
                         {canToken && marketCodes.length ? <PageMarketPicker page={page} codes={marketCodes} onChanged={onChanged} flash={flash} />
                             : <span>{page.market || "—"}</span>}
                         {!page.market ? (
-                            <span className="mt-1 block text-xs text-amber-600 dark:text-amber-400">Chưa gán nước — AI chỉ dùng kiến thức chung + của page (chưa có sản phẩm POS, luật lên đơn theo nước), leader chưa thấy page. Nước tự gán theo tên camp quảng cáo (NƯỚC/MARKETER/…/TÊN TRANG/…); camp đặt tên lệch quy ước thì chọn tay ở đây.</span>
+                            <span className="mt-1 block text-xs text-amber-600 dark:text-amber-400">Chưa gán nước — chưa chọn được món, leader chưa thấy page. Nước tự gán theo tên camp; camp đặt tên lệch quy ước thì chọn tay ở đây.</span>
                         ) : (
-                            <span className="mt-1 block text-xs text-muted-foreground">{page.market_manual ? "Chọn tay — thắng luật tự gán theo tên camp." : "Tự gán theo tên camp quảng cáo / đuôi tên page."} Nước quyết định sản phẩm POS, luật SĐT / địa chỉ khi lên đơn, giờ địa phương của AI và leader nào thấy page.</span>
+                            <span className="mt-1 block text-xs text-muted-foreground">{page.market_manual ? "Chọn tay — thắng luật tự gán theo tên camp." : "Tự gán theo tên camp quảng cáo."}</span>
                         )}
                     </dd>
                     <dt className="text-muted-foreground">Token page</dt>
@@ -131,13 +139,5 @@ export function PageOverview({ page, canToken, marketCodes, onChanged, flash }: 
                 </dl>
                 {page.health_detail && <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">Lỗi gần nhất: {page.health_detail}</p>}
             </Card>
-            <Card title={`Kiến thức riêng của page (${page.kb_total || 0} mục đang bật)`}>
-                {kinds.length ? (
-                    <div className="flex flex-wrap gap-2 text-sm">{kinds.map(([k, n]) => <span key={k} className="rounded-lg bg-muted px-2 py-1">{KIND_LABELS[k] || k}: <b>{n}</b></span>)}</div>
-                ) : <p className="text-sm text-muted-foreground">Chưa có — vào tab <b>Kiến thức</b> để tải trả lời nhanh Pancake hoặc thêm sản phẩm, chính sách, FAQ…</p>}
-                <p className="mt-2 text-xs text-muted-foreground">Trả lời nhanh Pancake: {page.qr_active || 0} câu đang dùng{page.qr_last_upload_at ? ` · tải ${fmtTime(page.qr_last_upload_at)}` : ""} · tự học từ tin nhắn: {page.chat_kb || 0} mục.
-                    Ngoài ra page dùng chung kiến thức theo nước {page.market || "(chưa gán)"} + kiến thức chung.</p>
-            </Card>
-        </div>
     );
 }

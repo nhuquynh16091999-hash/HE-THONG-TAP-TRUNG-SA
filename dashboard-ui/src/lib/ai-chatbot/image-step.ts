@@ -10,7 +10,7 @@ import type { Classification, ConversationSnapshot, ConversationState, Decision,
 import type { RouterDeps, RouterOutcome } from "./router";
 import { canSendLive, type AiSettings } from "./settings";
 import type { TurnAnalysis } from "./pos-detect";
-import { errText, notifySale, offerImages, pickImages, recordLearning, saveState, sendTurnImages, type TurnBase } from "./router-support";
+import { errText, markUnreadForSale, notifySale, offerImages, pickImages, recordLearning, saveState, sendTurnImages, type TurnBase } from "./router-support";
 import { keywordHit, truncate } from "./text";
 
 export type ImageStepCtx = {
@@ -105,6 +105,7 @@ export async function runImageReply(c: ImageStepCtx): Promise<RouterOutcome | nu
         trace.push({ step: "tag_needs_help", ok: helpTag.ok, detail: helpTag.ok ? S2.tag_needs_help : helpTag.error });
         await notifySale(deps, S2, page, snap2, turn2, c.base, "answered_partial",
             [failed ? "gửi ảnh lỗi — khách chưa nhận được ảnh" : "", ...rest.map((q) => q.text)].filter(Boolean).join(" · "), trace);
+        await markUnreadForSale(deps, S2, c.base, trace);
     }
     return c.finish("answered", rest.length || failed ? "answered_partial" : "answered_images", {
         answer: caption, sentMessageId: delivered.sent.messageId || null, imageIds: sentIds,

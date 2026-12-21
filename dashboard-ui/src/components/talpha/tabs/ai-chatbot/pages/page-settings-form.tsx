@@ -1,8 +1,9 @@
 "use client";
 
-// Cài đặt theo page → Cài đặt: phần RIÊNG của page (lib/ai-chatbot/page-settings.ts) — chế độ thử / gửi thật, mô tả shop, giọng,
-// giờ AI làm việc, câu báo khách khi chuyển Sale, tag, chủ đề không trả lời, luật gửi ảnh. Mục không đánh dấu "đặt riêng" =
-// theo cài đặt chung (trang hiện giá trị chung đang dùng).
+// Cài đặt theo page → Cài đặt: phần RIÊNG của page (lib/ai-chatbot/page-settings.ts). Trên: chế độ thử / gửi thật, câu chờ khi
+// chuyển Sale. "Nâng cao" (thu gọn): hội thoại thử, mô tả shop, giọng, giờ làm việc, chủ đề cấm, gửi ảnh, AI tự lên đơn. Mục không
+// đánh dấu "đặt riêng" = theo cài đặt chung. Gọn lại 21/12/2026 (user: "rườm rà"): món + chào hàng dời sang tab "Sản phẩm & camp"
+// (form KHÔNG gửi `product` — máy chủ giữ nguyên món); ô Tag bỏ khỏi màn (gắn tag đã tắt) nhưng giá trị cũ vẫn giữ khi lưu.
 import { useEffect, useState, type ReactNode } from "react";
 import { Save } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -54,8 +55,9 @@ function toForm(s: Record<string, any>, g: General): Form {
     };
 }
 
+const lines = (t: string) => t.split("\n").map((x) => x.trim()).filter(Boolean);
+
 function toSettings(f: Form): Record<string, unknown> {
-    const lines = (t: string) => t.split("\n").map((x) => x.trim()).filter(Boolean);
     const out: Record<string, unknown> = {};
     if (f.mode) out.mode = f.mode;
     if (f.liveOwn) out.live_test_conversations = lines(f.live);
@@ -125,48 +127,8 @@ export function PageSettingsForm({ pageId, market, canEdit, flash }: {
                     <SearchableSelect ariaLabel="Chế độ của page" placeholder="Chọn chế độ" value={f.mode} onChange={(v) => set("mode", v as Form["mode"])} className="max-w-sm"
                         options={[{ value: "", label: `Theo cài đặt chung (${general.mode === "live" ? "gửi thật" : "thử — không gửi"})` },
                             { value: "shadow", label: "Thử — AI soạn nhưng KHÔNG gửi" }, { value: "live", label: "Gửi thật cho khách" }]} />
-                    {(f.mode || general.mode) === "live" && (
-                        <div className="mt-2">
-                            <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={f.liveOwn} onChange={(e) => set("liveOwn", e.target.checked)} /> Chỉ gửi thật cho vài hội thoại thử (mỗi dòng một mã hội thoại — lấy ở Nhật ký AI)</label>
-                            {f.liveOwn && <textarea className={cn(inputCls, "mt-1 min-h-[70px] font-mono text-xs")} value={f.live} onChange={(e) => set("live", e.target.value)} placeholder="Để trống = gửi thật cho mọi hội thoại của page" />}
-                        </div>
-                    )}
-                </Section>
-
-                <Section title="Mô tả shop cho AI (tuỳ chọn)">
-                    <textarea className={cn(inputCls, "min-h-[70px]")} value={f.persona} maxLength={3000} onChange={(e) => set("persona", e.target.value)}
-                        placeholder={general.persona || "VD: Shop bán trang sức vàng 18K cho khách Đài Loan, tư vấn nhẹ nhàng, không ép mua. Để trống = theo cài đặt chung."} />
-                </Section>
-
-                <Section title="Giọng của page" own={f.voiceOwn} onOwn={(v) => set("voiceOwn", v)}
-                    general={`${general.voice.address || "AI tự chọn xưng hô"} · ${LANGS.find(([k]) => k === general.voice.language)?.[1] || "theo câu khách"}`}>
-                    <div className="grid gap-2 md:grid-cols-2">
-                        <label className="text-sm">Xưng hô<input className={inputCls} value={f.voice.address} maxLength={60} onChange={(e) => set("voice", { ...f.voice, address: e.target.value })} placeholder="em – anh/chị · shop – bạn · 我 – 您" /></label>
-                        <div className="text-sm">Ngôn ngữ chính
-                            <SearchableSelect ariaLabel="Ngôn ngữ chính" placeholder="Theo câu khách hỏi" value={f.voice.language} onChange={(v) => set("voice", { ...f.voice, language: v })}
-                                options={LANGS.map(([k, v]) => ({ value: k, label: v, hint: k || undefined }))} />
-                            <span className="text-[11px] text-muted-foreground">Câu rất ngắn / không rõ ngôn ngữ thì AI trả lời bằng ngôn ngữ này</span></div>
-                        <label className="text-sm md:col-span-2">Lời chào (lần đầu AI trả lời trong hội thoại)<input className={inputCls} value={f.voice.greeting} maxLength={300} onChange={(e) => set("voice", { ...f.voice, greeting: e.target.value })} placeholder="VD: Dạ em chào chị ạ 🌸" /></label>
-                        <label className="text-sm md:col-span-2">Câu kết (cuối mỗi câu trả lời)<input className={inputCls} value={f.voice.closing} maxLength={300} onChange={(e) => set("voice", { ...f.voice, closing: e.target.value })} placeholder="VD: Chị cần thêm thông tin gì cứ nhắn em nhé!" /></label>
-                        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.voice.emoji} onChange={(e) => set("voice", { ...f.voice, emoji: e.target.checked })} /> Cho dùng emoji (tối đa 2)</label>
-                    </div>
-                </Section>
-
-                <Section title="Giờ AI làm việc (giờ Việt Nam)" own={f.hoursOwn} onOwn={(v) => set("hoursOwn", v)}
-                    general={general.active_hours.enabled ? `${general.active_hours.start}–${general.active_hours.end}` : "cả ngày"}>
-                    <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={f.hours.enabled} onChange={(e) => set("hours", { ...f.hours, enabled: e.target.checked })} /> Chỉ trả lời trong khung giờ (ngoài giờ AI im — Sale trực)</label>
-                    {f.hours.enabled && (
-                        <div className="flex flex-wrap items-center gap-2 text-sm">
-                            từ <input type="time" className={cn(inputCls, "w-28")} value={f.hours.start} onChange={(e) => set("hours", { ...f.hours, start: e.target.value })} />
-                            đến <input type="time" className={cn(inputCls, "w-28")} value={f.hours.end} onChange={(e) => set("hours", { ...f.hours, end: e.target.value })} />
-                            <span className="text-[11px] text-muted-foreground">(giờ bắt đầu sau giờ kết thúc = qua đêm, vd 20:00 → 08:00)</span>
-                            <span className="flex flex-wrap gap-1">{DAYS.map(([d, l]) => (
-                                <label key={d} className={cn("cursor-pointer rounded-md border px-2 py-0.5 text-xs", f.hours.days.includes(d) ? "border-orange-400 bg-orange-50 dark:bg-orange-500/10" : "border-border")}>
-                                    <input type="checkbox" className="sr-only" checked={f.hours.days.includes(d)}
-                                        onChange={(e) => set("hours", { ...f.hours, days: e.target.checked ? [...f.hours.days, d] : f.hours.days.filter((x) => x !== d) })} />{l}
-                                </label>
-                            ))}</span>
-                        </div>
+                    {(f.mode || general.mode) === "live" && f.liveOwn && lines(f.live).length > 0 && (
+                        <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Chỉ gửi thật cho {lines(f.live).length} hội thoại thử (Nâng cao → Hội thoại thử).</p>
                     )}
                 </Section>
 
@@ -175,53 +137,92 @@ export function PageSettingsForm({ pageId, market, canEdit, flash }: {
                     <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={f.handoffOn} onChange={(e) => set("handoffOn", e.target.checked)} /> Gửi câu chờ cho khách</label>
                     {f.handoffOn && <textarea className={cn(inputCls, "min-h-[60px]")} value={f.handoff} maxLength={500} onChange={(e) => set("handoff", e.target.value)}
                         placeholder="Câu riêng của page — để trống = câu mặc định theo ngôn ngữ khách. VD: Dạ chị đợi em xíu, em kiểm tra kho rồi báo chị ngay nhé ạ 🌸" />}
-                </Section>
-                <div className="-mt-1 space-y-1 rounded-lg bg-muted/40 p-3 text-[11px] text-muted-foreground">
-                    <p>Khi AI không trả lời được (thiếu dữ liệu, độ tin cậy thấp, khách muốn chốt đơn / khiếu nại, chủ đề cấm, khách gửi ảnh), ở chế độ gửi thật:
-                        khách nhận <b>câu chờ</b> → cùng lúc Sale nhận <b>Telegram</b> + hội thoại gắn tag <b>“{f.tagHelp.trim() || general.tag_needs_help}”</b> → AI im ở hội thoại đó để Sale vào trả lời như cùng một người.</p>
-                    <p><b>Viết như chính người của shop</b> (“đợi em kiểm tra rồi báo ngay”) — đừng nhắc “nhân viên”, “bộ phận”, “chuyển”, “AI”: khách sẽ biết đang chat với bot. Câu trả lời của AI có những cụm này cũng bị chặn.</p>
+                    <p className="mt-2 text-[11px] text-muted-foreground">AI không trả lời được thì khách nhận câu này, rồi AI im để Sale vào trả lời. Viết như người của shop
+                        (“đợi em kiểm tra rồi báo ngay”) — đừng nhắc “nhân viên”, “chuyển”, “AI”.</p>
                     {Object.keys(general.handoff_messages || {}).length > 0 && (
-                        <details><summary className="cursor-pointer">Câu mặc định theo ngôn ngữ khách ({Object.keys(general.handoff_messages).length})</summary>
+                        <details className="mt-1 text-[11px] text-muted-foreground"><summary className="cursor-pointer">Câu mặc định theo ngôn ngữ khách ({Object.keys(general.handoff_messages).length})</summary>
                             <ul className="mt-1 space-y-0.5">{Object.entries(general.handoff_messages).map(([k, v]) => <li key={k}><b className="uppercase">{k}</b>: {v}</li>)}</ul>
                             {Object.keys(general.handoff_messages_order || {}).length > 0 && <>
                                 <div className="mt-2 font-medium">Khi khách chốt đơn (“2 set”, “lấy cái này”):</div>
                                 <ul className="mt-1 space-y-0.5">{Object.entries(general.handoff_messages_order || {}).map(([k, v]) => <li key={k}><b className="uppercase">{k}</b>: {v}</li>)}</ul></>}
                         </details>
                     )}
-                </div>
+                </Section>
 
-                <Section title="Tag trên Pancake (tuỳ chọn)">
-                    <div className="grid gap-2 md:grid-cols-2">
-                        <label className="text-sm">Tag khi AI đã trả lời<input className={inputCls} value={f.tagAnswered} maxLength={60} onChange={(e) => set("tagAnswered", e.target.value)} placeholder={`Theo chung: ${general.tag_answered}`} /></label>
-                        <label className="text-sm">Tag khi cần Sale hỗ trợ<input className={inputCls} value={f.tagHelp} maxLength={60} onChange={(e) => set("tagHelp", e.target.value)} placeholder={`Theo chung: ${general.tag_needs_help}`} /></label>
+                <details className="group rounded-lg border border-border/70">
+                    <summary className="cursor-pointer select-none px-3 py-2 text-sm font-semibold">
+                        Nâng cao <span className="text-xs font-normal text-muted-foreground">— hội thoại thử, mô tả shop, giọng, giờ làm việc, chủ đề cấm, gửi ảnh, AI tự lên đơn</span>
+                    </summary>
+                    <div className="space-y-3 border-t border-border/70 p-3">
+                        {(f.mode || general.mode) === "live" && (
+                            <Section title="Hội thoại thử">
+                                <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={f.liveOwn} onChange={(e) => set("liveOwn", e.target.checked)} /> Chỉ gửi thật cho vài hội thoại (mỗi dòng một mã hội thoại — lấy ở Nhật ký AI)</label>
+                                {f.liveOwn && <textarea className={cn(inputCls, "mt-1 min-h-[70px] font-mono text-xs")} value={f.live} onChange={(e) => set("live", e.target.value)} placeholder="Để trống = gửi thật cho mọi hội thoại của page" />}
+                            </Section>
+                        )}
+                    <Section title="Mô tả shop cho AI (tuỳ chọn)">
+                        <textarea className={cn(inputCls, "min-h-[70px]")} value={f.persona} maxLength={3000} onChange={(e) => set("persona", e.target.value)}
+                            placeholder={general.persona || "VD: Shop bán trang sức vàng 18K cho khách Đài Loan, tư vấn nhẹ nhàng, không ép mua. Để trống = theo cài đặt chung."} />
+                    </Section>
+
+                    <Section title="Giọng của page" own={f.voiceOwn} onOwn={(v) => set("voiceOwn", v)}
+                        general={`${general.voice.address || "AI tự chọn xưng hô"} · ${LANGS.find(([k]) => k === general.voice.language)?.[1] || "theo câu khách"}`}>
+                        <div className="grid gap-2 md:grid-cols-2">
+                            <label className="text-sm">Xưng hô<input className={inputCls} value={f.voice.address} maxLength={60} onChange={(e) => set("voice", { ...f.voice, address: e.target.value })} placeholder="em – anh/chị · shop – bạn · 我 – 您" /></label>
+                            <div className="text-sm">Ngôn ngữ chính
+                                <SearchableSelect ariaLabel="Ngôn ngữ chính" placeholder="Theo câu khách hỏi" value={f.voice.language} onChange={(v) => set("voice", { ...f.voice, language: v })}
+                                    options={LANGS.map(([k, v]) => ({ value: k, label: v, hint: k || undefined }))} />
+                                <span className="text-[11px] text-muted-foreground">Câu rất ngắn / không rõ ngôn ngữ thì AI trả lời bằng ngôn ngữ này</span></div>
+                            <label className="text-sm md:col-span-2">Lời chào (lần đầu AI trả lời trong hội thoại)<input className={inputCls} value={f.voice.greeting} maxLength={300} onChange={(e) => set("voice", { ...f.voice, greeting: e.target.value })} placeholder="VD: Dạ em chào chị ạ 🌸" /></label>
+                            <label className="text-sm md:col-span-2">Câu kết (cuối mỗi câu trả lời)<input className={inputCls} value={f.voice.closing} maxLength={300} onChange={(e) => set("voice", { ...f.voice, closing: e.target.value })} placeholder="VD: Chị cần thêm thông tin gì cứ nhắn em nhé!" /></label>
+                            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.voice.emoji} onChange={(e) => set("voice", { ...f.voice, emoji: e.target.checked })} /> Cho dùng emoji (tối đa 2)</label>
+                        </div>
+                    </Section>
+
+                    <Section title="Giờ AI làm việc (giờ Việt Nam)" own={f.hoursOwn} onOwn={(v) => set("hoursOwn", v)}
+                        general={general.active_hours.enabled ? `${general.active_hours.start}–${general.active_hours.end}` : "cả ngày"}>
+                        <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={f.hours.enabled} onChange={(e) => set("hours", { ...f.hours, enabled: e.target.checked })} /> Chỉ trả lời trong khung giờ (ngoài giờ AI im — Sale trực)</label>
+                        {f.hours.enabled && (
+                            <div className="flex flex-wrap items-center gap-2 text-sm">
+                                từ <input type="time" className={cn(inputCls, "w-28")} value={f.hours.start} onChange={(e) => set("hours", { ...f.hours, start: e.target.value })} />
+                                đến <input type="time" className={cn(inputCls, "w-28")} value={f.hours.end} onChange={(e) => set("hours", { ...f.hours, end: e.target.value })} />
+                                <span className="text-[11px] text-muted-foreground">(giờ bắt đầu sau giờ kết thúc = qua đêm, vd 20:00 → 08:00)</span>
+                                <span className="flex flex-wrap gap-1">{DAYS.map(([d, l]) => (
+                                    <label key={d} className={cn("cursor-pointer rounded-md border px-2 py-0.5 text-xs", f.hours.days.includes(d) ? "border-orange-400 bg-orange-50 dark:bg-orange-500/10" : "border-border")}>
+                                        <input type="checkbox" className="sr-only" checked={f.hours.days.includes(d)}
+                                            onChange={(e) => set("hours", { ...f.hours, days: e.target.checked ? [...f.hours.days, d] : f.hours.days.filter((x) => x !== d) })} />{l}
+                                    </label>
+                                ))}</span>
+                            </div>
+                        )}
+                    </Section>
+
+                    <Section title="Chủ đề AI không được trả lời" own={f.topicsOwn} onOwn={(v) => set("topicsOwn", v)}
+                        general={general.forbidden_topics.length ? general.forbidden_topics.join(", ") : "không có"}>
+                        <textarea className={cn(inputCls, "min-h-[80px]")} value={f.topics} onChange={(e) => set("topics", e.target.value)}
+                            placeholder={"Mỗi dòng một cụm, vd:\ngiá sỉ\nđại lý\nchữa khỏi\ncó hàng fake không"} />
+                        <p className="mt-1 text-[11px] text-muted-foreground">Khách hỏi chạm cụm này (so không dấu, không hoa thường) → AI không trả lời, chuyển Sale. Viết cả cụm theo ngôn ngữ khách (tiếng Trung, Nhật… so đúng chữ).</p>
+                    </Section>
+
+                    <Section title="Gửi ảnh" own={f.imagesOwn} onOwn={(v) => set("imagesOwn", v)}
+                        general={general.images.enabled ? `tối đa ${general.images.max_per_turn} ảnh · ${FEEDBACK[general.images.feedback]}` : "không gửi ảnh"}>
+                        <div className="flex flex-wrap items-center gap-3 text-sm">
+                            <label className="flex items-center gap-2"><input type="checkbox" checked={f.images.enabled} onChange={(e) => set("images", { ...f.images, enabled: e.target.checked })} /> AI được gửi ảnh</label>
+                            <label className="flex items-center gap-1">tối đa <input type="number" min={1} max={10} className={cn(inputCls, "w-16")} value={f.images.max_per_turn}
+                                onChange={(e) => set("images", { ...f.images, max_per_turn: Number(e.target.value) })} /> ảnh / lượt</label>
+                            <SearchableSelect ariaLabel="Khi nào gửi ảnh phản hồi" placeholder="Ảnh phản hồi" value={f.images.feedback} className="w-72"
+                                onChange={(v) => set("images", { ...f.images, feedback: v as Images["feedback"] })}
+                                options={Object.entries(FEEDBACK).map(([k, v]) => ({ value: k, label: `Ảnh phản hồi: ${v}` }))} />
+                        </div>
+                        <p className="mt-1 text-[11px] text-muted-foreground">Ảnh lấy từ hồ sơ sản phẩm (ảnh gắn tag). Ảnh gửi thành một tin riêng sau câu chữ.</p>
+                    </Section>
+
+                    <Section title="AI tự lên đơn">
+                        <PageOrdersSection on={f.ordersOn} shipFee={f.shipFee} products={f.products} posProducts={posProducts} general={general.orders}
+                            market={market} orderMarkets={general.order_markets || []} postalMarkets={general.postal_markets || []} telegramOn={general.telegram_on !== false} onChange={(patch) => setF((x) => ({ ...x!, ...patch }))} />
+                    </Section>
                     </div>
-                    <p className="mt-1 text-[11px] text-muted-foreground">Tag phải tạo sẵn trên Pancake (API không tạo tag). Chưa có thì AI bỏ qua bước gắn tag.</p>
-                </Section>
-
-                <Section title="Chủ đề AI không được trả lời" own={f.topicsOwn} onOwn={(v) => set("topicsOwn", v)}
-                    general={general.forbidden_topics.length ? general.forbidden_topics.join(", ") : "không có"}>
-                    <textarea className={cn(inputCls, "min-h-[80px]")} value={f.topics} onChange={(e) => set("topics", e.target.value)}
-                        placeholder={"Mỗi dòng một cụm, vd:\ngiá sỉ\nđại lý\nchữa khỏi\ncó hàng fake không"} />
-                    <p className="mt-1 text-[11px] text-muted-foreground">Khách hỏi chạm cụm này (so không dấu, không hoa thường) → AI không trả lời, chuyển Sale. Viết cả cụm theo ngôn ngữ khách (tiếng Trung, Nhật… so đúng chữ).</p>
-                </Section>
-
-                <Section title="AI tự lên đơn">
-                    <PageOrdersSection on={f.ordersOn} shipFee={f.shipFee} products={f.products} posProducts={posProducts} general={general.orders}
-                        market={market} orderMarkets={general.order_markets || []} postalMarkets={general.postal_markets || []} telegramOn={general.telegram_on !== false} onChange={(patch) => setF((x) => ({ ...x!, ...patch }))} />
-                </Section>
-
-                <Section title="Gửi ảnh" own={f.imagesOwn} onOwn={(v) => set("imagesOwn", v)}
-                    general={general.images.enabled ? `tối đa ${general.images.max_per_turn} ảnh · ${FEEDBACK[general.images.feedback]}` : "không gửi ảnh"}>
-                    <div className="flex flex-wrap items-center gap-3 text-sm">
-                        <label className="flex items-center gap-2"><input type="checkbox" checked={f.images.enabled} onChange={(e) => set("images", { ...f.images, enabled: e.target.checked })} /> AI được gửi ảnh</label>
-                        <label className="flex items-center gap-1">tối đa <input type="number" min={1} max={10} className={cn(inputCls, "w-16")} value={f.images.max_per_turn}
-                            onChange={(e) => set("images", { ...f.images, max_per_turn: Number(e.target.value) })} /> ảnh / lượt</label>
-                        <SearchableSelect ariaLabel="Khi nào gửi ảnh phản hồi" placeholder="Ảnh phản hồi" value={f.images.feedback} className="w-72"
-                            onChange={(v) => set("images", { ...f.images, feedback: v as Images["feedback"] })}
-                            options={Object.entries(FEEDBACK).map(([k, v]) => ({ value: k, label: `Ảnh phản hồi: ${v}` }))} />
-                    </div>
-                    <p className="mt-1 text-[11px] text-muted-foreground">Ảnh sản phẩm chỉ gửi khi câu trả lời nói về đúng sản phẩm đó (ảnh gắn mục kiến thức — tab Ảnh). Ảnh gửi thành một tin riêng sau câu chữ.</p>
-                </Section>
+                </details>
             </fieldset>
             {err && <div className="mt-3"><ErrorBox>{err}</ErrorBox></div>}
         </Card>

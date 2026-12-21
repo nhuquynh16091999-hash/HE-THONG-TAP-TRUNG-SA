@@ -248,6 +248,35 @@ export interface ChatPort {
     /** Gắn tag theo TÊN (tag phải có sẵn trên Pancake — public API không tạo tag). Không bao giờ tạo tag. Page chưa tạo tag
      *  → `skipped` (tag là TUỲ CHỌN — không phải lỗi, không cần cấu hình từng page). */
     addTag(pageId: string, conversationId: string, tagName: string): Promise<{ ok: boolean; error?: string; skipped?: boolean }>;
+    /** Đánh dấu hội thoại CHƯA ĐỌC (chuyển Sale — hội thoại nổi lên đầu hộp thư Pancake). Không có = bỏ qua. */
+    markUnread?(pageId: string, conversationId: string): Promise<{ ok: boolean; error?: string }>;
+}
+
+/**
+ * Chat theo SẢN PHẨM (21/12/2026): món của hội thoại — từ camp khách bấm vào (ad_ids → camp → món, màn "Camp → Sản phẩm"),
+ * không có camp thì món mặc định của page. knowledge = hồ sơ ĐÃ DUYỆT của món (phần chung + phần riêng nước) + nội dung riêng
+ * của camp; AI chỉ chat món này. approved = false → hồ sơ chưa duyệt, AI không có gì để nói → chuyển Sale.
+ */
+export type ProductFocus = {
+    key: string;
+    name: string;
+    /** Mã nước của hồ sơ (AE, TW…) — chọn phần riêng nước + ảnh in giá. */
+    country: string | null;
+    source: "camp" | "page_default";
+    campaignId: string | null;
+    campaignName: string | null;
+    approved: boolean;
+    knowledge: string;
+    /** Tin chào soạn sẵn của nước (hồ sơ → phần riêng nước). Rỗng = không có. */
+    greeting: string;
+    /** Ảnh của món dùng được ở nước này (đã bỏ ảnh in giá nước khác; ảnh giấy chứng nhận chỉ khi có bằng chứng), theo thứ tự gửi. */
+    images: { id: number; title: string; tags: string[] }[];
+};
+
+export interface FocusPort {
+    resolve(o: { pageId: string; pageMarket: string | null; adId: string | null; defaultKey: string }): Promise<ProductFocus | null>;
+    /** Id ảnh đã gửi cho hội thoại này (không gửi lại). */
+    sentImageIds(pageId: string, conversationId: string): Promise<number[]>;
 }
 
 export type EscalationPayload = {
@@ -286,6 +315,8 @@ export interface RouterStore {
     getRunForTurn(pageId: string, conversationId: string, turnMessageId: string): Promise<{ id: number; decision: Decision } | null>;
     /** null = lượt này đã có quyết định (UNIQUE) — không ghi đè. */
     insertRun(run: RunInput): Promise<number | null>;
+    /** "Xét lại ngay": giữ lượt cũ trong nhật ký nhưng nhả khoá lượt (đổi turn_message_id thành "<lượt>#redo<id>") để ghi lượt mới. */
+    archiveRun(runId: number): Promise<void>;
     getConversationState(pageId: string, conversationId: string): Promise<ConversationState | null>;
     /** Lưu ngôn ngữ / sản phẩm đang bàn / lần AI trả lời — KHÔNG đụng cột tạm dừng (lệnh tạm dừng của Sale không bị đè). */
     saveConversationState(s: ConversationState): Promise<void>;

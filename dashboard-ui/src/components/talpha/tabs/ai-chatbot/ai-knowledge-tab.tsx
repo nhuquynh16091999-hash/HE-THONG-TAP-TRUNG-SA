@@ -1,21 +1,20 @@
 "use client";
 
 // 🧠 AI Chatbot → Cài đặt theo page (29/11/2026 — thay tab "Kiến thức"). Chỉ page ĐÃ CHỌN mới hiện + mới được AI xét (hộp thư
-// Pancake có nhiều page rác): cột trái = danh sách page (tìm, bật / tắt nhanh, thêm page), cột phải = mọi thứ của MỘT page —
-// Tổng quan · Cài đặt riêng · Kiến thức (sản phẩm, dịch vụ, chính sách, hướng dẫn sử dụng, FAQ, trả lời nhanh Pancake) · Ảnh ·
-// Chạy thử (+ bộ câu hỏi mẫu) · Hướng dẫn (các bước cấu hình page mới, tự soát bước nào xong). "Xoá" page = bỏ chọn (kiến thức, nhật ký giữ nguyên). Nguồn: /api/talpha/ai-chatbot/pages,
-// /knowledge, /images, /tests, /sandbox. Phần con: ./pages/*.
-import { useMemo, useState } from "react";
-import { Copy, Trash2 } from "lucide-react";
+// Pancake có nhiều page rác): cột trái = danh sách page (tìm, bật / tắt nhanh, thêm page), cột phải = MỘT page — đầu page: tên,
+// trạng thái, số 7 ngày, công tắc AI, "⋯" (sao chép từ page khác, xoá khỏi danh sách); 3 tab: Sản phẩm & camp (món mặc định,
+// chào hàng, camp → món) · Cài đặt (chế độ, câu chờ, Nâng cao, Kết nối) · Chạy thử. Gọn 21/12/2026 (user: "rườm rà, khó dùng"):
+// bỏ tab Tổng quan, Kiến thức, Ảnh, Hướng dẫn — page chat theo sản phẩm chỉ đọc hồ sơ món. "Xoá" page = bỏ chọn (cài đặt, nhật ký
+// giữ nguyên). Nguồn: /api/talpha/ai-chatbot/pages, /api/talpha/ai-camps, /tests, /sandbox. Phần con: ./pages/*.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Copy, MoreHorizontal, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Empty, ErrorBox, Loading, Notice, api, btnCls, useApi, useFlash } from "./shared";
 import { AddPageDialog, PageList, StatusPill, Switch } from "./pages/page-list";
-import { PageOverview } from "./pages/page-overview";
+import { PageConnection, PageStatsLine } from "./pages/page-connection";
+import { PageProducts } from "./pages/page-products";
 import { PageSettingsForm } from "./pages/page-settings-form";
-import { PageKnowledge } from "./pages/page-knowledge";
-import { PageImages } from "./pages/page-images";
 import { PageTest } from "./pages/page-test";
-import { PageGuide } from "./pages/page-guide";
 import { CopyDialog } from "./pages/copy-dialog";
 import { PAGE_TABS, type PagesData, type PageItem, type PageTab } from "./pages/types";
 
@@ -26,7 +25,7 @@ const writeLs = (v: string) => { try { window.localStorage.setItem(LS_KEY, v); }
 export default function AiKnowledgeTab() {
     const { data, error, reload } = useApi<PagesData>("/api/talpha/ai-chatbot/pages");
     const [chosenId, setChosenId] = useState<string | null>(null);
-    const [tab, setTab] = useState<PageTab>("overview");
+    const [tab, setTab] = useState<PageTab>("product");
     const [adding, setAdding] = useState(false);
     const [copying, setCopying] = useState(false);
     const flash = useFlash();
@@ -77,13 +76,13 @@ export default function AiKnowledgeTab() {
                                 </div>
                                 <StatusPill p={page} />
                                 {canManage && (
-                                    <div className="ml-auto flex flex-wrap items-center gap-2">
+                                    <div className="ml-auto flex items-center gap-2">
                                         <label className="flex items-center gap-2 text-sm">AI <Switch on={page.on} label={page.on ? "Tắt AI cho page này" : "Bật AI cho page này"} onChange={(v) => toggle(page, v)} /></label>
-                                        <button type="button" className={btnCls} onClick={() => setCopying(true)}><Copy className="h-4 w-4" /> Sao chép từ page khác</button>
-                                        <button type="button" className={cn(btnCls, "text-rose-600")} onClick={() => remove(page)}><Trash2 className="h-4 w-4" /> Xoá khỏi danh sách</button>
+                                        <MoreMenu onCopy={() => setCopying(true)} onRemove={() => remove(page)} />
                                     </div>
                                 )}
                             </div>
+                            <div className="mt-1"><PageStatsLine page={page} /></div>
                             {page.on && !page.enabled && <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">AI đang bật nhưng page tạm nghỉ: {page.status_label}{page.health_detail ? ` — ${page.health_detail}` : ""}. Hết lỗi thì tự chạy lại.</p>}
                             <nav className="mt-3 flex flex-wrap gap-1 border-b border-border">
                                 {PAGE_TABS.map(([k, l]) => (
@@ -92,22 +91,50 @@ export default function AiKnowledgeTab() {
                                 ))}
                             </nav>
                         </section>
-                        {tab === "overview" && <PageOverview page={page} canToken={!!data.can_token} marketCodes={data.market_codes || []} onChanged={reload} flash={flash} />}
-                        {tab === "settings" && <PageSettingsForm key={page.page_id} pageId={page.page_id} market={page.market} canEdit={canManage} flash={flash} />}
-                        {tab === "knowledge" && <PageKnowledge key={page.page_id} page={page} canManage={canManage} flash={flash} onChanged={reload} />}
-                        {tab === "images" && <PageImages key={page.page_id} page={page} flash={flash} />}
+                        {tab === "product" && <PageProducts key={page.page_id} page={page} canEdit={canManage} flash={flash} />}
+                        {tab === "settings" && <>
+                            <PageSettingsForm key={page.page_id} pageId={page.page_id} market={page.market} canEdit={canManage} flash={flash} />
+                            <PageConnection page={page} canToken={!!data.can_token} marketCodes={data.market_codes || []} onChanged={reload} flash={flash} />
+                        </>}
                         {tab === "test" && <PageTest key={page.page_id} page={page} flash={flash} />}
-                        {tab === "guide" && <PageGuide key={page.page_id} page={page} onGo={setTab} />}
                     </div>
                 ) : (
                     <div className="space-y-3">
-                        <Notice>Chỉ page được <b>chọn</b> mới hiện ở đây và mới được AI trả lời — page chưa chọn AI bỏ qua. Mỗi page có cài đặt, kiến thức, ảnh và chạy thử riêng.</Notice>
+                        <Notice>Chỉ page được <b>chọn</b> mới hiện ở đây và mới được AI trả lời — page chưa chọn AI bỏ qua. Mỗi page có món, cài đặt và chạy thử riêng.</Notice>
                         <Empty>{canManage ? <>Chưa chọn page nào — bấm <b>Thêm page</b> ở cột bên trái.</> : "Chưa có page nào được chọn."}</Empty>
                     </div>
                 )}
             </div>
-            {adding && <AddPageDialog onClose={() => setAdding(false)} onAdded={(id) => { setAdding(false); select(id); setTab("overview"); flash.ok("Đã thêm page — AI đang TẮT, nhập kiến thức + chạy thử rồi bật"); reload(); }} />}
+            {adding && <AddPageDialog onClose={() => setAdding(false)} onAdded={(id) => { setAdding(false); select(id); setTab("product"); flash.ok("Đã thêm page — AI đang TẮT: chọn món, chạy thử rồi bật"); reload(); }} />}
             {copying && page && <CopyDialog target={page} pages={pages} onClose={() => setCopying(false)} onDone={(m) => { setCopying(false); flash.ok(m); reload(); }} />}
+        </div>
+    );
+}
+
+/** Nút "⋯" đầu page: các thao tác ít dùng (sao chép từ page khác, xoá khỏi danh sách) — gọn đầu page (21/12/2026). */
+function MoreMenu({ onCopy, onRemove }: { onCopy: () => void; onRemove: () => void }) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!open) return;
+        const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+        const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+        document.addEventListener("mousedown", close);
+        document.addEventListener("keydown", esc);
+        return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+    }, [open]);
+    const item = "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted";
+    return (
+        <div ref={ref} className="relative">
+            <button type="button" className={cn(btnCls, "px-2")} aria-label="Thao tác khác" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+                <MoreHorizontal className="h-4 w-4" />
+            </button>
+            {open && (
+                <div className="absolute right-0 z-20 mt-1 w-56 rounded-lg border border-border bg-card p-1 shadow-lg">
+                    <button type="button" className={item} onClick={() => { setOpen(false); onCopy(); }}><Copy className="h-4 w-4" /> Sao chép từ page khác</button>
+                    <button type="button" className={cn(item, "text-rose-600")} onClick={() => { setOpen(false); onRemove(); }}><Trash2 className="h-4 w-4" /> Xoá khỏi danh sách</button>
+                </div>
+            )}
         </div>
     );
 }

@@ -346,6 +346,19 @@ export function escapeHtml(s: string): string {
 }
 
 /** Cắt chuỗi theo ký tự, thêm "…". */
+/**
+ * Chữ viết tắt của khách → chú thích nghĩa ngay sau chữ cho AI đọc: "hm po 2 set" → "hm [= how much] po 2 set" (khách Philippines gõ
+ * "hm" là hỏi giá, AI hiểu thành "hmm" — 21/12/2026). Chỉ khớp NGUYÊN CHỮ, không phân biệt hoa thường ("hmm" không khớp "hm").
+ * `map`: talpha_rules.json → ai_chatbot.chat_shorthand (khoá viết thường).
+ */
+export function annotateShorthand(text: string, map: Record<string, string>): string {
+    const keys = Object.keys(map || {}).filter((k) => k && !k.startsWith("_")).sort((a, b) => b.length - a.length);
+    if (!keys.length || !text) return text;
+    const esc = keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${esc.join("|")})(?=$|[^\\p{L}\\p{N}])`, "giu");
+    return text.replace(re, (_all, pre: string, w: string) => `${pre}${w} [= ${map[w.toLowerCase()]}]`);
+}
+
 export function truncate(s: string, max: number): string {
     const t = String(s || "");
     return t.length <= max ? t : `${t.slice(0, Math.max(0, max - 1))}…`;

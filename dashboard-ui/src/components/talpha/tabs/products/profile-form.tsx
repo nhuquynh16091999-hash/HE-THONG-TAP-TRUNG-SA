@@ -59,8 +59,10 @@ function Countries({ d, info, set }: Props) {
     const setPart = (code: string, text: string) => set({ countries: { ...parts, [code]: text } });
     const remove = (code: string) => {
         if (parts[code]?.trim() && !window.confirm(`Bỏ phần riêng ${countryName(d.countries, code)}? Chữ trong ô sẽ mất khi lưu.`)) return;
-        set({ countries: Object.fromEntries(codes.filter((c) => c !== code).map((c) => [c, parts[c]])) });
+        const drop = (m?: Record<string, string>) => Object.fromEntries(Object.entries(m || {}).filter(([c]) => c !== code));
+        set({ countries: Object.fromEntries(codes.filter((c) => c !== code).map((c) => [c, parts[c]])), greetings: drop(info.greetings), reminders: drop(info.reminders) });
     };
+    const setMsg = (k: "greetings" | "reminders", code: string, text: string) => set({ [k]: { ...(info[k] || {}), [code]: text } });
     const missing = d.selling.filter((c) => !parts[c]?.trim());
     const addable = d.countries.filter((c) => !codes.includes(c.code));
 
@@ -99,6 +101,18 @@ function Countries({ d, info, set }: Props) {
                         </div>
                         <Area label={`Phần riêng ${code}`} value={parts[code] || ""} onChange={(v) => setPart(code, v)} max={PROFILE_LIMITS.country} min={4} maxRows={14}
                             placeholder={COUNTRY_PLACEHOLDER.replace("…\n+ 2", `… ${c?.currency || ""}\n+ 2`)} disabled={!d.can_write} />
+                        <div className="grid gap-2 sm:grid-cols-2">
+                            <div>
+                                <div className="mb-0.5 flex items-center text-[11px] font-medium text-foreground">Tin chào <span className="ml-auto font-normal"><Counter n={(info.greetings?.[code] || "").length} max={PROFILE_LIMITS.greeting} /></span></div>
+                                <Area label={`Tin chào ${code}`} value={info.greetings?.[code] || ""} onChange={(v) => setMsg("greetings", code, v)} max={PROFILE_LIMITS.greeting} min={3} maxRows={12}
+                                    placeholder={"Gửi nguyên văn ở tin đầu của khách khi page bật \"AI chào hàng\".\nDòng --- tách tin, dòng [ảnh] là chỗ gửi ảnh tag Chào hàng."} disabled={!d.can_write} />
+                            </div>
+                            <div>
+                                <div className="mb-0.5 flex items-center text-[11px] font-medium text-foreground">Tin nhắc <span className="ml-1 font-normal text-muted-foreground">(chưa tự gửi)</span><span className="ml-auto font-normal"><Counter n={(info.reminders?.[code] || "").length} max={PROFILE_LIMITS.reminder} /></span></div>
+                                <Area label={`Tin nhắc ${code}`} value={info.reminders?.[code] || ""} onChange={(v) => setMsg("reminders", code, v)} max={PROFILE_LIMITS.reminder} min={3} maxRows={8}
+                                    placeholder="Nhắc khách chưa chốt trong 24 giờ sau tin cuối của khách" disabled={!d.can_write} />
+                            </div>
+                        </div>
                     </div>
                 );
             })}

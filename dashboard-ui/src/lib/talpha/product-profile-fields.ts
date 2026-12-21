@@ -8,7 +8,7 @@
 // Hồ sơ khuôn cũ 17 ô (20/12/2026) đọc là tự chuyển — normalizeInfo → fromLegacy; dòng giá / giao hàng không rõ nước nằm ở phần chung
 // và được liệt kê ở `unsure` để người duyệt xem lại.
 
-export const PROFILE_LIMITS = { name: 200, camp_names: 600, aliases: 600, content: 8000, country: 2000, evidence: 1000 } as const;
+export const PROFILE_LIMITS = { name: 200, camp_names: 600, aliases: 600, content: 8000, country: 2000, evidence: 1000, greeting: 2000, reminder: 1000 } as const;
 /** Số ký tự đầu của một hồ sơ AI đang đọc khi trả lời — PHẢI khớp số 2800 ở retrieval.ts → renderKnowledge (file đó nằm trong bộ test
  *  ai-chatbot, không nhập được file này). Hồ sơ dài hơn thì phần cuối bị cắt. */
 export const PROFILE_AI_CHARS = 2800;
@@ -23,6 +23,10 @@ export type ProfileInfo = {
     content?: string;
     /** mã nước (shop gốc của nhóm: TW, SG, AE, JP, VN, SA) → chữ riêng nước đó. */
     countries?: Record<string, string>;
+    /** Tin chào soạn sẵn theo nước (21/12/2026): AI tự gửi ở tin đầu của khách khi page bật "AI chào hàng" — không gọi AI. */
+    greetings?: Record<string, string>;
+    /** Tin nhắc khách chưa chốt theo nước — chưa gửi tự động (làm sau). */
+    reminders?: Record<string, string>;
     evidence?: string;
     custom_tags?: CustomImageTag[];
 };
@@ -99,6 +103,15 @@ export function sanitizeInfo(raw: unknown): ProfileInfo {
         if (COUNTRY_CODE.test(code) && v && Object.keys(countries).length < MAX_COUNTRIES) countries[code] = v;
     }
     if (Object.keys(countries).length) out.countries = countries;
+    for (const [k, max] of [["greetings", PROFILE_LIMITS.greeting], ["reminders", PROFILE_LIMITS.reminder]] as const) {
+        const raw = src[k] && typeof src[k] === "object" ? (src[k] as Record<string, unknown>) : {};
+        const m: Record<string, string> = {};
+        for (const [code, text] of Object.entries(raw)) {
+            const v = str(text, max);
+            if (COUNTRY_CODE.test(code) && v && Object.keys(m).length < MAX_COUNTRIES) m[code] = v;
+        }
+        if (Object.keys(m).length) out[k] = m;
+    }
     const tags = sanitizeCustomTags(src.custom_tags);
     if (tags.length) out.custom_tags = tags;
     return out;
@@ -135,7 +148,7 @@ const LEGACY_SECTIONS: [LegacyFieldId, string][] = [
     ["usage", "Cách dùng"], ["care", "Bảo quản"], ["audience", "Hợp với ai"], ["cautions", "Lưu ý / ai không nên dùng"],
     ["faq", "Khách hay hỏi"], ["forbidden", "KHÔNG ĐƯỢC NÓI"],
 ];
-const V2_KEYS = ["content", "countries", "camp_names", "custom_tags"];
+const V2_KEYS = ["content", "countries", "camp_names", "custom_tags", "greetings", "reminders"];
 
 export function sanitizeLegacy(raw: unknown): LegacyInfo {
     const src = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -236,6 +249,8 @@ export function riskyClaims(info: ProfileInfo): { field: string; text: string; k
         if (!isForbiddenTitle(s.title)) sources.push({ field: s.title ? `Nội dung chung · ${s.title}` : "Nội dung chung", text: s.body });
     }
     for (const [code, text] of Object.entries(info.countries || {})) sources.push({ field: `Riêng ${code}`, text });
+    for (const [code, text] of Object.entries(info.greetings || {})) sources.push({ field: `Tin chào ${code}`, text });
+    for (const [code, text] of Object.entries(info.reminders || {})) sources.push({ field: `Tin nhắc ${code}`, text });
     const out: { field: string; text: string; kind: "gold" | "medical" }[] = [];
     for (const src of sources) {
         for (const line of src.text.split(/\n|(?<=[.!?])\s+/)) {
@@ -278,6 +293,17 @@ export function renderProfile(info: ProfileInfo, country?: string): string {
     }
     for (const s of secs) if (!isForbiddenTitle(s.title)) out.push(s.title ? `${s.title}:\n${s.body}` : s.body);
     return out.join("\n\n");
+}
+
+/**
+ * Chữ đưa AI khi chat theo MỘT món (21/12/2026, luồng chat theo camp): tên món + hồ sơ của nước khách + nội dung riêng của camp
+ * (giá khuyến mãi — thắng giá chung). Tin chào / tin nhắc / bằng chứng / tên trong camp không vào.
+ */
+export function focusKnowledge(info: ProfileInfo, country: string | null, campNote = ""): string {
+    const out = [`SẢN PHẨM KHÁCH ĐANG HỎI: ${info.name || "(chưa đặt tên)"} — khách đến từ quảng cáo của món này, CHỈ tư vấn món này.`,
+        renderProfile(info, country || "")];
+    if (campNote.trim()) out.push(`RIÊNG CAMP KHÁCH BẤM VÀO (thắng giá chung và phần riêng nước khi khác nhau):\n${campNote.trim()}`);
+    return out.filter(Boolean).join("\n\n");
 }
 
 // ─── Tag ảnh (21/12/2026) ────────────────────────────────────────────

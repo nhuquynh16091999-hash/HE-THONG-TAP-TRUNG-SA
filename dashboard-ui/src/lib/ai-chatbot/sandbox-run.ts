@@ -13,6 +13,7 @@ import { processTurn } from "./router";
 import { MemoryStore } from "./memory-store";
 import type { ChatMessage, ChatPort, NotifierPort } from "./types";
 import { aiPort, loadSettings, posPort, postalPort, runtime, telegramNotifier } from "./runtime";
+import { createPgFocus } from "./focus-pg";
 import { ADDRESS_PARTS, newDraft, type OrderDraft } from "./order-rules";
 
 /** Đơn nháp trình duyệt gửi lại (chạy thử) → chỉ giữ trường đúng kiểu. Không ảnh hưởng gì thật: chạy thử không tạo đơn, không gửi tin. */
@@ -108,6 +109,7 @@ export async function runSandbox(o: { pageId: string; market: string | null; pag
         // Lên đơn khi chạy thử: soát tỉnh bằng danh mục địa lý THẬT của POS (chỉ đọc); KHÔNG bao giờ tạo đơn POS.
         pos: { resolveGeo: (m, a) => posPort().resolveGeo!(m, a), createOrder: async () => ({ ok: false, error: "chạy thử không tạo đơn POS" }) },
         postal: postalPort(),                                  // tra mã bưu chính từ địa chỉ — chỉ đọc kho
+        focus: createPgFocus(),                                // món của page (Cài đặt theo page → Sản phẩm) — chỉ đọc kho
     });
     const orders = [...store.orders.values()];
     const active = orders.find((d) => ["collecting", "confirming"].includes(d.status)) || null;

@@ -6,6 +6,7 @@
 export const REASON_LABELS: Record<string, string> = {
     answered: "AI đã trả lời",
     answered_partial: "AI trả lời một phần — phần còn lại chuyển Sale",
+    answered_order_info: "Khách gửi thông tin đặt hàng — AI đã cảm ơn, Sale lên đơn",
     off_topic: "Khách hỏi chuyện ngoài luồng — AI từ chối khéo (không chuyển Sale)",
     answered_images: "Khách xin xem ảnh — đã gửi ảnh sản phẩm của page",
     shadow_mode: "Chế độ thử (shadow) — chỉ ghi, không gửi",
@@ -22,7 +23,8 @@ export const REASON_LABELS: Record<string, string> = {
     greeting_only: "Chỉ chào hỏi — để POS / Sale",
     non_text: "Tin không có chữ (ảnh / tệp / giọng nói)",
     budget_exceeded: "Đã chạm trần chi phí AI",
-    reply_limit: "AI đã trả lời quá nhiều lượt trong giờ",
+    reply_limit: "AI đã trả lời khách này quá nhiều câu trong 1 giờ",
+    reply_limit_day: "AI đã trả lời khách này quá nhiều câu trong 1 ngày",
     intent: "Khách cần Sale (đặt hàng / khiếu nại / gặp người)",
     suspicious_input: "Tin nghi tấn công prompt",
     no_knowledge: "Không có dữ liệu để trả lời",

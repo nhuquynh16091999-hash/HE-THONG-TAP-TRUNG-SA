@@ -43,7 +43,7 @@ export const SOURCE_LABELS: Record<string, string> = {
 export const refSource = (ref: string | null | undefined) => (ref || "").startsWith("pancake_qr:") ? "pancake_qr" : (ref || "").startsWith("pancake_chat:") ? "pancake_chat" : null;
 export const sourceLabel = (r: { source: string; source_ref?: string | null }) => SOURCE_LABELS[refSource(r.source_ref) || r.source] || r.source;
 
-export const PAGE_TABS = [
-    ["overview", "Tổng quan"], ["settings", "Cài đặt"], ["knowledge", "Kiến thức"], ["images", "Ảnh"], ["test", "Chạy thử"], ["guide", "Hướng dẫn"],
-] as const;
+/** Tab của một page. Gọn 21/12/2026 (user: "rườm rà"): bỏ Tổng quan (số 7 ngày lên đầu page, Kết nối xuống cuối Cài đặt), Kiến thức,
+ *  Ảnh, Hướng dẫn — page chat theo sản phẩm chỉ đọc hồ sơ món + ảnh trong hồ sơ. */
+export const PAGE_TABS = [["product", "Sản phẩm & camp"], ["settings", "Cài đặt"], ["test", "Chạy thử"]] as const;
 export type PageTab = (typeof PAGE_TABS)[number][0];

@@ -133,8 +133,22 @@ t("leader thấy Chi phí quảng cáo + Ads Command Center (route đã tự l�
     assert.ok(A.checkApi(thai, "/api/talpha/ad-spend", q("from=2026-10-01&to=2026-10-05")).ok);
     assert.ok(A.checkApi(thai, "/api/talpha/realtime", q("")).ok);
 });
-t("Thương thấy đơn, vận đơn, kho, khách — không báo cáo, không quảng cáo, không Kế toán", () => {
-    assert.deepStrictEqual([...thuong.tabs].sort(), ["attendance", "customers", "mkt-policy", "order-ledger", "product-delivery", "products"]);
+t("Thương thấy đơn, vận đơn, kho, khách + AI Chatbot — không báo cáo, không quảng cáo, không Kế toán", () => {
+    assert.deepStrictEqual([...thuong.tabs].sort(), ["ai-knowledge", "ai-logs", "ai-overview", "attendance", "customers", "mkt-policy", "order-ledger",
+        "product-delivery", "products"]);
+});
+// Tuân chốt 21/12/2026: "cho tất cả mn dùng AI chatbot đi" — mọi vai có Tổng quan AI, Cài đặt theo page, Nhật ký AI (route lọc theo nước);
+// Cài đặt chung + sửa page vẫn chỉ giám đốc. Món của camp chọn ở tab "Sản phẩm & camp" của page (màn Camp → Sản phẩm bỏ cùng ngày).
+t("mọi vai dùng AI Chatbot (trừ Cài đặt chung) và chọn món cho camp mình thấy", () => {
+    const mk = A.accessForUser({ id: "6", name: "MK", role: "marketer", teams: ["trung_dong"] });
+    for (const a of [loc, thai, thuong, mk]) {
+        for (const tab of ["ai-overview", "ai-knowledge", "ai-logs"]) assert.ok(A.canTab(a, tab), `${a.name} ${tab}`);
+        assert.ok(!A.canTab(a, "ai-settings"), `${a.name} ai-settings`);
+        assert.ok(A.checkApi(a, "/api/talpha/ai-camps", q("page_id=1")).ok, `${a.name} ai-camps`);
+        assert.ok(A.checkApi(a, "/api/talpha/ai-chatbot/logs", q("")).ok, `${a.name} logs`);
+        assert.ok(!A.checkApi(a, "/api/talpha/ai-chatbot/settings", q("")).ok, `${a.name} settings`);
+    }
+    assert.ok(!A.canTab(thai, "ai-camps"));
 });
 // Sỹ Anh chốt 18/12/2026: "phần tính biên độ lợi nhuận, kế toán chỉ có giám đốc mới có quyền truy cập" — thay
 // hai lần chốt cũ (07/10: leader xem Tiền COD về của nước mình; 04/11: mọi vai xem Lãi lỗ).

@@ -47,11 +47,19 @@ export type PageSettings = Partial<{
     images: ImageRules;
     /** AI lên đơn ở page này: bật, phí ship riêng, sản phẩm page bán + tên gọi với khách. */
     orders: { enabled?: boolean; shipping_fee?: number; products?: OrderProduct[] };
+    /**
+     * Chat theo SẢN PHẨM (21/12/2026): key = món mặc định của page (khoá productKey() — khách không đến từ camp đã nối món);
+     * greeting = AI tự gửi tin chào hàng soạn sẵn của món (hồ sơ sản phẩm, phần riêng nước) ở tin đầu của khách — Botcake tắt chào hàng.
+     */
+    product: ProductSettings;
 }>;
+
+export type ProductSettings = { key: string; greeting: boolean };
+export const DEFAULT_PRODUCT: ProductSettings = { key: "", greeting: false };
 
 export const PAGE_SETTING_KEYS = [
     "mode", "live_test_conversations", "persona", "voice", "active_hours", "handoff_enabled", "handoff_message", "tag_answered", "tag_needs_help",
-    "forbidden_topics", "images", "orders",
+    "forbidden_topics", "images", "orders", "product",
 ] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -148,6 +156,11 @@ export function normalizePageSettings(raw: unknown): { value: PageSettings; erro
         // Chưa chọn sản phẩm / chưa đặt tên gọi KHÔNG chặn lưu: AI vẫn hỏi thông tin khách rồi gửi Sale lên đơn tay (order-flow.ts → manual).
         if (Object.keys(ord).length) v.orders = ord;
     }
+    if (isObj(o.product)) {
+        const key = String(o.product.key ?? "").trim();
+        if (key.length > 200) errors.push("product.key: tối đa 200 ký tự");
+        else v.product = { key, greeting: o.product.greeting === true };
+    }
     if (v.tag_answered && v.tag_needs_help && v.tag_answered === v.tag_needs_help) errors.push("tag_answered và tag_needs_help phải khác nhau");
     return { value: v, errors };
 }
@@ -168,6 +181,7 @@ export function applyPageSettings(S: AiSettings, raw: unknown): AiSettings {
     if (p.forbidden_topics) out.forbidden_topics = p.forbidden_topics;
     if (p.images) out.images = p.images;
     if (p.orders) out.orders = { ...S.orders, ...p.orders };
+    if (p.product) out.product = p.product;
     if (out.tag_answered === out.tag_needs_help) { out.tag_answered = S.tag_answered; out.tag_needs_help = S.tag_needs_help; }
     return out;
 }

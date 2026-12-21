@@ -35,6 +35,20 @@ export function campProductText(campaign?: string | null): string | null {
 }
 
 /**
+ * Chữ ở ô TRANG (tên page) của tên camp — ô ngay sau ô sản phẩm: "UAE MESS/TUÂN/PHI/SET 9/Marikit Gold UAE/19-12" → "Marikit Gold UAE".
+ * null = không đúng kiểu, hoặc ô đó là ngày (camp thiếu ô trang).
+ */
+export function campPageText(campaign?: string | null): string | null {
+    const p = String(campaign || "").split("/").map((x) => x.normalize("NFC").replace(/\s+/g, " ").trim());
+    const mi = marketTokenIndex(p);
+    const k = mi >= 0 && normCampMarketer(p[mi + 1]) ? mi + 1 : p.findIndex((x) => normCampMarketer(x));
+    if (k < 0) return null;
+    const i = (normAudience(p[k + 1]) ? k + 2 : k + 1) + 1;
+    const v = p[i] || "";
+    return v && !/^\d{1,2}\s*[-.]\s*\d{1,2}(?!\d)/.test(v) ? v : null;
+}
+
+/**
  * Tên món ghi thêm SAU ô ngày: "LADI/SAUDI/LOC/Health Product - 01/Wellora Health Store/11-12/Thuốc mất ngủ". Saudi đặt ô sản
  * phẩm bằng mã kho nên một mã gộp nhiều món (Health Product - 01 = thuốc mất ngủ + thuốc mọc răng, 19/12/2026).
  * "TEST" / "Bản sao" ở ô đó không phải tên món.

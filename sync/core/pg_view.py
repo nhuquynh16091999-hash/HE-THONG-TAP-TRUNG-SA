@@ -36,6 +36,8 @@ PRIVATE_TABLES = ("app_documents", "market_overrides", "market_monthly_reports",
               "ai_bot_locks", "ai_bot_conversation_state", "ai_bot_runs", "ai_bot_provider_calls", "ai_bot_outbox",
               "ai_bot_notifications", "ai_bot_webhook_log", "ai_learning_questions", "ai_learning_occurrences",
               "ai_learning_history", "ai_kb_images", "ai_test_cases", "ai_order_drafts",
+              # Nối camp → sản phẩm cho AI Chatbot (migration 0019, 21/12/2026).
+              "ai_camp_products",
               # Hồ sơ chi tiết sản phẩm (migration 0017, 20/12/2026).
               "product_profiles")
 

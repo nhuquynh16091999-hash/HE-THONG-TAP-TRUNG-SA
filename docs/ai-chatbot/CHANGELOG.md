@@ -1,5 +1,25 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 21/12/2026 — dọn Cài đặt theo page + Camp → Sản phẩm, bỏ tab AI Learning
+
+* User: "dọn dẹp lại cài đặt theo page và theo camp, tôi thấy rườm ra và khó dùng quá". Mỗi page còn ba tab:
+  **Sản phẩm & camp** (`pages/page-products.tsx`: món mặc định + tin chào tự lưu ngay khi chọn — action `save_product` của
+  `/api/talpha/ai-chatbot/pages`, `save_settings` không đụng `settings.product`; dưới là camp chạy trên page) · **Cài đặt**
+  (`page-settings-form.tsx`: Chế độ, Câu chờ khi chuyển Sale, mọi thứ khác gập trong "Nâng cao"; thẻ Kết nối — `page-connection.tsx`,
+  đổi tên từ `page-overview.tsx`) · **Chạy thử**. Bỏ tab Kiến thức, Ảnh, Hướng dẫn (page theo sản phẩm chỉ đọc hồ sơ sản phẩm; ảnh lấy
+  từ hồ sơ). Số 7 ngày thành một dòng dưới tên page; Sao chép / Xoá vào nút ⋯.
+* Tab **Camp → Sản phẩm bỏ** (user: "có cần nữa k" → "ok làm đi"): camp chọn món ở tab "Sản phẩm & camp" của page (`camp-list.tsx`) —
+  camp ↔ page so theo tên page ở ô sau ô sản phẩm (`camp-match.ts → campOnPage / pageOfCamp`: khớp đủ thắng, khớp một phần phải duy
+  nhất); camp nhắn tin cùng nước mà tên page trong camp không khớp page nào trên Pancake (không tính camp landing LDP / LADI) nằm ở dòng
+  gập "Camp nhắn tin chưa nhận ra page" (`campUnmatched`, `?page_id=` trả `unmatched`). Chọn món tự lưu; nội dung riêng gập sau link.
+* **Mọi vai dùng AI Chatbot** (Tuân: "cho tất cả mn dùng AI chatbot đi" — marketer / leader mất màn camp riêng): leader, marketer, sale có
+  Tổng quan AI · Cài đặt theo page · Nhật ký AI (`talpha_rules.json → access.roles.*.tabs`; route lọc theo nước). Sửa page (món, cài
+  đặt, bật tắt, token, nước) vẫn chỉ giám đốc; Cài đặt chung chỉ giám đốc (`DIRECTOR_ONLY_TABS`). Món của camp: ai thấy camp nào chọn
+  được (marketer camp mang tên mình — `campVisible`). Marketer + sale từ nay đọc được tin khách trong Nhật ký AI của nước mình.
+* Tab **AI Learning** bỏ: Nhật ký AI lọc Quyết định → "Chưa trả lời" (AI không trả lời hoặc chỉ trả lời một phần), mỗi lượt kèm câu
+  chưa trả lời được (`ai_learning_occurrences` theo turn). Bỏ bộ lọc "Lý do". Ba nút ở chi tiết lượt chạy được thật: "Xét lại ngay"
+  là việc `manual` — xét lại cả lượt đã chuyển Sale / bỏ qua (lượt cũ đổi khoá `#redo`), bỏ qua giờ làm việc, nhận tin tới 23 giờ.
+
 ## 30/11/2026 khuya — chọn nước tay cho page (migration 0015)
 
 * Page "Almira Royal Jewels" hiện "Chưa gán nước": camp duy nhất của nó (`UAE/LOC/Jewelry - 08/Almira Royal Jewels/14-11`) đặt tên lệch

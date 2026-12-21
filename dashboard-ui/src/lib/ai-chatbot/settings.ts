@@ -5,8 +5,8 @@
 // Cài đặt riêng từng page (giọng, giờ làm việc, câu báo chuyển Sale, chủ đề không trả lời, ảnh…) phủ lên đây: page-settings.ts.
 // ═══════════════════════════════════════════════════════════════════
 import {
-    DEFAULT_ACTIVE_HOURS, DEFAULT_IMAGES, DEFAULT_VOICE, parseActiveHours, parseImageRules, parseVoice,
-    type ActiveHours, type ImageRules, type Voice,
+    DEFAULT_ACTIVE_HOURS, DEFAULT_IMAGES, DEFAULT_PRODUCT, DEFAULT_VOICE, parseActiveHours, parseImageRules, parseVoice,
+    type ActiveHours, type ImageRules, type ProductSettings, type Voice,
 } from "./page-settings";
 import { DEFAULT_ORDERS, parseOrderProducts, type CountryRule, type OrderSettings } from "./order-rules";
 
@@ -38,6 +38,8 @@ export type AiSettings = {
     max_turn_age_minutes: number;
     escalation_pause_minutes: number;
     max_replies_per_conversation_hour: number;
+    /** Trần câu AI trong MỘT hội thoại 24 giờ gần nhất (cùng trần giờ: chặn hai bot nói qua nói lại) — quá thì chuyển Sale. */
+    max_replies_per_conversation_day: number;
     min_seconds_between_sends_page: number;
     poll_interval_seconds: number;
     max_attempts: number;
@@ -85,8 +87,24 @@ export type AiSettings = {
     image_request_messages: Record<string, string>;
     /** Chữ Hán không kèm kana ở page nước này coi là tiếng gì khi bộ phân loại không nói rõ (JP → ja). */
     kanji_language: Record<string, string>;
+    /** Ngôn ngữ thường dùng của khách từng nước (mã shop → en / ja…) — page chưa đặt ngôn ngữ, chưa có kiến thức riêng thì theo đây. */
+    market_language: Record<string, string>;
+    /** Chữ viết tắt của khách → nghĩa (khoá viết thường, vd "hm" → "how much") — chú thích cho AI đọc (text.ts → annotateShorthand). */
+    chat_shorthand: Record<string, string>;
     /** AI lên đơn (order-flow.ts). `enabled` mặc định tắt — bật từng page. */
     orders: OrderSettings;
+    /** Chat theo sản phẩm (21/12/2026): món mặc định của page + AI tự chào hàng — chỉ đặt theo page (page-settings.ts). */
+    product: ProductSettings;
+    /** Gắn tag "Bot AI" / "Bot AI - Cần hỗ trợ" lên hội thoại Pancake. Tắt từ 21/12/2026 (user: không gắn thẻ, Sale thấy trên Pancake). */
+    tags_enabled: boolean;
+    /** Chuyển Sale = đánh dấu hội thoại CHƯA ĐỌC trên Pancake để nổi lên đầu (API không có lệnh ghim — 20/12/2026). */
+    handoff_mark_unread: boolean;
+    /** Chờ thêm 0…n giây (theo từng lượt) sau debounce — AI trả lời 15–20 giây sau tin cuối của khách cho giống người. */
+    reply_jitter_seconds: number;
+    /** Tin ĐẦU của khách ở page bật AI chào hàng (tin chào soạn sẵn, không gọi AI): chờ chừng này giây thay cho debounce + jitter. */
+    greeting_wait_seconds: number;
+    /** Khách hỏi "bạn là bot à" → chuyển Sale, AI không nhận là người (so không dấu, nguyên cụm). */
+    bot_question_keywords: string[];
     /** Luật SĐT / địa chỉ từng nước (mã shop_label) cho lên đơn. */
     order_countries: Record<string, CountryRule>;
     /** Truy vấn tìm mục kiến thức nói THỜI GIAN GIAO HÀNG ("7–10 days") — câu chốt đơn nhắc thêm khi kiến thức của page có. */
@@ -133,11 +151,14 @@ const NUMBERS: Record<string, NumSpec> = {
     timeout_seconds: { min: 5, max: 120, fallback: 30, int: true },
     max_retries: { min: 0, max: 5, fallback: 2, int: true },
     debounce_seconds: { min: 0, max: 300, fallback: 20, int: true },
+    reply_jitter_seconds: { min: 0, max: 60, fallback: 5, int: true },
+    greeting_wait_seconds: { min: 0, max: 120, fallback: 5, int: true },
     pos_grace_seconds: { min: 0, max: 600, fallback: 45, int: true },
     sale_quiet_minutes: { min: 0, max: 1440, fallback: 30, int: true },
     max_turn_age_minutes: { min: 1, max: 1440, fallback: 60, int: true },
     escalation_pause_minutes: { min: 0, max: 1440, fallback: 60, int: true },
     max_replies_per_conversation_hour: { min: 1, max: 60, fallback: 6, int: true },
+    max_replies_per_conversation_day: { min: 1, max: 1000, fallback: 100, int: true },
     min_seconds_between_sends_page: { min: 0, max: 600, fallback: 20, int: true },
     poll_interval_seconds: { min: 3, max: 3600, fallback: 5, int: true },
     max_attempts: { min: 1, max: 10, fallback: 3, int: true },
@@ -333,6 +354,7 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         max_turn_age_minutes: num("max_turn_age_minutes"),
         escalation_pause_minutes: num("escalation_pause_minutes"),
         max_replies_per_conversation_hour: num("max_replies_per_conversation_hour"),
+        max_replies_per_conversation_day: num("max_replies_per_conversation_day"),
         min_seconds_between_sends_page: num("min_seconds_between_sends_page"),
         poll_interval_seconds: num("poll_interval_seconds"),
         max_attempts: num("max_attempts"),
@@ -367,7 +389,20 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         kanji_language: isObj(b.kanji_language)
             ? Object.fromEntries(Object.entries(b.kanji_language).filter(([k, v]) => !k.startsWith("_") && (v === "ja" || v === "zh")).map(([k, v]) => [k, String(v)]))
             : {},
+        chat_shorthand: isObj(b.chat_shorthand)
+            ? Object.fromEntries(Object.entries(b.chat_shorthand).filter(([k, v]) => !k.startsWith("_") && typeof v === "string" && k.trim() && v.trim())
+                .map(([k, v]) => [k.trim().toLowerCase(), String(v).trim().slice(0, 80)]))
+            : {},
+        market_language: isObj(b.market_language)
+            ? Object.fromEntries(Object.entries(b.market_language).filter(([k, v]) => !k.startsWith("_") && typeof v === "string" && /^[a-z]{2}$/.test(v)).map(([k, v]) => [k, String(v)]))
+            : {},
         orders: parseOrders(pick("orders"), parseOrders(b.orders, DEFAULT_ORDERS)),
+        product: DEFAULT_PRODUCT,
+        tags_enabled: bool("tags_enabled"),
+        handoff_mark_unread: bool("handoff_mark_unread"),
+        reply_jitter_seconds: num("reply_jitter_seconds"),
+        greeting_wait_seconds: num("greeting_wait_seconds"),
+        bot_question_keywords: strList(b.bot_question_keywords, 200),
         order_countries: parseCountries(b.order_countries),
         delivery_time_queries: strList(b.delivery_time_queries, 40),
         postal_sources: parsePostalSources(b.postal_sources),
@@ -409,13 +444,14 @@ export const EDITABLE_KEYS = [
     "enabled", "mode", "live_test_conversations", "classifier", "generator", "temperature", "max_tokens",
     "classifier_max_tokens", "confidence_threshold", "min_retrieval_score", "top_k", "daily_cost_limit_usd",
     "monthly_cost_limit_usd", "provider_rpm", "timeout_seconds", "max_retries", "debounce_seconds", "pos_grace_seconds",
-    "sale_quiet_minutes", "max_turn_age_minutes", "escalation_pause_minutes", "max_replies_per_conversation_hour",
+    "sale_quiet_minutes", "max_turn_age_minutes", "escalation_pause_minutes", "max_replies_per_conversation_hour", "max_replies_per_conversation_day",
     "min_seconds_between_sends_page", "poll_interval_seconds", "max_attempts", "context_messages", "context_chars",
     "max_answer_chars", "price_max_age_hours", "allow_partial_answers", "other_bot_quiet_hours",
     "page_error_backoff_minutes", "respect_dashboard_assignment",
     "respect_pancake_assignee", "pause_tags", "tag_answered", "tag_needs_help", "own_sender_names", "persona", "telegram",
     "webhook_enabled", "webhook_allowed_ips", "poll_enabled", "kb_sync_hours", "pancake_url_template",
     "chat_kb_hours", "chat_kb_days", "chat_kb_min_conversations", "chat_kb_auto_enable",
+    "tags_enabled", "handoff_mark_unread", "reply_jitter_seconds", "greeting_wait_seconds",
 ] as const;
 
 /** Chỉ giữ khoá sửa được — trang gửi thừa khoá (pricing…) thì bỏ. */

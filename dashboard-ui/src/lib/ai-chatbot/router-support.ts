@@ -197,6 +197,18 @@ export async function recordLearning(deps: RouterDeps, base: { pageId: string; c
     }
 }
 
+/**
+ * Đánh dấu hội thoại CHƯA ĐỌC để Sale thấy nó nổi đầu hộp thư Pancake (`handoff_mark_unread`). Gọi SAU khi đã gửi tin cho khách
+ * (gửi tin làm hội thoại thành đã đọc). Dùng khi chuyển Sale và khi AI chỉ trả lời được MỘT PHẦN — câu "team sẽ báo bạn" phải có
+ * người thật thấy (21/12/2026: test page Marikit, Telegram tắt thì không ai biết khách còn chờ).
+ */
+export async function markUnreadForSale(deps: RouterDeps, S: Pick<AiSettings, "handoff_mark_unread">,
+    base: { pageId: string; conversationId: string }, trace: TraceStep[]): Promise<void> {
+    if (!S.handoff_mark_unread || !deps.chat.markUnread) return;
+    const u = await deps.chat.markUnread(base.pageId, base.conversationId).catch((e) => ({ ok: false, error: errText(e) }));
+    trace.push({ step: "mark_unread", ok: u.ok, detail: u.ok ? "đánh dấu chưa đọc" : u.error });
+}
+
 /** Telegram cho Sale — chống trùng theo lượt khách (bảng ai_bot_notifications). Lỗi Telegram không làm hỏng lượt. */
 export async function notifySale(deps: RouterDeps, S: AiSettings, page: PageConfig, snap: ConversationSnapshot, turn: TurnAnalysis,
     base: { pageId: string; conversationId: string; turnMessageId: string; customerText: string }, reason: string,
@@ -292,10 +304,14 @@ export async function doEscalate(
                 trace.push({ step: "handoff_message", ok: false, detail: errText(e) });
             }
         }
-        const t: { ok: boolean; error?: string; skipped?: boolean } = await deps.chat.addTag(base.pageId, base.conversationId, S.tag_needs_help)
-            .catch((e) => ({ ok: false, error: errText(e) }));
-        tagStatus = t.skipped ? "skipped: page chưa tạo tag" : t.ok ? "ok" : `failed: ${truncate(t.error || "", 120)}`;
-        trace.push({ step: "tag_needs_help", ok: t.ok, detail: t.ok ? S.tag_needs_help : t.error });
+        if (S.tags_enabled) {
+            const t: { ok: boolean; error?: string; skipped?: boolean } = await deps.chat.addTag(base.pageId, base.conversationId, S.tag_needs_help)
+                .catch((e) => ({ ok: false, error: errText(e) }));
+            tagStatus = t.skipped ? "skipped: page chưa tạo tag" : t.ok ? "ok" : `failed: ${truncate(t.error || "", 120)}`;
+            trace.push({ step: "tag_needs_help", ok: t.ok, detail: t.ok ? S.tag_needs_help : t.error });
+        }
+        // Chuyển Sale = hội thoại CHƯA ĐỌC (nổi lên đầu hộp thư Pancake) — sau câu báo khách (gửi tin làm hội thoại thành đã đọc).
+        await markUnreadForSale(deps, S, base, trace);
     }
     await notifySale(deps, S, page, snap, turn, base, reason, "", trace);
     if (S.escalation_pause_minutes > 0 && key !== "budget_exceeded") {

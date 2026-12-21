@@ -33,7 +33,7 @@ const NUM_FIELDS: [string, string, string?][] = [
 const FLOW_FIELDS: [string, string, string?][] = [
     ["debounce_seconds", "Chờ khách gõ xong (giây)"], ["pos_grace_seconds", "Chờ luật POS chạy (giây)", "POS trả lời trong lúc chờ → AI im"],
     ["sale_quiet_minutes", "Sale vừa nhắn trong (phút) → AI im"], ["max_turn_age_minutes", "Bỏ tin cũ hơn (phút)"],
-    ["escalation_pause_minutes", "Sau khi chuyển Sale, dừng AI (phút)"], ["max_replies_per_conversation_hour", "AI trả lời tối đa / hội thoại / giờ"],
+    ["escalation_pause_minutes", "Sau khi chuyển Sale, dừng AI (phút)"], ["max_replies_per_conversation_hour", "AI trả lời tối đa / hội thoại / giờ"], ["max_replies_per_conversation_day", "AI trả lời tối đa / hội thoại / ngày"],
     ["min_seconds_between_sends_page", "Giãn cách gửi cùng page (giây)", "Facebook chặn #2022 nếu gửi dồn"],
     ["poll_interval_seconds", "Quét tin mới mỗi (giây)"], ["max_attempts", "Số lần thử một hội thoại"],
     ["context_messages", "Số tin ngữ cảnh"], ["context_chars", "Ngân sách ký tự ngữ cảnh"], ["max_answer_chars", "Độ dài trả lời tối đa (ký tự)"],

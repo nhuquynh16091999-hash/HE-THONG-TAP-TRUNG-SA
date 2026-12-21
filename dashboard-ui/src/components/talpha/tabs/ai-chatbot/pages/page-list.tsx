@@ -106,7 +106,7 @@ export function AddPageDialog({ onClose, onAdded }: { onClose: () => void; onAdd
             <div className="w-full max-w-xl rounded-xl bg-background p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
                 <div className="mb-3 flex items-center gap-2"><h3 className="text-base font-semibold">Thêm page</h3>
                     <button type="button" className={cn(btnCls, "ml-auto")} onClick={onClose} aria-label="Đóng"><X className="h-4 w-4" /></button></div>
-                <p className="mb-2 text-xs text-muted-foreground">Chỉ page được chọn mới hiện ở đây và mới được AI xét. Page mới chọn để <b>TẮT</b> — nhập kiến thức, chạy thử rồi mới bật.</p>
+                <p className="mb-2 text-xs text-muted-foreground">Chỉ page được chọn mới hiện ở đây và mới được AI xét. Page mới chọn để <b>TẮT</b> — chọn món, chạy thử rồi mới bật.</p>
                 <div className="mb-2 flex gap-2">
                     <input autoFocus className={inputCls} placeholder="Tìm tên page / mã page" value={q} onChange={(e) => setQ(e.target.value)} />
                     <ActionButton onClick={reload} title="Page vừa nối Pancake chưa có trong danh sách → hỏi Pancake ngay"><RefreshCw className="h-3.5 w-3.5" /> Tải lại từ Pancake</ActionButton>

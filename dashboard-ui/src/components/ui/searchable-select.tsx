@@ -47,8 +47,10 @@ export default function SearchableSelect({
     }, [open]);
 
     const shown = useMemo(() => {
-        const f = fold(text.trim());
-        return f ? options.filter((o) => fold(`${o.label} ${o.hint || ""}`).includes(f)) : options;
+        // Gõ nhiều từ: mục phải có ĐỦ các từ, thứ tự nào cũng được ("jewelry 03" ra "AE: JEWELRY - 03", 21/12/2026).
+        const words = fold(text.trim()).split(/\s+/).filter(Boolean);
+        if (!words.length) return options;
+        return options.filter((o) => { const hay = fold(`${o.label} ${o.hint || ""}`); return words.every((w) => hay.includes(w)); });
     }, [options, text]);
     const canCreate = !!onCreate && !!text.trim() && !options.some((o) => fold(o.label) === fold(text.trim()));
     const selected = options.find((o) => o.value === value);
@@ -92,10 +94,12 @@ export default function SearchableSelect({
                     <div role="listbox" className="max-h-64 overflow-y-auto">
                         {shown.map((o, i) => (
                             <button key={o.value} type="button" role="option" aria-selected={isOn(o)} onMouseEnter={() => setCursor(i)} onClick={() => pick(o)}
+                                title={o.hint ? `${o.label} — ${o.hint}` : o.label}
                                 className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", i === cursor && "bg-muted")}>
                                 <Check className={cn("h-3.5 w-3.5 shrink-0", isOn(o) ? "opacity-100" : "opacity-0")} />
                                 <span className="min-w-0 flex-1 truncate">{renderOption ? renderOption(o) : o.label}</span>
-                                {o.hint && <span className="shrink-0 text-[11px] text-muted-foreground">{o.hint}</span>}
+                                {/* Chú thích dài không được đè mất tên lựa chọn (21/12/2026): tối đa ~nửa dòng, dài hơn thì cắt "…" (rê chuột xem đủ). */}
+                                {o.hint && <span className="min-w-0 max-w-[45%] truncate text-[11px] text-muted-foreground">{o.hint}</span>}
                             </button>
                         ))}
                         {canCreate && (

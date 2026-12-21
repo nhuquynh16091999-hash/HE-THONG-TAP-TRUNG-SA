@@ -99,7 +99,8 @@ export const NAV_GROUPS: NavGroup[] = [
         tabs: [
             { id: "ai-overview", label: "Tổng quan AI", slug: "ai-overview" },
             { id: "ai-knowledge", label: "Cài đặt theo page", slug: "ai-knowledge" },
-            { id: "ai-learning", label: "AI Learning", slug: "ai-learning" },
+            // Camp → Sản phẩm bỏ 21/12/2026 (user: trùng tab page) — chọn món cho camp ở Cài đặt theo page → "Sản phẩm & camp".
+            // AI Learning bỏ 21/12/2026 (user): câu AI chưa trả lời được xem ở Nhật ký AI → lọc "AI chưa trả lời được".
             { id: "ai-logs", label: "Nhật ký AI", slug: "ai-logs" },
             { id: "ai-settings", label: "Cài đặt chung", slug: "ai-settings" },
         ],

@@ -24,8 +24,11 @@ export const ALL_TABS = [
     "attendance",
     // Quy chế → Cơ chế MKT (30/11/2026) — văn bản, ai đăng nhập cũng đọc (PERSONAL_TABS).
     "mkt-policy",
-    // AI Chatbot (25/11/2026, docs/ai-chatbot/) — mặc định chỉ giám đốc (vai khác thêm id tab vào access.roles.*.tabs).
-    "ai-overview", "ai-knowledge", "ai-learning", "ai-logs", "ai-settings",
+    // AI Chatbot (25/11/2026, docs/ai-chatbot/). 21/12/2026 (Tuân: "cho tất cả mn dùng AI chatbot đi"): leader, marketer, sale có
+    // Tổng quan AI · Cài đặt theo page · Nhật ký AI của nước mình (route tự lọc theo nước); sửa page vẫn chỉ giám đốc, Cài đặt chung chỉ
+    // giám đốc (DIRECTOR_ONLY_TABS). Món của camp: ai thấy camp nào (marketer camp mang tên mình, camp-match.ts → campVisible) chọn được
+    // ở tab "Sản phẩm & camp" của page — màn "Camp → Sản phẩm" ("ai-camps") bỏ cùng ngày. AI Learning ("ai-learning") bỏ 21/12/2026.
+    "ai-overview", "ai-knowledge", "ai-logs", "ai-settings",
     // Tính biên lợi nhuận (28/11/2026) — bảng tính, không có số bán thật. Chỉ giám đốc (18/12/2026, DIRECTOR_ONLY_TABS).
     "margin-calc",
 ] as const;
@@ -218,8 +221,8 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/ai-chatbot/pages": { tabs: ["ai-knowledge"] },
     "/api/talpha/ai-chatbot/images": { tabs: ["ai-knowledge"] },
     "/api/talpha/ai-chatbot/tests": { tabs: ["ai-knowledge"] },
-    "/api/talpha/ai-chatbot/learning": { tabs: ["ai-learning"] },
-    "/api/talpha/ai-chatbot/sandbox": { tabs: ["ai-knowledge", "ai-learning"] },
+    "/api/talpha/ai-camps": { tabs: ["ai-knowledge"] },
+    "/api/talpha/ai-chatbot/sandbox": { tabs: ["ai-knowledge"] },
     "/api/talpha/ai-chatbot/conversation": { tabs: ["ai-logs", "messages"] },
     "/api/talpha/ai-chatbot/settings": { full: true },
     "/api/talpha/ai-chatbot/worker": { full: true },

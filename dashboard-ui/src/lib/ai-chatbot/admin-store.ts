@@ -74,7 +74,21 @@ export async function stats(q: QueryFn, scope: Scope, from: string, to: string, 
 
 // ─── Nhật ký (Logs) ────────────────────────────────────────────────
 
+/**
+ * Câu khách hỏi mà AI CHƯA trả lời được ở lượt `r` (hồ sơ / kiến thức không có) — ai_learning_occurrences ghi mỗi câu theo đúng tin của
+ * lượt. Thay cho tab AI Learning (bỏ 21/12/2026 — user: "có trong nhật ký rồi mà, nhật ký thêm bộ lọc nữa là được").
+ */
+const RUN_UNANSWERED = `(SELECT COALESCE(array_agg(o.text ORDER BY o.id), '{}') FROM ai_learning_occurrences o
+    WHERE o.page_id = r.page_id AND o.conversation_id = r.conversation_id AND o.message_id = r.turn_message_id)`;
+/** Lượt AI chỉ trả lời MỘT PHẦN: còn câu chưa trả lời được. */
+const RUN_PARTIAL = `(r.reason LIKE 'answered_partial%' OR EXISTS (SELECT 1 FROM ai_learning_occurrences o
+    WHERE o.page_id = r.page_id AND o.conversation_id = r.conversation_id AND o.message_id = r.turn_message_id))`;
+
 export async function listRuns(q: QueryFn, scope: Scope, f: {
+    /**
+     * "answered" = AI trả lời ĐỦ (không còn câu chưa trả lời được) · "not_answered" = AI không trả lời khách (chuyển Sale / bỏ qua / thử /
+     * lỗi) HOẶC chỉ trả lời một phần — để xem lại (21/12/2026, user) · còn lại = đúng quyết định đó.
+     */
     decision?: string; reason?: string; pageId?: string; conversationId?: string; from?: string; to?: string; q?: string; page?: unknown; size?: unknown;
 }) {
     const size = clampSize(f.size), page = clampPage(f.page);
@@ -83,7 +97,10 @@ export async function listRuns(q: QueryFn, scope: Scope, f: {
         pageId: f.pageId || null, conv: f.conversationId || null, from: f.from || null, to: f.to || null,
         search: f.q ? `%${f.q}%` : null, limit: size, offset: (page - 1) * size,
     };
-    const where = `${marketCond("r.market")} AND (@decision::text IS NULL OR r.decision = @decision)
+    const where = `${marketCond("r.market")} AND (@decision::text IS NULL
+            OR (@decision = 'answered' AND r.decision = 'answered' AND NOT ${RUN_PARTIAL})
+            OR (@decision = 'not_answered' AND (r.decision <> 'answered' OR ${RUN_PARTIAL}))
+            OR (@decision NOT IN ('answered', 'not_answered') AND r.decision = @decision))
         AND (@reason::text IS NULL OR r.reason LIKE @reason) AND (@pageId::text IS NULL OR r.page_id = @pageId)
         AND (@conv::text IS NULL OR r.conversation_id = @conv)
         AND (@from::text IS NULL OR r.created_at >= ((@from::date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')) AND (@to::text IS NULL OR r.created_at < ((@to::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
@@ -91,7 +108,7 @@ export async function listRuns(q: QueryFn, scope: Scope, f: {
     const rows = await q(`SELECT r.id, r.created_at, r.page_id, COALESCE(pp.name, r.page_id) AS page_name, r.market, r.conversation_id,
             r.turn_message_id, left(r.customer_text, 300) AS customer_text, r.language, r.intent, r.decision, r.reason,
             left(r.answer, 300) AS answer, r.provider, r.model, r.input_tokens, r.output_tokens, r.cost_usd, r.confidence,
-            r.duration_ms, r.mode, r.tag_status
+            r.duration_ms, r.mode, r.tag_status, ${RUN_UNANSWERED} AS unanswered
         FROM ai_bot_runs r LEFT JOIN pancake_pages pp ON pp.page_id = r.page_id
         WHERE ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT @limit OFFSET @offset`, p);
     const [c] = await q(`SELECT count(*)::int AS n FROM ai_bot_runs r WHERE ${where}`, p);
@@ -102,11 +119,17 @@ export async function listRuns(q: QueryFn, scope: Scope, f: {
 }
 
 export async function getRun(q: QueryFn, scope: Scope, id: number) {
-    const [r] = await q(`SELECT r.*, COALESCE(pp.name, r.page_id) AS page_name FROM ai_bot_runs r
-        LEFT JOIN pancake_pages pp ON pp.page_id = r.page_id WHERE r.id = @id AND ${marketCond("r.market")}`,
+    // Kèm trạng thái AI HIỆN TẠI của hội thoại (tạm dừng tới đâu, ai bấm) — các nút ở cuối khung chi tiết đổi đúng trạng thái này.
+    const [r] = await q(`SELECT r.*, COALESCE(pp.name, r.page_id) AS page_name, ${RUN_UNANSWERED} AS unanswered,
+            cs.paused_until AS conv_paused_until, cs.paused_reason AS conv_paused_reason, cs.paused_by AS conv_paused_by
+        FROM ai_bot_runs r
+        LEFT JOIN pancake_pages pp ON pp.page_id = r.page_id
+        LEFT JOIN ai_bot_conversation_state cs ON cs.page_id = r.page_id AND cs.conversation_id = r.conversation_id
+        WHERE r.id = @id AND ${marketCond("r.market")}`,
     { id, full: scope.full, codes: scope.codes });
     if (!r) return null;
-    return { ...r, created_at: iso(r.created_at), cost_usd: Number(r.cost_usd), confidence: r.confidence === null ? null : Number(r.confidence) };
+    return { ...r, created_at: iso(r.created_at), cost_usd: Number(r.cost_usd), confidence: r.confidence === null ? null : Number(r.confidence),
+        conv_paused_until: iso(r.conv_paused_until) };
 }
 
 // ─── Knowledge Base ────────────────────────────────────────────────
@@ -375,12 +398,34 @@ export async function setPageMode(q: QueryFn, scope: Scope, pageId: string, mode
 // Sổ luật POS: bỏ khỏi trang 29/11/2026 (user — "chỉ cần có dữ liệu là được"); migration 0011 tắt mọi luật. Router vẫn đọc bảng
 // ai_bot_pos_rules (store-pg.listPosRules) — bật lại luật bằng SQL nếu cần.
 
-/** Tạm dừng / bật lại AI ở một hội thoại (Sale tiếp nhận thủ công). minutes = 0 → bật lại. */
+/** Tạm dừng / bật lại AI ở một hội thoại (Sale tiếp nhận thủ công). minutes = 0 → bật lại. Trả trạng thái sau khi ghi. */
 export async function pauseConversation(q: QueryFn, scope: Scope, pageId: string, conversationId: string, minutes: number) {
-    await q(`INSERT INTO ai_bot_conversation_state (page_id, conversation_id, paused_until, paused_reason, paused_by, updated_at)
+    const [r] = await q(`INSERT INTO ai_bot_conversation_state (page_id, conversation_id, paused_until, paused_reason, paused_by, updated_at)
         VALUES (@pageId, @conv, CASE WHEN @minutes > 0 THEN now() + make_interval(mins => @minutes) ELSE NULL END, CASE WHEN @minutes > 0 THEN 'manual' ELSE NULL END, @actor, now())
         ON CONFLICT (page_id, conversation_id) DO UPDATE SET paused_until = EXCLUDED.paused_until, paused_reason = EXCLUDED.paused_reason,
-        paused_by = EXCLUDED.paused_by, updated_at = now()`, { pageId, conv: conversationId, minutes: Math.max(0, Math.round(minutes)), actor: scope.actor });
+        paused_by = EXCLUDED.paused_by, updated_at = now()
+        RETURNING paused_until, paused_reason, paused_by`, { pageId, conv: conversationId, minutes: Math.max(0, Math.round(minutes)), actor: scope.actor });
+    return { paused_until: iso(r?.paused_until), paused_reason: r?.paused_reason ?? null, paused_by: r?.paused_by ?? null };
+}
+
+/**
+ * Chờ job "Xét lại ngay" chạy xong (tối đa `timeoutMs`) rồi trả kết quả + lượt nhật ký nó ghi. Job bị dời (chờ khách gõ xong) hay gộp vào
+ * job khác thì trả trạng thái lúc hết giờ — trang báo "đang xử lý".
+ */
+export async function waitJobResult(q: QueryFn, jobId: number, timeoutMs: number) {
+    const until = Date.now() + timeoutMs;
+    for (;;) {
+        const [j] = await q(`SELECT j.status, j.result, j.run_id, r.decision, r.reason, r.answer
+            FROM ai_bot_jobs j LEFT JOIN ai_bot_runs r ON r.id = j.run_id WHERE j.id = @jobId`, { jobId });
+        const finished = !j || ["done", "failed", "cancelled"].includes(j.status);
+        if (finished || Date.now() >= until) {
+            return {
+                status: (j?.status ?? "missing") as string, result: (j?.result ?? null) as string | null,
+                run: j?.run_id ? { id: Number(j.run_id), decision: j.decision as string, reason: j.reason as string, answer: (j.answer ?? null) as string | null } : null,
+            };
+        }
+        await new Promise((res) => setTimeout(res, 1000));
+    }
 }
 
 export async function getSettingsOverride(q: QueryFn) {

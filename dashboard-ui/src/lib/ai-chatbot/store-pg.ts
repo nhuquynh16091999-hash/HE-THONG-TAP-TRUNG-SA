@@ -111,6 +111,11 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
             return r ? { id: Number(r.id), decision: r.decision as Decision } : null;
         },
 
+        async archiveRun(runId: number) {
+            await q(`UPDATE ai_bot_runs SET turn_message_id = turn_message_id || '#redo' || id::text
+                WHERE id = @runId AND turn_message_id NOT LIKE '%#redo%'`, { runId });
+        },
+
         async insertRun(run: RunInput): Promise<number | null> {
             const [r] = await q(`INSERT INTO ai_bot_runs (job_id, page_id, conversation_id, turn_message_id, market, customer_text,
                     language, intent, classification, retrieved, answer, decision, reason, provider, model, input_tokens,
@@ -334,7 +339,8 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
                 ON CONFLICT (page_id, conversation_id) WHERE status = 'pending'
                 DO UPDATE SET run_after = CASE WHEN ai_bot_jobs.attempts > 0 THEN ai_bot_jobs.run_after
                         ELSE LEAST(ai_bot_jobs.run_after, EXCLUDED.run_after) END,
-                    source = EXCLUDED.source, updated_at = now()
+                    -- Job "manual" (Sale bấm "Xét lại ngay") giữ nhãn — lượt quét gộp vào không làm mất quyền xét lại lượt đã quyết.
+                    source = CASE WHEN ai_bot_jobs.source = 'manual' THEN ai_bot_jobs.source ELSE EXCLUDED.source END, updated_at = now()
                 RETURNING id`, { pageId, conversationId, source, runAfter: iso(runAfterMs) });
             return r ? Number(r.id) : null;
         },
