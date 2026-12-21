@@ -79,6 +79,9 @@ export const NAV_GROUPS: NavGroup[] = [
         id: "khach-hang", emoji: "👥", label: "Khách hàng",
         tabs: [
             { id: "customers", label: "Khách hàng", slug: "customers" },
+            // Chân dung khách (21/12/2026): ai mua, tuổi (Meta), ở đâu, giờ nào, ai dễ hoàn, khách quay lại — mọi nước, cùng một
+            // cách tính. Giới tính / nhóm khách đoán theo họ tên (lib/talpha/customer-portrait.ts).
+            { id: "customer-portrait", label: "Chân dung khách", slug: "customer-portrait" },
             { id: "market-intel", label: "Market Intel", slug: "market-intel" },
             // Tệp khách (14/11/2026): số THAM CHIẾU về người Việt / Phi / Indo ở từng nước —
             // thống kê nhà nước + quy mô đối tượng Facebook, lưu ở config/customer_segments.json.

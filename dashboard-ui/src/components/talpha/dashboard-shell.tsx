@@ -25,6 +25,7 @@ import TALPHAProductPnLTab from "./tabs/product-pnl-tab";
 import TALPHACustomerTab from "./tabs/customer-tab";
 import TALPHAMarketIntelTab from "./tabs/market-intel-tab";
 import CustomerSegmentsTab from "./tabs/customer-segments-tab";
+import CustomerPortraitTab from "./tabs/customer-portrait-tab";
 import CompetitorResearchTab from "./tabs/competitor-research-tab";
 import MessagesTab from "./tabs/messages-tab";
 import TALPHAAdHealthTab from "./tabs/ad-health-tab";
@@ -63,7 +64,7 @@ const IGNORES_DATE_RANGE = new Set(["ads-command", "ad-health", "ads-recon", "cu
  * Sỹ Anh chốt 25/09/2026: trước 15/09 dữ liệu chưa đủ). Tab vận hành (Sổ đơn, Tiền COD về,
  * Kho, Khách hàng) KHÔNG chặn: đơn tháng trước vẫn còn đang chờ thu tiền.
  */
-const FLOOR_TABS = new Set(["overview", "pnl", "product-pnl", "product-delivery", "income-statement", "marketing", "ad-spend"]);
+const FLOOR_TABS = new Set(["overview", "pnl", "product-pnl", "product-delivery", "customer-portrait", "income-statement", "marketing", "ad-spend"]);
 
 /** Các mục menu còn lại sau khi bỏ tab người này không được xem (phân quyền theo team). */
 function visibleNavGroups(me: Me): NavGroup[] {
@@ -367,6 +368,7 @@ export default function TALPHADashboardShell() {
                     {isTabShown("ad-health") && <TALPHAAdHealthTab />}
                     {isTabShown("ads-recon") && <TALPHAAdsReconTab />}
                     {isTabShown("customers") && <TALPHACustomerTab dateRange={dateRange} projectId="TALPHA" />}
+                    {isTabShown("customer-portrait") && <CustomerPortraitTab dateRange={tabRange} />}
                     {isTabShown("market-intel") && <TALPHAMarketIntelTab dateRange={dateRange} projectId="TALPHA" />}
                     {isTabShown("customer-segments") && <CustomerSegmentsTab />}
                     {isTabShown("competitor-research") && <CompetitorResearchTab />}

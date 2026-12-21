@@ -18,7 +18,7 @@ export const ALL_TABS = [
     "products", "marketing",
     "ad-spend", "ads-command", "ad-health",
     "ads-recon",
-    "customers", "market-intel", "customer-segments", "competitor-research",
+    "customers", "customer-portrait", "market-intel", "customer-segments", "competitor-research",
     "messages",
     "ask-ai",
     "attendance",
@@ -229,6 +229,8 @@ export const API_RULES: Record<string, ApiRule> = {
     // để ghi "đã nhắn NAZA"; việc kế toán trong đó route tự chặn thêm bằng canWriteCodAction().
     // Giao hàng theo SP (17/12/2026) — route tự bỏ tiền ads với người không có tab P&L theo SP.
     "/api/talpha/product-delivery": { tabs: ["product-delivery"], market: "param" },
+    // Chân dung khách (21/12/2026) — mỗi lượt gọi một nước; route tự bỏ tiền ads với người không có tab P&L theo SP.
+    "/api/talpha/customer-portrait": { tabs: ["customer-portrait"], market: "param" },
     "/api/talpha/order-ledger": { tabs: ["order-ledger", "cod-recon"], market: "TW" },
     "/api/talpha/order-ledger/market": { tabs: ["order-ledger"], market: "param" },
     // Hai cột nhập tay "Xử lý" + "Ghi chú xử lý" của Sổ đơn (01/12/2026) — mọi nước kể cả Đài đi qua ?market=;

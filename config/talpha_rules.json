@@ -508,12 +508,12 @@
       "leader": {
         "label": "Leader thị trường",
         "desc": "Số của team mình: báo cáo, P&L, đơn, vận đơn, quảng cáo, kho, khách — không vào Kế toán và Tính biên lợi nhuận (chỉ giám đốc)",
-        "tabs": ["overview", "pnl", "product-pnl", "order-ledger", "product-delivery", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "market-intel", "customer-segments", "competitor-research", "messages"]
+        "tabs": ["overview", "pnl", "product-pnl", "order-ledger", "product-delivery", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "customer-portrait", "market-intel", "customer-segments", "competitor-research", "messages"]
       },
       "marketer": {
         "label": "Marketer",
         "desc": "Quảng cáo của team mình",
-        "tabs": ["marketing", "ad-spend", "ads-command", "ad-health", "products", "customer-segments", "competitor-research"]
+        "tabs": ["marketing", "ad-spend", "ads-command", "ad-health", "products", "customer-portrait", "customer-segments", "competitor-research"]
       },
       "sale": {
         "label": "Sale · vận đơn",
