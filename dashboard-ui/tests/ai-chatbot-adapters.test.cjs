@@ -229,6 +229,14 @@ t("Telegram: gửi HTML; lỗi không lộ token", async () => {
     assert.strictEqual((await TG.sendTelegram(f3, "1:A", "-1", "x")).retryAfter, 7);
 });
 
+t("Pancake: đánh dấu chưa đọc gọi đúng đường dẫn, lỗi thì trả ok=false chứ không ném", async () => {
+    const f = fakeFetch([res(200, { success: true }), res(500, { message: "x" }), res(500, { message: "x" }), res(500, { message: "x" })]);
+    const c = PC.createPancakeClient({ fetch: f, timeoutMs: 1000, sleep: noSleep, auth: async () => ({ pageToken: "T", accountToken: null }), senderContext: async () => ({ ownSenderNames: [], ownMessageIds: new Set(), ownTexts: new Set() }) });
+    assert.strictEqual((await c.markUnread("P1", "C1")).ok, true);
+    assert.match(f.calls[0].url, /\/public_api\/v1\/pages\/P1\/conversations\/C1\/unread\?/);
+    assert.strictEqual((await c.markUnread("P1", "C1")).ok, false);
+});
+
 (async () => {
     console.log("── AI Chatbot: Provider AI · Pancake · Telegram (fetch giả) ──");
     let ok = 0;

@@ -32,7 +32,11 @@ export type TurnAnalysis = {
 
 const PAGE_SIDE: ReadonlySet<SenderKind> = new Set(["pos_auto", "botcake", "system", "ai_self", "other_bot", "human"]);
 
-export function analyzeTurn(messages: ChatMessage[]): TurnAnalysis {
+/**
+ * `instantSystemMs`: tin KHÔNG tên người gửi (lời chào tự động của Facebook, "đã trả lời quảng cáo") tới trong chừng này ms sau tin
+ * khách không tính là "đã có người trả lời" — AI làm thay Botcake thì vẫn phải chào khách đó. 0 = tính như cũ.
+ */
+export function analyzeTurn(messages: ChatMessage[], instantSystemMs = 0): TurnAnalysis {
     const ms = messages || [];
     let lastCustomer = -1;
     for (let i = ms.length - 1; i >= 0; i--) if (ms[i].kind === "customer") { lastCustomer = i; break; }
@@ -51,7 +55,8 @@ export function analyzeTurn(messages: ChatMessage[]): TurnAnalysis {
     let start = lastCustomer;
     while (start > 0 && ms[start - 1].kind === "customer") start--;
     const turn = ms.slice(start, lastCustomer + 1);
-    const after = ms.slice(lastCustomer + 1).find((m) => PAGE_SIDE.has(m.kind)) || null;
+    const after = ms.slice(lastCustomer + 1).find((m) => PAGE_SIDE.has(m.kind)
+        && !(m.kind === "system" && instantSystemMs > 0 && m.at - ms[lastCustomer].at <= instantSystemMs)) || null;
     const prior = ms.slice(0, start);
     return {
         hasTurn: true,

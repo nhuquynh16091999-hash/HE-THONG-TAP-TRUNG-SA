@@ -29,9 +29,11 @@ export async function stats(q: QueryFn, scope: Scope, from: string, to: string, 
     const p = { full: scope.full, codes: scope.codes, from, to, pageId: pageId || null };
     const where = `r.created_at >= ((@from::date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AND r.created_at < ((@to::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AND ${marketCond("r.market")}
         AND (@pageId::text IS NULL OR r.page_id = @pageId)`;
-    const [tot] = await q(`SELECT count(*)::int AS received,
-            count(*) FILTER (WHERE decision = 'answered')::int AS answered,
-            count(*) FILTER (WHERE decision = 'shadow')::int AS shadow,
+    // Lượt AI tự nhắc khách (followup*) không phải tin khách gửi tới → chi phí có tính, số tin tiếp nhận / tỷ lệ tự xử lý thì không.
+    const turn = `COALESCE(r.reason, '') NOT LIKE 'followup%'`;
+    const [tot] = await q(`SELECT count(*) FILTER (WHERE ${turn})::int AS received,
+            count(*) FILTER (WHERE decision = 'answered' AND ${turn})::int AS answered,
+            count(*) FILTER (WHERE decision = 'shadow' AND ${turn})::int AS shadow,
             count(*) FILTER (WHERE decision = 'escalated')::int AS escalated,
             count(*) FILTER (WHERE decision = 'skipped')::int AS skipped,
             count(*) FILTER (WHERE decision = 'error')::int AS errors,
@@ -41,15 +43,15 @@ export async function stats(q: QueryFn, scope: Scope, from: string, to: string, 
             COALESCE(sum(cost_usd), 0) AS cost_usd, round(avg(duration_ms) FILTER (WHERE decision IN ('answered', 'shadow')))::int AS avg_ms
         FROM ai_bot_runs r WHERE ${where}`, p);
     const daily = await q(`SELECT to_char((r.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day,
-            count(*)::int AS received, count(*) FILTER (WHERE decision IN ('answered', 'shadow'))::int AS answered,
+            count(*) FILTER (WHERE ${turn})::int AS received, count(*) FILTER (WHERE decision IN ('answered', 'shadow') AND ${turn})::int AS answered,
             count(*) FILTER (WHERE decision = 'escalated')::int AS escalated, COALESCE(sum(cost_usd), 0) AS cost_usd
         FROM ai_bot_runs r WHERE ${where} GROUP BY 1 ORDER BY 1`, p);
     const intents = await q(`SELECT COALESCE(intent, 'không rõ') AS intent, count(*)::int AS n
         FROM ai_bot_runs r WHERE ${where} AND intent IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 15`, p);
     const reasons = await q(`SELECT split_part(reason, ':', 1) AS reason, decision, count(*)::int AS n
         FROM ai_bot_runs r WHERE ${where} GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20`, p);
-    const pages = await q(`SELECT r.page_id, COALESCE(pp.name, r.page_id) AS name, r.market, count(*)::int AS received,
-            count(*) FILTER (WHERE decision IN ('answered', 'shadow'))::int AS answered,
+    const pages = await q(`SELECT r.page_id, COALESCE(pp.name, r.page_id) AS name, r.market, count(*) FILTER (WHERE ${turn})::int AS received,
+            count(*) FILTER (WHERE decision IN ('answered', 'shadow') AND ${turn})::int AS answered,
             count(*) FILTER (WHERE decision = 'escalated')::int AS escalated, COALESCE(sum(r.cost_usd), 0) AS cost_usd
         FROM ai_bot_runs r LEFT JOIN pancake_pages pp ON pp.page_id = r.page_id WHERE ${where}
         GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 50`, p);
@@ -312,22 +314,24 @@ export async function setLearningStatus(q: QueryFn, scope: Scope, id: number, to
 
 /**
  * Duyệt câu trả lời chuẩn → mục FAQ (source = learning) → nhóm "approved". Câu tương tự về sau AI tìm thấy FAQ này.
- * Phạm vi FAQ: theo nước của nhóm câu hỏi (không có nước → chung, chỉ người xem hết duyệt được).
+ * Phạm vi FAQ: `pageOnly` = chỉ page có câu hỏi (mỗi page bán một món); không thì theo nước của nhóm câu hỏi (không có nước → chung,
+ * chỉ người xem hết duyệt được).
  */
-export async function approveLearning(q: QueryFn, scope: Scope, id: number, answer: string, question?: string): Promise<{ ok: true; kbId: number } | { ok: false; error: string }> {
+export async function approveLearning(q: QueryFn, scope: Scope, id: number, answer: string, question?: string, pageOnly = false): Promise<{ ok: true; kbId: number } | { ok: false; error: string }> {
     const a = String(answer || "").trim();
     if (a.length < 3 || a.length > 4000) return { ok: false, error: "Câu trả lời 3–4000 ký tự" };
     const [cur] = await q(`SELECT * FROM ai_learning_questions WHERE id = @id`, { id });
     if (!cur) return { ok: false, error: "Không có câu hỏi này" };
     if (!canTransition(cur.status, "approved")) return { ok: false, error: "Câu hỏi đã duyệt / bỏ qua — mở lại trước khi duyệt" };
-    const kbScope = cur.market ? "market" : "global";
-    if (!(await canWriteKbScope(q, scope, { scope: kbScope, market: cur.market, page_id: null }))) {
+    const kbScope: KbScope = pageOnly && cur.page_id ? "page" : cur.market ? "market" : "global";
+    const target = { scope: kbScope, market: kbScope === "market" ? cur.market : null, page_id: kbScope === "page" ? cur.page_id : null };
+    if (!(await canWriteKbScope(q, scope, target))) {
         return { ok: false, error: "Không được ghi kiến thức cho phạm vi này" };
     }
     const samples = await q(`SELECT text FROM ai_learning_occurrences WHERE question_id = @id ORDER BY at DESC LIMIT 20`, { id });
     const title = (String(question || "").trim() || cur.sample_text).slice(0, 300);
     const kbId = await createKb(q, scope, {
-        scope: kbScope, market: cur.market, page_id: null, kind: "faq", title,
+        ...target, kind: "faq", title,
         content: `Hỏi: ${title}\nTrả lời: ${a}`, keywords: faqKeywords([cur.sample_text, ...samples.map((s) => s.text)]),
         valid_until: null, enabled: true,
     }, "learning");

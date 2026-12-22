@@ -9,6 +9,11 @@
 // chưa có khách thật (máy local không nhận tin khách). Không cần ô "Bật báo Telegram" / "Báo cả ở chế độ shadow": tích ở đây là đủ.
 // ═══════════════════════════════════════════════════════════════════
 import { query } from "@/lib/db";
+import { applyPageSettings, handoffText } from "./page-settings";
+import { handoffApplies } from "./router-support";
+import { detectLanguage } from "./text";
+import { analyzeTurn } from "./pos-detect";
+import { composeFollowup } from "./followup";
 import { processTurn } from "./router";
 import { MemoryStore } from "./memory-store";
 import type { ChatMessage, ChatPort, NotifierPort } from "./types";
@@ -39,10 +44,6 @@ function cleanDraft(raw: unknown, pageId: string, market: string | null): OrderD
         turns: Math.max(0, Math.min(100, Number(d.turns) || 0)),
     };
 }
-import { applyPageSettings, handoffText } from "./page-settings";
-import { handoffApplies } from "./router-support";
-import { detectLanguage } from "./text";
-
 export type SandboxMessage = { from: "customer" | "page"; text: string };
 
 export type SandboxResult = {
@@ -57,13 +58,17 @@ export type SandboxResult = {
     order_simulated: boolean;
     /** Khách xác nhận xong nhưng page chưa cấu hình đủ sản phẩm / giá → khi gửi thật AI KHÔNG tạo đơn POS mà gửi Sale lên đơn tay. Lý do. */
     order_manual: string | null;
+    /** Trí nhớ để trình duyệt gửi lại ở lượt sau. */
+    objection_rounds: number; last_products: number[];
+    /** Việc đã vào Hàng chờ sale nếu đây là khách thật. */
+    sale_queue: { reason: string; note: string | null } | null;
     /** Chỉ khi người dùng tích gửi Telegram VÀ lượt này có báo Sale. null = không tích / không có gì để báo. */
     telegram: { sent: boolean; error: string | null } | null;
     tokens: number; cost_usd: number; trace: { step: string; ok: boolean; detail?: string }[]; learning: string[]; kb_size: number;
 };
 
 export async function runSandbox(o: { pageId: string; market: string | null; pageName: string; messages: SandboxMessage[]; firstTurn?: boolean;
-    orderDraft?: OrderDraft | null; telegram?: boolean }): Promise<SandboxResult> {
+    orderDraft?: OrderDraft | null; objectionRounds?: number; lastProducts?: number[]; telegram?: boolean }): Promise<SandboxResult> {
     const base = await loadSettings(true);
     const sendTelegram = o.telegram === true;
     const S = { ...base, enabled: true, mode: "shadow" as const, debounce_seconds: 0, pos_grace_seconds: 0, escalation_pause_minutes: 0,
@@ -88,6 +93,13 @@ export async function runSandbox(o: { pageId: string; market: string | null; pag
     if (o.pageId) store.images = await rt.pg.store.pageImages(pid);
     store.costSince = (since: number) => rt.pg.store.costSince(since);
     if (o.orderDraft && typeof o.orderDraft === "object") store.seedOrder({ ...cleanDraft(o.orderDraft, pid, o.market), id: 1, updatedAt: now });
+    // Trí nhớ giữa các lượt thử (máy chủ không lưu — trình duyệt giữ rồi gửi lại): đã thuyết phục mấy lượt, đang bàn sản phẩm nào.
+    store.objectionRounds = Math.max(0, Math.min(10, Number(o.objectionRounds) || 0));
+    const lastProducts = (o.lastProducts || []).map(Number).filter(Number.isInteger).slice(0, 10);
+    if (lastProducts.length) {
+        await store.saveConversationState({ pageId: pid, conversationId: "sandbox", pausedUntil: null, pausedReason: null, language: null,
+            lastProducts, lastIntent: null, lastAiReplyAt: now - 120_000 });
+    }
     // Tin phía page trong hội thoại thử = câu AI đã trả lời ở lượt trước (ai_self) — gắn "human" thì router tưởng Sale vừa nhắn
     // và im (sale_active), không thử được câu hỏi nối.
     const messages: ChatMessage[] = o.messages.map((m, i) => ({
@@ -139,5 +151,34 @@ export async function runSandbox(o: { pageId: string; market: string | null; pag
         handoff_preview: handoffPreview,
         tokens: run ? run.inputTokens + run.outputTokens : 0, cost_usd: run?.costUsd ?? 0, trace: out.trace,
         learning: store.unanswered.map((u) => u.text), kb_size: store.kb.length,
+        objection_rounds: store.objectionRounds + (run?.intent === "objection" && run.decision === "shadow" ? 1 : 0),
+        last_products: store.states.get(`${pid}|sandbox`)?.lastProducts || [],
+        sale_queue: store.saleQueue[0] ? { reason: store.saleQueue[0].reason, note: store.saleQueue[0].note } : null,
     };
+}
+
+/** Xem trước tin nhắc khách lần `step + 1` cho hội thoại đang thử (nút "Khách im — xem tin nhắc"). Gọi AI thật, không gửi gì. */
+export async function previewFollowup(o: { pageId: string; market: string | null; pageName: string; messages: SandboxMessage[]; step: number; lastProducts?: number[] }):
+    Promise<{ answer: string | null; note: string; hours: number; cost_usd: number }> {
+    const base = await loadSettings(true);
+    const [r] = await query<{ settings: Record<string, unknown> | null }>(`SELECT settings FROM ai_bot_pages WHERE page_id = @pageId`, { pageId: o.pageId });
+    const S = applyPageSettings(base, r?.settings || {});
+    const now = Date.now();
+    const step = Math.max(0, Math.min(S.takeover.followup_hours.length - 1, Math.trunc(o.step) || 0));
+    const hours = S.takeover.followup_hours[step];
+    const store = new MemoryStore(() => now);
+    store.kb = await runtime().pg.store.knowledgeCandidates({ pageId: o.pageId, market: o.market });
+    const messages: ChatMessage[] = o.messages.map((m, i) => ({
+        id: `sb${i}`, kind: m.from === "customer" ? "customer" : "ai_self", text: String(m.text), at: now - hours * 3600_000 - (o.messages.length - i) * 60_000 }));
+    const usage = { provider: null, model: null, inputTokens: 0, outputTokens: 0, costUsd: 0 };
+    const trace: SandboxResult["trace"] = [];
+    const made = await composeFollowup({
+        deps: { store, ai: aiPort(() => base, { pageId: o.pageId, purposeOverride: "sandbox" }), notifier: null, now: () => now, settings: () => base,
+            links: () => ({ dashboardUrl: null, pancakeUrl: null }),
+            chat: { async fetchConversation() { return { conversation: null, messages, complete: true }; }, async sendText() { return { ok: false }; }, async sendImages() { return { ok: false }; }, async addTag() { return { ok: true }; } } },
+        S, page: { pageId: o.pageId, name: o.pageName, market: o.market, enabled: true, canSend: false, settings: r?.settings || {} },
+        snap: { conversation: null, messages, complete: true }, turn: analyzeTurn(messages), usage, trace, now,
+        state: { pageId: o.pageId, conversationId: "sandbox", pausedUntil: null, pausedReason: null, language: null, lastProducts: (o.lastProducts || []).filter(Number.isInteger).slice(0, 10), lastIntent: null, lastAiReplyAt: now },
+    }, step);
+    return { answer: made?.answer || null, note: made ? "" : trace[trace.length - 1]?.detail || "AI không soạn được", hours, cost_usd: usage.costUsd };
 }

@@ -8,6 +8,7 @@
 // `fetch` tiêm vào được (test).
 // ═══════════════════════════════════════════════════════════════════
 import type { ChatPort, ConversationSnapshot, SendResult } from "./types";
+import type { CommentPort } from "./comments";
 import { lastSentByPage, normalizeConversation, normalizeMessages, pancakeCustomerId, type SenderContext } from "./pancake-parse";
 import type { FetchLike } from "./providers";
 
@@ -133,13 +134,20 @@ export function createPancakeClient(o: PancakeClientOptions) {
     }
 
     /** Bản ghi hội thoại (tag, người phụ trách) — tìm trong danh sách cập nhật từ `sinceMs`, lật trang tới khi thấy. */
-    async function conversationRow(pageId: string, conversationId: string, fresh: boolean, sinceMs?: number): Promise<Raw | null> {
+    async function conversationRow(pageId: string, conversationId: string, fresh: boolean, sinceMs?: number, untilMs?: number): Promise<Raw | null> {
         const want = String(conversationId);
         const c = listCache.get(pageId);
         const cached = c && !fresh && now() - c.at < 15_000 ? c.rows.find((r) => String(r.id) === want) : null;
         if (cached) return cached;
         const until = Math.floor(now() / 1000) + 60;
         const since = Math.floor((sinceMs ?? now() - 2 * 86400_000) / 1000);
+        // Nhắc khách im từ hôm qua: hội thoại nằm cuối danh sách của page đông khách → tìm trong khoảng hẹp trước (một hai lượt gọi).
+        // Không thấy = hội thoại có gì mới sau `untilMs` → tìm cả khoảng như thường.
+        if (untilMs && untilMs / 1000 < until - 300) {
+            const near = await listRecentConversations(pageId, since, Math.ceil(untilMs / 1000), 5, (batch) => batch.some((r) => String(r.id) === want));
+            const hit = near.find((r) => String(r.id) === want);
+            if (hit) return hit;
+        }
         const rows = await listRecentConversations(pageId, since, until, ROW_MAX_PAGES, (batch) => batch.some((r) => String(r.id) === want));
         listCache.set(pageId, { at: now(), rows });
         return rows.find((r) => String(r.id) === want) || null;
@@ -156,16 +164,49 @@ export function createPancakeClient(o: PancakeClientOptions) {
         return tags;
     }
 
-    const port: ChatPort & {
+    const messagesUrl = (pageId: string, conversationId: string) =>
+        `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/conversations/${encodeURIComponent(conversationId)}/messages`;
+    const post = async (pageId: string, conversationId: string, body: Raw): Promise<SendResult> => {
+        const a = await o.auth(pageId);
+        if (!a.pageToken) return { ok: false, error: "Page chưa có token page" };
+        try {
+            const j = await call(pageId, "POST", messagesUrl(pageId, conversationId), { page_access_token: a.pageToken }, body);
+            return { ok: true, messageId: j.id ? String(j.id) : j.message_id ? String(j.message_id) : null };
+        } catch (e) {
+            const pe = e instanceof PancakeError ? e : new PancakeError(String(e), { ambiguous: true });
+            return { ok: false, error: pe.message, ambiguous: pe.ambiguous };
+        }
+    };
+    // Bình luận (comments.ts) — cùng đường gửi tin, khác `action` (OpenAPI: PrivateReply, ReplyComment).
+    const comments: CommentPort = {
+        async listComments(pageId, sinceSec, untilSec) {
+            const a = await o.auth(pageId);
+            if (!a.pageToken) return [];
+            const j = await call(pageId, "GET", `${PANCAKE_PUBLIC_V2}/pages/${encodeURIComponent(pageId)}/conversations`,
+                { page_access_token: a.pageToken, "type[]": "COMMENT", since: String(sinceSec), until: String(untilSec), order_by: "updated_at" });
+            return (j.conversations || []) as Raw[];
+        },
+        async fetchComments(pageId, conversationId) {
+            const a = await o.auth(pageId);
+            const j = await call(pageId, "GET", messagesUrl(pageId, conversationId), { page_access_token: a.pageToken || "" });
+            return (j.messages || []) as Raw[];
+        },
+        privateReply: (pageId, conversationId, c) => post(pageId, conversationId,
+            { action: "private_replies", post_id: c.postId, message_id: c.messageId, from_id: c.fromId, message: c.text }),
+        replyComment: (pageId, conversationId, messageId, text) => post(pageId, conversationId, { action: "reply_comment", message_id: messageId, message: text }),
+    };
+
+    const port: ChatPort & CommentPort & {
         listRecentConversations: typeof listRecentConversations;
         listTags: typeof listTags;
     } = {
         listRecentConversations,
         listTags,
+        ...comments,
 
         async fetchConversation(pageId, conversationId, opts): Promise<ConversationSnapshot> {
             const a = await o.auth(pageId);
-            const row = await conversationRow(pageId, conversationId, !!opts?.fresh, opts?.sinceMs).catch((e) => {
+            const row = await conversationRow(pageId, conversationId, !!opts?.fresh, opts?.sinceMs, opts?.untilMs).catch((e) => {
                 if (a.pageToken) throw e;
                 return null;
             });
@@ -202,18 +243,7 @@ export function createPancakeClient(o: PancakeClientOptions) {
             };
         },
 
-        async sendText(pageId, conversationId, text): Promise<SendResult> {
-            const a = await o.auth(pageId);
-            if (!a.pageToken) return { ok: false, error: "Page chưa có token page" };
-            try {
-                const j = await call(pageId, "POST", `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/conversations/${encodeURIComponent(conversationId)}/messages`,
-                    { page_access_token: a.pageToken }, { action: "reply_inbox", message: text });
-                return { ok: true, messageId: j.id ? String(j.id) : j.message_id ? String(j.message_id) : null };
-            } catch (e) {
-                const pe = e instanceof PancakeError ? e : new PancakeError(String(e), { ambiguous: true });
-                return { ok: false, error: pe.message, ambiguous: pe.ambiguous };
-            }
-        },
+        sendText: (pageId, conversationId, text) => post(pageId, conversationId, { action: "reply_inbox", message: text }),
 
         /**
          * Gửi ảnh: tải từng ảnh lên page (OFFICIAL: POST public_api/v1/pages/{id}/upload_contents, multipart "file" →
@@ -263,6 +293,17 @@ export function createPancakeClient(o: PancakeClientOptions) {
                 if (Array.isArray(j.data) && !j.data.map(String).includes(tag.id)) {
                     return { ok: false, error: "Pancake trả thành công nhưng tag không có trong danh sách sau cập nhật" };
                 }
+                return { ok: true };
+            } catch (e) {
+                return { ok: false, error: e instanceof Error ? e.message : String(e) };
+            }
+        },
+
+        async markUnread(pageId, conversationId) {
+            try {
+                const a = await o.auth(pageId);
+                await call(pageId, "POST", `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/conversations/${encodeURIComponent(conversationId)}/unread`,
+                    { page_access_token: a.pageToken || "" }, {});
                 return { ok: true };
             } catch (e) {
                 return { ok: false, error: e instanceof Error ? e.message : String(e) };

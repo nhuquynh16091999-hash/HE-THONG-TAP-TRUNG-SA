@@ -45,6 +45,11 @@ import AiKnowledgeTab from "./tabs/ai-chatbot/ai-knowledge-tab";
 import AiLearningTab from "./tabs/ai-chatbot/ai-learning-tab";
 import AiLogsTab from "./tabs/ai-chatbot/ai-logs-tab";
 import AiSettingsTab from "./tabs/ai-chatbot/ai-settings-tab";
+import ChatbotOverviewTab from "./tabs/chatbot-sy-anh/overview-tab";
+import ChatbotQueueTab from "./tabs/chatbot-sy-anh/queue-tab";
+import ChatbotPagesTab from "./tabs/chatbot-sy-anh/pages-tab";
+import ChatbotRulesTab from "./tabs/chatbot-sy-anh/rules-tab";
+import ChatbotTestTab from "./tabs/chatbot-sy-anh/test-tab";
 import { PERSONAL_TABS } from "@/lib/talpha/personal-tabs";
 
 /** Tham số mang theo khi chuyển tab: khoảng ngày đang chọn (from, to), nước đang chọn (market). */
@@ -57,7 +62,8 @@ const CARRIED_PARAMS = ["from", "to", "market"];
  * Chấm công có ô chọn tháng riêng, Tính biên lợi nhuận là bảng tính không theo ngày.
  */
 const IGNORES_DATE_RANGE = new Set(["ads-command", "ad-health", "ads-recon", "customer-segments", "competitor-research", "messages", "attendance",
-    "margin-calc", "mkt-policy", "ai-knowledge", "ai-learning", "ai-settings"]);
+    "margin-calc", "mkt-policy", "ai-knowledge", "ai-learning", "ai-settings",
+    "chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning"]);
 
 /**
  * Tab báo cáo số — không tính ngày trước mốc gốc `report_start_date` (talpha_rules.json,
@@ -382,6 +388,13 @@ export default function TALPHADashboardShell() {
                     {isTabShown("ai-learning") && <AiLearningTab />}
                     {isTabShown("ai-logs") && <AiLogsTab dateRange={dateRange} />}
                     {isTabShown("ai-settings") && <AiSettingsTab />}
+                    {isTabShown("chatbot-overview") && <ChatbotOverviewTab />}
+                    {isTabShown("chatbot-queue") && <ChatbotQueueTab />}
+                    {isTabShown("chatbot-pages") && <ChatbotPagesTab />}
+                    {isTabShown("chatbot-rules") && <ChatbotRulesTab />}
+                    {isTabShown("chatbot-test") && <ChatbotTestTab />}
+                    {isTabShown("chatbot-learning") && <AiLearningTab />}
+                    {isTabShown("chatbot-logs") && <AiLogsTab dateRange={dateRange} />}
                     </>}
                 </div>
             </main>

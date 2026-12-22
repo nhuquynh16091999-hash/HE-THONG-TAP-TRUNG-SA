@@ -40,15 +40,22 @@ export const imageCaption = (S: Pick<AiSettings, "image_request_messages" | "voi
  * (talpha_rules.json → off_topic_messages) — như người của shop, không chuyển Sale, không "đợi em kiểm tra" (29/11/2026, user: "như này thì
  * khách biết AI rep"). Vẫn qua đủ chốt gửi: đọc lại hội thoại, giãn nhịp, outbox; chế độ thử không gửi. Chưa khai câu → null (chuyển Sale như cũ).
  */
-export async function runOffTopicReply(c: ImageStepCtx): Promise<RouterOutcome | null> {
-    const text = pickByLanguage(c.S.off_topic_messages, c.S, c.classification.language);
+export const runOffTopicReply = (c: ImageStepCtx) =>
+    runCannedReply(c, pickByLanguage(c.S.off_topic_messages, c.S, c.classification.language), "off_topic", "off_topic");
+
+/** Khách mới chỉ nhắn "hi" mà chưa ai trả lời → chào bằng lời chào của page, không có thì câu mẫu theo ngôn ngữ khách. */
+export const runGreetingReply = (c: ImageStepCtx) =>
+    runCannedReply(c, c.S.voice.greeting || pickByLanguage(c.S.greeting_messages, c.S, c.classification.language), "greeting", "greeting");
+
+/** Gửi một câu soạn sẵn (không gọi AI). Câu rỗng → null (nơi gọi xử lý như chưa khai câu). */
+async function runCannedReply(c: ImageStepCtx, text: string, reason: string, intent: string): Promise<RouterOutcome | null> {
     if (!text) return null;
-    c.trace.push({ step: "off_topic", ok: true, detail: c.questions.map((q) => q.text).join(" · ").slice(0, 200) });
+    c.trace.push({ step: reason, ok: true, detail: c.questions.map((q) => q.text).join(" · ").slice(0, 200) });
     const pre = await c.preSend(text, null, c.questions);
     if ("stop" in pre) return pre.stop;
     const { S2, page2 } = pre;
     const remember = (replied: boolean) => saveState(c.deps, c.pageId, c.conversationId, c.state,
-        { language: c.classification.language, products: [], intent: "off_topic", replied });
+        { language: c.classification.language, products: [], intent, replied });
     if (!canSendLive(S2, c.conversationId)) {
         await remember(false);
         return c.finish("shadow", S2.mode === "live" ? "not_in_live_test_list" : "shadow_mode", { answer: text });
@@ -61,7 +68,7 @@ export async function runOffTopicReply(c: ImageStepCtx): Promise<RouterOutcome |
     const tag: { ok: boolean; error?: string; skipped?: boolean } = await c.deps.chat.addTag(c.pageId, c.conversationId, S2.tag_answered).catch((e) => ({ ok: false, error: errText(e) }));
     c.trace.push({ step: "tag", ok: tag.ok, detail: tag.skipped ? tag.error : tag.ok ? S2.tag_answered : tag.error });
     await remember(true);
-    return c.finish("answered", "off_topic", {
+    return c.finish("answered", reason, {
         answer: text, sentMessageId: delivered.sent.messageId || null,
         tagStatus: tag.skipped ? "skipped: page chưa tạo tag" : tag.ok ? "ok" : `failed: ${truncate(tag.error || "", 120)}`,
     });

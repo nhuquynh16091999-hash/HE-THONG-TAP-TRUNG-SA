@@ -1,5 +1,26 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 22/12/2026 — Chatbot Sỹ Anh: AI chat thay Botcake (migration 0018)
+
+User: "tích hợp vào dự án antalo tạo thư mục mới là chatbot sỹ anh… không dùng pan, bot nữa mà chỉ dùng chat ai". Chi tiết:
+`CHATBOT-SY-ANH.md`.
+
+* Nhóm menu **💁 Chatbot Sỹ Anh** (7 tab: Tổng quan, Hàng chờ sale, Page, Luật chat chung, Chạy thử, Dạy AI, Nhật ký), dùng chung
+  bộ máy `lib/ai-chatbot/`. Route mới `/api/talpha/ai-chatbot/{sy-anh,queue}`.
+* AI làm phần việc của Botcake: chào khách mới bằng sản phẩm chính của page (giá + ảnh từ hồ sơ ĐÃ DUYỆT), nhắc khách im sau
+  1 · 4 · 20 giờ (trong 24 giờ, tránh giờ khuya của khách), trả lời bình luận (1 tin riêng không giá + 1 câu dưới bài).
+* **Hàng chờ sale** (`sale_queue`): mọi lượt AI chuyển người; nhận → AI im, xong → trả AI, sale trả lời trong Pancake thì tự đóng.
+* **Luật chat chung** (`house_rules`) + luật riêng từng page, đưa vào prompt; luật cứng của bộ máy vẫn thắng.
+* Bán hàng kiểu sale COD (`sales.ts`): thuyết phục khách lưỡng lự tối đa `objection_max_rounds` lượt; lời kết thì im.
+* Lỗi tìm ra khi chạy thử trọn luồng trên Pancake + AI giả, đã sửa:
+  * Dòng "KHÔNG ĐƯỢC NÓI VỚI KHÁCH: … 18K, AU750" của hồ sơ được tính là CĂN CỨ → câu trả lời nói "18K" lọt khâu soát, và câu
+    chép nguyên dòng cấm cũng lọt. Nay `groundingText()` bỏ câu cấm khỏi căn cứ, chép dòng cấm = `leak`, thêm cụm vàng thật / 18K /
+    cầm được vào `claim_phrases`.
+  * Bật page lúc chatbot tổng đang tắt thì page báo "Chưa đọc được token" (worker chưa chạy) → lưu page là đọc token ngay.
+  * Tổng quan đếm lượt chào lúc Nghe thử vào "Câu đã trả lời" → router ghi bước `opening` vào dấu vết, đếm theo đó.
+  * Bước "Tắt kịch bản cũ" báo xong khi chưa có page nào bật; form "Cài đặt theo page" cũ lưu đè mất công tắc + luật riêng.
+* Ba công tắc chào / nhắc / bình luận mặc định TẮT. Chưa chạy lượt nào với Pancake / AI thật.
+
 ## 30/11/2026 khuya — chọn nước tay cho page (migration 0015)
 
 * Page "Almira Royal Jewels" hiện "Chưa gán nước": camp duy nhất của nó (`UAE/LOC/Jewelry - 08/Almira Royal Jewels/14-11`) đặt tên lệch

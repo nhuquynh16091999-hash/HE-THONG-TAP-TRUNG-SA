@@ -26,6 +26,9 @@ export const ALL_TABS = [
     "mkt-policy",
     // AI Chatbot (25/11/2026, docs/ai-chatbot/) — mặc định chỉ giám đốc (vai khác thêm id tab vào access.roles.*.tabs).
     "ai-overview", "ai-knowledge", "ai-learning", "ai-logs", "ai-settings",
+    // Chatbot Sỹ Anh (22/12/2026, docs/ai-chatbot/CHATBOT-SY-ANH.md) — mặc định chỉ giám đốc. Muốn sale xem Hàng chờ: thêm "chatbot-queue"
+    // vào access.roles.sale.tabs (route tự cắt theo nước).
+    "chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning", "chatbot-logs",
     // Tính biên lợi nhuận (28/11/2026) — bảng tính, không có số bán thật. Chỉ giám đốc (18/12/2026, DIRECTOR_ONLY_TABS).
     "margin-calc",
 ] as const;
@@ -47,7 +50,9 @@ export const TABS_NOT_MARKET_FILTERED = new Set<string>();
  *  Kế toán (Lãi lỗ, Tiền COD về, Thanh toán quảng cáo) và tab Tính biên lợi nhuận. Thay hai lần chốt cũ (07/10: leader
  *  xem Tiền COD về của nước mình; 04/11: mọi vai xem Lãi lỗ). Khai ở đây thì dù access.roles.*.tabs có ghi lại
  *  tab đó, vai khác vẫn không thấy. Việc theo ĐƠN "đã nhắn NAZA đòi tiền" ở Sổ đơn hàng không đổi. */
-export const DIRECTOR_ONLY_TABS = new Set(["ads-recon", "ask-ai", "ai-settings", "income-statement", "cod-recon", "margin-calc"]);
+export const DIRECTOR_ONLY_TABS = new Set(["ads-recon", "ask-ai", "ai-settings", "income-statement", "cod-recon", "margin-calc",
+    // Luật chat chung có thể ghi điều nội bộ (giá sàn, cách xử lý khách) — chỉ giám đốc.
+    "chatbot-rules"]);
 
 type TeamCfg = { name: string; markets: string[]; leader?: string };
 type RoleCfg = { label: string; desc?: string; full?: boolean; tabs?: string[] };
@@ -212,17 +217,20 @@ export const API_RULES: Record<string, ApiRule> = {
     // (có tab Tổng quan không có nghĩa là sửa được Kiến thức). Tiền tố trần + cài đặt + worker: giám đốc.
     "/api/talpha/ai-chatbot": { full: true },
     "/api/talpha/ai-chatbot/stats": { tabs: ["ai-overview"] },
-    "/api/talpha/ai-chatbot/logs": { tabs: ["ai-logs"] },
+    "/api/talpha/ai-chatbot/logs": { tabs: ["ai-logs", "chatbot-logs"] },
     "/api/talpha/ai-chatbot/knowledge": { tabs: ["ai-knowledge"] },
     // Cài đặt theo page (29/11/2026): xem = có tab; chọn / xoá / bật tắt / token — route tự chặn, chỉ giám đốc.
-    "/api/talpha/ai-chatbot/pages": { tabs: ["ai-knowledge"] },
-    "/api/talpha/ai-chatbot/images": { tabs: ["ai-knowledge"] },
-    "/api/talpha/ai-chatbot/tests": { tabs: ["ai-knowledge"] },
-    "/api/talpha/ai-chatbot/learning": { tabs: ["ai-learning"] },
-    "/api/talpha/ai-chatbot/sandbox": { tabs: ["ai-knowledge", "ai-learning"] },
-    "/api/talpha/ai-chatbot/conversation": { tabs: ["ai-logs", "messages"] },
+    "/api/talpha/ai-chatbot/pages": { tabs: ["ai-knowledge", "chatbot-pages", "chatbot-test"] },
+    "/api/talpha/ai-chatbot/images": { tabs: ["ai-knowledge", "chatbot-test", "chatbot-logs"] },
+    "/api/talpha/ai-chatbot/tests": { tabs: ["ai-knowledge", "chatbot-test"] },
+    "/api/talpha/ai-chatbot/learning": { tabs: ["ai-learning", "chatbot-learning"] },
+    "/api/talpha/ai-chatbot/sandbox": { tabs: ["ai-knowledge", "ai-learning", "chatbot-test", "chatbot-learning"] },
+    "/api/talpha/ai-chatbot/conversation": { tabs: ["ai-logs", "chatbot-logs", "messages"] },
     "/api/talpha/ai-chatbot/settings": { full: true },
     "/api/talpha/ai-chatbot/worker": { full: true },
+    // Chatbot Sỹ Anh (22/12/2026): Tổng quan + Page đọc chung một route (sửa: route tự chặn, chỉ giám đốc); Hàng chờ sale tự cắt theo nước.
+    "/api/talpha/ai-chatbot/sy-anh": { tabs: ["chatbot-overview", "chatbot-pages", "chatbot-test"] },
+    "/api/talpha/ai-chatbot/queue": { tabs: ["chatbot-queue"] },
     "/api/query": { tabs: ["marketing", "ad-health", "customers", "market-intel"] },
 
     // Sổ đơn / vận đơn — mỗi lượt gọi là MỘT nước. cod-actions mở cho Sổ đơn

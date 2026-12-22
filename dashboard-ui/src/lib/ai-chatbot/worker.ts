@@ -5,6 +5,8 @@
 //   • AI tắt (cài đặt) → chỉ đọc cài đặt mỗi 15 giây, KHÔNG gọi Pancake / AI / POS.
 //   • Poller: page bật AI, mỗi poll_interval_seconds → hội thoại có tin khách mới → job.
 //   • Job: khoá hội thoại → router.processTurn → xong / chờ / thử lại (giãn dần) / hỏng.
+//   • Nhắc khách im (followup.ts) + trả lời bình luận (comments.ts) của page bật Chatbot Sỹ Anh.
+//   • Hàng chờ sale: thấy Sale đã trả lời trong Pancake → tự đóng việc; nhận việc mà bỏ quên → trả lại cho AI.
 //   • Mỗi phút: job treo quá hạn → về chờ. Mỗi 6 giờ: dọn sổ vận hành. Mỗi kb_sync_hours: đồng bộ sản phẩm POS.
 // Tắt hẳn worker trong một tiến trình: TALPHA_AI_WORKER=0.
 // ═══════════════════════════════════════════════════════════════════
@@ -15,6 +17,13 @@ import { conversationsNeedingCheck, PancakeError } from "./pancake-client";
 import { pageErrorCode } from "./page-policy";
 import { escapeHtml } from "./text";
 import type { Job } from "./store-pg";
+import { runFollowup } from "./followup";
+import { createCommentStore, dueFollowups } from "./store-followups";
+import { runComments, type CommentMemo } from "./comments";
+import { applyPageSettings } from "./page-settings";
+import { autoCloseSaleItem, closeStaleClaims, openItemsOfPage } from "./store-sale-queue";
+import { lastSentByPage } from "./pancake-parse";
+import { query } from "@/lib/db";
 import type { AiSettings } from "./settings";
 
 const CONCURRENCY = 2;
@@ -39,6 +48,10 @@ type State = {
     started: boolean; stopping: boolean; lastRecover: number; lastCleanup: number; lastKbSync: number; lastTokenSync?: number; lastKbFirstCheck?: number;
     /** Lần học kiến thức từ tin nhắn Pancake gần nhất (kb-chat-sync.ts) + lúc worker khởi động (học lần đầu sau 10 phút). */
     lastChatKb?: number; startedAt?: number;
+    /** Lần tìm khách tới giờ nhắc gần nhất. */
+    lastFollowupScan?: number;
+    /** Lần quét bình luận gần nhất của từng page. */
+    lastCommentScan?: Map<string, number>;
     /** Lần quét đơn AI kẹt ở bước tạo · lần kiểm dữ liệu mã bưu chính gần nhất. */
     lastOrderSweep?: number; lastPostalCheck?: number;
     lastPoll: Map<string, number>; active: number; lastTickAt: number; lastError: string | null; processed: number;
@@ -75,6 +88,8 @@ async function loop() {
             if (!S.enabled) { await sleep(15_000); continue; }
             await housekeeping(S, st);
             if (S.poll_enabled) await pollDue(S, st);
+            await scanFollowups(st);
+            if (S.poll_enabled) await scanComments(S, st);
             busy = await drain(S, st);
             st.lastError = null;
         } catch (e) {
@@ -96,6 +111,8 @@ async function housekeeping(S: AiSettings, st: State) {
         st.lastRecover = now;
         const n = await rt.pg.queue.recoverStuck();
         if (n) console.log(`[ai-chatbot] ${n} job treo quá hạn → về hàng chờ`);
+        const stale = await closeStaleClaims(query, now, S.claim_stale_hours).catch((e) => { console.error("[ai-chatbot] hàng chờ sale:", errText(e)); return 0; });
+        if (stale) console.log(`[ai-chatbot] ${stale} việc Sale nhận rồi bỏ quên > ${S.claim_stale_hours} giờ → trả hội thoại cho AI`);
     }
     if (now - st.lastCleanup > 6 * 3600_000) {
         st.lastCleanup = now;
@@ -143,6 +160,49 @@ async function housekeeping(S: AiSettings, st: State) {
     }
 }
 
+const FOLLOWUP_SCAN_MS = 30_000;
+
+/** Khách tới giờ nhắc → job của hội thoại (runJob: trả lời tin mới trước, không có gì mới thì nhắc). */
+async function scanFollowups(st: State) {
+    const now = Date.now();
+    if (now - (st.lastFollowupScan || 0) < FOLLOWUP_SCAN_MS) return;
+    st.lastFollowupScan = now;
+    try {
+        const q = runtime().pg.queue;
+        const due = await dueFollowups(query, (await q.enabledPages()).map((p) => p.pageId));
+        for (const d of due) await q.enqueue(d.page_id, d.conversation_id, "followup", now);
+    } catch (e) {
+        console.error("[ai-chatbot] tìm khách tới giờ nhắc lỗi:", errText(e));
+    }
+}
+
+const COMMENT_SCAN_MS = 60_000;
+/** Lần quét đầu sau khi khởi động lùi lại chừng này (sổ ai_bot_comments chặn trả lời trùng). */
+const COMMENT_BACK_MS = 2 * 3600_000;
+const commentMemo: CommentMemo = new Map();
+
+/** Bình luận mới của page bật "Trả lời bình luận" (comments.ts). Lỗi một page không chặn page khác. */
+async function scanComments(S: AiSettings, st: State) {
+    const rt = runtime();
+    const last = st.lastCommentScan ??= new Map();
+    const now = Date.now();
+    for (const p of await rt.pg.queue.enabledPages()) {
+        const prev = last.get(p.pageId) || 0;
+        if (now - prev < COMMENT_SCAN_MS) continue;
+        last.set(p.pageId, now);
+        const page = await rt.pg.store.getPage(p.pageId);
+        if (!page?.canSend) continue;
+        const cfg = applyPageSettings(S, page.settings);
+        if (!cfg.takeover.comments) continue;
+        try {
+            await runComments(p.pageId, cfg, prev ? prev - 2 * 60_000 : now - COMMENT_BACK_MS,
+                { chat: rt.pancake, store: createCommentStore(query), now: () => Date.now(), log: (m) => console.log(m) }, commentMemo);
+        } catch (e) {
+            console.error(`[ai-chatbot] quét bình luận page ${p.pageId} lỗi:`, errText(e));
+        }
+    }
+}
+
 /**
  * Quét page ĐANG CHẠY (luật page tự động) tới lượt, song song POLL_PARALLEL page: hội thoại cập nhật từ mốc lần trước (lùi
  * 60 s cho chắc) có lượt cuối KHÔNG phải page → job. Lỗi CỦA PAGE (die / hết gói / mất quyền / token hỏng) → ghi sức khoẻ
@@ -175,6 +235,7 @@ async function pollPage(S: AiSettings, p: { pageId: string; name: string; pollCu
         }
         await rt.pg.queue.savePoll(p.pageId, cursor, null);
         await rt.pg.queue.setPageHealth(p.pageId, true, null, null);
+        await closeAnsweredItems(p.pageId, rows).catch((e) => console.error("[ai-chatbot] hàng chờ sale:", errText(e)));
     } catch (e) {
         const msg = errText(e);
         await rt.pg.queue.savePoll(p.pageId, null, msg).catch(() => {});
@@ -186,6 +247,27 @@ async function pollPage(S: AiSettings, p: { pageId: string; name: string; pollCu
             `Lỗi: ${escapeHtml(msg.slice(0, 300))}\nAI tự thử lại sau ${S.page_error_backoff_minutes} phút — page die / hết gói thì không cần làm gì.`)) {
             await rt.pg.queue.markAlerted(p.pageId).catch(() => {});
         }
+    }
+}
+
+/** Hội thoại đã soát ở mốc cập nhật này rồi (khỏi đọc lại khi chưa có gì mới). */
+const checkedAt = new Map<string, string>();
+
+/** Việc đang chờ mà sale đã trả lời thẳng trong Pancake (tin cuối là NGƯỜI của page, sau lúc vào hàng chờ) → tự đóng. */
+async function closeAnsweredItems(pageId: string, rows: Record<string, any>[]) {
+    const open = await openItemsOfPage(query, pageId);
+    if (!open.length) return;
+    const byId = new Map(rows.map((r) => [String(r.id), r]));
+    for (const it of open) {
+        const row = byId.get(it.conversation_id);
+        if (!row || lastSentByPage(row, pageId) !== true) continue;
+        const key = `${pageId}|${it.conversation_id}`, stamp = String(row.updated_at || "");
+        if (checkedAt.get(key) === stamp) continue;
+        if (checkedAt.size > 5000) checkedAt.clear();
+        checkedAt.set(key, stamp);
+        const since = Date.parse(it.created_at);
+        const snap = await runtime().pancake.fetchConversation(pageId, it.conversation_id, { fresh: false, sinceMs: since });
+        if (snap.messages.some((m) => m.kind === "human" && m.at > since)) await autoCloseSaleItem(query, it.id);
     }
 }
 
@@ -222,9 +304,13 @@ export async function runJob(job: Job, S: AiSettings): Promise<string> {
             case "done":
                 await q.finish(job, "done", `${out.decision}:${out.reason}`, out.runId, null);
                 return `${out.decision}:${out.reason}`;
-            case "noop":
-                await q.finish(job, "done", out.reason, null, null);
-                return out.reason;
+            case "noop": {
+                // Lượt khách đã xử lý xong từ trước → tới giờ nhắc thì nhắc (cùng khoá hội thoại, không chạy chồng với câu trả lời).
+                const fu = out.reason.startsWith("already_decided") ? await runFollowup({ jobId: job.id, pageId: job.pageId, conversationId: job.conversationId }, routerDeps(job.pageId)) : null;
+                const result = fu && fu.kind !== "none" ? `followup:${fu.kind}:${fu.reason}` : out.reason;
+                await q.finish(job, "done", result, null, null);
+                return result;
+            }
             case "requeue":
                 await q.requeue(job, out.runAfter, out.reason, false);
                 return `requeue:${out.reason}`;
@@ -272,6 +358,10 @@ export async function tickOnce(): Promise<{ enabled: boolean; processed: boolean
     st.lastPoll.clear();
     await housekeeping(S, st);
     if (S.poll_enabled) await pollDue(S, st);
+    st.lastFollowupScan = 0;
+    await scanFollowups(st);
+    st.lastCommentScan?.clear();
+    if (S.poll_enabled) await scanComments(S, st);
     return { enabled: true, processed: await drain(S, st) };
 }
 

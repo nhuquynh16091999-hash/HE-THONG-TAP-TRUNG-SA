@@ -95,6 +95,20 @@ export const NAV_GROUPS: NavGroup[] = [
     // Tin nhắn (17/11/2026): hộp thư Pancake kéo về database 5 phút một lần — chỉ đọc; leader + giám đốc.
     { id: "tin-nhan", emoji: "💬", label: "Tin nhắn", tabs: [{ id: "messages", label: "Tin nhắn", slug: "messages" }] },
     { id: "hoi-ai", emoji: "🤖", label: "Hỏi AI", tabs: [{ id: "ask-ai", label: "Hỏi AI", slug: "ask-ai" }] },
+    // Chatbot Sỹ Anh (22/12/2026, docs/ai-chatbot/CHATBOT-SY-ANH.md): AI chat thay Botcake — chào khách mới, trả lời, nhắc khách, bình luận,
+    // hàng chờ sale. Dùng chung bộ máy với AI Chatbot bên dưới (nơi chỉnh sâu). Mặc định chỉ giám đốc.
+    {
+        id: "chatbot-sy-anh", emoji: "💁", label: "Chatbot Sỹ Anh", folder: true,
+        tabs: [
+            { id: "chatbot-overview", label: "Tổng quan", slug: "chatbot-overview" },
+            { id: "chatbot-queue", label: "Hàng chờ sale", slug: "chatbot-queue" },
+            { id: "chatbot-pages", label: "Page", slug: "chatbot-pages" },
+            { id: "chatbot-rules", label: "Luật chat chung", slug: "chatbot-rules" },
+            { id: "chatbot-test", label: "Chạy thử", slug: "chatbot-test" },
+            { id: "chatbot-learning", label: "Dạy AI", slug: "chatbot-learning" },
+            { id: "chatbot-logs", label: "Nhật ký", slug: "chatbot-logs" },
+        ],
+    },
     // AI Chatbot (25/11/2026, docs/ai-chatbot/): AI trả lời tin nhắn Pancake mà luật POS không xử lý — chỉ khi có dữ liệu.
     // Mặc định chỉ giám đốc (vai khác: thêm id tab vào talpha_rules.json → access.roles.*.tabs). Cài đặt AI: chỉ giám đốc.
     {

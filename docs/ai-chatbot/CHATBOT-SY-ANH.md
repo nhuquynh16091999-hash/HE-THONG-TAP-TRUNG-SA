@@ -1,0 +1,74 @@
+# Chatbot Sỹ Anh — AI chat thay Botcake (22/12/2026)
+
+Nhóm menu **💁 Chatbot Sỹ Anh** trong dashboard. Dùng CHUNG bộ máy với 🧠 AI Chatbot (`lib/ai-chatbot/`, đọc `ARCHITECTURE.md`
+trước) — đây là lớp "bán hàng" đặt lên trên: AI tự chào khách mới, tự nhắc khách chưa chốt, trả lời bình luận, và một chỗ để
+sale nhận việc. Kịch bản Botcake và luật tự động Pancake không còn cần.
+
+**Pancake vẫn là đường ống.** Tin vẫn đi qua Pancake (nối Facebook, hộp thư của sale, POS). Thứ bỏ đi là phần TỰ ĐỘNG của
+Pancake / Botcake. Nối thẳng Messenger cần app Meta được duyệt — chưa làm.
+
+## Đưa vào chạy (đúng thứ tự trên màn Tổng quan)
+
+1. Khoá AI + token Pancake ở `/admin` → Khoá kết nối.
+2. **Luật chat chung**: dán vào tab Luật chat chung (`ai_bot_settings.settings.house_rules`, tối đa 15.000 ký tự).
+3. **Duyệt hồ sơ sản phẩm** ở Sản phẩm & Kho. AI chỉ đọc hồ sơ ĐÃ DUYỆT; ảnh trong hồ sơ là ảnh AI gửi khách.
+4. **Thêm page** ở tab Page (page mới thêm luôn TẮT).
+5. **Chọn sản phẩm chính** cho từng page. Chưa chọn / hồ sơ chưa duyệt → bot chỉ trả lời câu hỏi, không tự báo sản phẩm + giá.
+6. **Tắt kịch bản Botcake + luật tự động Pancake** của page đó. Còn bật thì AI nhường (ghi `already_handled:botcake`) và
+   Tổng quan báo page nào còn tin tự động cũ trong 24 giờ.
+7. Bật **Nghe thử** (bot soạn + ghi nhật ký, khách không nhận gì) → xem Nhật ký / Chạy thử → chuyển **Gửi thật**.
+
+Công tắc tổng "Bật tất cả" ở Tổng quan = `settings.enabled`. Tắt là dừng mọi page ngay.
+
+## Bảy tab
+
+| Tab | Slug | File | Ai xem |
+|---|---|---|---|
+| Tổng quan | `chatbot-overview` | `tabs/chatbot-sy-anh/overview-tab.tsx` | giám đốc (mặc định) |
+| Hàng chờ sale | `chatbot-queue` | `queue-tab.tsx` | giám đốc; cho sale: thêm `"chatbot-queue"` vào `access.roles.sale.tabs` |
+| Page | `chatbot-pages` | `pages-tab.tsx` | giám đốc |
+| Luật chat chung | `chatbot-rules` | `rules-tab.tsx` | CHỈ giám đốc (`DIRECTOR_ONLY_TABS`) |
+| Chạy thử | `chatbot-test` | `test-tab.tsx` (dùng `ai-chatbot/pages/page-test.tsx`) | giám đốc |
+| Dạy AI | `chatbot-learning` | dùng lại `AiLearningTab` | giám đốc |
+| Nhật ký | `chatbot-logs` | dùng lại `AiLogsTab` | giám đốc |
+
+API: `GET/POST /api/talpha/ai-chatbot/sy-anh` (một lượt gọi cho Tổng quan + Page; lưu chỉ giám đốc ĐĂNG NHẬP) ·
+`GET/POST /api/talpha/ai-chatbot/queue` (nhận / trả / xong, cắt theo nước). Nhóm 🧠 AI Chatbot cũ giữ lại cho cài đặt sâu.
+
+## Bộ máy thêm gì
+
+| Việc | File | Ghi chú |
+|---|---|---|
+| Chào khách mới | `takeover.ts`, `router.ts` (nhánh `opening`) | Khách nhắn lần đầu, chưa ai của page nói → tin chào + mọi gói giá trong hồ sơ + ảnh (tối đa `opening_images`). Hồ sơ không có giá thì không nói giá |
+| Nhắc khách im | `followup.ts`, `store-followups.ts`, bảng `ai_bot_followups` | Sau câu trả lời của AI đặt lịch `followup_hours` (1 · 4 · 20 giờ). Chỉ trong 24 giờ Facebook cho phép, tránh `quiet_start`–`quiet_end` theo giờ của khách, tối đa `followup_max_per_week`. Dừng khi: khách nhắn lại, sale nhắn, có tag trong `stop_tags`, AI đã lên đơn |
+| Trả lời bình luận | `comments.ts`, bảng `ai_bot_comments` | Mỗi khách một lần / bài: 1 tin riêng (KHÔNG giá) + 1 câu dưới bài. **Chưa thử trên Pancake thật** — mặc định tắt |
+| Hàng chờ sale | `store-sale-queue.ts`, bảng `sale_queue` | Mọi lượt AI chuyển người vào đây (gộp theo hội thoại). "Tôi xử lý" → AI im; "Xong" → trả AI. Sale trả lời thẳng trong Pancake thì việc tự đóng; nhận rồi bỏ quên quá `claim_stale_hours` thì trả lại |
+| Luật chat | `settings.ts` (`house_rules`), `page-settings.ts` (luật riêng page, 4.000 ký tự) | Đưa vào prompt trong `<owner_rules>`; luật cứng của bộ máy (không bịa giá, không lộ là AI…) vẫn thắng |
+| Cách bán | `sales.ts` | Khách chê đắt / lưỡng lự: thuyết phục tối đa `objection_max_rounds` lượt rồi chuyển sale; "ok po" thì im |
+
+**Điều cấm không phải căn cứ** (`text.ts → groundingText`): hồ sơ ghi "KHÔNG ĐƯỢC NÓI VỚI KHÁCH: vàng thật, 18K" hay luật chat ghi
+"không nói 18K" thì chính các chữ đó bị bỏ khỏi phần căn cứ khi soát câu trả lời — bot nói "18K" vẫn bị chặn
+(`ungrounded_claim` / `ungrounded_number`). Câu chép nguyên dòng cấm ra cho khách bị chặn (`leak`). Cụm vàng thật / 18K / cầm
+được nằm trong `claim_phrases`: chỉ nói được khi hồ sơ đã duyệt có ghi (page vàng thật có giấy kiểm định).
+
+Mọi con số ở `config/talpha_rules.json → ai_chatbot` (`takeover`, `claim_phrases`, `objection_max_rounds`, `claim_stale_hours`…).
+Ba công tắc chào / nhắc / bình luận mặc định TẮT, bật từng page (`ai_bot_pages.settings.takeover`).
+
+## Bảng (migration `0018_chatbot_sy_anh.sql`)
+
+`sale_queue` · `ai_bot_followups` · `ai_bot_comments` — đều trong `PRIVATE_TABLES` (`sync/core/pg_view.py`). Chỉ thêm bảng mới,
+không sửa bảng cũ.
+
+## Test
+
+`tests/ai-chatbot-sy-anh.test.cjs` (chào, nhắc, bình luận, luật chat, điều cấm — Pancake + AI giả) · `tests/ai-chatbot-pg.test.cjs`
+(hàng chờ, lịch nhắc, bình luận, lưu page, số hôm nay — cần Postgres: `npm run test:ai-pg`).
+
+## Chưa có / chưa đo
+
+* Chưa lượt nào chạy với Pancake + AI THẬT. Bật page đầu ở Nghe thử, đọc Nhật ký một buổi rồi mới Gửi thật.
+* API bình luận của Pancake (`private_replies`, `reply_comment`) viết theo tài liệu, chưa đo thật.
+* Gửi tin hàng loạt NGOÀI 24 giờ (broadcast CTM 7D của Botcake) không làm — AI chỉ nhắc trong 24 giờ.
+* Trần chi phí AI `daily_cost_limit_usd` (mặc định 2 USD / ngày): chạm trần thì bot chuyển hết cho sale. Thay Botcake ở nhiều page
+  thì nâng số này ở Cài đặt chung.
+* `selling_style` + `greet_first_turn` bật sẵn cho MỌI page của bộ máy, kể cả page đang chạy AI Chatbot từ trước.

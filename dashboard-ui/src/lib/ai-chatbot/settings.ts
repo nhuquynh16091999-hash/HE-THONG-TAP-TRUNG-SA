@@ -8,6 +8,7 @@ import {
     DEFAULT_ACTIVE_HOURS, DEFAULT_IMAGES, DEFAULT_VOICE, parseActiveHours, parseImageRules, parseVoice,
     type ActiveHours, type ImageRules, type Voice,
 } from "./page-settings";
+import { DEFAULT_TAKEOVER, HOUSE_RULES_MAX, parseTakeover, type Takeover } from "./takeover";
 import { DEFAULT_ORDERS, parseOrderProducts, type CountryRule, type OrderSettings } from "./order-rules";
 
 export const PROVIDERS = ["deepseek", "openai", "gemini"] as const;
@@ -94,6 +95,27 @@ export type AiSettings = {
     /** Nguồn dữ liệu mã bưu chính từng nước (file chính thức của bưu điện) — postal-store.ts tự tải và làm mới. */
     postal_sources: Record<string, { url: string; format: "jp_rome"; refresh_days: number; min_rows: number }>;
     telegram: { enabled: boolean; chat_id: string; notify_in_shadow: boolean };
+    /** LUẬT CHAT CHUNG chủ shop viết (mục Chatbot Sỹ Anh) — vào mọi lời nhắc của AI. Sau applyPageSettings gồm cả luật riêng của page. */
+    house_rules: string;
+    /** AI làm thay Botcake: chào hàng khách mới, nhắc khách im, trả lời bình luận (takeover.ts). */
+    takeover: Takeover;
+    /** Viết câu trả lời theo luật bán hàng (sales.ts → SELLING_RULES): ngắn, đúng câu hỏi, kết bằng một câu hỏi chốt. */
+    selling_style: boolean;
+    /** Khách mới chỉ nhắn "hi" mà chưa ai chào → AI chào bằng lời chào của page / câu mẫu theo ngôn ngữ. */
+    greet_first_turn: boolean;
+    greeting_messages: Record<string, string>;
+    /** Lời kết không cần đáp ("ok po", "cảm ơn") — AI im, khỏi nhắn thừa. Rỗng = không xét. */
+    closing_phrases: string[];
+    /** Số lượt AI được thuyết phục khi khách chê đắt / để suy nghĩ; hết lượt → Sale. 0 = chuyển Sale ngay. */
+    objection_max_rounds: number;
+    /** Truy vấn tìm lý do thuyết phục trong kiến thức (ưu đãi, đổi trả, COD). */
+    objection_queries: string[];
+    /** Cụm hay bị bịa (made in, showroom, FDA…): có trong câu trả lời mà không có trong kiến thức → chặn. */
+    claim_phrases: string[];
+    /** Chuyển Sale thì đánh dấu hội thoại CHƯA ĐỌC trong Pancake để Sale thấy ngay. */
+    mark_unread: boolean;
+    /** Sale bấm "Tôi xử lý" mà quá chừng này giờ không đụng tới → tự đóng việc, trả hội thoại cho AI. */
+    claim_stale_hours: number;
     webhook_enabled: boolean;
     /** IP nguồn được nhận webhook (Pancake chính thức: 203.171.22.6). Rỗng = không soát IP (chỉ soát chìa). */
     webhook_allowed_ips: string[];
@@ -152,11 +174,16 @@ const NUMBERS: Record<string, NumSpec> = {
     chat_kb_days: { min: 3, max: 180, fallback: 30, int: true },
     chat_kb_min_conversations: { min: 2, max: 100, fallback: 3, int: true },
     chat_kb_max_images: { min: 0, max: 30, fallback: 10, int: true },
+    objection_max_rounds: { min: 0, max: 5, fallback: 2, int: true },
+    claim_stale_hours: { min: 1, max: 720, fallback: 24, int: true },
 };
 
 const BOOLS: Record<string, boolean> = {
     chat_kb_auto_enable: true,
     handoff_enabled: true,
+    selling_style: true,
+    greet_first_turn: true,
+    mark_unread: true,
     enabled: false,
     allow_partial_answers: true,
     respect_dashboard_assignment: true,
@@ -179,6 +206,7 @@ export function parseOrders(v: unknown, fb: OrderSettings): OrderSettings {
         status: [0, 17, 1].includes(Number(v.status)) ? Number(v.status) : fb.status,
         max_turns: Math.round(n("max_turns", 3, 50)),
         shipping_fee: n("shipping_fee", 0, 1_000_000),
+        free_ship_qty: Math.round(n("free_ship_qty", 0, 99)),
         tag: typeof v.tag === "string" && v.tag.trim() ? v.tag.trim().slice(0, 60) : fb.tag,
         note: typeof v.note === "string" ? v.note.trim().slice(0, 300) : fb.note,
         draft_hours: Math.round(n("draft_hours", 1, 720)),
@@ -379,6 +407,17 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         webhook_enabled: bool("webhook_enabled"),
         webhook_allowed_ips: strList(pick("webhook_allowed_ips"), 20),
         poll_enabled: bool("poll_enabled"),
+        house_rules: str("house_rules", "", HOUSE_RULES_MAX),
+        takeover: parseTakeover(o.takeover, parseTakeover(b.takeover, DEFAULT_TAKEOVER), errors),
+        selling_style: bool("selling_style"),
+        greet_first_turn: bool("greet_first_turn"),
+        greeting_messages: langMessages(b.greeting_messages),
+        closing_phrases: strList(b.closing_phrases, 200),
+        objection_max_rounds: num("objection_max_rounds"),
+        objection_queries: strList(b.objection_queries, 20),
+        claim_phrases: strList(b.claim_phrases, 100),
+        mark_unread: bool("mark_unread"),
+        claim_stale_hours: num("claim_stale_hours"),
         kb_sync_hours: num("kb_sync_hours"),
         chat_kb_hours: num("chat_kb_hours"),
         chat_kb_days: num("chat_kb_days"),
@@ -416,6 +455,7 @@ export const EDITABLE_KEYS = [
     "respect_pancake_assignee", "pause_tags", "tag_answered", "tag_needs_help", "own_sender_names", "persona", "telegram",
     "webhook_enabled", "webhook_allowed_ips", "poll_enabled", "kb_sync_hours", "pancake_url_template",
     "chat_kb_hours", "chat_kb_days", "chat_kb_min_conversations", "chat_kb_auto_enable",
+    "house_rules", "takeover", "selling_style", "greet_first_turn", "mark_unread", "objection_max_rounds", "claim_stale_hours",
 ] as const;
 
 /** Chỉ giữ khoá sửa được — trang gửi thừa khoá (pricing…) thì bỏ. */

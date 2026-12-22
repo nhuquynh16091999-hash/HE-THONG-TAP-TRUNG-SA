@@ -34,18 +34,19 @@ const OWN_IMAGE_WINDOW_MS = 5 * MIN;
  * Đọc hội thoại + đánh dấu tin của chính module là ai_self: id có trong outbox; tin "bot khác" cùng chữ với tin module đã gửi;
  * tin CHỈ ẢNH gửi qua Public API sát giờ module gửi ảnh (outbox "<lượt>#img") — ngoài khoảng đó vẫn là bot khác.
  */
-export async function readSnapshot(deps: RouterDeps, pageId: string, conversationId: string, fresh: boolean, sinceMs: number): Promise<ConversationSnapshot> {
+export async function readSnapshot(deps: RouterDeps, pageId: string, conversationId: string, fresh: boolean, sinceMs: number, untilMs?: number): Promise<ConversationSnapshot> {
     const [snap, own, ownTexts, imageTimes] = await Promise.all([
-        deps.chat.fetchConversation(pageId, conversationId, { fresh, sinceMs }),
+        deps.chat.fetchConversation(pageId, conversationId, { fresh, sinceMs, ...(untilMs ? { untilMs } : {}) }),
         deps.store.ownSentMessageIds(pageId, conversationId),
         deps.store.ownSentTexts(pageId, conversationId),
         deps.store.ownImageSendTimes(pageId, conversationId),
     ]);
-    if (!own.size && !ownTexts.size && !imageTimes.length) return snap;
+    // Tin riêng trả lời bình luận (comments.ts) = lời mời tự động, không phải bot khác và cũng chưa phải lời chào hàng.
+    const invites = new Set(Object.values(deps.settings().takeover.comment_private).map(compactText));
     const ownImage = (m: ChatMessage) => !compactText(m.text) && !!m.hasAttachment && imageTimes.some((t) => Math.abs(m.at - t) <= OWN_IMAGE_WINDOW_MS);
     const mine = (m: ChatMessage) => m.kind !== "customer" && (own.has(m.id)
         || (m.kind === "other_bot" && (ownTexts.has(compactText(m.text)) || ownImage(m))));
-    return { ...snap, messages: snap.messages.map((m): ChatMessage => (mine(m) ? { ...m, kind: "ai_self" } : m)) };
+    return { ...snap, messages: snap.messages.map((m): ChatMessage => (mine(m) ? { ...m, kind: "ai_self" } : m.kind === "other_bot" && invites.has(compactText(m.text)) ? { ...m, kind: "system" } : m)) };
 }
 
 /** Sale đang xử lý / AI tạm dừng → mã lý do; không gì → null. */
@@ -197,11 +198,26 @@ export async function recordLearning(deps: RouterDeps, base: { pageId: string; c
     }
 }
 
-/** Telegram cho Sale — chống trùng theo lượt khách (bảng ai_bot_notifications). Lỗi Telegram không làm hỏng lượt. */
+/** Báo chỉ để sale BIẾT (đơn đã lên xong), không phải việc cần làm → không vào Hàng chờ. */
+const INFO_ONLY_REASONS = new Set(["order_created"]);
+
+/**
+ * Báo Sale — chỗ DUY NHẤT mọi đường cần người đi qua: ghi vào Hàng chờ sale (luôn luôn, cả khi chạy thử nghiệm), rồi Telegram nếu
+ * đã bật. Telegram chống trùng theo lượt khách (bảng ai_bot_notifications). Lỗi ở đây không làm hỏng lượt.
+ */
 export async function notifySale(deps: RouterDeps, S: AiSettings, page: PageConfig, snap: ConversationSnapshot, turn: TurnAnalysis,
     base: { pageId: string; conversationId: string; turnMessageId: string; customerText: string }, reason: string,
-    extra: string, trace: TraceStep[], kind = ""): Promise<void> {
+    extra: string, trace: TraceStep[], kind = "", draft: string | null = null): Promise<void> {
     const live = canSendLive(S, base.conversationId);
+    if (!INFO_ONLY_REASONS.has(reason)) {
+        try {
+            await deps.store.openSaleQueue({
+                pageId: base.pageId, conversationId: base.conversationId, market: page.market, customerName: snap.conversation?.customerName || null,
+                reason, customerText: truncate(base.customerText, 2000), draft, note: extra || null, mode: live ? "live" : "shadow",
+            });
+            trace.push({ step: "sale_queue", ok: true });
+        } catch (e) { trace.push({ step: "sale_queue", ok: false, detail: errText(e) }); }
+    }
     if (!deps.notifier || !S.telegram.enabled || !S.telegram.chat_id || (!live && !S.telegram.notify_in_shadow)) return;
     // `kind` = loại báo riêng trong cùng lượt (vd "order": đơn đã lên) — không chiếm khoá chống trùng của báo chuyển Sale.
     const key = `esc:${base.pageId}:${base.conversationId}:${base.turnMessageId}${kind ? `:${kind}` : ""}`;
@@ -229,7 +245,7 @@ export async function notifySale(deps: RouterDeps, S: AiSettings, page: PageConf
 /** Lý do chuyển Sale được gửi câu báo khách (cài đặt page `handoff_message`) — lý do kỹ thuật (gửi lỗi, không đọc được hội
  *  thoại, hết trần chi phí, quá số lượt) thì không. */
 const HANDOFF_MESSAGE_REASONS = new Set(["intent", "no_knowledge", "no_knowledge_partial", "low_confidence", "answer_rejected",
-    "forbidden_topic", "generation_invalid", "ai_error", "suspicious_input", "non_text",
+    "forbidden_topic", "generation_invalid", "ai_error", "objection_limit", "suspicious_input", "non_text",
     // AI lên đơn không xong (POS lỗi / không rõ, hết hàng, quá nhiều lượt…) → khách nhận câu chờ (chốt đơn: "dạ vâng ạ, đợi em chút"), Sale làm nốt.
     "order_failed", "order_unknown", "order_too_long", "order_needs_sale", "order_no_catalog", "order_followup"]);
 
@@ -254,7 +270,7 @@ async function handoffCheck(deps: RouterDeps, base: TurnBase, sinceMs: number, l
     try { snap2 = await readSnapshot(deps, base.pageId, base.conversationId, true, sinceMs); }
     catch (e) { return { ok: false, why: `không đọc lại được hội thoại: ${errText(e)}` }; }
     if (!snap2.conversation) return { ok: false, why: "không đọc được tag / người phụ trách" };
-    const turn2 = analyzeTurn(snap2.messages);
+    const turn2 = analyzeTurn(snap2.messages, S2.takeover.opening ? S2.takeover.instant_reply_seconds * 1000 : 0);
     if (turn2.turnMessageId !== base.turnMessageId) return { ok: false, why: "khách vừa nhắn thêm" };
     if (turn2.handledBy) return { ok: false, why: "đã có người / luật tự động trả lời" };
     const guard = await saleGuards(deps, S2, base.pageId, base.conversationId, snap2, turn2, deps.now());
@@ -296,8 +312,13 @@ export async function doEscalate(
             .catch((e) => ({ ok: false, error: errText(e) }));
         tagStatus = t.skipped ? "skipped: page chưa tạo tag" : t.ok ? "ok" : `failed: ${truncate(t.error || "", 120)}`;
         trace.push({ step: "tag_needs_help", ok: t.ok, detail: t.ok ? S.tag_needs_help : t.error });
+        // Câu chờ vừa gửi làm hội thoại thành "đã đọc" → đánh dấu chưa đọc để Sale nhìn thấy trong Pancake.
+        if (S.mark_unread && deps.chat.markUnread) {
+            const u = await deps.chat.markUnread(base.pageId, base.conversationId).catch((e) => ({ ok: false, error: errText(e) }));
+            trace.push({ step: "mark_unread", ok: u.ok, detail: u.error });
+        }
     }
-    await notifySale(deps, S, page, snap, turn, base, reason, "", trace);
+    await notifySale(deps, S, page, snap, turn, base, reason, "", trace, "", opts.draft ?? null);
     if (S.escalation_pause_minutes > 0 && key !== "budget_exceeded") {
         await deps.store.pauseConversation(base.pageId, base.conversationId, deps.now() + S.escalation_pause_minutes * MIN, "escalated");
     }

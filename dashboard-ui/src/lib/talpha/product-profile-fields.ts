@@ -77,6 +77,7 @@ export function approvalErrors(info: ProfileInfo): string[] {
 /** Hồ sơ → chữ đưa cho AI (không kèm ô Bằng chứng). Điều cấm nói đứng ĐẦU: hồ sơ dài bị cắt đuôi khi đưa vào prompt. */
 export function renderProfile(info: ProfileInfo): string {
     const lines = PROFILE_FIELDS.filter((f) => f.id !== "evidence" && f.id !== "name" && f.id !== "forbidden" && info[f.id]).map((f) => `${f.label}: ${info[f.id]}`);
-    if (info.forbidden) lines.unshift(`KHÔNG ĐƯỢC NÓI VỚI KHÁCH: ${info.forbidden}`);
+    // Luôn MỘT dòng: khâu soát câu trả lời bỏ đúng dòng này khỏi phần căn cứ (ai-chatbot/text.ts → groundingText).
+    if (info.forbidden) lines.unshift(`KHÔNG ĐƯỢC NÓI VỚI KHÁCH: ${info.forbidden.replace(/\s*\n+\s*/g, "; ")}`);
     return lines.join("\n");
 }

@@ -69,6 +69,21 @@ export function isFormTemplate(text: string): boolean {
     return blankFields >= 3;
 }
 
+/**
+ * Trả lời của Pancake (GET /pages/{id}/settings?load_quick_replies_only=true → quick_replies.data) → các câu trả lời sẵn.
+ * Mỗi câu: `shortcut` + nhiều `messages[]` ({message, photos:[{url}]}) + `type_id` = mã chủ đề trong `quick_reply_topics`.
+ */
+export function quickRepliesFromApi(data: unknown): QuickReply[] {
+    const d = (data && typeof data === "object" ? data : {}) as { quick_replies?: unknown; quick_reply_topics?: unknown };
+    const arr = (v: unknown) => (Array.isArray(v) ? v : []) as Record<string, any>[];
+    const topics = new Map(arr(d.quick_reply_topics).map((t) => [String(t?.id), cell(t?.name || t?.text || t?.title)]));
+    return arr(d.quick_replies).map((q, i) => ({
+        index: String(q?.id ?? i + 1), topic: topics.get(String(q?.type_id)) || "", shortcut: cell(q?.shortcut),
+        messages: arr(q?.messages).map((m) => cell(m?.message)).filter(Boolean),
+        photos: arr(q?.messages).flatMap((m) => arr(m?.photos).map((p) => String(p?.url || ""))).filter((u) => /^https?:\/\//i.test(u)),
+    })).filter((q) => q.messages.length || q.photos.length);
+}
+
 /** Dòng chữ đầu tiên có nghĩa, bỏ emoji / ký hiệu đầu dòng — làm tiêu đề. */
 export function cleanTitle(text: string): string {
     for (const raw of text.split("\n")) {

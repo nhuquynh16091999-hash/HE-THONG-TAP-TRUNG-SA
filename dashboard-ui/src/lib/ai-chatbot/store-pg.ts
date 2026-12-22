@@ -12,6 +12,8 @@ import type {
 import { findSimilarQuestion, questionSignature } from "./learning";
 import { resolvePage, type PageFacts, type PageMode, type PagePolicy, type PageStatus } from "./page-policy";
 import { createOrderStore } from "./store-orders";
+import { createSaleQueueStore } from "./store-sale-queue";
+import { createFollowupStore } from "./store-followups";
 
 export type QueryFn = <T = any>(sql: string, params?: Record<string, unknown>) => Promise<T[]>;
 
@@ -199,10 +201,22 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
             return r ? { status: String(r.status), updatedAt: toMs(r.updated_at) ?? 0, text: String(r.text || "") } : null;
         },
 
+        // Hàng chờ sale (bảng sale_queue) — store-sale-queue.ts. Lịch nhắc khách (ai_bot_followups) — store-followups.ts.
+        ...createSaleQueueStore(q, now),
+        ...createFollowupStore(q),
+
+        /** Sale đang giữ hội thoại: đã giao ở tab Tin nhắn (inbox_assignments) HOẶC đã bấm "Tôi xử lý" ở Hàng chờ sale. */
         async isAssignedOnDashboard(pageId: string, conversationId: string) {
-            const r = await q(`SELECT 1 FROM inbox_assignments WHERE page_id = @pageId AND conversation_id = @conversationId`,
+            const r = await q(`SELECT 1 FROM inbox_assignments WHERE page_id = @pageId AND conversation_id = @conversationId
+                UNION ALL SELECT 1 FROM sale_queue WHERE page_id = @pageId AND conversation_id = @conversationId AND status = 'claimed' LIMIT 1`,
                 { pageId, conversationId });
             return r.length > 0;
+        },
+
+        async countObjectionReplies(pageId: string, conversationId: string, sinceMs: number) {
+            const [r] = await q(`SELECT count(*)::int AS n FROM ai_bot_runs WHERE page_id = @pageId AND conversation_id = @conversationId
+                AND decision = 'answered' AND intent = 'objection' AND created_at >= @since`, { pageId, conversationId, since: iso(sinceMs) });
+            return Number(r?.n || 0);
         },
 
         async countAiRepliesSince(pageId: string, conversationId: string, sinceMs: number) {
@@ -416,10 +430,12 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
                 { pageId, conversationId, workerId });
         },
 
-        /** Dọn sổ vận hành của module (KHÔNG đụng nhật ký quyết định ai_bot_runs): job xong > 14 ngày, webhook > 7 ngày. */
+        /** Dọn sổ vận hành của module (KHÔNG đụng nhật ký quyết định ai_bot_runs): job xong > 14 ngày, webhook > 7 ngày, việc sale đã xong > 60 ngày. */
         async cleanup() {
             await q(`DELETE FROM ai_bot_jobs WHERE status IN ('done', 'failed', 'cancelled') AND finished_at < now() - interval '14 days'`);
             await q(`DELETE FROM ai_bot_webhook_log WHERE received_at < now() - interval '7 days'`);
+            await q(`DELETE FROM sale_queue WHERE status = 'done' AND closed_at < now() - interval '60 days'`);
+            await q(`DELETE FROM ai_bot_followups WHERE status <> 'waiting' AND updated_at < now() - interval '30 days'`);
             await q(`DELETE FROM ai_bot_locks WHERE locked_until < now() - interval '1 day'`);
         },
 

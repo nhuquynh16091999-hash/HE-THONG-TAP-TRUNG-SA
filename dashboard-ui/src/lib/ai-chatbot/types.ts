@@ -6,10 +6,11 @@
 /** Ý định câu hỏi của khách. `price` mặc định là việc của luật POS (sổ luật `intent:price`). */
 export const INTENTS = [
     "product_info", "product_usage", "product_comparison", "service_info", "warranty", "shipping",
-    "return_policy", "promotion", "price", "order", "greeting", "general", "off_topic", "human_support", "complaint", "unknown",
+    "return_policy", "promotion", "price", "objection", "order", "greeting", "general", "off_topic", "human_support", "complaint", "unknown",
 ] as const;
 export type Intent = (typeof INTENTS)[number];
 
+/** `objection` = khách do dự / từ chối SAU KHI đã nghe giá ("mắc quá", "để suy nghĩ đã") — AI thuyết phục nhẹ, có giới hạn lượt. */
 /** Ý định phải chuyển Sale ngay, AI không trả lời (khách muốn chốt đơn, khiếu nại, đòi gặp người). */
 export const HANDOFF_INTENTS: ReadonlySet<Intent> = new Set<Intent>(["order", "complaint", "human_support"]);
 
@@ -238,16 +239,18 @@ export type SendResult = { ok: boolean; messageId?: string | null; error?: strin
 export interface ChatPort {
     /**
      * Đọc TƯƠI. `fresh` = bỏ qua bộ đệm danh sách hội thoại (lần soát cuối trước khi gửi); `sinceMs` = hội thoại cập nhật
-     * từ mốc này (để tìm đúng hội thoại trong danh sách). Lỗi → ném. `conversation = null` = KHÔNG đọc được tag / người
+     * từ mốc này (để tìm đúng hội thoại trong danh sách); `untilMs` = nhiều khả năng không có gì mới sau mốc này (nhắc khách im). Lỗi → ném. `conversation = null` = KHÔNG đọc được tag / người
      * phụ trách → router coi là "không chắc", không gửi.
      */
-    fetchConversation(pageId: string, conversationId: string, opts?: { fresh?: boolean; sinceMs?: number }): Promise<ConversationSnapshot>;
+    fetchConversation(pageId: string, conversationId: string, opts?: { fresh?: boolean; sinceMs?: number; untilMs?: number }): Promise<ConversationSnapshot>;
     sendText(pageId: string, conversationId: string, text: string): Promise<SendResult>;
     /** Gửi ảnh (tải lên Pancake rồi gửi content_ids — MỘT tin, không kèm chữ: API cấm gửi chung). */
     sendImages(pageId: string, conversationId: string, files: ImageFile[]): Promise<SendResult>;
     /** Gắn tag theo TÊN (tag phải có sẵn trên Pancake — public API không tạo tag). Không bao giờ tạo tag. Page chưa tạo tag
      *  → `skipped` (tag là TUỲ CHỌN — không phải lỗi, không cần cấu hình từng page). */
     addTag(pageId: string, conversationId: string, tagName: string): Promise<{ ok: boolean; error?: string; skipped?: boolean }>;
+    /** Đánh dấu hội thoại CHƯA ĐỌC để Sale thấy trong Pancake. Lỗi không làm hỏng lượt. */
+    markUnread?(pageId: string, conversationId: string): Promise<{ ok: boolean; error?: string }>;
 }
 
 export type EscalationPayload = {
@@ -281,6 +284,24 @@ export type UnansweredInput = {
     runId: number | null;
 };
 
+/** Việc cho Hàng chờ sale: một việc đang mở / hội thoại, khách nhắn tiếp thì gộp vào. */
+export type SaleQueueInput = {
+    pageId: string;
+    conversationId: string;
+    market: string | null;
+    customerName: string | null;
+    reason: string;
+    customerText: string;
+    /** Câu AI soạn dở mà chưa gửi — sale xem / chép dùng được. */
+    draft: string | null;
+    /** Thông tin kèm (đơn khách đã đưa, câu còn thiếu…). */
+    note: string | null;
+    mode: string;
+};
+
+/** Lịch nhắc khách chưa chốt (followup.ts) — một dòng / hội thoại. `step` = đã nhắc mấy lần. */
+export type Followup = { pageId: string; conversationId: string; turnMessageId: string; anchorAt: number; step: number; nextAt: number | null; status: "waiting" | "done" | "stopped" };
+
 export interface RouterStore {
     getPage(pageId: string): Promise<PageConfig | null>;
     getRunForTurn(pageId: string, conversationId: string, turnMessageId: string): Promise<{ id: number; decision: Decision } | null>;
@@ -293,7 +314,12 @@ export interface RouterStore {
     pauseConversation(pageId: string, conversationId: string, untilMs: number, reason: string): Promise<void>;
     /** Dòng outbox của lượt (null = chưa giữ chỗ). */
     getOutbox(pageId: string, conversationId: string, turnMessageId: string): Promise<{ status: string; updatedAt: number; text: string } | null>;
+    /** Sale đã bấm "Tôi xử lý" hội thoại này ở Hàng chờ → AI im. */
     isAssignedOnDashboard(pageId: string, conversationId: string): Promise<boolean>;
+    /** Đưa hội thoại vào Hàng chờ sale (đang chờ rồi thì cập nhật). */
+    openSaleQueue(item: SaleQueueInput): Promise<number>;
+    /** Số lần AI đã đáp lại lời do dự / từ chối của khách ở hội thoại này từ `sinceMs`. */
+    countObjectionReplies(pageId: string, conversationId: string, sinceMs: number): Promise<number>;
     countAiRepliesSince(pageId: string, conversationId: string, sinceMs: number): Promise<number>;
     lastPageSendAt(pageId: string): Promise<number | null>;
     costSince(sinceMs: number): Promise<number>;
@@ -326,6 +352,17 @@ export interface RouterStore {
     finishOutbox(pageId: string, conversationId: string, turnMessageId: string, status: "sent" | "failed" | "unknown",
         pancakeMessageId?: string | null, error?: string | null): Promise<void>;
     recordUnanswered(q: UnansweredInput): Promise<void>;
+    /** Đặt lịch nhắc MỚI cho hội thoại (tính lại từ đầu theo tin khách vừa trả lời xong). */
+    scheduleFollowup(f: { pageId: string; conversationId: string; turnMessageId: string; anchorAt: number; nextAt: number }): Promise<void>;
+    /** Khách nhắn lời kết ("ok po") mà AI im: lịch đang chờ giữ nguyên giờ, chỉ dời mốc sang tin mới. */
+    rebaseFollowup(pageId: string, conversationId: string, turnMessageId: string, anchorAt: number): Promise<void>;
+    /** Dừng lịch đang chờ (Sale vào, đã mua, khách từ chối…). */
+    stopFollowup(pageId: string, conversationId: string, reason: string): Promise<void>;
+    getFollowup(pageId: string, conversationId: string): Promise<Followup | null>;
+    /** Dời / kết thúc lịch — chỉ khi lịch vẫn tính từ đúng `turnMessageId` (khách nhắn thêm trong lúc soạn thì không đè lịch mới). */
+    moveFollowup(pageId: string, conversationId: string, turnMessageId: string, u: { step: number; nextAt: number | null; reason?: string | null }): Promise<void>;
+    /** Số tin nhắc đã gửi cho khách này từ `sinceMs`. */
+    countFollowupsSince(pageId: string, conversationId: string, sinceMs: number): Promise<number>;
     reserveNotification(dedupKey: string, payload: unknown): Promise<boolean>;
     finishNotification(dedupKey: string, ok: boolean, error?: string | null): Promise<void>;
 }

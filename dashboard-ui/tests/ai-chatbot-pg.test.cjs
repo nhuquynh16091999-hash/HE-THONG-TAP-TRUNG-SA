@@ -367,6 +367,135 @@ t("Router + Postgres trọn luồng (Pancake / AI giả): trả lời → gửi 
     await q("DELETE FROM ai_kb_entries WHERE id = @kbId", { kbId });
 });
 
+// ─── Chatbot Sỹ Anh (22/12/2026, migration 0018) ───────────────────
+const SQ = require("../.test-build/ai-chatbot/store-sale-queue.js");
+const SF = require("../.test-build/ai-chatbot/store-followups.js");
+const AT = require("../.test-build/ai-chatbot/admin-takeover.js");
+const addRun = (pageId, conversationId, turn, decision, reason, extra = {}) => store.insertRun({ jobId: null, pageId, conversationId, turnMessageId: turn, market: "ZZ", customerText: "x", language: "vi",
+    intent: null, classification: null, retrieved: [], answer: "x", decision, reason, provider: null, model: null, inputTokens: 0, outputTokens: 0, costUsd: 0.01, confidence: null, durationMs: 1,
+    sentMessageId: null, tagStatus: null, mode: "live", trace: [], ...extra });
+t("HÀNG CHỜ SALE: gộp theo hội thoại, nhận → AI im, hai người cùng nhận chỉ một người được, xong → trả AI + bỏ tạm dừng", async () => {
+    const PQ = `${P}_SQ`;
+    await q("INSERT INTO pancake_pages (page_id, name, market) VALUES (@PQ, 'Page hàng chờ', 'ZZ')", { PQ });
+    const item = { pageId: PQ, conversationId: "S1", market: "ZZ", customerName: "Lan", reason: "no_knowledge", customerText: "có ship Cebu không", draft: null, note: "SĐT 09", mode: "live" };
+    const id = await store.openSaleQueue(item);
+    assert.strictEqual(await store.openSaleQueue({ ...item, customerText: "alo?", note: null, draft: "dạ có" }), id);
+    let [it] = await SQ.listSaleQueue(q, { full: false, codes: ["ZZ"] }, { status: "active", pageId: PQ });
+    assert.strictEqual(it.hits, 2);
+    assert.strictEqual(it.customer_text, "alo?");
+    assert.strictEqual(it.note, "SĐT 09");                       // lượt sau không có ghi chú → giữ ghi chú cũ
+    assert.strictEqual(it.page_name, "Page hàng chờ");
+    assert.deepStrictEqual(await SQ.listSaleQueue(q, { full: false, codes: ["VN"] }, { status: "active", pageId: PQ }), []);
+    assert.strictEqual(await SQ.saleItemInScope(q, { full: false, codes: ["ZZ"] }, id), true);
+    assert.strictEqual(await SQ.saleItemInScope(q, { full: false, codes: ["VN"] }, id), false);   // đoán id của nước khác không được
+    assert.strictEqual(await store.isAssignedOnDashboard(PQ, "S1"), false);
+    const got = await Promise.all([SQ.claimSaleItem(q, id, "a"), SQ.claimSaleItem(q, id, "b")]);
+    assert.strictEqual(got.filter(Boolean).length, 1);
+    assert.strictEqual(await store.isAssignedOnDashboard(PQ, "S1"), true);
+    await store.pauseConversation(PQ, "S1", Date.now() + 3600e3, "escalated");
+    assert.ok(await SQ.closeSaleItem(q, id, "a"));
+    assert.strictEqual(await store.isAssignedOnDashboard(PQ, "S1"), false);
+    assert.strictEqual((await store.getConversationState(PQ, "S1")).pausedUntil, null);
+    const id2 = await store.openSaleQueue(item);
+    assert.notStrictEqual(id2, id, "việc đã xong → khách nhắn lại thì mở việc mới");
+    assert.strictEqual(await SQ.autoCloseSaleItem(q, id2), true);
+    const id3 = await store.openSaleQueue(item);
+    await SQ.claimSaleItem(q, id3, "a");
+    await q("UPDATE sale_queue SET updated_at = now() - interval '30 hours' WHERE id = @id3", { id3 });
+    assert.ok(await SQ.closeStaleClaims(q, Date.now(), 24) >= 1);
+    assert.deepStrictEqual((await SQ.listSaleQueue(q, scopeFull, { status: "done", pageId: PQ })).length, 3);
+});
+t("Đếm lượt thuyết phục khách do dự: chỉ lượt ĐÃ TRẢ LỜI với ý định objection", async () => {
+    const run = (turn, decision, intent) => store.insertRun({ jobId: null, pageId: P, conversationId: "OBJ", turnMessageId: turn, market: "ZZ", customerText: "mắc quá", language: "vi", intent,
+        classification: null, retrieved: [], answer: "x", decision, reason: "r", provider: null, model: null, inputTokens: 0, outputTokens: 0, costUsd: 0, confidence: null, durationMs: 1, sentMessageId: null, tagStatus: null, mode: "live", trace: [] });
+    await run("o1", "answered", "objection"); await run("o2", "escalated", "objection"); await run("o3", "answered", "price");
+    assert.strictEqual(await store.countObjectionReplies(P, "OBJ", Date.now() - 3600e3), 1);
+});
+t("LỊCH NHẮC KHÁCH: đặt, tới hạn mới ra, dời mốc theo đúng tin khách, dừng, khách nhắn lại thì tính từ đầu, đếm tin đã nhắc", async () => {
+    const PF = `${P}_FU`, now = Date.now();
+    const plan = (turnMessageId, nextAt) => store.scheduleFollowup({ pageId: PF, conversationId: "F1", turnMessageId, anchorAt: now - 3600e3, nextAt });
+    await plan("m1", now + 3600e3);
+    assert.deepStrictEqual(await SF.dueFollowups(q, [PF]), []);
+    await plan("m1", now - 1000);
+    assert.deepStrictEqual(await SF.dueFollowups(q, [PF]), [{ page_id: PF, conversation_id: "F1" }]);
+    assert.deepStrictEqual(await SF.dueFollowups(q, []), []);
+    await store.moveFollowup(PF, "F1", "tin-cũ", { step: 2, nextAt: null });                 // lịch đã đổi sang tin khác → không đụng
+    assert.strictEqual((await store.getFollowup(PF, "F1")).step, 0);
+    await store.moveFollowup(PF, "F1", "m1", { step: 1, nextAt: now + 7200e3 });
+    let f = await store.getFollowup(PF, "F1");
+    assert.deepStrictEqual([f.step, f.status, f.nextAt], [1, "waiting", now + 7200e3]);
+    await store.rebaseFollowup(PF, "F1", "m2", now);
+    f = await store.getFollowup(PF, "F1");
+    assert.deepStrictEqual([f.turnMessageId, f.anchorAt, f.step], ["m2", now, 1]);
+    await store.stopFollowup(PF, "F1", "đã mua");
+    assert.strictEqual((await store.getFollowup(PF, "F1")).status, "stopped");
+    await store.moveFollowup(PF, "F1", "m2", { step: 2, nextAt: now - 1 });                  // đã dừng thì không sống lại
+    assert.deepStrictEqual(await SF.dueFollowups(q, [PF]), []);
+    await plan("m3", now - 1);
+    f = await store.getFollowup(PF, "F1");
+    assert.deepStrictEqual([f.step, f.status], [0, "waiting"]);
+    await store.moveFollowup(PF, "F1", "m3", { step: 3, nextAt: null });
+    assert.strictEqual((await store.getFollowup(PF, "F1")).status, "done");
+    await addRun(PF, "F1", "m3#fu1", "answered", "followup"); await addRun(PF, "F1", "m3#fu2", "shadow", "followup"); await addRun(PF, "F1", "m3", "answered", "opening");
+    assert.strictEqual(await store.countFollowupsSince(PF, "F1", now - 3600e3), 1);           // chỉ tin nhắc ĐÃ gửi
+});
+t("BÌNH LUẬN: mỗi khách một lần / bài — hai lượt giữ chỗ song song chỉ một được; ghi kết quả", async () => {
+    const PC = `${P}_CM`, cs = SF.createCommentStore(q);
+    const c = { pageId: PC, postId: "B1", fromId: "K1", commentId: "c1", conversationId: "cv1", customerName: "Mai", text: "giá sao shop", privateText: "Dạ chào chị", publicText: "Shop nhắn riêng rồi ạ" };
+    assert.strictEqual((await Promise.all([cs.reserveComment(c), cs.reserveComment({ ...c, commentId: "c2" })])).filter(Boolean).length, 1);
+    assert.strictEqual(await cs.reserveComment({ ...c, postId: "B2" }), true);                // bài khác thì được
+    assert.deepStrictEqual([...await cs.commentsSeen(PC, ["B1|K1", "B1|K9", "B2|K1"])].sort(), ["B1|K1", "B2|K1"]);
+    await cs.finishComment(c, { privateStatus: "sent", publicStatus: "failed", error: "hết quyền" });
+    const [r] = await q("SELECT private_status, public_status, error FROM ai_bot_comments WHERE page_id = @PC AND post_id = 'B1'", { PC });
+    assert.deepStrictEqual(r, { private_status: "sent", public_status: "failed", error: "hết quyền" });
+});
+t("LƯU PAGE Ở CHATBOT SỸ ANH: chỉ đụng khoá gửi lên; form cũ lưu không xoá mất; bỏ sản phẩm, bỏ luật riêng; lưu hàng loạt; bật / tắt giữ nấc", async () => {
+    const A = `${P}_TKA`, B = `${P}_TKB`, C = `${P}_TKC`;
+    await q("INSERT INTO pancake_pages (page_id, name, market) VALUES (@A, 'TK A', 'ZZ'), (@B, 'TK B', 'ZZ'), (@C, 'TK C', 'ZZ')", { A, B, C });
+    await AP.selectPage(q, scopeFull, A); await AP.selectPage(q, scopeFull, B);
+    await AP.savePageSettings(q, scopeFull, A, { persona: "Shop trang sức" });
+    const save = (ids, raw) => { const p = AT.parseTakeoverPatch(raw); assert.deepStrictEqual(p.errors, []); return AT.savePageTakeover(q, scopeFull, ids, p.value); };
+    assert.deepStrictEqual(await save([A], { level: "shadow", takeover: { opening: true, product_key: "PH:JEWELRY - 01" }, house_rules: "Xưng em" }), [A]);
+    assert.deepStrictEqual(await AP.getPageSettings(q, A), { persona: "Shop trang sức", mode: "shadow", takeover: { opening: true, product_key: "PH:JEWELRY - 01" }, house_rules: "Xưng em" });
+    await save([A], { takeover: { followup: true } });                                        // sửa một công tắc, phần khác còn nguyên
+    assert.deepStrictEqual((await AP.getPageSettings(q, A)).takeover, { opening: true, product_key: "PH:JEWELRY - 01", followup: true });
+    await AP.savePageSettings(q, scopeFull, A, { persona: "Shop mới", mode: "shadow" });       // form "Cài đặt theo page" cũ
+    let s = await AP.getPageSettings(q, A);
+    assert.deepStrictEqual([s.persona, s.house_rules, s.takeover.opening], ["Shop mới", "Xưng em", true]);
+    await save([A], { takeover: { product_key: "" }, house_rules: "" });
+    s = await AP.getPageSettings(q, A);
+    assert.strictEqual("house_rules" in s, false);
+    assert.strictEqual(s.takeover.product_key, "");
+    assert.deepStrictEqual((await save([A, B, C], { level: "live" })).sort(), [A, B]);          // C chưa chọn → không lưu
+    assert.deepStrictEqual([(await store.getPage(B)).enabled, (await AP.getPageSettings(q, B)).mode], [true, "live"]);
+    await save([B], { level: "off" });
+    assert.strictEqual((await store.getPage(B)).enabled, false);
+    assert.ok(AT.parseTakeoverPatch({ level: "max" }).errors.length);
+    assert.ok(AT.parseTakeoverPatch({}).errors.length);
+    assert.ok(AT.parseTakeoverPatch({ house_rules: "x".repeat(4001) }).errors.length);
+});
+t("SỐ HÔM NAY + SẢN PHẨM SẴN SÀNG + TIN TỰ ĐỘNG CŨ: đếm đúng, cắt theo nước; lượt nhắc không tính vào số tin tiếp nhận", async () => {
+    const PT = `${P}_TD`;
+    await q("INSERT INTO pancake_pages (page_id, name, market) VALUES (@PT, 'TD', 'ZT')", { PT });
+    const zt = { full: false, codes: ["ZT"], actor: "test" };
+    const r = (turn, decision, reason) => addRun(PT, "D1", turn, decision, reason, { market: "ZT" });
+    await r("1", "answered", "opening"); await r("2", "answered", "answered"); await r("3", "shadow", "answered"); await r("1#fu1", "answered", "followup");
+    await addRun(PT, "D2", "9", "shadow", "shadow_mode", { market: "ZT", trace: [{ step: "opening", ok: true, detail: "x" }] });   // chào khách mới lúc nghe thử
+    await r("4", "escalated", "no_knowledge"); await r("5", "skipped", "already_handled:botcake"); await r("6", "skipped", "greeting_only");
+    const t0 = await AT.todayStats(q, zt);
+    assert.deepStrictEqual([t0.openings, t0.replies, t0.followups, t0.to_sale, t0.sent, t0.errors, Math.round(t0.cost_usd * 100)], [2, 2, 1, 1, 3, 0, 8]);
+    assert.strictEqual((await AT.todayStats(q, { full: false, codes: ["ZX"] })).replies, 0);
+    assert.deepStrictEqual([...await AT.oldBotTurns(q, [PT, P])], [[PT, 1]]);
+    const day = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+    const st = await AD.stats(q, zt, day, day);
+    assert.deepStrictEqual([st.totals.received, st.totals.answered, st.totals.shadow], [7, 2, 2]);
+    await q(`INSERT INTO ai_kb_entries (scope, market, kind, source, source_ref, title, content, metadata) VALUES
+        ('market', 'ZZ', 'product', 'pos_sync', 'pos:zz:1', 'Vòng', 'x', '{"product_key":"ZZ:V1","has_profile":true}'), ('market', 'ZZ', 'product', 'pos_sync', 'pos:zz:2', 'Nhẫn', 'x', '{"product_key":"ZZ:N1"}')`);
+    assert.deepStrictEqual([...await AT.readyProducts(q)].filter(([k]) => k.startsWith("ZZ:")), [["ZZ:V1", ["ZZ"]]]);   // chưa duyệt hồ sơ → không có
+    await store.scheduleFollowup({ pageId: PT, conversationId: "D1", turnMessageId: "2", anchorAt: Date.now(), nextAt: Date.now() + 1e6 });
+    assert.strictEqual((await AT.waitingFollowups(q, [PT])).get(PT), 1);
+});
+
 (async () => {
     console.log("── AI Chatbot · Postgres thật ──");
     let ok = 0, failed = false;
@@ -384,6 +513,7 @@ t("Router + Postgres trọn luồng (Pancake / AI giả): trả lời → gửi 
     await q("DELETE FROM ai_kb_images WHERE page_id LIKE @like", { like });
     await q("DELETE FROM ai_order_drafts WHERE page_id LIKE @like", { like });
     await q("DELETE FROM ai_test_cases WHERE page_id LIKE @like", { like });
+    for (const tb of ["sale_queue", "ai_bot_followups", "ai_bot_comments"]) await q(`DELETE FROM ${tb} WHERE page_id LIKE @like`, { like });
     await q("DELETE FROM pancake_pages WHERE page_id LIKE @like", { like });
     await q("DELETE FROM ai_learning_questions WHERE page_id LIKE @like", { like });
     const pageKb = (await q("SELECT id FROM ai_kb_entries WHERE page_id LIKE @like", { like })).map((r) => r.id);

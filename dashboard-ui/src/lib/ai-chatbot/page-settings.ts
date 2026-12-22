@@ -9,6 +9,7 @@
 import type { AiSettings } from "./settings";
 import { normalizeText } from "./text";
 import { parseOrderProducts, type OrderProduct } from "./order-rules";
+import { ownerRulesBlock, parseTakeover, type Takeover } from "./takeover";
 
 /** Giọng của page. Rỗng = AI tự chọn theo khách (ngôn ngữ: theo câu khách hỏi). */
 export type Voice = {
@@ -46,12 +47,20 @@ export type PageSettings = Partial<{
     forbidden_topics: string[];
     images: ImageRules;
     /** AI lên đơn ở page này: bật, phí ship riêng, sản phẩm page bán + tên gọi với khách. */
-    orders: { enabled?: boolean; shipping_fee?: number; products?: OrderProduct[] };
+    orders: { enabled?: boolean; shipping_fee?: number; free_ship_qty?: number; products?: OrderProduct[] };
+    /** Chatbot Sỹ Anh: AI làm thay Botcake ở page này + sản phẩm chính của page (takeover.ts). */
+    takeover: Partial<Pick<Takeover, "opening" | "followup" | "comments" | "product_key">>;
+    /** Luật RIÊNG của page — nối sau luật chat chung. */
+    house_rules: string;
 }>;
+
+/** Khoá do mục Chatbot Sỹ Anh lưu — form "Cài đặt theo page" cũ không gửi hai khoá này lên thì giữ nguyên, không xoá. */
+export const TAKEOVER_PAGE_KEYS = ["takeover", "house_rules"] as const;
+export const PAGE_RULES_MAX = 4000;
 
 export const PAGE_SETTING_KEYS = [
     "mode", "live_test_conversations", "persona", "voice", "active_hours", "handoff_enabled", "handoff_message", "tag_answered", "tag_needs_help",
-    "forbidden_topics", "images", "orders",
+    "forbidden_topics", "images", "orders", "takeover", "house_rules",
 ] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -137,16 +146,30 @@ export function normalizePageSettings(raw: unknown): { value: PageSettings; erro
     if ("forbidden_topics" in o) v.forbidden_topics = strList(o.forbidden_topics, 100, 120);
     if (isObj(o.images)) v.images = parseImageRules(o.images, DEFAULT_IMAGES, errors);
     if (isObj(o.orders)) {
-        const ord: { enabled?: boolean; shipping_fee?: number; products?: OrderProduct[] } = {};
+        const ord: { enabled?: boolean; shipping_fee?: number; free_ship_qty?: number; products?: OrderProduct[] } = {};
         if (Array.isArray(o.orders.products)) ord.products = parseOrderProducts(o.orders.products, errors);
         if (typeof o.orders.enabled === "boolean") ord.enabled = o.orders.enabled;
         if (o.orders.shipping_fee !== undefined && o.orders.shipping_fee !== null && o.orders.shipping_fee !== "") {
             const f = Number(o.orders.shipping_fee);
             if (Number.isFinite(f) && f >= 0 && f <= 1_000_000) ord.shipping_fee = f; else errors.push("orders.shipping_fee: số ≥ 0");
         }
+        if (o.orders.free_ship_qty !== undefined && o.orders.free_ship_qty !== null && o.orders.free_ship_qty !== "") {
+            const q = Number(o.orders.free_ship_qty);
+            if (Number.isInteger(q) && q >= 0 && q <= 99) ord.free_ship_qty = q; else errors.push("orders.free_ship_qty: số nguyên 0–99");
+        }
         // Bật lên đơn thì PHẢI chọn sản phẩm page bán: không thì bản đọc lại chỉ hiện mã POS, khách không soát được AI chọn đúng món chưa.
         // Chưa chọn sản phẩm / chưa đặt tên gọi KHÔNG chặn lưu: AI vẫn hỏi thông tin khách rồi gửi Sale lên đơn tay (order-flow.ts → manual).
         if (Object.keys(ord).length) v.orders = ord;
+    }
+    if (isObj(o.takeover)) {
+        const t: NonNullable<PageSettings["takeover"]> = {};
+        const full = parseTakeover(o.takeover, undefined, errors);
+        for (const k of ["opening", "followup", "comments"] as const) if (typeof o.takeover[k] === "boolean") t[k] = full[k];
+        if (typeof o.takeover.product_key === "string" && full.product_key) t.product_key = full.product_key;
+        if (Object.keys(t).length) v.takeover = t;
+    }
+    if (typeof o.house_rules === "string" && o.house_rules.trim()) {
+        if (o.house_rules.length > PAGE_RULES_MAX) errors.push(`Luật riêng của page tối đa ${PAGE_RULES_MAX} ký tự`); else v.house_rules = o.house_rules.trim();
     }
     if (v.tag_answered && v.tag_needs_help && v.tag_answered === v.tag_needs_help) errors.push("tag_answered và tag_needs_help phải khác nhau");
     return { value: v, errors };
@@ -168,6 +191,11 @@ export function applyPageSettings(S: AiSettings, raw: unknown): AiSettings {
     if (p.forbidden_topics) out.forbidden_topics = p.forbidden_topics;
     if (p.images) out.images = p.images;
     if (p.orders) out.orders = { ...S.orders, ...p.orders };
+    if (p.takeover) out.takeover = { ...S.takeover, ...p.takeover };
+    // Luật chat của chủ shop đi cùng mô tả shop → mọi lời nhắc (trả lời, chào, nhắc, lên đơn) đều có. Hàm này luôn chạy trên cài đặt CHUNG
+    // đọc từ kho, không chạy chồng lên kết quả của chính nó.
+    out.house_rules = [S.house_rules, p.house_rules].map((x) => (x || "").trim()).filter(Boolean).join("\n\n");
+    out.persona = [out.persona, ownerRulesBlock(out.house_rules)].filter(Boolean).join("\n\n");
     if (out.tag_answered === out.tag_needs_help) { out.tag_answered = S.tag_answered; out.tag_needs_help = S.tag_needs_help; }
     return out;
 }

@@ -472,6 +472,10 @@ t("tính tiền: giá POS × số lượng; giá combo CHỈ theo bảng giá th
     // không khai bảng giá → giá lẻ × số lượng; phí ship cộng vào tổng
     assert.strictEqual(OR.checkOrder(draftOf({ items: [{ variationId: "VAR1", quantity: 3 }] }), catalog, JP, ORD).pricing.total, 26997);
     assert.strictEqual(OR.checkOrder(draftOf(), catalog, JP, { ...ORD, shipping_fee: 500 }).pricing.total, 18498);
+    // "mua 2 miễn phí giao": đủ món thì không cộng phí, thiếu món vẫn cộng
+    const free2 = { ...ORD, shipping_fee: 500, free_ship_qty: 2 };
+    assert.deepStrictEqual([OR.checkOrder(draftOf(), catalog, JP, free2).pricing.shipping, OR.checkOrder(draftOf(), catalog, JP, free2).pricing.total], [0, 17998]);
+    assert.strictEqual(OR.checkOrder(draftOf({ items: [{ variationId: "VAR1", quantity: 1 }] }), catalog, JP, free2).pricing.total, 9499);
     // nhiều biến thể của CÙNG sản phẩm cộng số lượng lại rồi mới tra bảng
     const two = OR.orderCatalog([prodEntry({ metadata: { currency: "JPY", product_id: "PROD1", variants: [{ id: "A", name: "S", price: 8999 }, { id: "B", name: "M", price: 8999 }] } })],
         NOW, 24 * 3600e3, [{ id: 1, name: "", tiers: [{ qty: 2, total: 15999 }] }]);
@@ -543,6 +547,7 @@ t("khối đơn đọc lại cho khách do CODE dựng: món, ship, tổng COD, 
     assert.ok(vi.startsWith("• Set 18K Gold Heart × 2 — 17,998 JPY\nPhí ship: miễn phí\nTổng thanh toán khi nhận hàng: 17,998 JPY"));
     assert.strictEqual(OR.buildPosOrder(d, c, tiered, JP, { ...ORD, shipping_fee: 500 }).expected_total, 16499);
     assert.strictEqual(OR.money(39.9), "39.90");
+    assert.deepStrictEqual([OR.price(579000, "VND"), OR.price(16499, "JPY"), OR.price(39.9, "SGD")], ["579.000đ", "16,499 JPY", "39.90 SGD"], "tiền Việt viết kiểu Việt");
 });
 t("dấu của đơn (orderHash): đổi món / số lượng / giá POS / giảm combo / phí ship / tên / SĐT / địa chỉ là đổi dấu; câu chữ AI không ảnh hưởng", () => {
     const d = draftOf();
@@ -895,8 +900,8 @@ t("tin Telegram escape HTML, có link, nhãn lý do tiếng Việt", () => {
         question: "<script>", context: ["Khách: hi"], reason: "no_knowledge", reasonLabel: RS.reasonLabel("no_knowledge"),
         dashboardUrl: "https://x/talpha/messages?a=1&b=2", pancakeUrl: null, mode: "live" });
     assert.ok(s.includes("Shop &lt;A&gt;") && s.includes("&lt;script&gt;") && s.includes("a=1&amp;b=2"));
-    assert.ok(s.includes("Không có dữ liệu để trả lời"));
-    assert.strictEqual(RS.reasonLabel("already_handled:pos_auto"), "Đã có người / luật tự động trả lời (pos_auto)");
+    assert.ok(s.includes("Bot chưa biết câu này"));
+    assert.strictEqual(RS.reasonLabel("already_handled:pos_auto"), "Đã có người trả lời khách (tin tự động)");
     assert.ok(!s.includes("CHẠY THỬ") && !s.includes("chế độ thử"), "gửi thật không gắn nhãn thử");
 });
 

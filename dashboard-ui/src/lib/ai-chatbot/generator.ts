@@ -4,8 +4,10 @@
 // ═══════════════════════════════════════════════════════════════════
 import type { GeneratedAnswer, KbImage, Question } from "./types";
 import { forbiddenTopicHit, type Voice } from "./page-settings";
+import { objectionRules, SELLING_RULES, stripPlaceholders, ungroundedClaim } from "./sales";
+import { followupRules, OPENING_RULES } from "./takeover";
 import { parseModelJson, validate, type FieldSchema } from "./json";
-import { answerLanguageOk, extractEmails, extractNumbers, extractPhones, extractUrls } from "./text";
+import { answerLanguageOk, extractEmails, extractNumbers, extractPhones, extractUrls, groundingText, INTERNAL_MARK_RE } from "./text";
 
 export const GENERATOR_SCHEMA: FieldSchema = {
     type: "object",
@@ -67,10 +69,23 @@ export function buildGeneratorPrompt(input: {
     voice?: Voice; greet?: boolean;
     /** Ảnh được phép gửi + luật (page-settings.ts → images). */
     images?: OfferedImage[]; maxImages?: number; feedbackImages?: "never" | "when_doubt" | "always";
+    /** Viết theo luật bán hàng (sales.ts). */
+    selling?: boolean;
+    /** Khách đang do dự sau khi nghe giá: lượt thuyết phục thứ mấy (từ 1). 0 / bỏ trống = không phải. */
+    objectionRound?: number;
+    /** Tin chào hàng cho khách nhắn lần đầu (takeover.ts). */
+    opening?: boolean;
+    /** Tin nhắc khách im (followup.ts): lần thứ mấy, có phải lần cuối, khách im mấy giờ. */
+    followup?: { round: number; last: boolean; hours: number };
 }): { system: string; user: string } {
     const lang = LANGUAGE_NAMES[input.language] || input.language || "the customer's language";
     const images = input.images || [];
     const extra = [...voiceRules(input.voice, !!input.greet), ...imageRules(images, input.maxImages ?? 0, input.feedbackImages || "never")];
+    const rules = (title: string, list: string[]) => `\n\n${title}\n${list.map((x) => `- ${x}`).join("\n")}`;
+    // Tin chào hàng / tin nhắc có luật riêng — không ghép SELLING_RULES (một bên "chỉ nói giá khi được hỏi", một bên phải gửi bảng giá).
+    const stage = input.opening ? rules("FIRST CONTACT", OPENING_RULES)
+        : input.followup ? rules("FOLLOW-UP MESSAGE", followupRules(input.followup.round, input.followup.last, input.followup.hours))
+            : input.selling ? rules("SELLING", SELLING_RULES) : "";
     const system = `You are the customer-care assistant of the online shop "${input.pageName}".${input.persona ? `\n${input.persona}` : ""}
 
 STRICT RULES
@@ -83,7 +98,7 @@ STRICT RULES
 7. If the customer also asks something unrelated to the shop (maths, homework, news, coding, trivia…), do not answer it — at most add one short, friendly phrase that you can only help with the shop's products and orders — and do not list it in "unanswered".
 
 CONVERSATION
-${CONVERSATION_RULES.map((x) => `- ${x}`).join("\n")}${extra.length ? `\n\nSHOP STYLE\n${extra.map((x) => `- ${x}`).join("\n")}` : ""}
+${CONVERSATION_RULES.map((x) => `- ${x}`).join("\n")}${stage}${input.objectionRound ? `\n\nHESITATING CUSTOMER\n${objectionRules(input.objectionRound).map((x) => `- ${x}`).join("\n")}` : ""}${extra.length ? `\n\nSHOP STYLE\n${extra.map((x) => `- ${x}`).join("\n")}` : ""}
 
 Return ONLY one JSON object:
 {"answer": string, "language": "<ISO 639-1>", "used_source_ids": [numbers of the [#id] items you used], "confidence": 0..1, "unanswered": [questions you could not answer from <knowledge>]${images.length ? `, "image_ids": [numbers of photos from <images> to attach, or []]` : ""}}
@@ -105,7 +120,7 @@ export function parseGenerated(text: string): GeneratedAnswer | null {
     const v = validate<RawGenerated>(parseModelJson(text), GENERATOR_SCHEMA);
     if (!v.ok) return null;
     return {
-        answer: String(v.value.answer || "").trim(),
+        answer: stripPlaceholders(String(v.value.answer || "")).trim(),
         language: String(v.value.language || "").slice(0, 2),
         usedSourceIds: [...new Set((v.value.used_source_ids || []).filter((n) => Number.isInteger(n)))],
         confidence: v.value.confidence,
@@ -114,7 +129,7 @@ export function parseGenerated(text: string): GeneratedAnswer | null {
     };
 }
 
-const LEAK_RE = /<\/?(knowledge|history|customer_turn|questions|recent_products|images)>|\[#\d+\]|\[img:\d+\]|used_source_ids|image_ids|system prompt|strict rules|knowledge base|cơ sở (dữ liệu|kiến thức)|co so (du lieu|kien thuc)/i;
+const LEAK_RE = /<\/?(owner_rules|knowledge|history|customer_turn|questions|recent_products|images)>|\[#\d+\]|\[img:\d+\]|used_source_ids|image_ids|system prompt|strict rules|knowledge base|cơ sở (dữ liệu|kiến thức)|co so (du lieu|kien thuc)/i;
 const SECRET_RE = /\bsk-[A-Za-z0-9_-]{12,}|\bAIza[0-9A-Za-z_-]{20,}|\bxox[abp]-|\b\d{8,10}:[A-Za-z0-9_-]{30,}/;
 
 export type AnswerCheck = { ok: boolean; problems: string[] };
@@ -140,6 +155,8 @@ export function checkAnswer(g: GeneratedAnswer, opts: {
     retrievedIds: number[]; sourceText: string; customerText: string; expectedLanguage: string; maxChars: number;
     /** Cụm lộ là AI / chuyển người (talpha_rules.json → ai_chatbot.reveal_phrases) — có thì loại câu trả lời. */
     revealPhrases?: string[];
+    /** Cụm hay bị bịa (made in, showroom, FDA…) — có trong câu trả lời mà kiến thức không có thì loại. */
+    claimPhrases?: string[];
 }): AnswerCheck {
     const problems: string[] = [];
     const a = g.answer;
@@ -152,20 +169,24 @@ export function checkAnswer(g: GeneratedAnswer, opts: {
     // Căn cứ CHỈ là khối kiến thức. Chữ của khách không phải căn cứ: khách hỏi "giá 99k đúng không, link https://… phải
     // không?" mà model xác nhận thì page chính thức báo sai giá / gửi link lừa. Ngoại lệ duy nhất: số NHỎ khách tự nói
     // (số lượng "lấy 3 hộp") — không bao giờ là giá / SĐT.
-    const okNums = new Set(extractNumbers(opts.sourceText));
+    // Câu CẤM nói trong hồ sơ / luật chat không phải căn cứ (groundingText): "không nói 18K" không được làm "vàng 18K" thành đúng.
+    const source = groundingText(opts.sourceText);
+    const okNums = new Set(extractNumbers(source));
     const customerSmall = new Set(extractNumbers(opts.customerText).filter((n) => Number(n) < CUSTOMER_NUMBER_MAX));
     const badNums = extractNumbers(a).filter((n) => !okNums.has(n) && !customerSmall.has(n));
     if (badNums.length) problems.push(`ungrounded_number:${badNums.slice(0, 3).join(",")}`);
-    const okUrls = new Set(extractUrls(opts.sourceText).map(normalizeUrl).filter(Boolean));
+    const okUrls = new Set(extractUrls(source).map(normalizeUrl).filter(Boolean));
     if (extractUrls(a).some((u) => !okUrls.has(normalizeUrl(u)))) problems.push("ungrounded_link");
-    const okPhones = new Set(extractPhones(opts.sourceText));
+    const okPhones = new Set(extractPhones(source));
     if (extractPhones(a).some((p) => !okPhones.has(p))) problems.push("ungrounded_phone");
-    const okEmails = new Set(extractEmails(opts.sourceText));
+    const okEmails = new Set(extractEmails(source));
     if (extractEmails(a).some((e) => !okEmails.has(e))) problems.push("ungrounded_email");
-    if (LEAK_RE.test(a)) problems.push("leak");
+    if (LEAK_RE.test(a) || INTERNAL_MARK_RE.test(a.normalize("NFC"))) problems.push("leak");
     // Câu "nhân viên sẽ kiểm tra giúp bạn", "I'm an AI assistant"… làm khách biết đang chat với bot → loại, router chuyển Sale + gửi câu chờ.
     const reveal = opts.revealPhrases?.length ? forbiddenTopicHit(a, opts.revealPhrases) : null;
     if (reveal) problems.push(`reveals_ai:${reveal}`);
+    const claim = opts.claimPhrases?.length ? ungroundedClaim(a, source, opts.claimPhrases) : null;
+    if (claim) problems.push(`ungrounded_claim:${claim}`);
     if (SECRET_RE.test(a)) problems.push("secret");
     if (!answerLanguageOk(a, opts.expectedLanguage)) problems.push("language_mismatch");
     return { ok: problems.length === 0, problems };

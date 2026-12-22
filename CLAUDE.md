@@ -221,6 +221,13 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   con), mỗi văn bản quy chế một mục con. Mục con đầu "Cơ chế MKT" (`tabs/mkt-policy-tab.tsx`, tab `mkt-policy`) = bản đọc trên
   dashboard của file Word "Cơ chế nhân sự MKT ANTALO T12.2026.docx" Sỹ Anh chốt 30/11/2026 — đổi cơ chế thì sửa CẢ hai. Văn bản,
   không đọc kho số; ai đăng nhập cũng đọc (`PERSONAL_TABS`).
+* **Chatbot Sỹ Anh** (22/12/2026, `docs/ai-chatbot/CHATBOT-SY-ANH.md`): nhóm menu 💁 — AI chat THAY Botcake, dùng chung bộ máy
+  `lib/ai-chatbot/` với 🧠 AI Chatbot bên dưới (đừng tách thành bộ máy thứ hai). Thêm: chào khách mới (`takeover.ts`), nhắc khách im
+  (`followup.ts`), bình luận (`comments.ts`), Hàng chờ sale (`store-sale-queue.ts`), luật chat chung (`settings.house_rules`). Bảng
+  `sale_queue` · `ai_bot_followups` · `ai_bot_comments` (migration 0018, `PRIVATE_TABLES`). UI `tabs/chatbot-sy-anh/`, route
+  `/api/talpha/ai-chatbot/{sy-anh,queue}`. Ba công tắc chào / nhắc / bình luận mặc định TẮT, bật từng page. Câu CẤM nói trong hồ sơ /
+  luật chat không phải căn cứ khi soát câu trả lời (`text.ts → groundingText`) — thêm ô cấm mới thì giữ luật này. Pancake vẫn là
+  đường ống: bật Gửi thật cho page nào thì tắt kịch bản Botcake của page đó trước.
 * **AI Chatbot** (25/11/2026, `docs/ai-chatbot/` — đọc ARCHITECTURE.md trước khi sửa): AI trả lời tin nhắn Pancake mà luật
   POS không xử lý, chỉ khi có dữ liệu (Knowledge Base). Code `dashboard-ui/src/lib/ai-chatbot/` (`router.ts` thuần, test
   `tests/ai-chatbot-*.test.cjs`; `npm run test:ai-pg` cần Postgres), bảng `ai_*` (migration 0009, `PRIVATE_TABLES`), luật

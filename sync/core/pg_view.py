@@ -36,6 +36,8 @@ PRIVATE_TABLES = ("app_documents", "market_overrides", "market_monthly_reports",
               "ai_bot_locks", "ai_bot_conversation_state", "ai_bot_runs", "ai_bot_provider_calls", "ai_bot_outbox",
               "ai_bot_notifications", "ai_bot_webhook_log", "ai_learning_questions", "ai_learning_occurrences",
               "ai_learning_history", "ai_kb_images", "ai_test_cases", "ai_order_drafts",
+              # Chatbot Sỹ Anh (migration 0018, 22/12/2026): hàng chờ sale, lịch nhắc khách, bình luận đã trả lời.
+              "sale_queue", "ai_bot_followups", "ai_bot_comments",
               # Hồ sơ chi tiết sản phẩm (migration 0017, 20/12/2026).
               "product_profiles")
 
