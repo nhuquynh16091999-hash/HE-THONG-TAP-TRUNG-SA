@@ -386,6 +386,12 @@ systemctl enable --now talpha-auto-confirm.timer >/dev/null 2>&1 \
     || warn "không bật được talpha-auto-confirm.timer"
 
 # ─────────────────────────────────────────────────────────────────────────
+# Bộ canh gác (22/12/2026): 5 phút soát toàn hệ thống, tự sửa lỗi vận hành, báo Telegram — ops/guardian/README.md.
+say "Bộ canh gác · timer 5 phút"
+APP_DIR="$APP_DIR" PORT="$PORT" bash "$APP_DIR/ops/deploy/vps-guardian-setup.sh" \
+    || warn "không dựng được bộ canh gác — hệ thống vẫn chạy, chỉ thiếu phần tự soát lỗi"
+
+# ─────────────────────────────────────────────────────────────────────────
 # Khoá nhập ở /admin → Khoá kết nối (04/11/2026) nằm ở dashboard-ui/.env.khoa.local, TÁCH khỏi
 # .env.local để from-mac.sh không đè. Sync, vòng ghi Sheet, danh mục SP đọc khoá qua
 # EnvironmentFile, nên nạp thêm file đó SAU .env.local: khoá cùng tên thì khoá trên trang thắng.
