@@ -247,6 +247,13 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   ~40 route cùng lúc làm cạn pool Postgres, các màn khác chờ kết nối tới hết hạn (đo 22/12/2026). Sổ: `risk_alerts` · `risk_alert_runs`
   (migration 0019, `PRIVATE_TABLES`); khoá cảnh báo đứng yên qua các lượt, hết thấy thì tự đóng (agent thiếu nguồn thì giữ nguyên).
   Lịch: VPS `talpha-risk.timer` phút :45 → `ops/deploy/risk-scan.sh`; Docker việc `canh_bao`. Chưa gửi Telegram — chỉ hiện trên dashboard.
+* **Quân sư** (22/12/2026 — Sỹ Anh: "làm quân sư… đưa ra các định hướng, kế hoạch phát triển, nhiệm vụ hằng ngày để tham khảo"): 🔔 Thông
+  báo → tab `advisor`, chỉ giám đốc. Mỗi sáng 07:50 (VPS `talpha-advisor.timer` → `ops/deploy/advisor-brief.sh`; Docker việc `quan_su`)
+  `lib/talpha/advisor/engine.ts` đọc số các màn (tập con nguồn của bộ cảnh báo, `loadSources(…, only)`) + cảnh báo đang mở → bản tóm
+  (`digest.ts`, thuần, KHÔNG có tên khách / SĐT) → DeepSeek bằng khoá của Hỏi AI (`ASK_AI_DEEPSEEK_API_KEY`, `llm.ts`) → làm sạch theo
+  khuôn (`brief.ts → normalizeBrief`) → bảng `advisor_briefs` (migration 0020, `PRIVATE_TABLES`; giữ cả bản tóm đã đưa AI để soát).
+  AI lỗi / chưa có khoá thì ghi bản dự phòng dựng bằng luật (`ruleBrief`) kèm lý do — màn không bao giờ trống. Là ý kiến THAM KHẢO:
+  lời nhắc cấm AI bịa số, nhưng không có bước nào soát từng con số AI viết. Test `tests/advisor.test.cjs`.
 * **Bộ canh gác + agent sửa lỗi** (22/12/2026 — Sỹ Anh: "hệ thống agent độc lập tự động kiểm soát lỗi và fix lỗi toàn bộ hệ thống"; `ops/guardian/README.md`):
   VPS `talpha-guardian.timer` 5 phút/lượt chạy `ops/guardian/guardian.py` — soát dịch vụ, dashboard, bot, việc nền + lịch, vòng báo cáo, độ
   tươi số, lỗi lặp trong nhật ký, route API chính; TỰ SỬA lỗi vận hành bằng thao tác lặp lại vô hại (`fixes.py`), 2 lần chưa hết thì xếp hàng

@@ -33,6 +33,8 @@ PRIVATE_TABLES = ("app_documents", "market_overrides", "market_monthly_reports",
               "order_handling",
               # Cảnh báo rủi ro (migration 0019, 22/12/2026) — tiền COD, lãi lỗ, tên người chạy.
               "risk_alerts", "risk_alert_runs",
+              # Quân sư (migration 0020, 22/12/2026) — bản tham mưu: lãi lỗ, tiền COD, tên người chạy.
+              "advisor_briefs",
               # AI Chatbot (migration 0009, 25/11/2026) — nội dung chat, câu trả lời, cài đặt, hàng đợi.
               "ai_bot_settings", "ai_bot_pages", "ai_kb_entries", "ai_kb_revisions", "ai_bot_pos_rules", "ai_bot_jobs",
               "ai_bot_locks", "ai_bot_conversation_state", "ai_bot_runs", "ai_bot_provider_calls", "ai_bot_outbox",

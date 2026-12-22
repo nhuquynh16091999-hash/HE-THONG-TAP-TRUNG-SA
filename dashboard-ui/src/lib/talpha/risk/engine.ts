@@ -31,8 +31,9 @@ async function fetchSource(path: string): Promise<Source> {
     }
 }
 
-export async function loadSources(today: string, markets: MarketRef[]): Promise<Sources> {
-    const queue = Object.entries(sourcePaths(today, markets));
+export async function loadSources(today: string, markets: MarketRef[], only?: string[]): Promise<Sources> {
+    // `only` — chỉ đọc các khoá nguồn này (Quân sư cần một tập con, lib/talpha/advisor/engine.ts).
+    const queue = Object.entries(sourcePaths(today, markets)).filter(([k]) => !only || only.includes(k));
     const out: Sources = {};
     const worker = async () => {
         for (;;) {

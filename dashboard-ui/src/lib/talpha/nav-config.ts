@@ -38,7 +38,10 @@ export const NAV_GROUPS: NavGroup[] = [
     // (lib/talpha/risk/). Đặt NGAY SAU Báo cáo, không đặt đầu: mục đầu menu là trang mở ra khi vào /talpha. Chỉ giám đốc.
     {
         id: "thong-bao", emoji: "🔔", label: "Thông báo", folder: true,
-        tabs: [{ id: "risk-alerts", label: "Cảnh báo rủi ro", slug: "risk-alerts", access: "director", lockNote: "Một màn gộp tiền COD, lãi lỗ, ads của mọi nước, chưa cắt theo team" }],
+        tabs: [{ id: "risk-alerts", label: "Cảnh báo rủi ro", slug: "risk-alerts", access: "director", lockNote: "Một màn gộp tiền COD, lãi lỗ, ads của mọi nước, chưa cắt theo team" },
+            // Quân sư (22/12/2026, Sỹ Anh: "làm quân sư… đưa ra các định hướng, kế hoạch phát triển, nhiệm vụ hằng ngày để tham
+            // khảo"): AI đọc số các màn + cảnh báo đang mở, mỗi sáng lập một bản tham mưu (lib/talpha/advisor/).
+            { id: "advisor", label: "Quân sư", slug: "advisor", access: "director", lockNote: "Bản tham mưu gộp lãi lỗ, tiền COD, ads của mọi nước" }],
     },
     // Sổ đơn hàng gánh mọi việc THEO TỪNG ĐƠN — kể cả đòi NAZA tiền đơn quá hạn.
     //

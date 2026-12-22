@@ -48,6 +48,8 @@ JOBS = [
     # Cảnh báo rủi ro (22/12/2026): 7 agent quét các màn số liệu → bảng risk_alerts (mục 🔔 Thông báo). Phút :45, sau
     # mọi việc kéo số của giờ đó.
     ("canh_bao", 45, None, ["bash", "ops/deploy/risk-scan.sh"]),
+    # Quân sư (22/12/2026): mỗi sáng 07:50 AI lập bản tham mưu từ số các màn + cảnh báo đang mở (sau lượt quét 07:45).
+    ("quan_su", 50, [7], ["bash", "ops/deploy/advisor-brief.sh"]),
     # Hộp thư Pancake (17/11/2026) — hỏi 5 phút một lần với --if-due: script tự kéo khi đã quá
     # talpha_rules.json → pancake_inbox.sync_every_minutes (30) kể từ lượt trước; lượt trước chưa xong thì
     # script tự bỏ lượt (advisory lock).

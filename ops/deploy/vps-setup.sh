@@ -308,6 +308,39 @@ systemctl enable --now talpha-risk.timer >/dev/null 2>&1 \
     && echo "   đã bật — nhật ký: journalctl -u talpha-risk -n 20 --no-pager" \
     || warn "không bật được talpha-risk.timer"
 
+# ─────────────────────────────────────────────────────────────────
+# Quân sư (22/12/2026) — mỗi sáng AI lập bản tham mưu (định hướng, kế hoạch, việc hôm nay) từ số các màn + cảnh báo
+# đang mở, ghi bảng advisor_briefs cho mục 🔔 Thông báo → Quân sư. 07:50: ngay sau lượt quét cảnh báo 07:45.
+say "Quân sư · timer mỗi sáng 07:50"
+cat > /etc/systemd/system/talpha-advisor.service <<EOF
+[Unit]
+Description=TALPHA — Quân sư lập bản tham mưu buổi sáng
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+Environment=PORT=$PORT
+ExecStart=/bin/bash $APP_DIR/ops/deploy/advisor-brief.sh
+TimeoutStartSec=660
+EOF
+cat > /etc/systemd/system/talpha-advisor.timer <<'EOF'
+[Unit]
+Description=Quân sư lập bản tham mưu mỗi sáng 07:50 giờ Việt Nam
+
+[Timer]
+OnCalendar=*-*-* 07:50:00 Asia/Ho_Chi_Minh
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now talpha-advisor.timer >/dev/null 2>&1 \
+    && echo "   đã bật — nhật ký: journalctl -u talpha-advisor -n 20 --no-pager" \
+    || warn "không bật được talpha-advisor.timer"
+
 # ─────────────────────────────────────────────────────────────────────────
 # Danh mục sản phẩm — product_catalog nối variation_id của POS với mã SKU; view đơn hàng
 # tra giá vốn qua nó. Chưa từng có lịch chạy trên VPS nên bảng trống, giá vốn BQ = 0.

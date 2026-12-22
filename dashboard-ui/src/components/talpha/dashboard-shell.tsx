@@ -41,6 +41,7 @@ import AttendanceTab from "./tabs/attendance-tab";
 import MarginCalcTab from "./tabs/margin-calc-tab";
 import MktPolicyTab from "./tabs/mkt-policy-tab";
 import RiskAlertsTab from "./tabs/risk-alerts-tab";
+import AdvisorTab from "./tabs/advisor-tab";
 import AiOverviewTab from "./tabs/ai-chatbot/ai-overview-tab";
 import AiKnowledgeTab from "./tabs/ai-chatbot/ai-knowledge-tab";
 import AiLearningTab from "./tabs/ai-chatbot/ai-learning-tab";
@@ -65,7 +66,7 @@ const CARRIED_PARAMS = ["from", "to", "market"];
  */
 const IGNORES_DATE_RANGE = new Set(["ads-command", "ad-health", "ads-recon", "customer-segments", "competitor-research", "messages", "attendance",
     "margin-calc", "mkt-policy", "ai-knowledge", "ai-learning", "ai-settings",
-    "chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning", "risk-alerts"]);
+    "chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning", "risk-alerts", "advisor"]);
 
 /**
  * Tab báo cáo số — không tính ngày trước mốc gốc `report_start_date` (talpha_rules.json,
@@ -408,6 +409,7 @@ export default function TALPHADashboardShell() {
                     {isTabShown("margin-calc") && <MarginCalcTab />}
                     {isTabShown("mkt-policy") && <MktPolicyTab />}
                     {isTabShown("risk-alerts") && <RiskAlertsTab />}
+                    {isTabShown("advisor") && <AdvisorTab />}
                     {isTabShown("ai-overview") && <AiOverviewTab dateRange={dateRange} />}
                     {isTabShown("ai-knowledge") && <AiKnowledgeTab />}
                     {isTabShown("ai-learning") && <AiLearningTab />}

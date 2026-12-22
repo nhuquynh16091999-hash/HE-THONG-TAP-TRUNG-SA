@@ -51,7 +51,8 @@ export function deepseekErrorMessage(e: unknown): string {
     }
 }
 
-async function callDeepseek(fetchFn: FetchLike, apiKey: string, path: string, body: unknown | null, timeoutMs: number): Promise<any> {
+/** Một lượt gọi API DeepSeek, lỗi đã phân loại. Quân sư (lib/talpha/advisor/llm.ts) dùng chung. */
+export async function callDeepseek(fetchFn: FetchLike, apiKey: string, path: string, body: unknown | null, timeoutMs: number): Promise<any> {
     let res: Response;
     try {
         res = await fetchFn(`${DEEPSEEK_BASE}${path}`, {
