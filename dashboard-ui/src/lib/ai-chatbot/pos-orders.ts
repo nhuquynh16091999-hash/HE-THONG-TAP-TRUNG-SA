@@ -13,7 +13,7 @@ import { getCredential } from "@/lib/talpha/credentials";
 import { ACTIVE_MARKETS, posMoneyDivisor, SHOP_POS } from "@/lib/talpha/rules";
 import type { PosPort } from "./types";
 import { moneyWarnings, type CountryRule, type OrderAddress, type PosOrderInput } from "./order-rules";
-import { normalizeText } from "./text";
+import { matchGeo, type GeoLoader, type GeoRow } from "./pos-fill";
 
 type Raw = Record<string, any>;
 const POS_GEO = "https://pos.pages.fm/api/v1/geo";
@@ -36,28 +36,16 @@ async function getJson(url: string): Promise<Raw> {
     return j;
 }
 
-/** Tên địa danh để so: bỏ dấu, hoa thường, bỏ chữ loại đơn vị (tỉnh / thành phố / 県 / city / prefecture…). */
-export function geoKey(s: string): string {
-    return normalizeText(String(s || "").replace(/[都道府県市區区鄉鎮縣]/g, " "))
-        .replace(/\b(tinh|thanh pho|tp|quan|huyen|thi xa|thi tran|phuong|xa|prefecture|province|city|county|district|emirate|ken|fu|to)\b/g, " ")
-        .replace(/\s+/g, " ").trim();
-}
+// Khớp tên địa danh: phần thuần ở pos-fill.ts (có test) — giữ tên xuất cũ cho nơi khác dùng.
+export { geoKey, matchGeo } from "./pos-fill";
 
-type GeoRow = { id: string; name: string; name_en?: string | null };
-/** Khớp tên trong danh mục: trùng khoá, hoặc một bên chứa bên kia (≥ 4 ký tự) VÀ chỉ một nơi khớp như vậy. */
-export function matchGeo(rows: GeoRow[], ...names: (string | undefined)[]): GeoRow | null {
-    const keys = names.map((n) => geoKey(n || "")).filter(Boolean);
-    if (!keys.length) return null;
-    const index = rows.map((r) => ({ r, ks: [geoKey(r.name), geoKey(r.name_en || "")].filter(Boolean) }));
-    for (const k of keys) { const hit = index.find((x) => x.ks.includes(k)); if (hit) return hit.r; }
-    // Khớp chuỗi con chỉ nhận khi ra ĐÚNG MỘT nơi ("Quang" khớp nhiều tỉnh "Quảng …" → không đoán, hỏi lại khách).
-    for (const k of keys) {
-        if (k.length < 4) continue;
-        const hits = index.filter((x) => x.ks.some((y) => y.length >= 4 && (y.includes(k) || k.includes(y))));
-        if (hits.length === 1) return hits[0].r;
-    }
-    return null;
-}
+/** Danh mục địa lý POS (không cần key, đệm 6 giờ) — cho Điền đơn POS (pos-fill-run.ts). */
+export const posGeoLoader: GeoLoader = {
+    provinces: (cc) => cached(`geo:p:${cc}`, async () => ((await getJson(`${POS_GEO}/provinces?country_code=${encodeURIComponent(cc)}&all=true`)).data || []) as GeoRow[]),
+    districts: (pid) => cached(`geo:d:${pid}`, async () => ((await getJson(`${POS_GEO}/districts?province_id=${encodeURIComponent(pid)}`)).data || []) as GeoRow[]),
+    communes: (pid, did) => cached(`geo:c:${did}`, async () =>
+        ((await getJson(`${POS_GEO}/communes?district_id=${encodeURIComponent(did)}&province_id=${encodeURIComponent(pid)}`)).data || []) as GeoRow[]),
+};
 
 export function createPosPort(countries: () => Record<string, CountryRule>): PosPort {
     const shopOf = (market: string) => SHOP_POS.find((s) => s.label === market) || null;
@@ -130,7 +118,7 @@ export function createPosPort(countries: () => Record<string, CountryRule>): Pos
             const rule = countries()[market];
             if (!rule || !a.province) return { problem: "province is missing" };
             const cc = rule.country_code;
-            const provinces = await cached(`geo:p:${cc}`, async () => ((await getJson(`${POS_GEO}/provinces?country_code=${cc}&all=true`)).data || []) as GeoRow[]);
+            const provinces = await posGeoLoader.provinces(cc);
             if (!provinces.length) return { ids: { province_id: "" } };            // nước POS chưa có danh mục → không soát
             const p = matchGeo(provinces, a.province, a.province_en);
             if (!p) return { problem: `the prefecture / province "${a.province}" is not a known one — ask the customer to re-check it` };
@@ -138,13 +126,12 @@ export function createPosPort(countries: () => Record<string, CountryRule>): Pos
             if (!rule.geo || !a.district) return { ids };
             // VN: khớp thêm huyện / xã khi được (địa chỉ 2 cấp mới không có huyện → chỉ có mã tỉnh, Sale chọn nốt).
             try {
-                const districts = await cached(`geo:d:${p.id}`, async () => ((await getJson(`${POS_GEO}/districts?province_id=${encodeURIComponent(p.id)}`)).data || []) as GeoRow[]);
+                const districts = await posGeoLoader.districts(p.id);
                 const d = matchGeo(districts, a.district);
                 if (!d) return { ids };
                 ids.district_id = String(d.id);
                 if (a.ward) {
-                    const communes = await cached(`geo:c:${d.id}`, async () =>
-                        ((await getJson(`${POS_GEO}/communes?district_id=${encodeURIComponent(d.id)}&province_id=${encodeURIComponent(p.id)}`)).data || []) as GeoRow[]);
+                    const communes = await posGeoLoader.communes(p.id, d.id);
                     const c = matchGeo(communes, a.ward);
                     if (c) ids.commune_id = String(c.id);
                 }

@@ -96,6 +96,14 @@ nằm ở `ai_bot_outbox` khoá `…#nurture<n>` (đếm trần tuần, nhận r
 (NULL = dòng cũ chưa đếm, tab ẩn tới khi vòng quét đọc lại). Nút xoá ở tab xoá HẲN dòng; `ai_bot_conversation_state.nurture_dismissed_at`
 (0024) nhớ lúc xoá — hội thoại không có tin mới sau lúc đó thì vòng quét không chấm lại.
 
+## Điền đơn POS (migration 0025, 22/12/2026)
+
+`ai_pos_fills`: mỗi đơn POS MỘT dòng (PK `market, pos_order_id`) — lần xét gần nhất của vòng "Điền đơn POS tạo từ chat" (`pos-fill-run.ts`):
+`status` waiting (khách chưa gửi đủ / AI còn nghi — `detail` ghi lý do) · shadow (chế độ thử: `address`, `recipient`, `geo`, `marketer` là điều
+SẼ ghi) · filled · skipped (Sale tự làm, đơn đổi, khách không đặt nữa) · failed (POS từ chối / lưu lệch). `seen_message_id` = tin cuối của khách
+lúc đọc — chưa có tin mới thì không gọi AI lại; `tries`, `checked_at`. Đơn của page khác / không từ chat / quá hạn mà chưa từng xét thì
+không có dòng. Có địa chỉ + tên khách → trong `PRIVATE_TABLES`.
+
 ## Khách hẹn mua sau (migration 0021, 21/12/2026)
 
 `ai_reservations`: mỗi hội thoại MỘT dòng (`UNIQUE (page_id, conversation_id)`) — `market`, `page_name`, `customer_name` (tên Facebook),

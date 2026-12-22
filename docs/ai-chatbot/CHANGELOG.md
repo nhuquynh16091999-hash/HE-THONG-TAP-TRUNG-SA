@@ -1,5 +1,31 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 22/12/2026 — Điền đơn POS tạo từ chat (migration 0025)
+
+* Tuân: "khi có sđt thì pos tự tạo đơn mới luôn nhưng chưa đủ thông tin, AI có thể update đủ thông tin k (không cần sản phẩm nhé)" → "làm
+  luôn tự động" · "chọn Marketer luôn nhé". Khách gõ SĐT trong chat → POS tự tạo đơn "Mới" chỉ có tên Facebook + SĐT. Vòng quét mỗi
+  `pos_fill.scan_minutes` (worker): đơn "Mới" của shop nước page, có mã hội thoại của page, CHƯA có hàng / địa chỉ / tỉnh, tạo chưa quá
+  `max_age_hours` → đọc hội thoại, AI tách tên + địa chỉ (lời nhắc của AI lên đơn — `buildExtractPrompt`, SĐT đã che), máy tra tỉnh / quận / khu
+  POS (`/geo/*`), ghi vào đơn: địa chỉ như Sale ghi ("Villa 33, Street 29, Manazef, Al Ain, Abu Dhabi, United Arab Emirates" — tên nước ở
+  `pos_fill.country_names`), mã vùng, ghi chú = dòng địa chỉ khi đơn chưa có ghi chú, người nhận khi khách gõ tên khác tên Facebook, Marketer
+  khi đơn chưa có. KHÔNG đụng sản phẩm, tiền, trạng thái. `pos-fill.ts` (thuần) · `pos-fill-run.ts` · `pos-fill-pg.ts` · `store-pos-fill.ts`;
+  test `tests/ai-chatbot-pos-fill.test.cjs`.
+* Không chắc thì không ghi: khách chưa gửi đủ phần bắt buộc của nước (`order_countries[*].required`) / AI còn nghi / không khớp tỉnh → "chờ",
+  đọc lại sau `recheck_minutes`, khách chưa nhắn thêm thì không gọi AI lại. Ngay trước khi ghi đọc lại đơn: còn "Mới", chưa ai sửa
+  (`updated_at` y như lúc liệt kê) — không thì bỏ. Ghi xong đọc lại, POS lưu lệch / từ chối → "lỗi", không ghi lại (Sale lo). Khu (commune)
+  chỉ điền khi khớp đúng một nơi; không khớp thì để trống khu, vẫn ghi tỉnh / quận.
+* Marketer: khoá marketer theo tên camp của quảng cáo khách bấm (`ad_id` của đơn → `fb_ads_all` → `campOwner`) → tài khoản POS có tên ứng
+  với khoá đó trong danh sách người dùng shop (`GET /shops/{SHOP}/users` — `pke_mkter` = `user.id`; dòng gốc có api_key từng người, chỉ giữ mã +
+  tên). Tuân hỏi "camp của ng khác thì Marketer làm sao lấy đc" — bản đầu chỉ học mã từ 100 đơn gần đây (shop UAE chỉ có Tô Lâm + Tuân), camp
+  người khác ra trống. Nhiều tài khoản cùng người (UAE: hai "Tô Lâm", ba tài khoản Thái) → tài khoản đang mang ở đơn gần đây, hoà / chưa dùng
+  → trống; marketer chưa có tài khoản ở shop (UAE 22/12/2026: Quỳnh, Thắng, Hường, Chinh) → trống. Đọc danh sách lỗi → học từ đơn gần đây. **Trường Marketer của POS là
+  `pke_mkter`** (đo 22/12/2026 trên đơn #770: `marketer`, `marketer_id` POS nhận mà bỏ qua).
+* Bật THEO PAGE ở Cài đặt theo page → "Điền đơn POS tạo từ chat": Tắt / Thử (chỉ ghi nhật ký điều sẽ ghi) / Ghi thật; dưới đó là nhật ký
+  các đơn gần đây. Số chung ở `talpha_rules.json → ai_chatbot.pos_fill`. Đây là nơi THỨ HAI tự sửa đơn có sẵn trên POS (sau
+  `auto_confirm.py` của Việt Nam) — phạm vi hẹp: chỉ địa chỉ + người nhận + ghi chú + Marketer của đơn chat còn trống.
+* Cùng ngày ghi TAY (Tuân duyệt) ba đơn Birthstone UAE: #770 Ann Ann Pacaldo, #769 (người nhận Angela Erna Jamlani, Kalba), #768 Hajjah
+  Nurise (khách mới gửi "Arripa / Villa 310" — thiếu tên đường, Sale hỏi thêm).
+
 ## 22/12/2026 — Khách chỉ cảm ơn giữa chừng · lượt quét không xếp lại hội thoại cũ
 
 * Tuân: "Bernadeth Casinova sao không rep khách này tiếp" — khách hỏi giá, AI gửi bảng giá + hỏi "1, 2 o 3 set?", khách đáp "Thanks Po

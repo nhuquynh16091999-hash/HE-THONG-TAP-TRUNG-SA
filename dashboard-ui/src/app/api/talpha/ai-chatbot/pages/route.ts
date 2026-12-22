@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { query } from "@/lib/db";
 import { getAccess, unauthorized } from "@/lib/talpha/access";
+import { createPosFillStore } from "@/lib/ai-chatbot/store-pos-fill";
 import { MARKET_CODE } from "@/lib/talpha/access-rules";
 import { getCredential, saveCredential } from "@/lib/talpha/credentials";
 import { maskCredential } from "@/lib/talpha/credential-utils";
@@ -64,7 +65,9 @@ export async function GET(req: NextRequest) {
             const profiles = await allProfiles();
             const products = (await productOptions()).filter((o) => !country || o.countries.includes(country))
                 .map((o) => ({ key: o.key, name: o.name, approved: profiles.get(o.key)?.status === "approved" }));
-            return ok({ settings: await getPageSettings(query, settingsFor), general, products });
+            // Điền đơn POS (22/12/2026): 30 lần xét đơn gần nhất của page — hiện dưới mục "Điền đơn POS tạo từ chat".
+            const posFills = await createPosFillStore(query).recent(settingsFor, 30).catch(() => []);
+            return ok({ settings: await getPageSettings(query, settingsFor), general, products, pos_fills: posFills });
         }
         if (sp.get("candidates") === "1") {
             const search = (sp.get("q") || "").trim().slice(0, 100) || null;

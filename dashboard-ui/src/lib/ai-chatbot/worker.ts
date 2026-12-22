@@ -43,8 +43,8 @@ type State = {
     lastChatKb?: number; startedAt?: number;
     /** Lần quét đơn AI kẹt ở bước tạo · lần kiểm dữ liệu mã bưu chính gần nhất. */
     lastOrderSweep?: number; lastPostalCheck?: number;
-    /** Lần quét Chăm khách gần nhất (nurture-pg.ts). */
-    lastNurture?: number;
+    /** Lần quét Chăm khách gần nhất (nurture-pg.ts) · Điền đơn POS (pos-fill-pg.ts). */
+    lastNurture?: number; lastPosFill?: number;
     lastPoll: Map<string, number>; active: number; lastTickAt: number; lastError: string | null; processed: number;
 };
 const g = globalThis as unknown as { [SLOT]?: State };
@@ -145,6 +145,11 @@ async function housekeeping(S: AiSettings, st: State) {
     if (now - (st.lastNurture || 0) > S.nurture.scan_minutes * 60_000 && now - (st.startedAt || 0) > 2 * 60_000) {
         st.lastNurture = now;
         void import("./nurture-pg").then((m) => m.nurtureScanNow()).catch((e) => console.error("[ai-chatbot] chăm khách lỗi:", errText(e)));
+    }
+    // Điền đơn POS tạo từ chat (22/12/2026, pos-fill-run.ts): mỗi pos_fill.scan_minutes — đơn "Mới" chưa có địa chỉ của page đã bật.
+    if (now - (st.lastPosFill || 0) > S.pos_fill.scan_minutes * 60_000 && now - (st.startedAt || 0) > 2 * 60_000) {
+        st.lastPosFill = now;
+        void import("./pos-fill-pg").then((m) => m.posFillScanNow()).catch((e) => console.error("[ai-chatbot] điền đơn POS lỗi:", errText(e)));
     }
     // Token page: page mới nối Pancake / token đổi → tự đọc (không cần bấm, không cấu hình từng page).
     if (now - (st.lastTokenSync || 0) > TOKEN_SYNC_MS) {

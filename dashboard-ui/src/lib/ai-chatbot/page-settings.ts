@@ -10,6 +10,7 @@ import type { AiSettings } from "./settings";
 import { normalizeText } from "./text";
 import { parseOrderProducts, type OrderProduct } from "./order-rules";
 import { parseNurture } from "./nurture";
+import { parsePosFill } from "./pos-fill";
 
 /** Giọng của page. Rỗng = AI tự chọn theo khách (ngôn ngữ: theo câu khách hỏi). */
 export type Voice = {
@@ -57,6 +58,8 @@ export type PageSettings = Partial<{
     product: ProductSettings;
     /** Chăm khách (22/12/2026): bật ở page này + chế độ (thử / gửi thật) — đặt ở tab Chăm khách; số khác theo cài đặt chung. */
     nurture: { enabled: boolean; mode: "shadow" | "live" };
+    /** Điền đơn POS tạo từ chat (22/12/2026): bật ở page này + chế độ (thử / ghi thật) — Cài đặt theo page → AI tự lên đơn. */
+    pos_fill: { enabled: boolean; mode: "shadow" | "live" };
 }>;
 
 export type ProductSettings = { key: string; greeting: boolean };
@@ -64,7 +67,7 @@ export const DEFAULT_PRODUCT: ProductSettings = { key: "", greeting: false };
 
 export const PAGE_SETTING_KEYS = [
     "mode", "live_test_conversations", "persona", "voice", "active_hours", "handoff_enabled", "handoff_message", "tag_answered", "tag_needs_help",
-    "forbidden_topics", "images", "orders", "product", "nurture",
+    "forbidden_topics", "images", "orders", "product", "nurture", "pos_fill",
 ] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -170,6 +173,10 @@ export function normalizePageSettings(raw: unknown): { value: PageSettings; erro
         const n = parseNurture({ enabled: o.nurture.enabled, mode: o.nurture.mode }, undefined, errors);
         v.nurture = { enabled: o.nurture.enabled === true, mode: n.mode };
     }
+    if (isObj(o.pos_fill)) {
+        const n = parsePosFill({ enabled: o.pos_fill.enabled, mode: o.pos_fill.mode }, undefined, errors);
+        v.pos_fill = { enabled: o.pos_fill.enabled === true, mode: n.mode };
+    }
     if (v.tag_answered && v.tag_needs_help && v.tag_answered === v.tag_needs_help) errors.push("tag_answered và tag_needs_help phải khác nhau");
     return { value: v, errors };
 }
@@ -192,6 +199,7 @@ export function applyPageSettings(S: AiSettings, raw: unknown): AiSettings {
     if (p.orders) out.orders = { ...S.orders, ...p.orders };
     if (p.product) out.product = p.product;
     if (p.nurture) out.nurture = { ...S.nurture, ...p.nurture };
+    if (p.pos_fill) out.pos_fill = { ...S.pos_fill, ...p.pos_fill };
     if (out.tag_answered === out.tag_needs_help) { out.tag_answered = S.tag_answered; out.tag_needs_help = S.tag_needs_help; }
     return out;
 }

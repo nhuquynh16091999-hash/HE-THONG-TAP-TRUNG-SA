@@ -251,6 +251,10 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   của khách (chào buổi tối tầm ăn tối xong · chúc buổi sáng + chào hàng · sáng hôm sau nữa) — `nurture.ts` thuần + `nurture-run.ts`, bảng `ai_nurture`, luật
   `ai_chatbot.nurture`. Chỉ trong khung 24 giờ của Facebook (khách từ quảng cáo tới 7 ngày); bật Tắt / Thử / Gửi thật theo page. Đọc Pancake có trần
   mỗi vòng (`max_reads_per_scan`) — đọc dồn là 429, mà job trả lời khách dùng chung giới hạn.
+  **Điền đơn POS tạo từ chat** (22/12/2026, migration 0025, Cài đặt theo page → Tắt / Thử / Ghi thật): khách gõ SĐT → POS tự tạo đơn "Mới" chỉ tên + SĐT;
+  vòng quét đọc hội thoại, AI tách địa chỉ, ghi vào đơn địa chỉ + tỉnh / quận / khu + ghi chú + người nhận + Marketer (`pke_mkter` — trường
+  `marketer` POS bỏ qua). Nơi THỨ HAI tự sửa đơn có sẵn trên POS (sau `auto_confirm.py`), phạm vi hẹp: chỉ đơn chat còn "Mới", chưa có hàng / địa
+  chỉ; KHÔNG đụng sản phẩm, tiền, trạng thái; đọc lại đơn trước + sau khi ghi. `pos-fill.ts` thuần + `pos-fill-run.ts`, bảng `ai_pos_fills`, luật `ai_chatbot.pos_fill`.
   **Mã bưu chính tự tra** (29/11/2026, migration 0014): nước khai `order_countries[*].postal_lookup` (JP) thì khách không phải gõ mã —
   `postal.ts` (thuần) khớp địa chỉ với bảng `postal_codes` (file chính thức Japan Post, dashboard tự tải + làm mới theo
   `ai_chatbot.postal_sources`; bưu điện đổi đường dẫn thì sửa ở đó), gõ sai nhẹ tên khu thì đề xuất và hỏi một lần.

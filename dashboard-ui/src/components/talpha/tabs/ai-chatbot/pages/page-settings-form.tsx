@@ -25,6 +25,15 @@ type Form = {
     voiceOwn: boolean; voice: Voice; hoursOwn: boolean; hours: Hours; handoffOwn: boolean; handoffOn: boolean; handoff: string;
     tagAnswered: string; tagHelp: string; topicsOwn: boolean; topics: string; imagesOwn: boolean; images: Images;
     ordersOn: boolean; shipFee: string; products: OrderProductForm[];
+    /** Điền đơn POS tạo từ chat (22/12/2026): "" = tắt · shadow = thử (chỉ ghi nhật ký) · live = ghi vào đơn POS. */
+    posFill: "" | "shadow" | "live";
+};
+/** Một lần xét đơn POS của Điền đơn POS (bảng ai_pos_fills — pages GET ?settings trả 30 dòng mới nhất). */
+type PosFillLog = { market: string; orderId: string; customerName: string | null; status: "waiting" | "shadow" | "filled" | "skipped" | "failed";
+    detail: string | null; address: string | null; recipient: string | null; geo: string | null; marketer: string | null; updatedAt: number | null };
+const FILL_STATUS: Record<PosFillLog["status"], [string, string]> = {
+    filled: ["Đã ghi", "text-emerald-700 dark:text-emerald-400"], shadow: ["Thử — sẽ ghi", "text-sky-700 dark:text-sky-400"],
+    waiting: ["Chờ khách", "text-amber-700 dark:text-amber-400"], skipped: ["Bỏ qua", "text-muted-foreground"], failed: ["Lỗi — Sale xem", "text-red-600"],
 };
 
 const LANGS: [string, string][] = [
@@ -52,6 +61,7 @@ function toForm(s: Record<string, any>, g: General): Form {
         ordersOn: typeof s.orders?.enabled === "boolean" ? s.orders.enabled : g.orders.enabled,
         shipFee: s.orders?.shipping_fee !== undefined ? String(s.orders.shipping_fee) : "",
         products: toProductForms(s.orders?.products),
+        posFill: s.pos_fill?.enabled === true ? (s.pos_fill.mode === "live" ? "live" : "shadow") : "",
     };
 }
 
@@ -70,6 +80,7 @@ function toSettings(f: Form): Record<string, unknown> {
     if (f.topicsOwn) out.forbidden_topics = lines(f.topics);
     if (f.imagesOwn) out.images = f.images;
     out.orders = { enabled: f.ordersOn, ...(f.shipFee.trim() !== "" ? { shipping_fee: Number(f.shipFee) } : {}), products: fromProductForms(f.products) };
+    out.pos_fill = { enabled: f.posFill !== "", mode: f.posFill === "live" ? "live" : "shadow" };
     return out;
 }
 
@@ -92,6 +103,7 @@ export function PageSettingsForm({ pageId, market, canEdit, flash }: {
     const [f, setF] = useState<Form | null>(null);
     const [err, setErr] = useState("");
     const [saving, setSaving] = useState(false);
+    const [fills, setFills] = useState<PosFillLog[]>([]);
     // Sản phẩm POS page này dùng được (theo nước của page) — để chọn sản phẩm page bán khi bật AI lên đơn.
     const [posProducts, setPosProducts] = useState<PosProduct[]>([]);
     useEffect(() => {
@@ -103,8 +115,8 @@ export function PageSettingsForm({ pageId, market, canEdit, flash }: {
     }, [pageId]);
     useEffect(() => {
         let cancelled = false;
-        api<{ settings: Record<string, any>; general: General }>(`/api/talpha/ai-chatbot/pages?settings=${encodeURIComponent(pageId)}`)
-            .then((r) => { if (!cancelled) { setGeneral(r.general); setF(toForm(r.settings, r.general)); setErr(""); } })
+        api<{ settings: Record<string, any>; general: General; pos_fills?: PosFillLog[] }>(`/api/talpha/ai-chatbot/pages?settings=${encodeURIComponent(pageId)}`)
+            .then((r) => { if (!cancelled) { setGeneral(r.general); setF(toForm(r.settings, r.general)); setFills(r.pos_fills || []); setErr(""); } })
             .catch((e) => { if (!cancelled) setErr(e instanceof Error ? e.message : String(e)); });
         return () => { cancelled = true; };
     }, [pageId]);
@@ -145,6 +157,25 @@ export function PageSettingsForm({ pageId, market, canEdit, flash }: {
                             {Object.keys(general.handoff_messages_order || {}).length > 0 && <>
                                 <div className="mt-2 font-medium">Khi khách chốt đơn (“2 set”, “lấy cái này”):</div>
                                 <ul className="mt-1 space-y-0.5">{Object.entries(general.handoff_messages_order || {}).map(([k, v]) => <li key={k}><b className="uppercase">{k}</b>: {v}</li>)}</ul></>}
+                        </details>
+                    )}
+                </Section>
+
+                <Section title="Điền đơn POS tạo từ chat">
+                    <SearchableSelect ariaLabel="Điền đơn POS" placeholder="Chọn" value={f.posFill} onChange={(v) => set("posFill", v as Form["posFill"])} className="max-w-sm"
+                        options={[{ value: "", label: "Tắt" }, { value: "shadow", label: "Thử — chỉ ghi nhật ký, không sửa đơn" }, { value: "live", label: "Ghi thật vào đơn POS" }]} />
+                    <p className="mt-2 text-[11px] text-muted-foreground">Khách gõ SĐT là POS tự tạo đơn “Mới” chỉ có tên + SĐT. Bật mục này thì AI đọc hội thoại, điền
+                        <b> người nhận, địa chỉ, tỉnh / quận / khu, ghi chú, Marketer</b> (theo camp của quảng cáo) vào đơn đó — KHÔNG thêm sản phẩm, không đổi tiền / trạng thái.
+                        Khách chưa gửi đủ địa chỉ hoặc AI chưa chắc thì để nguyên, khách nhắn thêm thì xét lại. Sale đã sửa đơn thì không đụng.</p>
+                    {fills.length > 0 && (
+                        <details className="mt-2 text-xs"><summary className="cursor-pointer text-muted-foreground">Đơn đã xét gần đây ({fills.length})</summary>
+                            <ul className="mt-1 space-y-1">{fills.map((x) => (
+                                <li key={`${x.market}:${x.orderId}`} className="rounded border border-border/50 px-2 py-1">
+                                    <span className="font-medium">#{x.orderId}</span> · {x.customerName || "—"} · <span className={FILL_STATUS[x.status]?.[1]}>{FILL_STATUS[x.status]?.[0] || x.status}</span>
+                                    {x.updatedAt ? <span className="text-muted-foreground"> · {new Date(x.updatedAt).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}</span> : null}
+                                    {x.address && <div className="text-muted-foreground">{x.recipient ? `${x.recipient} · ` : ""}{x.address}{x.geo ? ` (${x.geo})` : ""}{x.marketer ? ` · MKT ${x.marketer}` : ""}</div>}
+                                    {x.detail && <div className="text-muted-foreground">{x.detail}</div>}
+                                </li>))}</ul>
                         </details>
                     )}
                 </Section>
