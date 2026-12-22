@@ -275,6 +275,40 @@ systemctl enable --now talpha-snapshot.timer >/dev/null 2>&1 \
     || warn "không bật được talpha-snapshot.timer"
 
 # ─────────────────────────────────────────────────────────────────────────
+# Cảnh báo rủi ro (22/12/2026) — 7 agent quét các màn số liệu, ghi bảng risk_alerts cho mục 🔔 Thông báo.
+# Phút :45: sau kéo số :00, vận đơn :10, báo cáo :20, bot :30, tồn kho :40.
+say "Cảnh báo rủi ro · timer mỗi giờ phút :45"
+cat > /etc/systemd/system/talpha-risk.service <<EOF
+[Unit]
+Description=TALPHA — quét cảnh báo rủi ro (mục Thông báo của dashboard)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+Environment=PORT=$PORT
+ExecStart=/bin/bash $APP_DIR/ops/deploy/risk-scan.sh
+TimeoutStartSec=660
+EOF
+cat > /etc/systemd/system/talpha-risk.timer <<'EOF'
+[Unit]
+Description=Quét cảnh báo rủi ro mỗi giờ phút :45
+
+[Timer]
+OnCalendar=*-*-* *:45:00
+RandomizedDelaySec=30
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now talpha-risk.timer >/dev/null 2>&1 \
+    && echo "   đã bật — nhật ký: journalctl -u talpha-risk -n 20 --no-pager" \
+    || warn "không bật được talpha-risk.timer"
+
+# ─────────────────────────────────────────────────────────────────────────
 # Danh mục sản phẩm — product_catalog nối variation_id của POS với mã SKU; view đơn hàng
 # tra giá vốn qua nó. Chưa từng có lịch chạy trên VPS nên bảng trống, giá vốn BQ = 0.
 say "Danh mục sản phẩm · timer mỗi ngày 05:10"

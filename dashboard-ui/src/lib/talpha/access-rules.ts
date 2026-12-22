@@ -31,6 +31,8 @@ export const ALL_TABS = [
     "chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning", "chatbot-logs",
     // Tính biên lợi nhuận (28/11/2026) — bảng tính, không có số bán thật. Chỉ giám đốc (18/12/2026, DIRECTOR_ONLY_TABS).
     "margin-calc",
+    // Thông báo → Cảnh báo rủi ro (22/12/2026) — gộp tiền COD, lãi lỗ của mọi nước. Chỉ giám đốc (DIRECTOR_ONLY_TABS).
+    "risk-alerts",
 ] as const;
 
 /** Tab của riêng người dùng (Chấm công) — ai đăng nhập cũng thấy. Khai ở personal-tabs.ts (trình duyệt cũng đọc). */
@@ -52,7 +54,9 @@ export const TABS_NOT_MARKET_FILTERED = new Set<string>();
  *  tab đó, vai khác vẫn không thấy. Việc theo ĐƠN "đã nhắn NAZA đòi tiền" ở Sổ đơn hàng không đổi. */
 export const DIRECTOR_ONLY_TABS = new Set(["ads-recon", "ask-ai", "ai-settings", "income-statement", "cod-recon", "margin-calc",
     // Luật chat chung có thể ghi điều nội bộ (giá sàn, cách xử lý khách) — chỉ giám đốc.
-    "chatbot-rules"]);
+    "chatbot-rules",
+    // Cảnh báo rủi ro (22/12/2026): một màn gộp tiền COD, lãi lỗ, ads của MỌI nước, route chưa cắt theo team → chỉ giám đốc.
+    "risk-alerts"]);
 
 type TeamCfg = { name: string; markets: string[]; leader?: string };
 type RoleCfg = { label: string; desc?: string; full?: boolean; tabs?: string[] };
@@ -213,6 +217,8 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/attendance/settings": { full: true },
     // Tính biên lợi nhuận (28/11/2026) — số mặc định từng nước (tiền, tỷ giá, phí 3PL). Chỉ giám đốc từ 18/12/2026.
     "/api/talpha/margin-calc": { full: true },
+    // Cảnh báo rủi ro (22/12/2026) — sổ cảnh báo, "Đã nắm", "Quét ngay"; lịch mỗi giờ gọi bằng chìa nội bộ.
+    "/api/talpha/risk-alerts": { full: true },
     // AI Chatbot (25/11/2026) — route tự cắt page / kiến thức / nhật ký theo nước của người xem. Mỗi route đúng tab của nó
     // (có tab Tổng quan không có nghĩa là sửa được Kiến thức). Tiền tố trần + cài đặt + worker: giám đốc.
     "/api/talpha/ai-chatbot": { full: true },

@@ -23,6 +23,13 @@ export const NAV_GROUPS: NavGroup[] = [
             { id: "product-pnl", label: "P&L theo SP", slug: "product-pnl" },
         ],
     },
+    // Thông báo (22/12/2026, Sỹ Anh: "hệ thống Agent tự động cảnh báo tất cả các rủi ro … tích hợp vào phần thông báo (thư mục
+    // mới trên antalo)"): thư mục các loại thông báo, mục con đầu "Cảnh báo rủi ro" — 7 agent quét mỗi giờ
+    // (lib/talpha/risk/). Đặt NGAY SAU Báo cáo, không đặt đầu: mục đầu menu là trang mở ra khi vào /talpha. Chỉ giám đốc.
+    {
+        id: "thong-bao", emoji: "🔔", label: "Thông báo", folder: true,
+        tabs: [{ id: "risk-alerts", label: "Cảnh báo rủi ro", slug: "risk-alerts" }],
+    },
     // Sổ đơn hàng gánh mọi việc THEO TỪNG ĐƠN — kể cả đòi NAZA tiền đơn quá hạn.
     //
     // Bản đầu tách Đơn hàng / Đối soát, người dùng phải nhảy qua nhảy lại: thấy

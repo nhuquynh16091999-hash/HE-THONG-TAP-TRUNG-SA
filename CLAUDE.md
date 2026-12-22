@@ -228,6 +228,15 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   `/api/talpha/ai-chatbot/{sy-anh,queue}`. Ba công tắc chào / nhắc / bình luận mặc định TẮT, bật từng page. Câu CẤM nói trong hồ sơ /
   luật chat không phải căn cứ khi soát câu trả lời (`text.ts → groundingText`) — thêm ô cấm mới thì giữ luật này. Pancake vẫn là
   đường ống: bật Gửi thật cho page nào thì tắt kịch bản Botcake của page đó trước.
+* **Cảnh báo rủi ro** (22/12/2026 — Sỹ Anh: "hệ thống Agent tự động cảnh báo tất cả các rủi ro gặp phải trong quá trình kinh doanh,
+  tích hợp vào phần thông báo"): mục 🔔 Thông báo (thư mục, ngay sau Báo cáo — không đặt đầu menu vì mục đầu là trang mở ra khi vào
+  `/talpha`) → tab `risk-alerts`, chỉ giám đốc. 7 agent ở `lib/talpha/risk/agents/` (hệ thống · quảng cáo · đơn hàng · giao hàng · tiền
+  COD · tồn kho · lợi nhuận) là HÀM THUẦN trên JSON của chính các route dashboard — **agent không tự tính lại số bán / số giao**, muốn
+  thêm rủi ro thì đọc thêm route (`risk/sources-plan.ts`) rồi thêm luật vào agent + test (`tests/risk-alerts.test.cjs`). Ngưỡng ở
+  `talpha_rules.json → risk_alerts` (mặc định + ý nghĩa: `risk/config.ts`). Lượt quét (`risk/engine.ts`) gọi 2 route một lúc — gọi cả
+  ~40 route cùng lúc làm cạn pool Postgres, các màn khác chờ kết nối tới hết hạn (đo 22/12/2026). Sổ: `risk_alerts` · `risk_alert_runs`
+  (migration 0019, `PRIVATE_TABLES`); khoá cảnh báo đứng yên qua các lượt, hết thấy thì tự đóng (agent thiếu nguồn thì giữ nguyên).
+  Lịch: VPS `talpha-risk.timer` phút :45 → `ops/deploy/risk-scan.sh`; Docker việc `canh_bao`. Chưa gửi Telegram — chỉ hiện trên dashboard.
 * **AI Chatbot** (25/11/2026, `docs/ai-chatbot/` — đọc ARCHITECTURE.md trước khi sửa): AI trả lời tin nhắn Pancake mà luật
   POS không xử lý, chỉ khi có dữ liệu (Knowledge Base). Code `dashboard-ui/src/lib/ai-chatbot/` (`router.ts` thuần, test
   `tests/ai-chatbot-*.test.cjs`; `npm run test:ai-pg` cần Postgres), bảng `ai_*` (migration 0009, `PRIVATE_TABLES`), luật

@@ -61,6 +61,7 @@ docker compose, cùng giờ.
 | `talpha-report.timer` | :20 mỗi giờ — đọc BigQuery rồi ghi báo cáo Google Sheets | `ops/deploy/vps-reports-setup.sh` |
 | `talpha-snapshot.timer` | :40 mỗi giờ — chụp tồn kho dự phòng cho tab Kho | `ops/deploy/vps-setup.sh` |
 | `talpha-catalog.timer` | 05:10 mỗi ngày — danh mục sản phẩm `product_catalog` | `ops/deploy/vps-setup.sh` |
+| `talpha-risk.timer` | Mỗi giờ phút :45 (22/12/2026): quét cảnh báo rủi ro — gọi `POST /api/talpha/risk-alerts {action: scan}`, 7 agent ghi bảng `risk_alerts` cho mục 🔔 Thông báo | `ops/deploy/vps-setup.sh` (mỗi lần deploy) |
 | `talpha-tracking.timer` | Mỗi giờ phút :10 và 21:30 (29/11/2026; trước đó 06:00 + 21:30): nạp bảng đơn đối tác vào kho `tracking` + đồng bộ vận đơn — vòng báo cáo phút :20 đọc trạng thái hãng để tính DS giao TC | `ops/deploy/vps-tracking-setup.sh` |
 
 ```bash

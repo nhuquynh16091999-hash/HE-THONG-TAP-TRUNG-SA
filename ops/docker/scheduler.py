@@ -45,6 +45,9 @@ JOBS = [
     # mã mới với 17TRACK vẫn mỗi mã một lần nên không tốn thêm quota.
     ("van_don", 10, None, ["bash", "ops/deploy/tracking-import.sh"]),
     ("van_don_toi", 30, [21], ["bash", "ops/deploy/tracking-import.sh"]),
+    # Cảnh báo rủi ro (22/12/2026): 7 agent quét các màn số liệu → bảng risk_alerts (mục 🔔 Thông báo). Phút :45, sau
+    # mọi việc kéo số của giờ đó.
+    ("canh_bao", 45, None, ["bash", "ops/deploy/risk-scan.sh"]),
     # Hộp thư Pancake (17/11/2026) — hỏi 5 phút một lần với --if-due: script tự kéo khi đã quá
     # talpha_rules.json → pancake_inbox.sync_every_minutes (30) kể từ lượt trước; lượt trước chưa xong thì
     # script tự bỏ lượt (advisory lock).

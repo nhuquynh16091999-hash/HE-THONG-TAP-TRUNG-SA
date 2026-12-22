@@ -40,6 +40,7 @@ import AskAiTab from "./tabs/ask-ai-tab";
 import AttendanceTab from "./tabs/attendance-tab";
 import MarginCalcTab from "./tabs/margin-calc-tab";
 import MktPolicyTab from "./tabs/mkt-policy-tab";
+import RiskAlertsTab from "./tabs/risk-alerts-tab";
 import AiOverviewTab from "./tabs/ai-chatbot/ai-overview-tab";
 import AiKnowledgeTab from "./tabs/ai-chatbot/ai-knowledge-tab";
 import AiLearningTab from "./tabs/ai-chatbot/ai-learning-tab";
@@ -59,11 +60,12 @@ const CARRIED_PARAMS = ["from", "to", "market"];
  * Tab không theo bộ chọn ngày — hiện bộ chọn chỉ gây hiểu nhầm là lọc được: Ads Command Center
  * và Sức khoẻ quảng cáo đọc cửa sổ thời gian cố định trong view, Thanh toán quảng cáo lấy kỳ từ
  * file sao kê, Tệp khách và Soi đối thủ là số tham chiếu theo từng bản đo / bản soi, Tin nhắn xếp theo tin mới nhất,
- * Chấm công có ô chọn tháng riêng, Tính biên lợi nhuận là bảng tính không theo ngày.
+ * Chấm công có ô chọn tháng riêng, Tính biên lợi nhuận là bảng tính không theo ngày, Cảnh báo rủi ro soát theo cửa sổ riêng
+ * của từng agent (7 ngày, tháng này, 45 ngày).
  */
 const IGNORES_DATE_RANGE = new Set(["ads-command", "ad-health", "ads-recon", "customer-segments", "competitor-research", "messages", "attendance",
     "margin-calc", "mkt-policy", "ai-knowledge", "ai-learning", "ai-settings",
-    "chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning"]);
+    "chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning", "risk-alerts"]);
 
 /**
  * Tab báo cáo số — không tính ngày trước mốc gốc `report_start_date` (talpha_rules.json,
@@ -103,6 +105,9 @@ export default function TALPHADashboardShell() {
     // với 60 ngày mặc định, một lần sau khi kéo về mốc).
     const [reportStart, setReportStart] = useState<Date | null>(null);
     const [configLoaded, setConfigLoaded] = useState(false);
+    // Chấm đỏ trên mục 🔔 Thông báo: số cảnh báo Nguy cấp + Cần xử lý chưa ai bấm "Đã nắm" (22/12/2026). Hỏi lại mỗi
+    // 5 phút và mỗi khi tab Cảnh báo rủi ro báo vừa đổi (sự kiện "risk-alerts-changed").
+    const [riskUnacked, setRiskUnacked] = useState(0);
 
     useEffect(() => {
         let cancelled = false;
@@ -123,6 +128,20 @@ export default function TALPHADashboardShell() {
             .catch(e => { if (!cancelled) setMeError(String(e?.message || e)); });
         return () => { cancelled = true; };
     }, []);
+
+    const canSeeRisk = !!me && me.tabs.includes("risk-alerts");
+    useEffect(() => {
+        if (!canSeeRisk) return;
+        let cancelled = false;
+        const load = () => fetch("/api/talpha/risk-alerts?count=1")
+            .then(r => (r.ok ? r.json() : null))
+            .then((d: { unacked?: number } | null) => { if (!cancelled && d) setRiskUnacked(Number(d.unacked) || 0); })
+            .catch(() => {});
+        load();
+        const timer = setInterval(load, 5 * 60 * 1000);
+        window.addEventListener("risk-alerts-changed", load);
+        return () => { cancelled = true; clearInterval(timer); window.removeEventListener("risk-alerts-changed", load); };
+    }, [canSeeRisk]);
 
     // Menu chỉ còn mục có ít nhất một tab người này được xem.
     const groups = useMemo(() => (me ? visibleNavGroups(me) : []), [me]);
@@ -230,6 +249,11 @@ export default function TALPHADashboardShell() {
                         >
                             <span aria-hidden>{g.emoji}</span>
                             {g.label}
+                            {g.id === "thong-bao" && riskUnacked > 0 && (
+                                <span className="ml-auto rounded-full bg-rose-600 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white" title="Cảnh báo chưa ai nhận">
+                                    {riskUnacked > 99 ? "99+" : riskUnacked}
+                                </span>
+                            )}
                         </Link>
                     ))}
                 </nav>
@@ -383,6 +407,7 @@ export default function TALPHADashboardShell() {
                     {isTabShown("attendance") && <AttendanceTab />}
                     {isTabShown("margin-calc") && <MarginCalcTab />}
                     {isTabShown("mkt-policy") && <MktPolicyTab />}
+                    {isTabShown("risk-alerts") && <RiskAlertsTab />}
                     {isTabShown("ai-overview") && <AiOverviewTab dateRange={dateRange} />}
                     {isTabShown("ai-knowledge") && <AiKnowledgeTab />}
                     {isTabShown("ai-learning") && <AiLearningTab />}

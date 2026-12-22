@@ -1757,6 +1757,66 @@
     "_note_system_alerts": "12/11/2026 — stalled_shop_*: ads của nước tiêu từ stalled_shop_min_ads_vnd trong stalled_shop_days ngày trọn gần nhất mà shop POS nước đó không có đơn mới ngần ấy ngày → bot Zalo kêu (nước nghỉ ads thì không kêu). health_check_stale_minutes: bộ soát từng TKQC/shop (report_account_health) không ghi lượt mới quá ngần ấy phút trong khi sync vẫn chạy → bot kêu (30/09→12/11 nó hỏng 6 tuần không ai biết).",
     "_note_cogs": "cogs_coverage_min_trust: dưới mức này thì lãi gộp/net_profit KHÔNG đáng tin (giá vốn mới khai một phần) — view lớp 1 gắn cờ net_profit_reliable=FALSE thay vì im lặng."
   },
+  "risk_alerts": {
+    "_note": "22/12/2026 (Sỹ Anh: hệ thống agent tự cảnh báo rủi ro, mục 🔔 Thông báo → Cảnh báo rủi ro) — ngưỡng của 7 agent ở dashboard-ui/src/lib/talpha/risk/. Khoá nào xoá đi thì dùng số mặc định trong risk/config.ts (ý nghĩa từng khoá ghi ở đó). Tỉ lệ ghi dạng 0–1, tiền là VND. Sửa xong deploy là lượt quét kế tiếp dùng số mới.",
+    "system": {
+      "sync_stale_minutes": 150,
+      "tracking_stale_hours": 6,
+      "tiktok_stale_hours": 30,
+      "account_min_spend_7d_vnd": 500000
+    },
+    "ads": {
+      "min_spend_vnd": 1500000,
+      "ads_on_delivered_warn": 0.4,
+      "ads_on_delivered_critical": 0.55,
+      "spike_ratio": 1.6,
+      "spike_min_vnd": 3000000,
+      "revenue_drop_warn": 0.35,
+      "revenue_drop_min_vnd": 20000000,
+      "unassigned_ratio": 0.1,
+      "unassigned_min_orders": 10,
+      "unlinked_min_vnd": 300000
+    },
+    "orders": {
+      "unconfirmed_days": 1,
+      "unconfirmed_warn": 3,
+      "unconfirmed_critical": 15,
+      "unshipped_warn": 3,
+      "unshipped_critical": 15
+    },
+    "delivery": {
+      "rate_warn": 0.6,
+      "rate_critical": 0.45,
+      "rate_min_sample": 30,
+      "failed_warn": 5,
+      "failed_critical": 40,
+      "stuck_warn": 3,
+      "stuck_critical": 30,
+      "product_rate_warn": 0.4,
+      "product_min_sample": 15,
+      "product_min_ads_vnd": 1000000
+    },
+    "cod": {
+      "overdue_warn_vnd": 3000000,
+      "overdue_critical_vnd": 30000000,
+      "no_statement_days": 30,
+      "no_statement_critical_vnd": 100000000,
+      "bank_unchecked_periods": 3,
+      "long_transit_min_orders": 5
+    },
+    "inventory": {
+      "days_warn": 14,
+      "days_critical": 7,
+      "min_per_day": 0.5
+    },
+    "profit": {
+      "kpi_pace_warn": 0.8,
+      "kpi_pace_critical": 0.6,
+      "kpi_min_day": 5,
+      "missing_cost_orders": 20,
+      "loss_min_vnd": 1000000
+    }
+  },
   "pos_timezone": "Asia/Ho_Chi_Minh",
   "page_id_pattern": "^\\d{6,}$",
   "products": {
