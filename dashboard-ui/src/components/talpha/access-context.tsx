@@ -13,8 +13,10 @@ export type Me = {
     email: string | null;
     role: string;
     role_label: string;
-    /** Xem hết mọi nước, mọi tab, vào được Quản trị. */
+    /** Xem hết mọi nước, mọi tab. */
     full: boolean;
+    /** Vào được Quản trị (/admin). */
+    admin?: boolean;
     tabs: string[];
     /** Mã nước được xem ("TW", "SG", "AE"). */
     markets: string[];

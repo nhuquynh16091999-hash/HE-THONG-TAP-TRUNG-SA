@@ -27,7 +27,7 @@ export default function UserManagementTab() {
     const [formName, setFormName] = useState("");
     const [formEmail, setFormEmail] = useState("");
     const [formPassword, setFormPassword] = useState("");
-    const [formRole, setFormRole] = useState<string>("leader");
+    const [formRole, setFormRole] = useState<string>("nhan_vien");
     const [formProjects, setFormProjects] = useState<string[]>(DEFAULT_PROJECTS);
     const [formTeams, setFormTeams] = useState<string[]>([]);
     const [showPassword, setShowPassword] = useState(false);
@@ -59,7 +59,7 @@ export default function UserManagementTab() {
         setFormName("");
         setFormEmail("");
         setFormPassword("");
-        setFormRole("leader");
+        setFormRole("nhan_vien");
         setFormProjects(DEFAULT_PROJECTS);
         setFormTeams([]);
         setShowPassword(false);

@@ -109,7 +109,17 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   qua `lib/users.ts` (bảng `users`, mỗi người `role` + `teams`). Luật ở
   `talpha_rules.json → access`, đọc qua `lib/talpha/access-rules.ts` (có test). Cửa chặn chung:
   `src/proxy.ts` (Next 16, chạy Node). **Thêm route API mới thì khai vào `API_RULES`** — không
-  khai là chỉ giám đốc gọi được. Route gộp nhiều nước phải tự lọc theo `getAccess()`.
+  khai là chỉ người có quyền Quản trị gọi được.
+  **Hai cấp, sửa trên trang** (22/12/2026 — Sỹ Anh: "chỉ phân làm 2 cấp là Giám Đốc và Nhân Viên"): vai `director` (thấy hết +
+  Quản trị) và `nhan_vien` (thấy tab được tích, nước theo team). Tài khoản còn ghi vai cũ (admin · leader · marketer · sale) được
+  hiểu theo `access.legacy_roles` (`resolveRole()`), không sửa bảng `users`. `/admin` → Phân quyền là bảng vai trò × tab (tích tab cho Nhân viên; bộ máy vẫn nhận nhiều vai, trang chỉ chưa có nút tạo), lưu ở
+  kho `access_roles` của `app_documents` (`lib/talpha/access-roles-store.ts`, nhớ tạm 5 giây), có bản này thì nó THAY
+  `access.roles` của file luật (file luật chỉ còn là bản mặc định + nút "Khôi phục mặc định"); `director` luôn lấy
+  từ file, trang không sửa được. Đọc vai bằng `getRoles()`, đừng đọc thẳng `RULES.access.roles`. Hai cờ của vai: `full`
+  (xem mọi nước, mọi tab kể cả tab khoá) và `admin` (vào `/admin` + API quản trị, luật `{ admin: true }` ở `API_RULES`) —
+  vai `full` không `admin` xem hết số nhưng không đụng được tài khoản, khoá kết nối, thị trường. **Thêm tab mới: MỘT dòng ở
+  `lib/talpha/nav-config.ts`** (`access: "personal"` = ai cũng thấy, `"director"` = khoá, bỏ trống = tích được ở trang Phân
+  quyền) — `ALL_TABS`, `PERSONAL_TABS`, `DIRECTOR_ONLY_TABS` sinh từ đó; tab mới chưa tích thì chỉ vai `full` thấy. Route gộp nhiều nước phải tự lọc theo `getAccess()`.
   Bot/việc nền gọi API bằng header `x-talpha-token` (chìa ở `data/.internal_token`). DB trắng (chưa có ai trong
   bảng `users`) thì tạo giám đốc đầu tiên: `docker compose exec dashboard node scripts/create-user.mjs`.
 * **Khoá kết nối** (04/11/2026): token Meta, key POS từng shop, token Pancake, key 17TRACK, khoá Gemini (15/11), khoá AI

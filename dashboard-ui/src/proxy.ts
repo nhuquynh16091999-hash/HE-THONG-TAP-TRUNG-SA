@@ -12,7 +12,7 @@ import { trackMarket } from "@/lib/talpha/tracking";
  * luật quyền ngay tại cửa. Trước đó `/api/*` được thả qua tầng này với lời hứa "từng
  * route tự kiểm" — thực tế gần như không route nào kiểm, ai biết địa chỉ là gọi được.
  *
- *   • Trang `/talpha`, `/admin`  → phải đăng nhập; `/admin` chỉ giám đốc.
+ *   • Trang `/talpha`, `/admin`  → phải đăng nhập; `/admin` chỉ vai có quyền Quản trị (22/12/2026 — trước: mọi vai xem hết).
  *   • `/api/auth/*`              → mở (đăng nhập).
  *   • `/api/*` còn lại           → phải đăng nhập HOẶC mang chìa nội bộ (bot Zalo, việc
  *                                  nền — lib/talpha/internal-token.ts), rồi qua luật
@@ -74,7 +74,7 @@ export default auth(async (req) => {
         return NextResponse.redirect(loginUrl);
     }
     const redirectHome = () => NextResponse.redirect(new URL("/talpha", req.url));
-    if (pathname.startsWith("/admin") && !a.full) return redirectHome();
+    if (pathname.startsWith("/admin") && !a.admin) return redirectHome();
     if (pathname.startsWith("/talpha/ads-command-center") && !canTab(a, "ads-command")) return redirectHome();
     return NextResponse.next();
 });

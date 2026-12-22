@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { publicMode, requireAccess } from "@/lib/talpha/access";
-import { MARKET_CODE, ROLES, TEAMS } from "@/lib/talpha/access-rules";
+import { MARKET_CODE, getRoles, TEAMS } from "@/lib/talpha/access-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -16,14 +16,15 @@ export async function GET(req: Request) {
         role: a.role,
         role_label: a.roleLabel,
         full: a.full,
+        admin: a.admin,
         tabs: a.tabs,
         markets: a.codes,
         teams: a.teams,
         public_mode: publicMode(),
         // Danh mục vai trò + team cho trang Quản lý User — chỉ người quản lý được người dùng.
-        ...(a.full ? {
+        ...(a.admin ? {
             catalog: {
-                roles: Object.entries(ROLES).map(([key, r]) => ({ key, label: r.label, desc: r.desc || "", full: !!r.full })),
+                roles: Object.entries(getRoles()).map(([key, r]) => ({ key, label: r.label, desc: r.desc || "", full: !!r.full })),
                 teams: Object.entries(TEAMS).map(([key, t]) => ({
                     key, name: t.name, leader: t.leader || "",
                     markets: t.markets.map((m) => MARKET_CODE[m] || m),

@@ -10,8 +10,9 @@
  */
 import { withTransaction, query } from "@/lib/db";
 
-/** Vai trò và tab mỗi vai thấy: config/talpha_rules.json → access.roles. */
-export type UserRole = "admin" | "director" | "leader" | "marketer" | "sale";
+/** Mã vai trò. Vai nào thấy tab nào: /admin → Phân quyền (mặc định ở config/talpha_rules.json → access.roles) —
+ *  từ 22/12/2026 thêm được vai mới trên trang nên không còn là danh sách cố định. */
+export type UserRole = string;
 
 export interface UserRecord {
     id: string;

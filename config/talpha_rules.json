@@ -494,32 +494,25 @@
       "nhat_ban": { "name": "Nhật Bản (cũ — đã gộp vào Đông Á)", "markets": ["Japan"], "leader": "Sỹ Anh (tạm thời)",
         "_note": "Sỹ Anh chốt 10/10/2026 gộp Nhật vào Đông Á (thư mục Drive TEAM ĐÔNG Á có cả TAIWAN + JAPAN). GIỮ khoá này vì tài khoản leader 'Nhật Bản' trên máy chủ còn gắn team nhat_ban — xoá là tài khoản đó mất quyền. Muốn bỏ hẳn: đổi tài khoản đó sang dong_a ở /admin rồi xoá khoá." }
     },
+    "_roles_note": "Sỹ Anh chốt 22/12/2026: chỉ HAI cấp — Giám đốc và Nhân viên. Đây là bản MẶC ĐỊNH; nhân viên thấy mục nào sửa ở /admin → Phân quyền (lưu trong database, thắng danh sách tabs dưới đây). Nước nào thì theo team của từng tài khoản (/admin → Quản lý User).",
     "roles": {
       "director": {
         "label": "Giám đốc",
-        "desc": "Thấy toàn bộ ba team, quản lý người dùng",
+        "desc": "Thấy toàn bộ mọi nước, mọi mục; vào Quản trị",
         "full": true
       },
-      "admin": {
-        "label": "Admin kỹ thuật",
-        "desc": "Toàn quyền, kể cả cấu hình hệ thống",
-        "full": true
-      },
-      "leader": {
-        "label": "Leader thị trường",
-        "desc": "Số của team mình: báo cáo, P&L, đơn, vận đơn, quảng cáo, kho, khách — không vào Kế toán và Tính biên lợi nhuận (chỉ giám đốc)",
-        "tabs": ["overview", "pnl", "product-pnl", "order-ledger", "product-delivery", "products", "marketing", "ad-spend", "ads-command", "ad-health", "customers", "customer-portrait", "market-intel", "customer-segments", "competitor-research", "messages"]
-      },
-      "marketer": {
-        "label": "Marketer",
-        "desc": "Quảng cáo của team mình",
+      "nhan_vien": {
+        "label": "Nhân viên",
+        "desc": "Thấy các mục được tích ở Phân quyền, số của team được giao",
         "tabs": ["marketing", "ad-spend", "ads-command", "ad-health", "products", "customer-portrait", "customer-segments", "competitor-research"]
-      },
-      "sale": {
-        "label": "Sale · vận đơn",
-        "desc": "Sổ đơn (kể cả đòi NAZA tiền đơn quá hạn), giao hàng theo sản phẩm, kho, khách — của các team được giao",
-        "tabs": ["order-ledger", "product-delivery", "products", "customers"]
       }
+    },
+    "_legacy_roles_note": "Vai của bản 5 cấp cũ (trước 22/12/2026) → vai hiện nay. Tài khoản còn ghi vai cũ trong bảng users tự được hiểu theo bảng này, không phải sửa database.",
+    "legacy_roles": {
+      "admin": "director",
+      "leader": "nhan_vien",
+      "marketer": "nhan_vien",
+      "sale": "nhan_vien"
     }
   },
   "_marketer_match_note": "Gán marketer cho ĐƠN: quét ô `marketer` của POS theo pos_marketer_rules (so chữ HOA, bỏ dấu không được — 'Chu Thuý' khác 'Thúy' ở kiểu dấu Unicode nên match bằng 'THU'). Trượt hết ⇒ fallback theo ad_id sang chủ campaign ⇒ vẫn trượt thì vào '(không gán)'. KHÔNG bỏ đơn lặng lẽ.",

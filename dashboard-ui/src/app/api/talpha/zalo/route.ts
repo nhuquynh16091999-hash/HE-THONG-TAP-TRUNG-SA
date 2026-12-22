@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Chỉ nhận JSON" }, { status: 415 });
     }
     const a = await getAccess(req);
-    if (!a || a.kind === "internal") return NextResponse.json({ error: "Không có quyền điều khiển bot" }, { status: 403 });
+    if (!a || !a.admin || a.kind === "internal") return NextResponse.json({ error: "Không có quyền điều khiển bot" }, { status: 403 });
 
     const overview = await getZaloOverview();
     // Bot không chạy thì KHÔNG xếp yêu cầu: để dồn lại là lúc bot bật lên nó gửi tin thử / đổi nhóm bất ngờ.

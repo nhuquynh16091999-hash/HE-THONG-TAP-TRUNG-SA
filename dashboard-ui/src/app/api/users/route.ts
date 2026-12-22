@@ -3,26 +3,27 @@ import { auth } from "@/lib/auth";
 import bcrypt from "bcryptjs";
 import { loadUsers, withUsersLock, type UserRecord, type UserRole } from "@/lib/users";
 import { getAccess } from "@/lib/talpha/access";
-import { ROLES, TEAMS } from "@/lib/talpha/access-rules";
+import { getRoles, resolveRole, TEAMS } from "@/lib/talpha/access-rules";
 
 // Đọc/ghi người dùng đi qua lib/users.ts — bảng Postgres `users`, ghi trong transaction có khoá.
 // Bản trước tự đọc tự ghi ở đây, không khoá, và ghi thụt lề 2 trong khi bản kia
 // ghi thụt lề 4: hai người sửa cùng lúc là mất một bản ghi.
 
-// Quản lý người dùng: admin kỹ thuật HOẶC giám đốc. Hỏi lại kho người dùng chứ không tin
+// Quản lý người dùng: vai có quyền Quản trị (giám đốc, admin kỹ thuật — 22/12/2026: vai "xem toàn bộ" KHÔNG kèm quyền
+// Quản trị thì không). Hỏi lại kho người dùng chứ không tin
 // vai trò ghi trong cookie — người vừa bị hạ quyền không còn sửa được ai. Chế độ mở (DASHBOARD_PUBLIC,
 // máy chưa bật đăng nhập) cũng được (15/11/2026): bảng users còn trống thì phải tạo được tài khoản đầu
 // tiên TRƯỚC khi bật đăng nhập, không thì không ai vào được. Chìa nội bộ (bot) thì không.
 async function checkManagePermission(req: Request) {
     const session = await auth();
     const a = await getAccess(req, session);
-    return { session, ok: !!a?.full && a.kind !== "internal" };
+    return { session, ok: !!a?.admin && a.kind !== "internal" };
 }
 
-/** Vai trò phải là vai khai ở access.roles; team phải là team khai ở access.teams (hoặc "*"). */
+/** Vai trò phải là vai đang có (/admin → Phân quyền); team phải là team khai ở access.teams (hoặc "*"). */
 function validateRoleTeams(role: unknown, teams: unknown): { loi: string } | { role?: UserRole; teams?: string[] } {
-    if (role !== undefined && role !== null && role !== "" && !ROLES[String(role)]) {
-        return { loi: `Vai trò "${role}" chưa khai ở talpha_rules.json → access.roles` };
+    if (role !== undefined && role !== null && role !== "" && !getRoles()[String(role)]) {
+        return { loi: `Vai trò "${role}" không có — xem /admin → Phân quyền` };
     }
     if (teams === undefined || teams === null) return { role: (role || undefined) as UserRole | undefined };
     if (!Array.isArray(teams)) return { loi: "teams phải là danh sách" };
@@ -44,7 +45,8 @@ export async function GET(req: Request) {
     if (!(await checkManagePermission(req)).ok) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
-    return NextResponse.json((await loadUsers()).map(({ password: _password, ...rest }) => rest));
+    // Vai của bản 5 cấp cũ (leader, marketer…) hiện theo vai hiện nay — sửa tài khoản rồi lưu là ghi mã mới.
+    return NextResponse.json((await loadUsers()).map(({ password: _password, ...rest }) => ({ ...rest, role: resolveRole(rest.role) })));
 }
 
 // ─── POST: thêm người dùng ───
@@ -95,8 +97,9 @@ export async function PUT(req: Request) {
     const validated = validateRoleTeams(role, teams);
     if ("loi" in validated) return NextResponse.json({ error: validated.loi }, { status: 400 });
     // Tự hạ quyền mình là tự khoá cửa /admin — không còn ai sửa lại được.
-    if ((session?.user as { id?: string } | undefined)?.id === id && role && !ROLES[String(role)]?.full) {
-        return NextResponse.json({ error: "Không tự hạ quyền giám đốc của chính mình" }, { status: 400 });
+    const nextRole = role ? getRoles()[String(role)] : null;
+    if ((session?.user as { id?: string } | undefined)?.id === id && role && !(nextRole?.full && nextRole.admin !== false)) {
+        return NextResponse.json({ error: "Không tự bỏ quyền Quản trị của chính mình — nhờ một người có quyền Quản trị khác đổi" }, { status: 400 });
     }
 
     const hashedPassword = password ? await bcrypt.hash(password, 10) : null;

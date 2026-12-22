@@ -269,7 +269,7 @@ export default function TALPHADashboardShell() {
                                 {!me.full && me.teams.length > 0 && <> · {me.teams.map(t => t.name).join(" · ")}</>}
                             </p>
                             <div className="mt-1.5 flex items-center gap-3 text-xs">
-                                {me.full && (
+                                {me.admin && (
                                     <Link href="/admin" className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground">
                                         <Settings className="h-3 w-3" /> Quản trị
                                     </Link>
