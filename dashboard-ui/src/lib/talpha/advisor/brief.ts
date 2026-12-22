@@ -31,6 +31,8 @@ Luật bắt buộc:
 - Nói thẳng, cụ thể, tiếng Việt thường ngày. Không văn hoa, không khẩu hiệu, không lời khuyên chung chung kiểu "tối ưu quảng cáo". Mỗi ý phải gắn với một nước / sản phẩm / người / con số cụ thể trong bản tóm.
 - Ưu tiên theo tiền: việc cứu / mang về nhiều tiền nhất đứng trước. Nước đang lỗ hoặc tỷ lệ giao thấp thì nói rõ nên giảm, dừng hay sửa gì trước khi nói chuyện tăng ngân sách. Nước / sản phẩm đang hiệu quả thì nói rõ nên dồn thêm vào đâu.
 - Thiếu số để kết luận thì nói thiếu số gì, đừng kết luận bừa. "nguon_thieu" khác rỗng nghĩa là có màn không đọc được.
+- KHÔNG cộng dồn tiền của các cảnh báo thành một con số tổng: cùng một kiện / một khoản có thể nằm trong nhiều cảnh báo. Nói từng khoản riêng.
+- Gọi nước bằng TÊN (Đài Loan, UAE LDP, Saudi…), không viết mã nước; gọi màn bằng tên tiếng Việt (Sổ đơn hàng, Giao hàng theo SP, Tiền COD về…), không viết mã màn. Mã chỉ dùng ở hai ô "nuoc" và "man".
 - Không nhắc tới bản tóm, JSON, tên trường. Viết như đang nói với giám đốc.
 
 Trả về DUY NHẤT một object JSON đúng khuôn sau, không thêm chữ nào ngoài JSON:
