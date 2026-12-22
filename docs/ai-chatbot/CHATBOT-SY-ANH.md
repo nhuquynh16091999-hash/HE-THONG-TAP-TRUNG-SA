@@ -25,7 +25,7 @@ Công tắc tổng "Bật tất cả" ở Tổng quan = `settings.enabled`. Tắ
 | Tab | Slug | File | Ai xem |
 |---|---|---|---|
 | Tổng quan | `chatbot-overview` | `tabs/chatbot-sy-anh/overview-tab.tsx` | giám đốc (mặc định) |
-| Hàng chờ sale | `chatbot-queue` | `queue-tab.tsx` | giám đốc; cho sale: thêm `"chatbot-queue"` vào `access.roles.sale.tabs` |
+| Hàng chờ sale | `chatbot-queue` | `queue-tab.tsx` | giám đốc; cho nhân viên: tích tab này ở `/admin` → Phân quyền |
 | Page | `chatbot-pages` | `pages-tab.tsx` | giám đốc |
 | Luật chat chung | `chatbot-rules` | `rules-tab.tsx` | CHỈ giám đốc (`DIRECTOR_ONLY_TABS`) |
 | Chạy thử | `chatbot-test` | `test-tab.tsx` (dùng `ai-chatbot/pages/page-test.tsx`) | giám đốc |
