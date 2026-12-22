@@ -218,8 +218,9 @@ class TestNewMarketers13Dec:
     def test_whole_cell_match_keeps_old_people(self):
         assert norm_nv("THUONG") == "Thuong" and norm_nv("THƯƠNG") == "Thuong"      # 'THUONG' chứa 'HUONG'
         assert norm_nv("HUONG") == "Huong" and norm_nv("Hường") == "Huong" and norm_nv("Chinh") == "Chinh" and norm_nv("tuân") == "Tuan"
-        # Chưa khai luật tag POS cho ba người: tên gần giống không bị vơ nhầm.
+        # Hường, Chinh chưa có luật tag POS; Tuân khai NGUYÊN tên tài khoản (22/12/2026): tên gần giống không bị vơ nhầm.
         assert norm_pos_nv("Tran Thuong") == "Thuong" and norm_pos_nv("Nguyen Thi Huong") is None and norm_pos_nv("Le Anh Tuan") is None
+        assert norm_pos_nv("Tuân Lưu Minh") == "Tuan" and norm_pos_nv("Tuan Luu Minh") == "Tuan" and norm_pos_nv("Tuấn") is None
 
     def test_team_membership_keeps_their_numbers(self):
         teams = RULES["access"]["teams"]

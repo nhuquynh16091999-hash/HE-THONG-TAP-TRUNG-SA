@@ -621,6 +621,15 @@
       "contains": "THANG",
       "key": "Thang",
       "_note": "'THẮNG' viết hoa vẫn còn dấu nên KHÔNG chứa 'THANG' — bắt buộc khai cả hai dòng."
+    },
+    {
+      "contains": "TUÂN LƯU MINH",
+      "key": "Tuan",
+      "_note": "Tài khoản POS 'Tuân Lưu Minh' (shop UAE; Tuân duyệt 22/12/2026). Khai NGUYÊN tên tài khoản như ghi chú ở marketers.Huong — 'TUÂN' trần dễ lẫn tên khác. Trước đó đơn mang tag này không có mã quảng cáo thì rơi '(không gán)'."
+    },
+    {
+      "contains": "TUAN LUU MINH",
+      "key": "Tuan"
     }
   ],
   "camp_scan_rules": [

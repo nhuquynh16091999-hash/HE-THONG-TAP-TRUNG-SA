@@ -74,7 +74,7 @@ async function marketerOfAd(adId: string): Promise<string | null> {
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
 /**
  * Tên người dùng POS → khoá marketer: luật tên POS của báo cáo (pos_marketer_rules) trước; không khớp thì so TỪ với tên / bí danh khai ở
- * marketers ("Tuân Lưu Minh" có từ "tuan" = Tuân — pos_marketer_rules chưa có dòng của Tuân).
+ * marketers (vd. "Sỹ Anh Hồ" có đủ từ "sy anh" = Sỹ Anh). Chỉ nhận khi đúng MỘT người khớp.
  */
 export function keyOfPosName(name: string): string | null {
     const k = normPosMarketer(name);
