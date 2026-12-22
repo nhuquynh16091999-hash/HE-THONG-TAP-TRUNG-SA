@@ -32,9 +32,17 @@ async function payload() {
         updated_at: doc.updated_at,
         updated_by: doc.updated_by,
         // Danh mục tab theo đúng menu — loại quyền từng tab khai ở lib/talpha/nav-config.ts.
+        // Mục có thư mục con (Tin nhắn & Chatbot): nhãn tab kèm tên thư mục con — "Tổng quan" của Chatbot Sỹ Anh và của
+        // AI Chatbot nằm chung một mục, không kèm là không biết đang tích cái nào.
         groups: NAV_GROUPS.map((g) => ({
             id: g.id, label: g.label, emoji: g.emoji,
-            tabs: g.tabs.map((t) => ({ id: t.id, label: t.label, access: t.access || "role", lock_note: t.lockNote || "" })),
+            tabs: g.tabs.map((t) => {
+                const sec = g.sections?.find((x) => x.tabs.some((y) => y.id === t.id));
+                return {
+                    id: t.id, label: sec && sec.label !== t.label ? `${sec.label} › ${t.label}` : t.label,
+                    access: t.access || "role", lock_note: t.lockNote || "",
+                };
+            }),
         })),
         teams: Object.entries(TEAMS).map(([key, t]) => ({
             key, name: t.name, markets: t.markets.map((m) => MARKET_CODE[m]).filter(Boolean),

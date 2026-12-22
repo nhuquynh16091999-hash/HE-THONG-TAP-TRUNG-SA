@@ -13,7 +13,7 @@ import { AccessProvider, type Me } from "./access-context";
 import PwaInstallPrompt from "./pwa-install-prompt";
 import { useUpdateUrlParams } from "./url-state";
 import RefreshStatusButton from "./refresh-status";
-import { NAV_GROUPS, TAB_INFO, TAB_BY_SLUG, type NavGroup } from "./nav-config";
+import { NAV_GROUPS, TAB_INFO, TAB_BY_SLUG, landingTabId, sectionOf, visibleGroups } from "./nav-config";
 import TelegramBotBanner from "./telegram-bot-banner";
 
 import TALPHACeoOverviewTab from "./tabs/ceo-overview-tab";
@@ -74,14 +74,6 @@ const IGNORES_DATE_RANGE = new Set(["ads-command", "ad-health", "ads-recon", "cu
  * Kho, Khách hàng) KHÔNG chặn: đơn tháng trước vẫn còn đang chờ thu tiền.
  */
 const FLOOR_TABS = new Set(["overview", "pnl", "product-pnl", "product-delivery", "customer-portrait", "income-statement", "marketing", "ad-spend"]);
-
-/** Các mục menu còn lại sau khi bỏ tab người này không được xem (phân quyền theo team). */
-function visibleNavGroups(me: Me): NavGroup[] {
-    const visibleTabs = new Set(me.tabs);
-    return NAV_GROUPS
-        .map(g => ({ ...g, tabs: g.tabs.filter(t => visibleTabs.has(t.id)) }))
-        .filter(g => g.tabs.length > 0);
-}
 
 /** "2026-09-15" → 0h ngày đó theo giờ máy (new Date("2026-09-15") là 0h UTC, lệch 7 tiếng). */
 function parseLocalDate(s: string): Date | null {
@@ -145,11 +137,12 @@ export default function TALPHADashboardShell() {
     }, [canSeeRisk]);
 
     // Menu chỉ còn mục có ít nhất một tab người này được xem.
-    const groups = useMemo(() => (me ? visibleNavGroups(me) : []), [me]);
+    const groups = useMemo(() => (me ? visibleGroups(me.tabs) : []), [me]);
 
     // Tab trên đường dẫn mà người này không được xem (hoặc vào /talpha trần) → tab ĐẦU TIÊN họ thấy
-    // (sale không có Tổng quan), và sửa luôn địa chỉ cho khớp.
-    const firstTab = groups[0]?.tabs[0]?.id ?? "overview";
+    // (sale không có Tổng quan), và sửa luôn địa chỉ cho khớp. Văn bản để đọc (Cơ chế MKT trong mục Kế toán) không làm trang
+    // mở đầu khi người đó còn màn khác — nav-config.ts → landingTabId.
+    const firstTab = landingTabId(groups) ?? "overview";
     const activeTab = tabUrl && (!me || me.tabs.includes(tabUrl)) ? tabUrl : firstTab;
     const activeGroup = TAB_INFO[activeTab]?.nhom ?? "bao-cao";
 
@@ -210,6 +203,11 @@ export default function TALPHADashboardShell() {
         [groups, activeGroup],
     );
     const isTabShown = (tab: string) => !!me && me.tabs.includes(tab) && activeTab === tab;
+    // Mục có THƯ MỤC CON (Tin nhắn & Chatbot, 23/12/2026): thư mục đang mở = thư mục chứa tab đang xem; hàng pill bên dưới
+    // chỉ gồm tab của thư mục đó. Mục thường: hàng pill là mọi tab của mục.
+    const section = sectionOf(group, activeTab);
+    const pillTabs = section ? section.tabs : group.tabs;
+    const showPills = section ? pillTabs.length > 1 : (group.tabs.length > 1 || !!group.folder);
 
     // Ruột thanh trái — dùng chung cho cột cố định (máy tính) và ngăn kéo (điện thoại).
     const menuContent = (
@@ -351,24 +349,48 @@ export default function TALPHADashboardShell() {
 
                 <div className="space-y-4 p-3 md:space-y-6 md:p-6">
                     {me?.full && <TelegramBotBanner />}
-                    {/* Hàng pill chọn tab con — chỉ hiện khi mục có nhiều hơn một tab, hoặc mục là thư mục (Quy chế).
-                        Điện thoại: một hàng cuộn ngang, không gãy chữ "P&L theo SP" thành ba dòng. */}
-                    {(group.tabs.length > 1 || group.folder) && (
-                        <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/40 p-1">
-                            {group.tabs.map(t => (
-                                <Link
-                                    key={t.id}
-                                    href={hrefTab(t.id)}
-                                    className={cn(
-                                        "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-all",
-                                        activeTab === t.id
-                                            ? "bg-card text-foreground shadow-sm"
-                                            : "text-muted-foreground hover:text-foreground",
-                                    )}
-                                >
-                                    {t.label}
-                                </Link>
-                            ))}
+                    {/* Hàng thư mục con (mục có `sections`) rồi hàng pill chọn tab — hàng pill chỉ hiện khi có nhiều hơn một tab,
+                        hoặc mục là thư mục (`folder`: Sổ tay quản lí, Kế toán). Điện thoại: mỗi hàng cuộn ngang, không gãy chữ
+                        "P&L theo SP" thành ba dòng. */}
+                    {(group.sections || showPills) && (
+                        <div className="space-y-2">
+                            {group.sections && (
+                                <div className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5">
+                                    {group.sections.map(s => (
+                                        <Link
+                                            key={s.id}
+                                            href={hrefTab(s.tabs[0].id)}
+                                            className={cn(
+                                                "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-sm font-semibold transition-all",
+                                                section?.id === s.id
+                                                    ? "border-orange-200/60 bg-gradient-to-r from-orange-50 to-red-50 text-orange-700 shadow-sm dark:border-orange-500/20 dark:from-orange-500/10 dark:to-red-500/10 dark:text-orange-400"
+                                                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                                            )}
+                                        >
+                                            {s.emoji && <span aria-hidden>{s.emoji}</span>}
+                                            {s.label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
+                            {showPills && (
+                                <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/40 p-1">
+                                    {pillTabs.map(t => (
+                                        <Link
+                                            key={t.id}
+                                            href={hrefTab(t.id)}
+                                            className={cn(
+                                                "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-all",
+                                                activeTab === t.id
+                                                    ? "bg-card text-foreground shadow-sm"
+                                                    : "text-muted-foreground hover:text-foreground",
+                                            )}
+                                        >
+                                            {t.label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     )}
 

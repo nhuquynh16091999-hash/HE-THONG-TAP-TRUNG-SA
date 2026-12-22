@@ -108,7 +108,7 @@ t("mặc định ĐÓNG: vai lạ / team lạ / thiếu team → không thấy t
     ]) {
         const a = A.accessForUser(u);
         assert.strictEqual(a.full, false);
-        assert.deepStrictEqual(a.tabs, ["attendance", "mkt-policy"], JSON.stringify(u));
+        assert.deepStrictEqual([...a.tabs].sort(), ["attendance", "mkt-policy"], JSON.stringify(u));
     }
 });
 // Chấm công (20/11/2026): ai đăng nhập cũng tự chấm, kể cả người chưa có team; cấu hình nơi chấm chỉ giám đốc.

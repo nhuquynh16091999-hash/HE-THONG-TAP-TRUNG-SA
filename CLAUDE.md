@@ -227,11 +227,13 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   bậc 0,5 kg theo loại hàng + phí ủy thác thu hộ theo bậc tiền COD, tính cho từng combo (`weightMarketFees()`); đơn hoàn Nhật vẫn mất
   cước + thu hộ, cộng phí từ chối nhận 800¥ (cờ `ship_on_return` / `cod_on_return` của `MarginFees` — nước kho trong nước không bật).
   Đài / Singapore (NAZA, cân bằng tệ) vẫn tự nhập phí.
-* **Quy chế** (30/11/2026): mục 📜 ngay dưới Chấm công, kiểu thư mục (`nav-config.ts → folder: true` — luôn hiện hàng mục
-  con), mỗi văn bản quy chế một mục con. Mục con đầu "Cơ chế MKT" (`tabs/mkt-policy-tab.tsx`, tab `mkt-policy`) = bản đọc trên
+* **Quy chế** (30/11/2026; từ 23/12/2026 nằm TRONG mục 💼 Kế toán — Sỹ Anh: "gộp quy chế vào mục kế toán", trước là mục 📜 riêng
+  dưới Chấm công): mỗi văn bản quy chế một mục con của Kế toán, khai `access: "personal"` + `landing: false` (nhân viên thấy mục
+  Kế toán nhưng trong đó chỉ có văn bản; vào dashboard vẫn ra màn làm việc của họ). Văn bản đầu "Cơ chế MKT" (`tabs/mkt-policy-tab.tsx`, tab `mkt-policy`) = bản đọc trên
   dashboard của file Word "Cơ chế nhân sự MKT ANTALO T12.2026.docx" Sỹ Anh chốt 30/11/2026 — đổi cơ chế thì sửa CẢ hai. Văn bản,
   không đọc kho số; ai đăng nhập cũng đọc (`PERSONAL_TABS`).
-* **Chatbot Sỹ Anh** (22/12/2026, `docs/ai-chatbot/CHATBOT-SY-ANH.md`): nhóm menu 💁 — AI chat THAY Botcake, dùng chung bộ máy
+* **Chatbot Sỹ Anh** (22/12/2026, `docs/ai-chatbot/CHATBOT-SY-ANH.md`): thư mục con 💁 của mục 💬 Tin nhắn & Chatbot (trước
+  23/12/2026 là nhóm menu riêng) — AI chat THAY Botcake, dùng chung bộ máy
   `lib/ai-chatbot/` với 🧠 AI Chatbot bên dưới (đừng tách thành bộ máy thứ hai). Thêm: chào khách mới (`takeover.ts`), nhắc khách im
   (`followup.ts`), bình luận (`comments.ts`), Hàng chờ sale (`store-sale-queue.ts`), luật chat chung (`settings.house_rules`). Bảng
   `sale_queue` · `ai_bot_followups` · `ai_bot_comments` (migration 0018, `PRIVATE_TABLES`). UI `tabs/chatbot-sy-anh/`, route
@@ -248,7 +250,7 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   (migration 0019, `PRIVATE_TABLES`); khoá cảnh báo đứng yên qua các lượt, hết thấy thì tự đóng (agent thiếu nguồn thì giữ nguyên).
   Lịch: VPS `talpha-risk.timer` phút :45 → `ops/deploy/risk-scan.sh`; Docker việc `canh_bao`. Chưa gửi Telegram — chỉ hiện trên dashboard.
 * **Quân sư** (22/12/2026 — Sỹ Anh: "làm quân sư… đưa ra các định hướng, kế hoạch phát triển, nhiệm vụ hằng ngày để tham khảo"): mục 📒 Sổ tay
-  quản lí (thư mục, ngay sau Thông báo) → "Quân sư AI", tab `advisor`, chỉ giám đốc. Mỗi sáng 07:50 (VPS `talpha-advisor.timer` → `ops/deploy/advisor-brief.sh`; Docker việc `quan_su`)
+  quản lí (thư mục, ngay sau Thông báo; từ 23/12/2026 gồm cả Hỏi AI) → "Quân sư AI", tab `advisor`, chỉ giám đốc. Mỗi sáng 07:50 (VPS `talpha-advisor.timer` → `ops/deploy/advisor-brief.sh`; Docker việc `quan_su`)
   `lib/talpha/advisor/engine.ts` đọc số các màn (tập con nguồn của bộ cảnh báo, `loadSources(…, only)`) + cảnh báo đang mở → bản tóm
   (`digest.ts`, thuần, KHÔNG có tên khách / SĐT) → DeepSeek bằng khoá của Hỏi AI (`ASK_AI_DEEPSEEK_API_KEY`, `llm.ts`) → làm sạch theo
   khuôn (`brief.ts → normalizeBrief`) → bảng `advisor_briefs` (migration 0020, `PRIVATE_TABLES`; giữ cả bản tóm đã đưa AI để soát).
@@ -321,6 +323,13 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   xem `git status` trước khi commit, đừng `git add -A`.
 
 ## Quy ước giao diện
+
+* **Menu ba tầng: mục → thư mục con → tab** (23/12/2026 — Sỹ Anh gộp menu: Sổ tay quản lí + Hỏi AI; Tin nhắn + Chatbot Sỹ Anh +
+  AI Chatbot thành mục 💬 Tin nhắn & Chatbot "tách thành 3 thư mục con"; Quy chế vào Kế toán). Khai ở `lib/talpha/nav-config.ts`:
+  mục có thư mục con dựng bằng `sectioned({ sections: […] })` — `tabs` của mục vẫn là danh sách phẳng nên luật quyền, đường dẫn,
+  trang Phân quyền không đổi; khung trang (`dashboard-shell.tsx`) vẽ hàng thư mục con rồi hàng tab của thư mục đang mở. Mã tab +
+  đường dẫn `/talpha/<slug>` KHÔNG đổi khi dời tab giữa các mục. Trang mở đầu = tab đầu tiên người đó thấy, bỏ qua tab
+  `landing: false` (`landingTabId`). Test `tests/nav-config.test.cjs`.
 
 * **Ô chọn (dropdown) luôn có ô tìm kiếm** (29/11/2026 — user): dùng `components/ui/searchable-select.tsx` (gõ không dấu, ↑ ↓
   Enter, chọn nhiều / tạo mới được), KHÔNG dùng `<select>` trần. Chưa đổi hết cả dashboard — **sửa tới màn / component nào thì đổi
