@@ -199,6 +199,29 @@ t("Pancake: gửi ảnh — tải từng ảnh lên upload_contents (multipart) 
     const f3 = fakeFetch([]);
     assert.strictEqual((await client(f3, { pageToken: null, accountToken: "AT" }).sendImages("P1", "C1", files)).ok, false);
 });
+t("Pancake: gửi ảnh — tải lên bị 429 thì thử lại; quá 10 ảnh thì tách tin (21/12/2026)", async () => {
+    const up = (i) => res(200, { id: `CT${i}`, attachment_type: "PHOTO", success: true });
+    const files = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, mime: "image/jpeg", bytes: new Uint8Array([0xff, 0xd8]), filename: `${i}.jpg` }));
+    const f = fakeFetch([up(1), res(429, { success: false, message: "Too many requests", error_code: 429 }), ...Array.from({ length: 11 }, (_, i) => up(i + 2)),
+        res(200, { success: true, id: "MSG1" }), res(200, { success: true, id: "MSG2" })]);
+    const r = await client(f).sendImages("P1", "C1", files);
+    assert.deepStrictEqual(r, { ok: true, messageId: "MSG1" });
+    const sends = f.calls.filter((c) => c.url.includes("/conversations/C1/messages"));
+    assert.strictEqual(sends.length, 2);
+    assert.strictEqual(sends[0].body.content_ids.length, 10);
+    assert.deepStrictEqual(sends[1].body.content_ids, ["CT11", "CT12"]);
+    // tin thứ hai lỗi khi tin đầu đã đi → mơ hồ
+    const f2 = fakeFetch([...Array.from({ length: 12 }, (_, i) => up(i + 1)), res(200, { success: true, id: "MSG1" }), res(500, { success: false, message: "boom" })]);
+    const r2 = await client(f2).sendImages("P1", "C1", files);
+    assert.strictEqual(r2.ok, false);
+    assert.strictEqual(r2.ambiguous, true);
+    // 429 mãi → bỏ, không mơ hồ (chưa gửi gì)
+    const f3 = fakeFetch(Array.from({ length: 4 }, () => res(429, { success: false, message: "Too many requests" })));
+    const r3 = await client(f3).sendImages("P1", "C1", files.slice(0, 1));
+    assert.strictEqual(r3.ok, false);
+    assert.strictEqual(r3.ambiguous, false);
+    assert.strictEqual(f3.calls.length, 4, "1 lần + 3 lần thử lại");
+});
 t("Pancake: danh sách page tài khoản — tên + nền tảng + token trong MỘT lượt gọi (nút Tải lại page)", async () => {
     // Khuôn thật đo 29/11/2026: { success, categorized: { activated: [...] } }.
     const f = fakeFetch([res(200, { success: true, categorized: { activated: [

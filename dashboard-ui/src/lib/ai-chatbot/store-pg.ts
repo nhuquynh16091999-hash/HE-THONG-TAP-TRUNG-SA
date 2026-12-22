@@ -12,6 +12,8 @@ import type {
 import { findSimilarQuestion, questionSignature } from "./learning";
 import { resolvePage, type PageFacts, type PageMode, type PagePolicy, type PageStatus } from "./page-policy";
 import { createOrderStore } from "./store-orders";
+import { createReservationStore } from "./store-reservations";
+import { shrinkForPancake } from "./image-shrink";
 
 export type QueryFn = <T = any>(sql: string, params?: Record<string, unknown>) => Promise<T[]>;
 
@@ -106,9 +108,12 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
         },
 
         async getRunForTurn(pageId: string, conversationId: string, turnMessageId: string) {
-            const [r] = await q(`SELECT id, decision FROM ai_bot_runs WHERE page_id = @pageId AND conversation_id = @conversationId
-                AND turn_message_id = @turnMessageId`, { pageId, conversationId, turnMessageId });
-            return r ? { id: Number(r.id), decision: r.decision as Decision } : null;
+            const [r] = await q(`SELECT id, decision, reason, answer, image_ids, sent_message_id FROM ai_bot_runs WHERE page_id = @pageId
+                AND conversation_id = @conversationId AND turn_message_id = @turnMessageId`, { pageId, conversationId, turnMessageId });
+            return r ? {
+                id: Number(r.id), decision: r.decision as Decision, reason: String(r.reason || ""), answer: r.answer ?? null,
+                imageIds: (r.image_ids || []).map(Number), sentMessageId: r.sent_message_id ?? null,
+            } : null;
         },
 
         async archiveRun(runId: number) {
@@ -140,8 +145,8 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
             const rows = await q(`SELECT id, page_id, entry_id, kind, title FROM ai_kb_images
                 WHERE page_id = @pageId AND enabled AND deleted_at IS NULL ORDER BY id`, { pageId });
             // Ảnh hồ sơ sản phẩm ĐÃ DUYỆT (migration 0017) của nước page này, gắn vào mục sản phẩm POS cùng khoá. Từ migration 0018: ảnh
-            // giới hạn nước (markets = mã shop) chỉ đi page nước đó; ảnh "Giấy chứng nhận" KHÔNG đi đường này — luồng chat theo tag (bước
-            // sau) mới gửi, và chỉ khi hồ sơ có bằng chứng.
+            // giới hạn nước (markets = mã shop) chỉ đi page nước đó; ảnh "Giấy chứng nhận" KHÔNG đi đường này — luồng chat theo SẢN PHẨM gửi nó theo tag
+            // (focus-pg.ts), đường này không chọn ảnh theo câu hỏi.
             const shared = await q(`SELECT i.id, e.id AS entry_id, i.kind, i.title FROM ai_kb_images i
                 JOIN product_profiles pp ON pp.product_key = i.product_key AND pp.status = 'approved'
                 JOIN ai_kb_entries e ON e.source = 'pos_sync' AND e.metadata->>'product_key' = i.product_key AND e.enabled AND e.deleted_at IS NULL
@@ -156,15 +161,18 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
 
         // Đơn nháp AI lên đơn (ai_order_drafts) — store-orders.ts.
         ...createOrderStore(q, now),
+        ...createReservationStore(q),
 
         /** File ảnh để gửi — giữ thứ tự `ids`; ảnh đã xoá / tắt bị bỏ. */
         async imageFiles(ids: number[]): Promise<ImageFile[]> {
             if (!ids.length) return [];
-            const rows = await q(`SELECT id, mime, bytes FROM ai_kb_images WHERE id = ANY(@ids::bigint[]) AND enabled AND deleted_at IS NULL`, { ids });
+            const rows = await q(`SELECT id, mime, bytes, sha256 FROM ai_kb_images WHERE id = ANY(@ids::bigint[]) AND enabled AND deleted_at IS NULL`, { ids });
             const ext: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
             const byId = new Map(rows.map((r) => [Number(r.id), r]));
-            return ids.map((id) => byId.get(id)).filter(Boolean).map((r) => ({
-                id: Number(r.id), mime: r.mime, bytes: new Uint8Array(r.bytes), filename: `anh-${r.id}.${ext[r.mime] || "jpg"}`,
+            // Ảnh quá 500 KB → nén trước khi tải lên Pancake (image-shrink.ts); nén lỗi thì gửi bản gốc.
+            return Promise.all(ids.map((id) => byId.get(id)).filter(Boolean).map((r) => {
+                const f: ImageFile = { id: Number(r.id), mime: r.mime, bytes: new Uint8Array(r.bytes), filename: `anh-${r.id}.${ext[r.mime] || "jpg"}` };
+                return shrinkForPancake(f, r.sha256 || "").catch(() => f);
             }));
         },
 
@@ -175,7 +183,7 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
             return {
                 pageId, conversationId, pausedUntil: toMs(r.paused_until), pausedReason: r.paused_reason, language: r.language,
                 lastProducts: Array.isArray(r.last_products) ? r.last_products.map(Number) : [], lastIntent: r.last_intent,
-                lastAiReplyAt: toMs(r.last_ai_reply_at),
+                lastAiReplyAt: toMs(r.last_ai_reply_at), reservationLoggedAt: toMs(r.reservation_logged_at),
             };
         },
 

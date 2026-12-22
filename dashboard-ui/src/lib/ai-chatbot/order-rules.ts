@@ -106,6 +106,26 @@ export function dayPart(nowMs: number, timeZone: string | undefined): DayPart | 
     } catch { return null; }
 }
 
+/** Giờ địa phương của khách cho lời nhắc AI: "Monday 21 December 2026, 18:30 (evening)". Không có / sai múi giờ → "". */
+export function localTimeLabel(nowMs: number, timeZone: string | undefined): string {
+    const part = dayPart(nowMs, timeZone);
+    if (!part) return "";
+    const d = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit",
+        hourCycle: "h23", timeZone }).format(new Date(nowMs));
+    return `${d} (${part})`;
+}
+
+/** Ngày hẹn AI trả (YYYY-MM-DD) hợp lệ: sau hôm nay (giờ của khách) và không quá `maxDays` ngày. Sai → null. */
+export function validCallbackDate(date: string | undefined, nowMs: number, timeZone: string | undefined, maxDays = 120): string | null {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const t = Date.parse(`${date}T12:00:00Z`);
+    if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== date) return null;
+    let today: string;
+    try { today = new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(nowMs)); }
+    catch { today = new Date(nowMs).toISOString().slice(0, 10); }
+    return date > today && t - nowMs <= maxDays * 86400_000 ? date : null;
+}
+
 export type CatalogItem = {
     entryId: number; productId: string; variationId: string;
     /** Tên trên POS (gửi lại POS) · tên gọi với khách (cài đặt page; không có = tên POS). */

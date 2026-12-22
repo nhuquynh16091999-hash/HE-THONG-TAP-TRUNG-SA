@@ -88,9 +88,11 @@ export async function productOptions(): Promise<CampProductOption[]> {
     const out: CampProductOption[] = [];
     for (const [key, list] of shops) {
         const info = profiles.get(key)?.info;
+        // Nước của món = nước có món trên POS + nước có phần riêng trong hồ sơ (21/12/2026: SET 9 "052" chỉ có ở POS Đài / Sing,
+        // page Marikit UAE bán cùng món — phần riêng UAE của hồ sơ là chỗ khai món đó bán ở UAE).
         out.push({
             key, name: info?.name || list[0]?.name || key,
-            countries: [...new Set(list.map((p) => countryOf(p.shop)))],
+            countries: [...new Set([...list.map((p) => countryOf(p.shop)), ...Object.keys(info?.countries || {})])],
             campNames: splitCampNames(info?.camp_names),
         });
     }

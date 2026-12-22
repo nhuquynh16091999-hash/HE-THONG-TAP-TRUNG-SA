@@ -51,7 +51,9 @@ export function analyzeTurn(messages: ChatMessage[]): TurnAnalysis {
     let start = lastCustomer;
     while (start > 0 && ms[start - 1].kind === "customer") start--;
     const turn = ms.slice(start, lastCustomer + 1);
-    const after = ms.slice(lastCustomer + 1).find((m) => PAGE_SIDE.has(m.kind)) || null;
+    // Tin "system" (không tên người gửi: dấu bấm quảng cáo, "… đã trả lời một quảng cáo", câu chào mẫu QC của Meta) KHÔNG phải câu trả lời —
+    // Meta có khi ghi nó SAU câu khách hỏi (21/12/2026: khách Darlene bấm 3 câu hỏi có sẵn, dấu ad_click tới sau 3 giây → AI bỏ qua lượt).
+    const after = ms.slice(lastCustomer + 1).find((m) => PAGE_SIDE.has(m.kind) && m.kind !== "system") || null;
     const prior = ms.slice(0, start);
     return {
         hasTurn: true,
@@ -68,7 +70,29 @@ export function analyzeTurn(messages: ChatMessage[]): TurnAnalysis {
     };
 }
 
+/**
+ * Loại người gửi của MỌI tin phía page sau lượt khách cuối (theo thứ tự). Lượt đầu AI vừa chào hàng rồi trả lời tiếp câu khách hỏi:
+ * tin chào là "ai_self" — vẫn được trả lời tiếp; có tin của Sale / bot khác / luật POS thì thôi.
+ */
+export function pageSideAfterTurn(messages: ChatMessage[]): SenderKind[] {
+    const ms = messages || [];
+    let last = -1;
+    for (let i = ms.length - 1; i >= 0; i--) if (ms[i].kind === "customer") { last = i; break; }
+    return last < 0 ? [] : ms.slice(last + 1).filter((m) => PAGE_SIDE.has(m.kind) && m.kind !== "system").map((m) => m.kind);
+}
+
 /** Chữ của cả lượt khách (gộp các tin liên tiếp). */
+const STICKER_TYPES = new Set(["sticker", "like"]);
+/** Tin chỉ có sticker / like, không chữ (21/12/2026: khách thả sticker sau câu hỏi của page — trước bị coi là "tin không chữ", chuyển Sale). */
+export function isStickerMessage(m: ChatMessage): boolean {
+    return !m.text && !!m.attachmentTypes?.length && m.attachmentTypes.every((x) => STICKER_TYPES.has(x));
+}
+/** Lượt khách CHỈ gồm sticker / like. */
+export function isStickerOnlyTurn(t: TurnAnalysis): boolean {
+    const cs = t.turnMessages.filter((m) => m.kind === "customer");
+    return cs.length > 0 && cs.every(isStickerMessage);
+}
+
 export function turnText(t: TurnAnalysis): string {
     return t.turnMessages.map((m) => m.text).filter(Boolean).join("\n").trim();
 }

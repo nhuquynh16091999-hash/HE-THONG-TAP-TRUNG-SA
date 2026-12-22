@@ -4,6 +4,10 @@
 // ═══════════════════════════════════════════════════════════════════
 import type { ChatMessage } from "./types";
 import { redactPii, truncate } from "./text";
+import { isStickerMessage } from "./pos-detect";
+
+/** Tin không chữ: sticker / like ghi "[sticker]" (khách thả cảm xúc — AI đáp ngắn), còn lại "[ảnh/tệp]". */
+const noTextLabel = (m: ChatMessage) => (isStickerMessage(m) ? "[sticker]" : m.hasAttachment ? "[ảnh/tệp]" : "");
 
 const PER_MESSAGE_CHARS = 600;
 
@@ -14,7 +18,7 @@ export function historyLines(prior: ChatMessage[], maxMessages: number, maxChars
     let used = 0;
     for (let i = prior.length - 1; i >= 0 && out.length < maxMessages; i--) {
         const m = prior[i];
-        const body = m.text ? truncate((redact ? redactPii(m.text) : m.text).replace(/\s+/g, " ").trim(), PER_MESSAGE_CHARS) : (m.hasAttachment ? "[ảnh/tệp]" : "");
+        const body = m.text ? truncate((redact ? redactPii(m.text) : m.text).replace(/\s+/g, " ").trim(), PER_MESSAGE_CHARS) : noTextLabel(m);
         if (!body) continue;
         const line = `${m.kind === "customer" ? "Khách" : "Shop"}: ${body}`;
         if (used + line.length > maxChars) break;
@@ -26,5 +30,5 @@ export function historyLines(prior: ChatMessage[], maxMessages: number, maxChars
 
 /** Chữ lượt khách hiện tại (đã che PII), mỗi tin một dòng. */
 export function turnLines(turn: ChatMessage[]): string[] {
-    return turn.map((m) => (m.text ? truncate(redactPii(m.text).trim(), 1500) : m.hasAttachment ? "[ảnh/tệp]" : "")).filter(Boolean);
+    return turn.map((m) => (m.text ? truncate(redactPii(m.text).trim(), 1500) : noTextLabel(m))).filter(Boolean);
 }

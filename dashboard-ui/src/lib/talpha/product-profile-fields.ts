@@ -239,7 +239,7 @@ const MEDICAL = /\b(cures?|heals?|healing|treats?|treatment)\b|chữa|điều tr
 const NEGATED = /không (phải|chữa|điều trị|thay|dùng để|được|nói|khẳng định|hứa)|đừng |cấm |\bnot\b|\bdon'?t\b/i;
 
 /**
- * Câu nói quá phải có bằng chứng mới được đưa cho AI (vàng thật / tuổi vàng / cầm được; chữa bệnh). Xét tên, nội dung chung
+ * Câu nói mạnh cần người duyệt soát kỹ (vàng thật / tuổi vàng / cầm được; chữa bệnh) — chỉ cảnh báo. Xét tên, nội dung chung
  * (trừ mục "KHÔNG ĐƯỢC NÓI") và phần riêng từng nước; không xét tên trong camp / từ khoá (không nói với khách) và bằng chứng.
  */
 export function riskyClaims(info: ProfileInfo): { field: string; text: string; kind: "gold" | "medical" }[] {
@@ -265,15 +265,14 @@ export function riskyClaims(info: ProfileInfo): { field: string; text: string; k
     return out;
 }
 
-/** Duyệt được chưa: cần tên, nội dung chung; câu nói quá cần ô Bằng chứng. Trả các lý do chưa được. */
+/**
+ * Duyệt được chưa: cần tên, nội dung chung. Trả các lý do chưa được. Câu nói mạnh (`riskyClaims`) chỉ CẢNH BÁO trên màn hồ sơ,
+ * không chặn duyệt — Tuân bỏ bắt buộc ô Bằng chứng 21/12/2026; chỉ giám đốc duyệt, người duyệt chịu trách nhiệm câu đó.
+ */
 export function approvalErrors(info: ProfileInfo): string[] {
     const errs: string[] = [];
     if (!info.name) errs.push("Chưa có tên gọi với khách");
     if (!splitSections(info.content || "").length) errs.push("Chưa có nội dung chung");
-    const risky = riskyClaims(info);
-    if (risky.length && (info.evidence || "").length < 10) {
-        errs.push(`Có ${risky.length} câu cần bằng chứng (vàng thật, cầm được, chữa bệnh): điền ô Bằng chứng, hoặc sửa lại câu đó`);
-    }
     return errs;
 }
 
@@ -312,9 +311,10 @@ export function focusKnowledge(info: ProfileInfo, country: string | null, campNo
 
 export const IMAGE_TAGS = [
     { id: "greeting", label: "Chào hàng", when: "Gửi cùng lời chào đầu tiên", main: true },
+    { id: "price", label: "Báo giá", when: "Khách hỏi giá — gửi kèm câu báo giá", main: true },
     { id: "variant", label: "Mẫu", when: "Khách hỏi hoặc chọn đúng mẫu này", main: true },
     { id: "feedback", label: "Feedback", when: "Khách cần thêm tin tưởng, hỏi hàng có tốt không", main: true },
-    { id: "certificate", label: "Giấy chứng nhận", when: "Khách hỏi giấy tờ, chất lượng. Chỉ gửi khi ô Bằng chứng đã điền", main: true },
+    { id: "certificate", label: "Giấy chứng nhận", when: "Khách hỏi giấy tờ, chất lượng", main: true },
     { id: "all_variants", label: "Tất cả mẫu", when: "Khách muốn xem hết các mẫu để chọn", main: false },
     { id: "closeup", label: "Cận cảnh", when: "Khách muốn nhìn rõ chi tiết", main: false },
     { id: "size", label: "Kích thước", when: "Khách hỏi to nhỏ, dài bao nhiêu, đeo lên trông thế nào", main: false },

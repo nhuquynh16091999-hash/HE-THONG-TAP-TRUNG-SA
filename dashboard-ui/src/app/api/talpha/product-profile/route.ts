@@ -7,6 +7,7 @@ import { IMAGE_MAX_BYTES } from "@/lib/ai-chatbot/admin-pages";
 import {
     approvalErrors, completeness, countryOf, profileCountries, riskyClaims, sanitizeImageTags, sanitizeInfo,
 } from "@/lib/talpha/product-profile";
+import { comboByKey } from "@/lib/talpha/product-combo-store";
 import {
     addProductImage, allProfiles, canSeeProduct, downloadImage, ImageError, imageCounts, landingImages, listProductImages, productImage,
     productShops, removeProductImage, reorderProductImages, salesFacts, saveProfile, updateProductImage, type ShopProduct,
@@ -92,6 +93,8 @@ export async function GET(req: NextRequest) {
         const row = profiles.get(key) || { info: {}, status: "empty" as const, updatedAt: null, updatedBy: null, approvedBy: null, oldForm: false, unsure: [] };
         return ok({
             key, ...row, products: products.map(({ variationId: _v, ...p }) => p), facts, images: await listProductImages(key),
+            // Combo tạo trên dashboard (21/12/2026): món lẻ POS trong combo — sửa ở /api/talpha/product-combos.
+            combo: products.some((p) => p.combo) ? await comboByKey(key) : null,
             countries: profileCountries(), selling: sellingCountries(shops.get(key)),
             risky: riskyClaims(row.info), can_approve: a.kind === "user" && scope.full,
             can_write: a.kind === "user" && !(await writeBlocked(scope, key)),

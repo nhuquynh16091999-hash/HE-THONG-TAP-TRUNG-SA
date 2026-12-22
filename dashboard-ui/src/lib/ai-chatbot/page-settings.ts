@@ -31,7 +31,9 @@ export type ImageRules = { enabled: boolean; max_per_turn: number; feedback: "ne
 
 export const DEFAULT_VOICE: Voice = { address: "", language: "", greeting: "", closing: "", emoji: true };
 export const DEFAULT_ACTIVE_HOURS: ActiveHours = { enabled: false, start: "00:00", end: "23:59", days: [0, 1, 2, 3, 4, 5, 6] };
-export const DEFAULT_IMAGES: ImageRules = { enabled: true, max_per_turn: 10, feedback: "when_doubt" };
+/** Trần ảnh một lượt: 20, mặc định 20 (21/12/2026 — Tuân: "đổi sang trần 12 ảnh" rồi "mặc định 20 luôn đi"; đủ 12 mẫu đá tháng sinh). */
+export const MAX_IMAGES_PER_TURN = 20;
+export const DEFAULT_IMAGES: ImageRules = { enabled: true, max_per_turn: 20, feedback: "when_doubt" };
 
 export type PageSettings = Partial<{
     mode: "shadow" | "live";
@@ -104,12 +106,12 @@ export function parseActiveHours(v: unknown, fallback: ActiveHours = DEFAULT_ACT
 export function parseImageRules(v: unknown, fallback: ImageRules = DEFAULT_IMAGES, errors?: string[]): ImageRules {
     if (!isObj(v)) return fallback;
     const n = Number(v.max_per_turn ?? fallback.max_per_turn);
-    if (!Number.isInteger(n) || n < 1 || n > 10) errors?.push("images.max_per_turn: 1–10 ảnh");
+    if (!Number.isInteger(n) || n < 1 || n > MAX_IMAGES_PER_TURN) errors?.push(`images.max_per_turn: 1–${MAX_IMAGES_PER_TURN} ảnh`);
     const fb = String(v.feedback ?? fallback.feedback);
     if (!["never", "when_doubt", "always"].includes(fb)) errors?.push("images.feedback: never / when_doubt / always");
     return {
         enabled: typeof v.enabled === "boolean" ? v.enabled : fallback.enabled,
-        max_per_turn: Number.isInteger(n) && n >= 1 && n <= 10 ? n : fallback.max_per_turn,
+        max_per_turn: Number.isInteger(n) && n >= 1 && n <= MAX_IMAGES_PER_TURN ? n : fallback.max_per_turn,
         feedback: (["never", "when_doubt", "always"].includes(fb) ? fb : fallback.feedback) as ImageRules["feedback"],
     };
 }

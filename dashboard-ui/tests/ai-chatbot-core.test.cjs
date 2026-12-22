@@ -762,6 +762,112 @@ t("tên riêng có dấu ('Hồ Sỹ Anh', 'Hà Nội') không làm tin tiếng 
     assert.strictEqual(T.resolveTurnLanguage("en", "Dạ cho mình hỏi giá bao nhiêu ạ", "en", null, "en"), "vi");
     assert.strictEqual(T.detectLanguage("Nguyễn Văn An"), "unknown", "chỉ có tên → chưa rõ ngôn ngữ");
 });
+t("khách đang nhắn tiếng Anh, tin gõ lộn xộn bị AI đoán là ngôn ngữ khác → vẫn tiếng Anh; đổi hẳn ngôn ngữ thì theo (21/12/2026)", () => {
+    // Hajjah Nurise (page Birthstone): mấy tin tiếng Anh rồi "Nani juluk yak irupn pvn" → AI đoán "id", trả lời tiếng Indonesia
+    assert.strictEqual(T.resolveTurnLanguage("id", "Nani juluk yak irupn pvn", "en", null, "en"), "en");
+    assert.strictEqual(T.resolveTurnLanguage("es", "Hola cuanto cuesta este set", "en", null, "en"), "en");
+    // khách viết hẳn tiếng Indonesia (bộ đoán theo từ cũng ra id) → trả lời tiếng Indonesia
+    assert.strictEqual(T.resolveTurnLanguage("id", "Apa saja warna yang tersedia kak?", "en", null, "en"), "id");
+    // Taglish ở hội thoại tiếng Anh: giữ như cũ
+    assert.strictEqual(T.resolveTurnLanguage("tl", "magkano po yung isang set", "en", null, "en"), "tl");
+    // tiếng Việt có dấu / chữ Nhật vẫn đổi ngay
+    assert.strictEqual(T.resolveTurnLanguage("vi", "Cho mình hỏi giá bộ này bao nhiêu ạ", "en", null, "en"), "vi");
+    assert.strictEqual(T.resolveTurnLanguage("ja", "このセットはいくらですか", "en", null, "en"), "ja");
+});
+t("khách Philippines viết Taglish không dấu → KHÔNG bị coi là tiếng Việt (21/12/2026, Melanie ở page Birthstone UAE)", () => {
+    // "Saan" / "Ang" viết hoa bị bỏ như tên riêng, còn "shop" từng là từ tiếng Việt → đoán "vi"; "need ko" hoà điểm vi / tl → "vi"
+    for (const s of ["Saan Ang shop nio punta nlang aq", "August Ang need ko", "100%  toroo yan", "Pero  after Christmas mo edeliver  pwde ba"])
+        assert.notStrictEqual(T.detectLanguage(s), "vi", s);
+    assert.strictEqual(T.detectLanguage("Saan Ang shop nio punta nlang aq"), "tl");
+    assert.notStrictEqual(T.conversationLanguage(["nasasangla yan yan", "Saan Ang shop nio punta nlang aq"]), "vi");
+    // lượt chốt ngôn ngữ: AI nói "tl", page tiếng Anh → không đổi sang tiếng Việt dù tin trước bị đoán nhầm là tiếng Việt
+    assert.strictEqual(T.resolveTurnLanguage("tl", "100%  toroo yan", "en", null, "vi"), "tl");
+    // tiếng Việt không dấu thật vẫn nhận; page tiếng Việt thì "khách đang dùng tiếng Việt" vẫn giữ
+    assert.strictEqual(T.detectLanguage("sp nay dung the nao vay shop"), "vi");
+    assert.strictEqual(T.detectLanguage("co ship ko shop"), "vi");
+    assert.strictEqual(T.resolveTurnLanguage("en", "ok 2 set", "vi", null, "vi"), "vi");
+    assert.strictEqual(T.resolveTurnLanguage("vi", "co ship ko shop", "en", null, "vi"), "vi");
+});
+t("tiếng Việt CHỈ cho camp / page Việt Nam (21/12/2026): nước khác khách gõ tiếng Việt vẫn trả lời ngôn ngữ khác; câu AI viết có chữ tiếng Việt bị loại", () => {
+    // page UAE: tiếng Việt có dấu → tiếng Anh (ngôn ngữ quen của page); hội thoại đang Tagalog → Tagalog
+    assert.strictEqual(T.resolveTurnLanguage("vi", "Giá 1 set bao nhiêu vậy shop?", "en", null, null, false), "en");
+    assert.strictEqual(T.resolveTurnLanguage("vi", "Giá 1 set bao nhiêu vậy shop?", "en", null, "tl", false), "tl");
+    assert.strictEqual(T.resolveTurnLanguage("vi", "ok", "vi", null, "vi", false), "en", "page / hội thoại ghi tiếng Việt vẫn không dùng");
+    assert.strictEqual(T.resolveTurnLanguage("tl", "magkano po", "en", null, null, false), "tl");
+    // page Việt Nam: như cũ
+    assert.strictEqual(T.resolveTurnLanguage("vi", "Giá 1 set bao nhiêu vậy shop?", "vi", null, null, true), "vi");
+    assert.strictEqual(T.hasVietnamese("Oo dear 💛 Bạn muốn tháng sinh nào ạ?"), true);
+    assert.strictEqual(T.hasVietnamese("Hi Nguyễn, your set is ready 💛"), false, "tên riêng viết hoa không tính");
+    const g = { answer: "Oo dear 💛 mỗi bộ có Certificate", parts: ["Oo dear 💛 mỗi bộ có Certificate"], usedSourceIds: [1], unanswered: [], confidence: 0.9, language: "tl" };
+    const opts = { retrievedIds: [1], sourceText: "", customerText: "", expectedLanguage: "tl", maxChars: 450 };
+    assert.ok(G.checkAnswer(g, { ...opts, vietnameseAllowed: false }).problems.includes("vietnamese_text"));
+    assert.ok(!G.checkAnswer(g, opts).problems.includes("vietnamese_text"), "mặc định (page Việt Nam) không soát");
+    assert.ok(G.rewriteNote(["vietnamese_text"], "tl", 450).includes("Never write Vietnamese"));
+});
+t("kịch bản bán hàng (21/12/2026, hội thoại Florencia): luật SALES, giờ địa phương, ngày hẹn mua sau, sticker", () => {
+    const O = require(B + "order-rules.js");
+    const P = require(B + "pos-detect.js");
+    const C = require(B + "context.js");
+    const rules = G.salesRules(false).join(" ");
+    assert.ok(rules.includes("Do not paste the full price list again") && rules.includes("Do not ask again a question") && rules.includes("doubts the product"));
+    // tab Khách hẹn (21/12/2026): AI tóm thông tin đặt hàng của khách hẹn mua sau vào "later_order", không đưa SĐT
+    assert.ok(rules.includes("\"later_order\"") && rules.includes("Never put a phone number in it"));
+    const lo = G.parseGenerated(JSON.stringify({ answer: "ok", language: "en", used_source_ids: [1], confidence: 0.9,
+        later_order: { name: " Maria ", items: 2, date: "2027-01-05", phone: "0561234567", address: ["x"], wanted: "N/A" } }));
+    assert.deepStrictEqual(lo.laterOrder, { name: "Maria", items: "2", date: "2027-01-05" });
+    assert.ok(G.parseGenerated(JSON.stringify({ answer: "ok", used_source_ids: [], confidence: 0.9, later_order: "yes" })).laterOrder === undefined);
+    assert.deepStrictEqual(G.parseGenerated(JSON.stringify({ answer: "ok", used_source_ids: [], confidence: 0.9, later_order: { date: "next month" } })).laterOrder, {});
+    assert.ok(G.parseGenerated(JSON.stringify({ answer: "ok", used_source_ids: [], confidence: 0.9 })).laterOrder === undefined);
+    // khách Nurise ghi "Sarjah … Villa 310" mà AI vẫn xin lại Emirate / City (21/12/2026) → chỉ hỏi phần còn thiếu, sai chính tả vẫn tính
+    assert.ok(rules.includes("ask ONLY for what is still missing") && rules.includes("\"Sarjah\" = Sharjah") && rules.includes("[sđt] = a phone number"));
+    assert.ok(rules.includes("wants to buy LATER") && rules.includes("ALL of these that are still missing") && rules.includes("full delivery address") && rules.includes("not even at the end of the message") && rules.includes("callback_date"));
+    assert.ok(rules.includes("warm wish") && !rules.includes("sticker"));
+    assert.ok(G.salesRules(true).join(" ").includes("only replied with a sticker"));
+    const p = G.buildGeneratorPrompt({ pageName: "S", persona: "", language: "en", maxChars: 450, knowledge: "k", history: [], turn: ["hi"], questions: [{ text: "hi", intent: "general" }],
+        localNow: "Monday, 21 December 2026 at 18:30 (evening)" });
+    assert.ok(p.system.includes("SALES") && p.user.includes("<now>\nCustomer's local time: Monday, 21 December 2026 at 18:30 (evening)"));
+    // giờ địa phương + buổi
+    assert.ok(O.localTimeLabel(Date.parse("2026-12-21T14:30:00Z"), "Asia/Dubai").includes("18:30 (evening)"));
+    assert.strictEqual(O.localTimeLabel(Date.now(), undefined), "");
+    // ngày hẹn: sau hôm nay (giờ khách), trong 120 ngày, đúng lịch
+    const now = Date.parse("2026-12-21T14:30:00Z");
+    assert.strictEqual(O.validCallbackDate("2027-01-05", now, "Asia/Dubai"), "2027-01-05");
+    assert.strictEqual(O.validCallbackDate("2026-12-21", now, "Asia/Dubai"), null, "hôm nay không phải hẹn");
+    assert.strictEqual(O.validCallbackDate("2026-02-30", now, "Asia/Dubai"), null);
+    assert.strictEqual(O.validCallbackDate("2027-08-01", now, "Asia/Dubai"), null, "quá xa");
+    assert.strictEqual(O.validCallbackDate("05/01/2027", now, "Asia/Dubai"), null);
+    // AI trả callback_date
+    const g = G.parseGenerated(JSON.stringify({ answer: "Thanks dear 💛", used_source_ids: [1], confidence: 0.9, callback_date: "2027-01-05" }));
+    assert.strictEqual(g.callbackDate, "2027-01-05");
+    assert.strictEqual(G.parseGenerated(JSON.stringify({ answer: "x", used_source_ids: [1], confidence: 0.9, callback_date: "next month" })).callbackDate, undefined);
+    // sticker / like: chỉ sticker mới tính, ảnh thì không; lịch sử ghi "[sticker]"
+    const st = { id: "a", kind: "customer", at: 1, text: "", hasAttachment: true, attachmentTypes: ["sticker"] };
+    const ph = { ...st, id: "b", attachmentTypes: ["photo"] };
+    assert.strictEqual(P.isStickerMessage(st), true);
+    assert.strictEqual(P.isStickerMessage(ph), false);
+    assert.strictEqual(P.isStickerMessage({ ...st, text: "ok" }), false);
+    assert.deepStrictEqual(C.turnLines([st, ph]), ["[sticker]", "[ảnh/tệp]"]);
+});
+t("ngôn ngữ khách đang dùng = đa số mấy tin gần đây, không theo một tin (21/12/2026, khách Nurise: 'PO' bị đoán Tagalog → AI trả lời Tagalog)", () => {
+    const nurise = ["What are your available colors?", "How long does it take to ship my item", "Can I customize this?", "Nani juluk yak irupn pvn",
+        "Itu sudah yg mata merah..bgus", "Orderr mmberapa PO.."];
+    assert.strictEqual(T.detectLanguage("Itu sudah yg mata merah..bgus"), "id");
+    assert.strictEqual(T.conversationLanguage(nurise), "en");
+    assert.strictEqual(T.resolveTurnLanguage("id", "Sarjah Arripa / Villa nmbr .310 / Tlp .[sđt] / Name.Nurr", "en", null, T.conversationLanguage(nurise)), "en");
+    // khách chuyển hẳn sang tiếng Indonesia nhiều tin → tiếng Indonesia
+    assert.strictEqual(T.conversationLanguage(["Hi", "Apa saja warna yang tersedia kak?", "Berapa harga 2 set kak?", "Kirim ke Dubai bisa?"]), "id");
+    // Taglish: Anh + Tagalog gộp, bên nhiều hơn thắng
+    assert.strictEqual(T.conversationLanguage(["magkano po yung isang set", "pwede po ba COD", "how many days delivery"]), "tl");
+    assert.strictEqual(T.conversationLanguage([], "ja"), "ja");
+});
+t("câu trả lời bị loại vì lời lẽ → lời nhắc viết lại nói rõ lỗi; lỗi không sửa được bằng viết lại thì không nhắc", () => {
+    const n = G.rewriteNote(["ungrounded_number:100", "too_long"], "tl", 450);
+    assert.ok(n.includes("It used the number(s) 100") && n.includes('"100%"') && n.includes("within 450 characters"), n);
+    assert.ok(G.rewriteNote(["language_mismatch"], "tl", 450).includes("ONLY in Tagalog (Filipino)"));
+    assert.ok(G.rewriteNote(["reveals_ai:nhan vien se"], "vi", 450).includes("Never say or hint that you are a bot"));
+    assert.strictEqual(G.rewriteNote(["empty_answer"], "en", 450), "");
+    assert.strictEqual(G.rewriteNote([], "en", 450), "");
+});
 t("soát ngôn ngữ câu AI viết: vài chữ Nhật / Hán chen trong câu tiếng Anh (địa danh, 〒) KHÔNG phải sai ngôn ngữ; trả lời hẳn bằng tiếng Nhật thì sai", () => {
     assert.strictEqual(T.answerLanguageOk("Thanks Maria! Just to check the address: is it 新宿区 (Shinjuku-ku), and what is the town name after it?", "en"), true);
     assert.strictEqual(T.answerLanguageOk("Salamat po! Ang 〒160-0022 東京都新宿区 ba ang tamang address ninyo?", "tl"), true);

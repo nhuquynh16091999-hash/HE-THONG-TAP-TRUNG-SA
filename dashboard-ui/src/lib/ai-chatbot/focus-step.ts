@@ -10,6 +10,7 @@ import type { ImageStepCtx } from "./image-step";
 import type { TurnAnalysis } from "./pos-detect";
 import { canSendLive } from "./settings";
 import { errText, saveState, sendTurnImages } from "./router-support";
+import { MESSAGE_BREAK } from "./generator";
 
 /**
  * Tin chào soạn sẵn → các phần gửi lần lượt. Dòng chỉ có "---" tách tin; dòng chỉ có "[ảnh]" là chỗ gửi ảnh tag Chào hàng.
@@ -47,7 +48,7 @@ export function isFirstContact(snap: ConversationSnapshot, turn: TurnAnalysis): 
 }
 
 const TAG_LABEL: Record<string, string> = {
-    greeting: "ảnh chào hàng", feedback: "ảnh khách phản hồi", certificate: "giấy chứng nhận", all_variants: "tất cả mẫu",
+    greeting: "ảnh chào hàng", price: "ảnh báo giá", feedback: "ảnh khách phản hồi", certificate: "giấy chứng nhận", all_variants: "tất cả mẫu",
     closeup: "cận cảnh", size: "kích thước / đeo thử", box: "hộp, đóng gói", reminder: "ảnh nhắc khách",
 };
 /** Tag ảnh → chữ cho AI biết ảnh dùng khi nào ("mẫu Tháng 9", "cận cảnh"). */
@@ -77,28 +78,48 @@ export function pickFocusImages(gen: Pick<GeneratedAnswer, "imageIds">, offered:
     return [...new Map(picked.map((im) => [im.id, im])).values()].slice(0, Math.max(0, max));
 }
 
+/**
+ * Khách hỏi giá → gửi kèm ảnh báo giá, không chỉ chữ (21/12/2026 — Tuân: "quy luật chung cho bot khi hỏi giá sẽ gửi kèm ảnh báo giá chứ
+ * không phải mỗi text"): ảnh tag Báo giá của món (chưa gửi ở hội thoại này — `offered` đã bỏ ảnh đã gửi) đứng đầu, rồi ảnh AI chọn. Món
+ * chưa có ảnh Báo giá mà AI không chọn ảnh nào → ảnh Chào hàng đầu tiên chưa gửi, để câu báo giá có ảnh đi kèm.
+ */
+export function addPriceImages(chosen: KbImage[], offered: KbImage[], images: ProductFocus["images"], max: number): KbImage[] {
+    const avail = new Map(offered.map((im) => [im.id, im]));
+    const tagged = (tag: string) => images.filter((im) => im.tags.includes(tag) && avail.has(im.id)).map((im) => avail.get(im.id) as KbImage);
+    let extra = tagged("price");
+    if (!extra.length && !chosen.length) extra = tagged("greeting").filter((im) => im.kind === "product").slice(0, 1);
+    return [...new Map([...extra, ...chosen].map((im) => [im.id, im])).values()].slice(0, Math.max(0, max));
+}
+
+/**
+ * Tin chào đã gửi (hoặc đã soạn — chế độ thử) cho lượt đầu. Router đi tiếp: khách hỏi luôn ở tin đầu (bấm câu hỏi có sẵn của quảng cáo:
+ * "Can I customize this?" · "What are your available colors?" · "How long does it take to ship my item" — 21/12/2026, page Birthstone,
+ * khách Meicey Debaudin chỉ nhận tin chào) thì AI trả lời các câu đó sau tin chào; không thì lượt ghi là "greeting".
+ */
+export type Greeted = { text: string; imageIds: number[]; sentMessageId: string | null; shadow: boolean };
+
 /** Gửi tin chào soạn sẵn của món. null = không có tin chào → lượt đi tiếp như thường. */
-export async function runGreeting(c: Omit<ImageStepCtx, "classification" | "questions"> & { focus: ProductFocus }): Promise<RouterOutcome | null> {
+export async function runGreeting(c: Omit<ImageStepCtx, "classification" | "questions"> & { focus: ProductFocus }): Promise<{ stop: RouterOutcome } | { greeted: Greeted } | null> {
     const { deps, pageId, conversationId, turnId, trace, focus } = c;
     const parts = greetingParts(focus.greeting);
     const texts = parts.filter((p): p is { kind: "text"; text: string } => p.kind === "text").map((p) => p.text);
     if (!texts.length) return null;
     const imageIds = focus.images.filter((im) => im.tags.includes("greeting")).map((im) => im.id).slice(0, Math.max(1, c.S.images.max_per_turn));
-    const all = texts.join("\n\n");
+    const all = texts.join(MESSAGE_BREAK);
     trace.push({ step: "greeting", ok: true, detail: `${focus.name}: ${texts.length} tin + ${imageIds.length} ảnh chào hàng` });
 
     const pre = await c.preSend(all, null, []);
-    if ("stop" in pre) return pre.stop;
+    if ("stop" in pre) return { stop: pre.stop };
     const { S2, page2 } = pre;
     const remember = (replied: boolean) => saveState(deps, pageId, conversationId, c.state,
         { language: c.state?.language || S2.voice.language.split("-")[0] || "", products: [], intent: "greeting", replied });
     if (!canSendLive(S2, conversationId)) {
         await remember(false);
-        return c.finish("shadow", S2.mode === "live" ? "not_in_live_test_list" : "shadow_mode", { answer: all, imageIds }, all);
+        return { greeted: { text: all, imageIds, sentMessageId: null, shadow: true } };
     }
-    if (!page2.canSend) return c.escalate("no_page_token", { draft: all });
+    if (!page2.canSend) return { stop: await c.escalate("no_page_token", { draft: all }) };
     const paced = await c.pace(S2);
-    if (paced) return paced;
+    if (paced) return { stop: paced };
 
     let firstId: string | null = null;
     let sentImages: number[] = [];
@@ -110,22 +131,26 @@ export async function runGreeting(c: Omit<ImageStepCtx, "classification" | "ques
         }
         if (n === 0) {
             const delivered = await c.send(p.text, []);
-            if ("stop" in delivered) return delivered.stop;
+            if ("stop" in delivered) return { stop: delivered.stop };
             firstId = delivered.sent.messageId || null;
-        } else if (!(await sendExtra(c, `${turnId}#g${n}`, p.text, trace))) break;
+        } else if (!(await sendExtra(c, `${turnId}#g${n}`, p.text, trace, `tin chào ${n + 1}`))) break;
         n++;
     }
     await remember(true);
-    return c.finish("answered", "greeting", { answer: all, sentMessageId: firstId, imageIds: sentImages });
+    return { greeted: { text: all, imageIds: sentImages, sentMessageId: firstId, shadow: false } };
 }
 
-/** Tin chào thứ 2 trở đi: outbox riêng, lỗi thì dừng (khách đã có lời chào — không chuyển Sale vì thiếu một tin). */
-async function sendExtra(c: { deps: ImageStepCtx["deps"]; pageId: string; conversationId: string }, key: string, text: string, trace: TraceStep[]): Promise<boolean> {
+/**
+ * Tin thứ 2 trở đi của một lượt (tin chào, câu trả lời tách theo từng câu hỏi): outbox riêng, lỗi thì dừng (khách đã có tin đầu — không
+ * chuyển Sale vì thiếu một tin).
+ */
+export async function sendExtra(c: { deps: ImageStepCtx["deps"]; pageId: string; conversationId: string }, key: string, text: string, trace: TraceStep[],
+    label: string): Promise<boolean> {
     try {
         if (!(await c.deps.store.reserveOutbox(c.pageId, c.conversationId, key, text))) return false;
         const r = await c.deps.chat.sendText(c.pageId, c.conversationId, text);
         await c.deps.store.finishOutbox(c.pageId, c.conversationId, key, r.ok ? "sent" : r.ambiguous ? "unknown" : "failed", r.messageId || null, r.error || null);
-        trace.push({ step: "send", ok: r.ok, detail: r.ok ? `tin chào ${key.split("#g")[1]}` : r.error });
+        trace.push({ step: "send", ok: r.ok, detail: r.ok ? label : r.error });
         return r.ok;
     } catch (e) {
         trace.push({ step: "send", ok: false, detail: errText(e) });

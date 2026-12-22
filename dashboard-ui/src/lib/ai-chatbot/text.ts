@@ -109,13 +109,21 @@ export function jaccard(a: Iterable<string>, b: Iterable<string>): number {
 // ─── Ngôn ngữ ───────────────────────────────────────────────────────
 
 const VI_DIACRITIC = /[ăâđêôơưàáạảãầấậẩẫằắặẳẵèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]/i;
-const VI_WORDS = new Set(["khong", "ko", "duoc", "dc", "bao", "nhieu", "minh", "ban", "shop", "nhe", "nha", "oi", "gi", "sao",
+// "shop" không tính là tiếng Việt: tiếng Anh / Tagalog cũng dùng ("Saan Ang shop nio" — 21/12/2026 bị đoán là tiếng Việt, AI trả lời lẫn tiếng Việt).
+const VI_WORDS = new Set(["khong", "ko", "duoc", "dc", "bao", "nhieu", "minh", "ban", "nhe", "nha", "oi", "gi", "sao",
     "the", "nao", "san", "pham", "dung", "mua", "gia", "co", "cho", "em", "anh", "chi", "a", "vay", "nay", "lam", "roi", "voi",
     "hang", "giao", "bn", "j", "sp", "hok", "k", "muon", "can", "toi", "cach", "tac", "thi", "la", "cua", "nhu"]);
 const TL_WORDS = new Set(["po", "ba", "ang", "ng", "mga", "salamat", "magkano", "pwede", "paano", "ito", "yung", "naman", "lang",
-    "ako", "ko", "mo", "sa", "na", "kayo", "opo", "wala", "meron", "gamitin", "padala"]);
+    "ako", "ko", "mo", "sa", "na", "kayo", "opo", "wala", "meron", "gamitin", "padala",
+    // Từ Taglish khách Philippines hay gõ (21/12/2026, khách ở page Birthstone UAE).
+    "saan", "nasaan", "punta", "nalang", "nlang", "lng", "aq", "nio", "nyo", "niyo", "yan", "iyan", "yun", "iyon", "pero", "pwde",
+    "pede", "totoo", "talaga", "kasi", "sige", "oo", "hindi", "gusto", "kailan", "bakit", "din", "rin", "dito", "kami", "namin",
+    "ung", "nmn", "ganda", "bayad", "kunin", "pano", "paki", "nga"]);
 const ID_WORDS = new Set(["apa", "berapa", "bisa", "ini", "itu", "saya", "kak", "harga", "tidak", "ada", "dong", "gimana",
-    "bagaimana", "kirim", "ongkir", "barang", "mau", "beli", "pakai", "cara", "yang", "dan", "untuk"]);
+    "bagaimana", "kirim", "ongkir", "barang", "mau", "beli", "pakai", "cara", "yang", "dan", "untuk",
+    // Từ Indonesia hay gõ (21/12/2026, khách Nurise page Birthstone: "Itu sudah yg mata merah..bgus").
+    "sudah", "udah", "yg", "bagus", "bgus", "gak", "nggak", "aja", "juga", "belum", "blm", "nama", "alamat", "brp", "brapa", "mmberapa",
+    "terima", "kasih", "tolong", "pesan", "ambil", "mbak"]);
 const EN_WORDS = new Set(["the", "is", "are", "what", "how", "price", "much", "do", "does", "can", "you", "have", "this", "it",
     "use", "product", "shipping", "deliver", "where", "when", "please", "thanks", "thank", "want", "buy", "order", "my", "i"]);
 
@@ -146,7 +154,10 @@ export function detectLanguage(text: string): string {
     const scores: [string, number][] = [["vi", score(VI_WORDS)], ["tl", score(TL_WORDS)], ["id", score(ID_WORDS)], ["en", score(EN_WORDS)]];
     scores.sort((a, b) => b[1] - a[1]);
     if (scores[0][1] === 0) return /^[\x00-\x7f]*$/.test(s) ? "en" : "unknown";
-    return scores[0][0];
+    // Hoà điểm thì không chọn tiếng Việt: tiếng Việt không dấu thật thường có nhiều từ đặc trưng, còn hoà là do một từ chung
+    // ("August Ang need ko" — "ko" có ở cả tiếng Việt lẫn Tagalog).
+    const top = scores.filter(([, n]) => n === scores[0][1]);
+    return top.length > 1 ? top.find(([l]) => l !== "vi")![0] : scores[0][0];
 }
 
 /** Hai mã ngôn ngữ có coi là cùng ngôn ngữ trả lời không (unknown → không xét). Tiếng Anh ↔ Tagalog coi là một (28/11/2026):
@@ -215,7 +226,10 @@ function latinAnswerLanguage(s: string): string {
     const scores: [string, number][] = [["tl", score(TL_WORDS)], ["id", score(ID_WORDS)], ["en", score(EN_WORDS, EN_ANSWER_WORDS)]];
     scores.sort((a, b) => b[1] - a[1]);
     if (scores[0][1] === 0) return /^[\x00-\x7f]*$/.test(s) ? "en" : "unknown";
-    return scores[0][0];
+    // Hoà điểm thì không chọn tiếng Việt: tiếng Việt không dấu thật thường có nhiều từ đặc trưng, còn hoà là do một từ chung
+    // ("August Ang need ko" — "ko" có ở cả tiếng Việt lẫn Tagalog).
+    const top = scores.filter(([, n]) => n === scores[0][1]);
+    return top.length > 1 ? top.find(([l]) => l !== "vi")![0] : scores[0][0];
 }
 
 /**
@@ -271,28 +285,63 @@ export function dominantLanguage(texts: string[], minCount = 3, minShare = 0.6):
  * Ngôn ngữ khách ĐANG dùng trong hội thoại: tin trước của khách, mới nhất trước — tin đầu tiên đủ dài để đoán (≥ 3 từ, không chỉ số /
  * SĐT) quyết định; không có thì ngôn ngữ đã lưu của hội thoại (lần AI trả lời trước). null = chưa rõ.
  */
-export function conversationLanguage(priorCustomerTexts: string[], savedLanguage?: string | null): string | null {
+export function conversationLanguage(priorCustomerTexts: string[], savedLanguage?: string | null, window = 6): string | null {
+    // Bầu theo ĐA SỐ trong tối đa `window` tin gần nhất đủ dài (21/12/2026: khách Nurise viết tiếng Indonesia / Anh, một tin "Orderr mmberapa
+    // PO.." — chữ PO bị đoán là Tagalog — từng quyết cả lượt, AI trả lời tiếng Tagalog). Anh + Tagalog gộp phiếu (Taglish), hoà thì tin mới hơn.
+    const langs: string[] = [];
     for (const raw of [...priorCustomerTexts].reverse()) {
+        if (langs.length >= window) break;
         const t = String(raw || "").replace(/\[(sđt|email)\]/g, " ");
         const words = t.split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w));
         if (words.length < 3 && !/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0600-\u06ff]/.test(t)) continue;
         const det = detectLanguage(t);
-        if (det !== "unknown") return det;
+        if (det !== "unknown") langs.push(det);
     }
-    return savedLanguage ? String(savedLanguage).toLowerCase().slice(0, 2) : null;
+    if (!langs.length) return savedLanguage ? String(savedLanguage).toLowerCase().slice(0, 2) : null;
+    const group = (l: string) => (l === "en" || l === "tl" ? "en+tl" : l);
+    const votes = new Map<string, number>();
+    for (const l of langs) votes.set(group(l), (votes.get(group(l)) || 0) + 1);
+    let best = group(langs[0]);
+    for (const l of langs) if ((votes.get(group(l)) || 0) > (votes.get(best) || 0)) best = group(l);
+    if (best !== "en+tl") return best;
+    const en = langs.filter((l) => l === "en").length, tl = langs.filter((l) => l === "tl").length;
+    return en === tl ? langs.find((l) => l === "en" || l === "tl")! : en > tl ? "en" : "tl";
 }
 
 export function resolveTurnLanguage(classified: string | null | undefined, rawText: string, shopLanguage: string | null, hanDefault?: string | null,
+    convLanguage?: string | null, vietnameseAllowed = true): string {
+    const lang = turnLanguageRaw(classified, rawText, shopLanguage, hanDefault, convLanguage);
+    if (vietnameseAllowed || !lang.toLowerCase().startsWith("vi")) return lang;
+    // Tiếng Việt CHỈ cho camp / page bán ở Việt Nam (21/12/2026, Tuân: "tiếng việt chỉ thực hiện với các camp chạy ở Việt Nam thôi") —
+    // nước khác: khách gõ tiếng Việt cũng trả lời bằng ngôn ngữ khác đoán được của khách, rồi ngôn ngữ quen của page, rồi tiếng Anh.
+    const det = detectLanguage(String(rawText || "").replace(/\[(sđt|email)\]/g, " "));
+    return [det, convLanguage, shopLanguage].map((l) => String(l || "").toLowerCase())
+        .find((l) => l && l !== "unknown" && !l.startsWith("vi")) || "en";
+}
+
+/** Câu có chữ CHỈ tiếng Việt có (ă â đ ê ô ơ ư, dấu nặng / hỏi / ngã) ngoài tên riêng viết hoa — soát câu AI viết ở nước không nói tiếng Việt. */
+export function hasVietnamese(text: string): boolean {
+    return VI_STRONG.test(withoutProperNames(String(text || "")));
+}
+
+function turnLanguageRaw(classified: string | null | undefined, rawText: string, shopLanguage: string | null, hanDefault?: string | null,
     convLanguage?: string | null): string {
     const text = String(rawText || "").replace(/\[(sđt|email)\]/g, " ");
     const c = String(classified || "").trim().toLowerCase();
     const det = detectLanguage(text);
     if (NON_LATIN.has(det)) return det === "zh" ? hanLanguage(classified, hanDefault) : det;
     if (VI_STRONG.test(withoutProperNames(text))) return "vi";
+    // Page không bán cho người Việt, tin này không có chữ chỉ tiếng Việt có, AI cũng không nói "vi" → "khách đang dùng tiếng Việt"
+    // là đoán nhầm từ tin trước (Taglish không dấu) — bỏ (21/12/2026: khách viết Tagalog, AI trả lời lẫn tiếng Việt, bị loại câu, chuyển Sale).
+    if (convLanguage && convLanguage.startsWith("vi") && shopLanguage && !shopLanguage.startsWith("vi") && !c.startsWith("vi")) convLanguage = null;
     // Tin quá ngắn ("1 set", "ok", tên, SĐT) không đủ để biết ngôn ngữ → theo ngôn ngữ khách đang dùng ở các tin trước (30/11/2026, user:
     // "lấy ngôn ngữ từ những tin trước chứ").
     const words = text.split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w));
     if (convLanguage && words.length < 3) return convLanguage;
+    // Khách đã nhắn một ngôn ngữ ở các tin trước mà AI đoán tin này là ngôn ngữ KHÁC (gõ sai, viết tắt, lẫn tiếng — 21/12/2026: sau mấy
+    // tin tiếng Anh, "Nani juluk yak irupn pvn" bị đoán là tiếng Indonesia, AI trả lời tiếng Indonesia; Tuân: "ngôn ngữ trước là tiếng anh
+    // thì rep tiếng anh luôn") → chỉ đổi khi bộ đoán theo từ cũng ra đúng ngôn ngữ đó, không thì giữ ngôn ngữ khách đang dùng.
+    if (convLanguage && c && c !== "unknown" && !sameLanguage(c, convLanguage) && det !== c.slice(0, 2)) return convLanguage;
     if (!c || c === "unknown") return shopLanguage || det;
     if (c.startsWith("vi") && shopLanguage && shopLanguage !== "vi" && det !== "vi") return det !== "unknown" ? det : shopLanguage;
     return classified as string;

@@ -16,6 +16,10 @@ export const PANCAKE_PUBLIC_V2 = "https://pages.fm/api/public_api/v2";
 export const PANCAKE_ACCOUNT_V1 = "https://pages.fm/api/v1";
 /** Tìm một hội thoại trong danh sách: tối đa chừng này trang (60 / trang). */
 const ROW_MAX_PAGES = 10;
+/** Ảnh một tin gửi khách (content_ids) — trần ảnh một lượt là 20, dư thì tin sau. Tải ảnh lên bị 429 thì thử lại, chờ tăng dần. */
+const IMAGES_PER_MESSAGE = 10;
+const UPLOAD_RETRIES = 3;
+const UPLOAD_RETRY_MS = 1500;
 
 export class PancakeError extends Error {
     code: string | null;
@@ -217,34 +221,52 @@ export function createPancakeClient(o: PancakeClientOptions) {
 
         /**
          * Gửi ảnh: tải từng ảnh lên page (OFFICIAL: POST public_api/v1/pages/{id}/upload_contents, multipart "file" →
-         * {id, attachment_type}) rồi gửi MỘT tin {action: "reply_inbox", content_ids} — KHÔNG kèm "message" (API: gửi cả hai = 500).
+         * {id, attachment_type}) rồi gửi tin {action: "reply_inbox", content_ids} — KHÔNG kèm "message" (API: gửi cả hai = 500).
          * Tải lên lỗi = chưa gửi gì cho khách (không mơ hồ); lỗi / hết giờ lúc gửi tin = mơ hồ như gửi chữ.
+         * 21/12/2026 (page Birthstone, 10 ảnh mẫu tháng): Pancake trả 429 "Too many requests" khi tải liền tay → tải lên bị 429 thì chờ rồi
+         * thử lại (tải lên chưa gửi gì cho khách nên thử lại không trùng). Trần ảnh một lượt nâng lên 20 → mỗi tin tối đa
+         * IMAGES_PER_MESSAGE ảnh, dư thì tin sau; tin sau lỗi khi tin trước đã đi = mơ hồ.
          */
         async sendImages(pageId, conversationId, files): Promise<SendResult> {
             const a = await o.auth(pageId);
             if (!a.pageToken) return { ok: false, error: "Page chưa có token page" };
             if (!files.length) return { ok: false, error: "Không có ảnh để gửi" };
             const contentIds: string[] = [];
-            try {
-                for (const f of files) {
+            const upload = async (f: (typeof files)[number]) => {
+                for (let attempt = 0; ; attempt++) {
                     const fd = new FormData();
                     fd.append("file", new Blob([new Uint8Array(f.bytes)], { type: f.mime }), f.filename);
-                    const j = await call(pageId, "POST", `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/upload_contents`,
-                        { page_access_token: a.pageToken }, fd);
+                    try {
+                        return await call(pageId, "POST", `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/upload_contents`,
+                            { page_access_token: a.pageToken as string }, fd);
+                    } catch (e) {
+                        if (!(e instanceof PancakeError) || e.status !== 429 || attempt >= UPLOAD_RETRIES) throw e;
+                        await sleep(UPLOAD_RETRY_MS * (attempt + 1));
+                    }
+                }
+            };
+            try {
+                for (const f of files) {
+                    const j = await upload(f);
                     if (!j.id) throw new PancakeError("Pancake không trả id ảnh vừa tải lên", {});
                     contentIds.push(String(j.id));
                 }
             } catch (e) {
                 return { ok: false, error: `Tải ảnh lên Pancake lỗi: ${e instanceof Error ? e.message : String(e)}`, ambiguous: false };
             }
-            try {
-                const j = await call(pageId, "POST", `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/conversations/${encodeURIComponent(conversationId)}/messages`,
-                    { page_access_token: a.pageToken }, { action: "reply_inbox", content_ids: contentIds });
-                return { ok: true, messageId: j.id ? String(j.id) : j.message_id ? String(j.message_id) : null };
-            } catch (e) {
-                const pe = e instanceof PancakeError ? e : new PancakeError(String(e), { ambiguous: true });
-                return { ok: false, error: pe.message, ambiguous: pe.ambiguous };
+            let firstId: string | null = null;
+            for (let i = 0; i < contentIds.length; i += IMAGES_PER_MESSAGE) {
+                try {
+                    const j = await call(pageId, "POST", `${PANCAKE_PUBLIC_V1}/pages/${encodeURIComponent(pageId)}/conversations/${encodeURIComponent(conversationId)}/messages`,
+                        { page_access_token: a.pageToken }, { action: "reply_inbox", content_ids: contentIds.slice(i, i + IMAGES_PER_MESSAGE) });
+                    firstId = firstId ?? (j.id ? String(j.id) : j.message_id ? String(j.message_id) : null);
+                } catch (e) {
+                    const pe = e instanceof PancakeError ? e : new PancakeError(String(e), { ambiguous: true });
+                    const err = i > 0 ? `${pe.message} (đã gửi ${i}/${contentIds.length} ảnh)` : pe.message;
+                    return { ok: false, error: err, ambiguous: i > 0 || pe.ambiguous };
+                }
             }
+            return { ok: true, messageId: firstId };
         },
 
         async addTag(pageId, conversationId, tagName) {

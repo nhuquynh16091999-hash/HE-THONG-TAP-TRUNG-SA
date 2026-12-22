@@ -208,7 +208,7 @@ export function PageSettingsForm({ pageId, market, canEdit, flash }: {
                         general={general.images.enabled ? `tối đa ${general.images.max_per_turn} ảnh · ${FEEDBACK[general.images.feedback]}` : "không gửi ảnh"}>
                         <div className="flex flex-wrap items-center gap-3 text-sm">
                             <label className="flex items-center gap-2"><input type="checkbox" checked={f.images.enabled} onChange={(e) => set("images", { ...f.images, enabled: e.target.checked })} /> AI được gửi ảnh</label>
-                            <label className="flex items-center gap-1">tối đa <input type="number" min={1} max={10} className={cn(inputCls, "w-16")} value={f.images.max_per_turn}
+                            <label className="flex items-center gap-1">tối đa <input type="number" min={1} max={20} className={cn(inputCls, "w-16")} value={f.images.max_per_turn}
                                 onChange={(e) => set("images", { ...f.images, max_per_turn: Number(e.target.value) })} /> ảnh / lượt</label>
                             <SearchableSelect ariaLabel="Khi nào gửi ảnh phản hồi" placeholder="Ảnh phản hồi" value={f.images.feedback} className="w-72"
                                 onChange={(v) => set("images", { ...f.images, feedback: v as Images["feedback"] })}

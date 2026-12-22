@@ -172,7 +172,7 @@ export function ProfileForm({ d, info, set }: Props) {
             )}
             {risky.length > 0 && (
                 <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                    <div className="flex items-center gap-1.5 font-medium"><AlertTriangle className="h-4 w-4" /> Câu cần bằng chứng trước khi duyệt</div>
+                    <div className="flex items-center gap-1.5 font-medium"><AlertTriangle className="h-4 w-4" /> Câu nói mạnh, soát lại trước khi duyệt (không bắt buộc bằng chứng)</div>
                     <ul className="mt-1 list-disc space-y-0.5 pl-5">{risky.map((r, i) => <li key={i}>{r.field}: {r.text}</li>)}</ul>
                 </div>
             )}
@@ -204,7 +204,7 @@ export function ProfileForm({ d, info, set }: Props) {
 
             <Countries d={d} info={info} set={set} />
 
-            <Field label="Bằng chứng (nội bộ, AI không thấy)" hint="Giấy kiểm định, phiếu công bố, hoá đơn nhà cung cấp… Bắt buộc khi hồ sơ có câu vàng thật, cầm được, chữa bệnh.">
+            <Field label="Bằng chứng (nội bộ, AI không thấy)" hint="Giấy kiểm định, phiếu công bố, hoá đơn nhà cung cấp… Không bắt buộc, chỉ lưu nội bộ.">
                 <Area label="Bằng chứng" value={info.evidence || ""} onChange={(v) => set({ evidence: v })} max={PROFILE_LIMITS.evidence} min={2} maxRows={6} disabled={!d.can_write} />
             </Field>
 

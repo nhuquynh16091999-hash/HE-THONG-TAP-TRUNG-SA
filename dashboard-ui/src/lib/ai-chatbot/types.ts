@@ -25,6 +25,8 @@ export type ChatMessage = {
     at: number;
     senderName?: string | null;
     hasAttachment?: boolean;
+    /** Loại tệp đính kèm (photo, sticker, audio…) trừ tin hệ thống — sticker / like không phải "tin không chữ" cần Sale (21/12/2026). */
+    attachmentTypes?: string[];
 };
 
 export type ConversationInfo = {
@@ -127,7 +129,8 @@ export type Classification = {
     needsHuman: boolean;
     injectionSuspected: boolean;
     confidence: number;
-    source: "model" | "fallback";
+    /** "rule" = code tự đặt, chắc chắn (lượt khách chỉ thả sticker — 21/12/2026). */
+    source: "model" | "fallback" | "rule";
 };
 
 export type RetrievedItem = {
@@ -146,7 +149,33 @@ export type GeneratedAnswer = {
     unanswered: string[];
     /** Ảnh AI chọn gửi kèm (chỉ trong danh sách ảnh được đưa cho nó — router soát lại). */
     imageIds: number[];
+    /**
+     * Các tin gửi lần lượt (21/12/2026 — Tuân: "khách hỏi 3 câu 1 lần thì mình cũng nên tách thành 3 tin nhắn"): AI tách bằng dòng "---",
+     * `answer` = các tin nối lại. Thiếu (dữ liệu cũ / phép thử) = một tin `answer`.
+     */
+    parts?: string[];
+    /** Ảnh gửi ngay sau tin thứ mấy (1 = tin đầu); thiếu = sau tin cuối. */
+    photoAfter?: number;
+    /** Khách hẹn mua sau và đã đưa đủ thông tin: ngày shop liên hệ lại (YYYY-MM-DD) — router báo Sale (21/12/2026). */
+    callbackDate?: string;
+    /** Khách đang hẹn mua sau (chưa đủ thông tin cũng có): AI tóm thông tin đặt hàng đã có — router ghi tab Khách hẹn khi có SĐT. */
+    laterOrder?: LaterOrder;
 };
+
+/** Thông tin đặt hàng của khách hẹn mua sau, AI tóm từ hội thoại (nguyên lời khách; không có SĐT — SĐT code tự lấy). */
+export type LaterOrder = { name?: string; address?: string; items?: string; wanted?: string; date?: string };
+
+/** Một dòng tab Khách hẹn (bảng ai_reservations, migration 0021). */
+export type ReservationInput = {
+    pageId: string; conversationId: string; market: string | null; pageName: string; customerName: string | null;
+    /** null = khách chưa cho SĐT (vẫn ghi — Tuân 21/12/2026). */
+    phone: string | null; contactName: string | null; address: string | null; items: string | null; wanted: string | null;
+    /** YYYY-MM-DD — ngày lên đơn / liên hệ lại; null = khách chưa nói ngày. */
+    orderDate: string | null; product: string | null; turnMessageId: string;
+};
+
+/** Lượt đã ghi của một lượt khách (idempotency + "Xét lại ngay"). */
+export type TurnRun = { id: number; decision: Decision; reason?: string; answer?: string | null; imageIds?: number[]; sentMessageId?: string | null };
 
 export type Decision = "answered" | "shadow" | "escalated" | "skipped" | "error";
 
@@ -161,6 +190,8 @@ export type ConversationState = {
     lastProducts: number[];
     lastIntent: string | null;
     lastAiReplyAt: number | null;
+    /** Lần đầu hội thoại được ghi vào tab Khách hẹn (migration 0022) — dòng Sale đã xoá không tự ghi lại. */
+    reservationLoggedAt?: number | null;
 };
 
 export type RunInput = {
@@ -269,7 +300,7 @@ export type ProductFocus = {
     knowledge: string;
     /** Tin chào soạn sẵn của nước (hồ sơ → phần riêng nước). Rỗng = không có. */
     greeting: string;
-    /** Ảnh của món dùng được ở nước này (đã bỏ ảnh in giá nước khác; ảnh giấy chứng nhận chỉ khi có bằng chứng), theo thứ tự gửi. */
+    /** Ảnh của món dùng được ở nước này (đã bỏ ảnh giới hạn nước khác), theo thứ tự gửi. */
     images: { id: number; title: string; tags: string[] }[];
 };
 
@@ -312,7 +343,7 @@ export type UnansweredInput = {
 
 export interface RouterStore {
     getPage(pageId: string): Promise<PageConfig | null>;
-    getRunForTurn(pageId: string, conversationId: string, turnMessageId: string): Promise<{ id: number; decision: Decision } | null>;
+    getRunForTurn(pageId: string, conversationId: string, turnMessageId: string): Promise<TurnRun | null>;
     /** null = lượt này đã có quyết định (UNIQUE) — không ghi đè. */
     insertRun(run: RunInput): Promise<number | null>;
     /** "Xét lại ngay": giữ lượt cũ trong nhật ký nhưng nhả khoá lượt (đổi turn_message_id thành "<lượt>#redo<id>") để ghi lượt mới. */
@@ -357,6 +388,9 @@ export interface RouterStore {
     finishOutbox(pageId: string, conversationId: string, turnMessageId: string, status: "sent" | "failed" | "unknown",
         pancakeMessageId?: string | null, error?: string | null): Promise<void>;
     recordUnanswered(q: UnansweredInput): Promise<void>;
+    /** Ghi / bổ sung khách hẹn mua sau (mỗi hội thoại một dòng). `allowCreate` false → chỉ bổ sung dòng đang có ("skipped" khi chưa có
+     *  dòng — vd Sale đã xoá). Ô trống không đè ô đã có. Tạo dòng thì ghi `reservationLoggedAt` của hội thoại. */
+    saveReservation(r: ReservationInput, allowCreate: boolean): Promise<"created" | "updated" | "skipped">;
     reserveNotification(dedupKey: string, payload: unknown): Promise<boolean>;
     finishNotification(dedupKey: string, ok: boolean, error?: string | null): Promise<void>;
 }

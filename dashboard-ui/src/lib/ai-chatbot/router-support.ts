@@ -5,7 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════
 import type {
     AiChatResult, ChatMessage, Classification, ConversationSnapshot, Decision, EscalationPayload, GeneratedAnswer, KbImage,
-    PageConfig, Question, RetrievedItem, RouterStore, RunInput, TraceStep,
+    LaterOrder, PageConfig, Question, ReservationInput, RetrievedItem, RouterStore, RunInput, TraceStep,
 } from "./types";
 import type { RouterDeps, RouterOutcome } from "./router";
 import { canSendLive, type AiSettings } from "./settings";
@@ -13,7 +13,9 @@ import { applyPageSettings, handoffText } from "./page-settings";
 import { analyzeTurn, pauseTagHit, type TurnAnalysis } from "./pos-detect";
 import { historyLines } from "./context";
 import { LEARNABLE_REASONS, reasonLabel } from "./reasons";
-import { redactPii, tokenize, truncate } from "./text";
+import { extractPhones, redactPii, tokenize, truncate } from "./text";
+import { phoneFromTexts } from "./order-phone";
+import { validCallbackDate } from "./order-rules";
 import { compactText } from "./pancake-parse";
 
 export const MIN = 60_000;
@@ -50,14 +52,19 @@ export async function readSnapshot(deps: RouterDeps, pageId: string, conversatio
 
 /** Sale đang xử lý / AI tạm dừng → mã lý do; không gì → null. */
 export async function saleGuards(deps: RouterDeps, S: AiSettings, pageId: string, conversationId: string,
-    snap: ConversationSnapshot, turn: TurnAnalysis, now: number): Promise<string | null> {
+    snap: ConversationSnapshot, turn: TurnAnalysis, now: number, ignoreHumanBefore = 0): Promise<string | null> {
     const state = await deps.store.getConversationState(pageId, conversationId);
     if (state?.pausedUntil && state.pausedUntil > now) return `paused:${state.pausedReason || "manual"}`;
     if (S.respect_dashboard_assignment && await deps.store.isAssignedOnDashboard(pageId, conversationId)) return "sale_assigned_dashboard";
     const tag = pauseTagHit(snap.conversation?.tags || [], S.pause_tags);
     if (tag) return `pause_tag:${tag}`;
     if (S.respect_pancake_assignee && (snap.conversation?.assigneeIds.length || 0) > 0) return "sale_assigned_pancake";
-    if (turn.lastHumanAt && now - turn.lastHumanAt < S.sale_quiet_minutes * MIN) return "sale_active";
+    // "Xét lại ngay" (ignoreHumanBefore = lúc bấm): người bấm đã giao hội thoại cho AI — tin Sale CÓ TỪ TRƯỚC không chặn nữa (21/12/2026: khách
+    // Nurise gửi tên / SĐT / địa chỉ 23 phút sau một tin Sale, AI im "sale_active"); Sale nhắn thêm sau lúc bấm thì vẫn nhường Sale.
+    // Sale vừa nhắn: chờ Sale trả lời tin khách `sale_reply_wait_minutes` phút; quá mà chưa ai trả lời thì AI trả lời (Tuân 21/12/2026: "nếu sale nhắn
+    // sau 5p mà chưa rep thì bot rep luôn") — router hẹn chạy lại đúng lúc hết chờ. Sale trả lời trong lúc chờ → lượt thành "đã có người trả lời".
+    if (turn.lastHumanAt && turn.lastHumanAt > ignoreHumanBefore && now - turn.lastHumanAt < S.sale_quiet_minutes * MIN
+        && now - (turn.lastCustomerAt ?? now) < S.sale_reply_wait_minutes * MIN) return "sale_active";
     // Bot KHÁC (gửi qua Public API — vd bot AI Sale cũ) đang trả lời hội thoại này → né, và đánh dấu page.
     if (turn.lastOtherBotAt && now - turn.lastOtherBotAt < S.other_bot_quiet_hours * 3600_000) {
         await deps.store.markOtherBot(pageId);
@@ -151,8 +158,9 @@ export function pickImages(gen: Pick<GeneratedAnswer, "usedSourceIds" | "imageId
 }
 
 /** Gửi ảnh của lượt (giữ chỗ "<lượt>#img"). Trả id ảnh đã gửi được. */
-export async function sendTurnImages(deps: RouterDeps, pageId: string, conversationId: string, turnId: string, ids: number[], trace: TraceStep[]): Promise<number[]> {
-    const key = `${turnId}#img`;
+export async function sendTurnImages(deps: RouterDeps, pageId: string, conversationId: string, turnId: string, ids: number[], trace: TraceStep[],
+    key = `${turnId}#img`): Promise<number[]> {
+    // Khoá outbox phải tận cùng "#img" (store → ownImageSendTimes nhận tin chỉ-ảnh của module theo đuôi này).
     try {
         const files = await deps.store.imageFiles(ids);
         if (!files.length) { trace.push({ step: "send_images", ok: false, detail: "ảnh đã bị xoá / tắt" }); return []; }
@@ -320,3 +328,38 @@ export async function doEscalate(
     return finish("escalated", reason, { answer: opts.draft ?? null, confidence: opts.confidence ?? null, tagStatus,
         sentMessageId: handoffSent?.id ?? null });
 }
+
+// ─── Khách hẹn mua sau (tab Khách hẹn, bảng ai_reservations — 21/12/2026) ──────────
+
+/** SĐT khách — code lấy từ chữ khách (tin mới trước), KHÔNG qua AI. Nước có luật SĐT (order_countries) thì chỉ nhận số hợp lệ của nước đó.
+ *  `inTurn` = số nằm trong chính lượt khách này. */
+export function customerPhone(S: AiSettings, market: string | null, turn: TurnAnalysis): { phone: string | null; inTurn: boolean } {
+    const rule = market ? S.order_countries[market] : undefined;
+    const texts = (ms: ChatMessage[]) => ms.filter((m) => m.kind === "customer" && m.text).map((m) => m.text).reverse();
+    const find = (ts: string[]) => (rule ? phoneFromTexts(ts, rule) : ts.flatMap((t) => extractPhones(t).reverse())[0] || null);
+    const inTurn = find(texts(turn.turnMessages));
+    return { phone: inTurn || find(texts(turn.priorMessages)), inTurn: !!inTurn };
+}
+
+/**
+ * Dòng tab Khách hẹn cho lượt này. Chưa có SĐT cũng ghi (Tuân 21/12/2026: "chưa có sđt cũng log lại luôn"). TẠO dòng mới khi hội thoại
+ * chưa từng được ghi (`loggedBefore`), khách vừa gửi SĐT trong lượt này, hoặc vừa chốt xong ngày hẹn (`callback`) — dòng Sale đã xoá không
+ * tự hiện lại khi khách nhắn câu khác; lượt khác chỉ bổ sung dòng đang có.
+ */
+export function reservationFor(a: {
+    S: AiSettings; page: PageConfig; market: string | null; conversationId: string; snap: ConversationSnapshot; turn: TurnAnalysis; turnId: string;
+    later: LaterOrder; callback: string | null; now: number; timeZone: string | undefined; product: string | null; loggedBefore: boolean;
+}): { input: ReservationInput; allowCreate: boolean } {
+    const { phone, inTurn } = customerPhone(a.S, a.market, a.turn);
+    const l = a.later;
+    return {
+        allowCreate: !a.loggedBefore || inTurn || !!a.callback,
+        input: {
+            pageId: a.page.pageId, conversationId: a.conversationId, market: a.market, pageName: a.page.name,
+            customerName: a.snap.conversation?.customerName || null, phone,
+            contactName: l.name || null, address: l.address || null, items: l.items || null, wanted: l.wanted || null,
+            orderDate: a.callback || validCallbackDate(l.date, a.now, a.timeZone), product: a.product, turnMessageId: a.turnId,
+        },
+    };
+}
+

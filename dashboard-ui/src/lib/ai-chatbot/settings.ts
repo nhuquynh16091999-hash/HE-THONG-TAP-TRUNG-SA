@@ -35,6 +35,8 @@ export type AiSettings = {
     debounce_seconds: number;
     pos_grace_seconds: number;
     sale_quiet_minutes: number;
+    /** Sale vừa nhắn (trong sale_quiet_minutes) thì AI chờ Sale trả lời tin khách chừng này phút, quá thì AI trả lời (21/12/2026). */
+    sale_reply_wait_minutes: number;
     max_turn_age_minutes: number;
     escalation_pause_minutes: number;
     max_replies_per_conversation_hour: number;
@@ -155,6 +157,7 @@ const NUMBERS: Record<string, NumSpec> = {
     greeting_wait_seconds: { min: 0, max: 120, fallback: 5, int: true },
     pos_grace_seconds: { min: 0, max: 600, fallback: 45, int: true },
     sale_quiet_minutes: { min: 0, max: 1440, fallback: 30, int: true },
+    sale_reply_wait_minutes: { min: 0, max: 240, fallback: 5, int: true },
     max_turn_age_minutes: { min: 1, max: 1440, fallback: 60, int: true },
     escalation_pause_minutes: { min: 0, max: 1440, fallback: 60, int: true },
     max_replies_per_conversation_hour: { min: 1, max: 60, fallback: 6, int: true },
@@ -351,6 +354,7 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         debounce_seconds: num("debounce_seconds"),
         pos_grace_seconds: num("pos_grace_seconds"),
         sale_quiet_minutes: num("sale_quiet_minutes"),
+        sale_reply_wait_minutes: num("sale_reply_wait_minutes"),
         max_turn_age_minutes: num("max_turn_age_minutes"),
         escalation_pause_minutes: num("escalation_pause_minutes"),
         max_replies_per_conversation_hour: num("max_replies_per_conversation_hour"),
@@ -444,7 +448,7 @@ export const EDITABLE_KEYS = [
     "enabled", "mode", "live_test_conversations", "classifier", "generator", "temperature", "max_tokens",
     "classifier_max_tokens", "confidence_threshold", "min_retrieval_score", "top_k", "daily_cost_limit_usd",
     "monthly_cost_limit_usd", "provider_rpm", "timeout_seconds", "max_retries", "debounce_seconds", "pos_grace_seconds",
-    "sale_quiet_minutes", "max_turn_age_minutes", "escalation_pause_minutes", "max_replies_per_conversation_hour", "max_replies_per_conversation_day",
+    "sale_quiet_minutes", "sale_reply_wait_minutes", "max_turn_age_minutes", "escalation_pause_minutes", "max_replies_per_conversation_hour", "max_replies_per_conversation_day",
     "min_seconds_between_sends_page", "poll_interval_seconds", "max_attempts", "context_messages", "context_chars",
     "max_answer_chars", "price_max_age_hours", "allow_partial_answers", "other_bot_quiet_hours",
     "page_error_backoff_minutes", "respect_dashboard_assignment",

@@ -3,7 +3,7 @@
 // router mà không ghi database, không gọi Pancake. Hành vi UNIQUE (lượt, outbox, thông báo) giống bản Postgres.
 // ═══════════════════════════════════════════════════════════════════
 import type {
-    ConversationState, Decision, ImageFile, KbEntry, KbImage, PageConfig, PosRule, RouterStore, RunInput, UnansweredInput,
+    ConversationState, Decision, ImageFile, KbEntry, KbImage, PageConfig, PosRule, ReservationInput, RouterStore, RunInput, UnansweredInput,
 } from "./types";
 import { ACTIVE_ORDER_STATUSES, SETTLED_ORDER_STATUSES, type OrderDraft, type OrderStatus } from "./order-rules";
 
@@ -27,7 +27,7 @@ export class MemoryStore implements RouterStore {
     async getPage(pageId: string) { return this.pages.get(pageId) || null; }
     async getRunForTurn(pageId: string, conversationId: string, turnMessageId: string) {
         const r = this.runs.find((x) => x.pageId === pageId && x.conversationId === conversationId && x.turnMessageId === turnMessageId);
-        return r ? { id: r.id, decision: r.decision as Decision } : null;
+        return r ? { id: r.id, decision: r.decision as Decision, reason: r.reason, answer: r.answer, imageIds: r.imageIds || [], sentMessageId: r.sentMessageId } : null;
     }
     async insertRun(run: RunInput) {
         if (this.runs.some((x) => x.pageId === run.pageId && x.conversationId === run.conversationId && x.turnMessageId === run.turnMessageId)) return null;
@@ -43,7 +43,8 @@ export class MemoryStore implements RouterStore {
     async getConversationState(pageId: string, conversationId: string) { return this.states.get(this.k(pageId, conversationId)) || null; }
     async saveConversationState(s: ConversationState) {
         const cur = this.states.get(this.k(s.pageId, s.conversationId));
-        this.states.set(this.k(s.pageId, s.conversationId), { ...s, pausedUntil: cur?.pausedUntil ?? null, pausedReason: cur?.pausedReason ?? null });
+        this.states.set(this.k(s.pageId, s.conversationId), { ...s, pausedUntil: cur?.pausedUntil ?? null, pausedReason: cur?.pausedReason ?? null,
+            reservationLoggedAt: cur?.reservationLoggedAt ?? null });
     }
     async pauseConversation(pageId: string, conversationId: string, untilMs: number, reason: string) {
         const k = this.k(pageId, conversationId);
@@ -67,6 +68,25 @@ export class MemoryStore implements RouterStore {
     async listPosRules(pageId: string) { return this.rules.filter((r) => r.pageId === null || r.pageId === pageId); }
     async knowledgeCandidates() { return this.kb; }
     async pageImages(pageId: string) { return this.images.filter((im) => im.pageId === pageId); }
+    /** Khách hẹn mua sau (như bảng ai_reservations: mỗi hội thoại một dòng, ô trống không đè ô đã có). */
+    reservations = new Map<string, ReservationInput>();
+    async saveReservation(r: ReservationInput, allowCreate: boolean) {
+        const k = this.k(r.pageId, r.conversationId);
+        const cur = this.reservations.get(k);
+        if (!cur && !allowCreate) return "skipped" as const;
+        const keep = <T>(a: T | null, b: T | null) => (a === null || a === "" ? b : a);
+        this.reservations.set(k, cur ? {
+            ...cur, market: r.market ?? cur.market, pageName: r.pageName || cur.pageName, customerName: keep(r.customerName, cur.customerName),
+            phone: keep(r.phone, cur.phone), contactName: keep(r.contactName, cur.contactName), address: keep(r.address, cur.address), items: keep(r.items, cur.items),
+            wanted: keep(r.wanted, cur.wanted), orderDate: keep(r.orderDate, cur.orderDate), product: keep(r.product, cur.product), turnMessageId: r.turnMessageId,
+        } : { ...r });
+        if (cur) return "updated" as const;
+        const st = this.states.get(k);
+        this.states.set(k, st ? { ...st, reservationLoggedAt: st.reservationLoggedAt ?? this.now() } : {
+            pageId: r.pageId, conversationId: r.conversationId, pausedUntil: null, pausedReason: null, language: null, lastProducts: [], lastIntent: null,
+            lastAiReplyAt: null, reservationLoggedAt: this.now() });
+        return "created" as const;
+    }
     orders = new Map<number, OrderDraft>();
     async getOrderDraft(pageId: string, conversationId: string, maxAgeMs?: number) {
         const d = [...this.orders.values()].reverse().find((x) => x.pageId === pageId && x.conversationId === conversationId && ACTIVE_ORDER_STATUSES.includes(x.status));

@@ -85,6 +85,7 @@ export function normalizeMessage(raw: Raw, ctx: SenderContext): ChatMessage | nu
         at: parsePancakeTime(raw.inserted_at ?? raw.created_time ?? raw.created_at) ?? 0,
         senderName: str(from.admin_name || from.name) || null,
         hasAttachment: atts.some((a) => a.type !== "system_message"),
+        attachmentTypes: [...new Set(atts.map((a) => str(a.type)).filter((t) => t && t !== "system_message"))],
     };
 }
 

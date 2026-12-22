@@ -1,5 +1,128 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 21/12/2026 tối — Combo trên dashboard (migration 0020)
+
+* Tuân: "tạm thêm 1 sản phẩm là combo, ví dụ Birthstone - combo, nếu chọn sp là combo thì sẽ chọn các sp trong combo sau này lên đơn sẽ lên
+  các sp trong combo được k, vì sp ở kho của tôi là sp lẻ". Tab 📦 Sản phẩm có thẻ **Combo** (nút "Tạo combo": tên + shop). Combo là món
+  ảo chỉ có trên dashboard (`product_combos`), khoá `productKey(shop, tên)`, vào `productShops()` → có hồ sơ sản phẩm, ảnh, chọn được làm
+  món của page / camp, camp tự khớp theo "Tên gọi trong camp" như món POS.
+* Chi tiết combo thay khối số liệu POS bằng "Món lẻ trong combo": chọn variation POS + số lượng + mẫu (vd. January — bộ đá tháng sinh
+  mỗi tháng một món lẻ). `partsForOrder(parts, mẫu, số bộ)` (thuần, test `tests/product-combo.test.cjs`) dựng danh sách món lẻ để lên đơn;
+  **AI tự lên đơn chưa gọi nó** — nối vào luồng lên đơn là bước sau, khi kho POS đã có món lẻ của combo.
+* Quyền: người có tab Sản phẩm tạo / sửa combo của shop trong phạm vi mình; combo có hồ sơ đã duyệt chỉ giám đốc sửa món lẻ / bỏ.
+* Dựng sẵn "Birthstone - combo" (AE) cho page Birthstone Story UAE: 20 ảnh (chào hàng, feedback, cận cảnh, 12 mẫu tháng), hồ sơ NHÁP
+  soạn từ ghi chú chatbot của page — chờ Tuân soát câu "vàng 18K Saudi thật, có giấy chứng nhận, cầm được" rồi mới duyệt.
+* **Bỏ bắt buộc ô Bằng chứng** (Tuân: "bỏ bắt buộc này đi" · "ảnh Giấy chứng nhận… vẫn được gửi nhé"): câu nói mạnh (vàng thật, cầm
+  được, chữa bệnh — `riskyClaims`) chỉ còn là khung cảnh báo trên hồ sơ, `approvalErrors` không chặn duyệt nữa; ảnh tag Giấy chứng nhận
+  đi luồng chat theo sản phẩm cả khi ô Bằng chứng trống (`focus-pg.ts`). Đường ảnh cũ theo page (`store-pg.ts → pageImages`) vẫn không
+  lấy ảnh Giấy chứng nhận vì đường đó không chọn ảnh theo câu hỏi.
+* **Món bán ở nước có phần riêng trong hồ sơ** (`camp-products-store.ts → productOptions`): nước của món = nước có món trên POS
+  + nước có phần riêng trong hồ sơ. SET 9 ("052 - SET9") chỉ có trên POS Đài / Sing; page Marikit Gold UAE bán cùng món nên hồ sơ 052
+  có thêm phần riêng UAE (giá AED, giao UAE, chất liệu 18K Saudi Gold — Tuân chọn) → page / camp UAE chọn được 052. Dòng "không nói
+  vàng thật, 18K" của Sỹ Anh chuyển nguyên văn sang phần riêng Đài, Sing. Hồ sơ Jewelry - 03 (UAE) trả về bản Sỹ Anh duyệt 20/12 —
+  hôm 21/12 lỡ ghi nội dung SET 9 vào đó (Jewelry - 03 trên POS là bộ tim đính đá, bông tai khoen xoắn — món khác).
+* **Giữ ngôn ngữ khách đang dùng** (Tuân: "ngôn ngữ trước là tiếng anh thì rep tiếng anh luôn"): page Birthstone, khách Hajjah Nurise
+  nhắn tiếng Anh rồi gõ "Nani juluk yak irupn pvn" → AI đoán tiếng Indonesia, trả lời tiếng Indonesia (lẫn cả chữ "em" của giọng
+  tiếng Việt). `text.ts → resolveTurnLanguage`: hội thoại đã có ngôn ngữ mà AI đoán tin này là ngôn ngữ khác thì chỉ đổi khi bộ đoán
+  theo từ cũng ra đúng ngôn ngữ đó; không thì giữ ngôn ngữ cũ. Trước chỉ giữ khi tin < 3 từ. Phép thử ở `ai-chatbot-core`.
+* **Ảnh không tới khách trên page Birthstone** — hai lỗi: Pancake từ chối file > 500KB ("File size should not exceed 500KB"; ảnh
+  Birthstone 0,5–2,8MB) và tải nhiều ảnh liền nhau bị 429. Sửa: `image-shrink.ts → shrinkForPancake` thu ảnh > 480KB về JPEG (sharp,
+  hạ dần cỡ / chất lượng, nhớ theo `id:sha`) ngay lúc đọc file để gửi (`store-pg.ts → imageFiles`); `pancake-client.ts → sendImages`
+  tải lại khi 429 (3 lần, chờ tăng dần), gửi `content_ids` mỗi tin tối đa 10 ảnh — tin sau hỏng thì báo "(đã gửi i/n ảnh)", đánh dấu
+  không chắc (không gửi lại tự động). Phép thử ở `ai-chatbot-adapters`.
+* **Trần ảnh mỗi lượt 20** (Tuân: "mặc định 20 luôn đi"; trước 10): `page-settings.ts → MAX_IMAGES_PER_TURN`, mặc định page và
+  `talpha_rules.json → ai_chatbot.images.max_per_turn` đều 20 — đủ 12 mẫu tháng Birthstone trong một lượt.
+* **Hỏi giá thì kèm ảnh báo giá** (Tuân: "quy luật chung cho bot khi hỏi giá sẽ gửi kèm ảnh báo giá chứ không phải mỗi text"): tag
+  ảnh mới **Báo giá** (`price`) ở hồ sơ sản phẩm. Lượt khách hỏi giá (ý chính hoặc một câu hỏi là `price`) trên page theo sản phẩm đã
+  duyệt → `focus-step.ts → addPriceImages` thêm ảnh tag Báo giá chưa gửi vào đầu danh sách AI chọn; món chưa có ảnh Báo giá và AI không
+  chọn ảnh nào thì kèm một ảnh chào hàng (ảnh sản phẩm) chưa gửi. Trace `price_images`. Phép thử "SP 15" ở `ai-chatbot-router`.
+* Hồ sơ "Birthstone - combo" có thêm mục **Gửi ảnh** (Tuân: "khi nhắc đến sản phẩm thì gửi ảnh luôn, nếu hỏi tháng thì gửi theo tháng
+  còn 12 lựa chọn thì gửi cả 12 ảnh"): nói về bộ trang sức mà khách chưa thấy ảnh → 1–2 ảnh; khách nói tháng → ảnh mẫu tháng đó; khách
+  muốn xem hết / câu trả lời liệt kê 12 tháng → đủ 12 ảnh. Chạy thử: "how much for 2 sets?" → kèm #452; "I was born in May" → 3 ảnh
+  tháng 5; "send me all the colors" → 12 ảnh tháng 1 → 12.
+* **Mỗi câu hỏi một tin** (Tuân: "khách hỏi 3 câu 1 lần thì mình cũng nên tách thành 3 tin nhắn để rep khách"): lượt có ≥ 2 câu hỏi →
+  AI viết mỗi câu một tin, phân cách bằng dòng `---` (lời nhắc mục MESSAGES; `generator.ts → splitAnswerParts`, tối đa 5 tin, thừa gộp
+  vào tin cuối); trần độ dài soát TỪNG tin. Router gửi lần lượt — tin đầu outbox "<lượt>", tin sau "<khoá>#m<n>" (`focus-step.ts →
+  sendExtra`, dùng chung với tin chào); ảnh đi ngay sau tin AI chỉ (`photo_message`, mặc định tin cuối). Nhật ký / Chạy thử ghi các tin
+  nối bằng dòng `---`.
+* **Khách hỏi luôn ở tin đầu thì vẫn được trả lời** (khách Meicey Debaudin page Birthstone bấm 3 câu hỏi có sẵn của quảng cáo, AI chỉ gửi
+  tin chào): tin chào gửi trước như cũ (không chờ AI), rồi AI phân loại; có câu hỏi thật thì trả lời sau tin chào — lời nhắc có khối
+  `<shop_just_sent>` (không chào lại, không lặp giá / ship tin chào đã nói; tin chào đủ rồi thì trả ""), outbox "<lượt>#a…", ảnh tin chào
+  không đưa AI chọn lại. Câu không rõ ý ("Hm") sau tin chào = chỉ chào. Lượt ghi MỘT dòng nhật ký (tin chào + trả lời); phần trả lời dừng
+  giữa chừng (khách nhắn thêm, lỗi AI…) thì lượt ghi "greeting+<lý do>" ngay, câu chưa trả lời → đánh dấu chưa đọc cho Sale. Lượt cũ AI chỉ
+  chào (reason "greeting") bấm "Xét lại ngay" thì AI trả lời các câu đó. Đã làm cho Meicey (lượt 282): 3 tin + 12 ảnh mẫu tháng; câu
+  "Can I customize this?" hồ sơ chưa có → Sale. Phép thử SP 16–20.
+* **Câu trả lời bị loại vì lời lẽ thì AI viết lại một lần trước khi chuyển Sale** (khách Melanie page Birthstone viết "100% toroo yan",
+  AI đáp "100% totoo po" → loại vì số 100 không có trong hồ sơ → chuyển Sale, hội thoại khoá 60 phút trong khi khách hỏi tiếp 3 câu
+  bình thường; Tuân: "tại sao cần sale trả lời"). `generator.ts → rewriteNote()` nói rõ lỗi (số / link / SĐT / email không có trong hồ sơ,
+  quá dài, lộ AI, thiếu nguồn, sai ngôn ngữ), router gọi viết lại MỘT lần, vẫn hỏng mới chuyển Sale (sai ngôn ngữ vẫn gửi như cũ). Trước
+  đây chỉ lỗi sai ngôn ngữ được viết lại.
+* **Taglish không dấu bị đoán là tiếng Việt** (cùng hội thoại — câu trả lời lẫn "mỗi bộ có…", "Bạn muốn tháng sinh nào ạ?"): "Saan Ang
+  shop nio punta nlang aq" — "Saan", "Ang" viết hoa bị bỏ như tên riêng, "shop" nằm trong từ tiếng Việt → "vi"; "August Ang need ko" hoà
+  điểm vi / tl → "vi"; rồi luật giữ ngôn ngữ khách đang dùng (cùng ngày) ép cả lượt sang tiếng Việt. Sửa ở `text.ts`: bỏ "shop" khỏi từ
+  tiếng Việt, thêm từ Taglish hay gặp, hoà điểm không chọn tiếng Việt, page không nói tiếng Việt thì "khách đang dùng tiếng Việt" chỉ tính
+  khi chính tin đó có chữ chỉ tiếng Việt có hoặc AI cũng nói "vi". Đã xét lại cho Melanie (lượt 294): 4 tin Taglish + ảnh mẫu tháng 8;
+  bản nháp đầu vẫn có "100%" → viết lại → gửi. Phép thử SP 21 + hai phép thử lõi.
+* **Tiếng Việt CHỈ cho camp bán ở Việt Nam** (Tuân: "tiếng việt chỉ thực hiện với các camp chạy ở Việt Nam thôi"). Nước xét theo camp
+  khách bấm vào (món theo camp), không có thì nước của page; được nói tiếng Việt khi `market_language` của nước đó là "vi" (hiện chỉ VN).
+  Nước khác: khách gõ tiếng Việt (kể cả có dấu) vẫn trả lời ngôn ngữ khác — ngôn ngữ khác đoán được của khách, ngôn ngữ quen của page,
+  rồi tiếng Anh (`resolveTurnLanguage(…, vietnameseAllowed)`); câu chờ chuyển Sale cũng vậy; câu AI viết có chữ tiếng Việt (ngoài tên
+  riêng) bị loại `vietnamese_text` → viết lại, vẫn lẫn thì KHÔNG gửi, chuyển Sale; lời nhắc dặn hồ sơ tiếng Việt thì dịch, không chép.
+  Dữ liệu 30 ngày: camp có mã VN đều là camp Việt Nam (ô đầu "VN" / "VN LDP"); tin tiếng Việt ở page Nhật (Luxeora) là tin nhóm tự nhắn
+  thử bot. Phép thử: page mẫu "Hydra Shop TW" (khách nói tiếng Việt) đổi thành "Hydra Shop VN"; phép thử lên đơn (page Nhật, hội thoại
+  tiếng Việt cho dễ đọc) khai `market_language: { JP: "vi" }` riêng trong phép thử; SP 9 đổi theo luật mới; thêm SP 22 + phép thử lõi.
+* **Tin hệ thống Meta tới SAU câu khách hỏi không còn chặn AI** (khách Darlene page Birthstone bấm 3 câu hỏi có sẵn, dấu ad_click tới sau
+  3 giây → AI ghi "already_handled:system", khách chờ). `pos-detect.ts`: tin "system" (không tên người gửi) không tính là page đã trả lời.
+  Đã xét lại cho Darlene (lượt 297). Phép thử SP 25.
+* **Kịch bản bán hàng** (Tuân đọc hội thoại Florencia: "đoạn chat quá tệ, như vậy sẽ mất hết khách" — bảng giá gửi 7 lần, "tháng sinh nào?"
+  hỏi 7 lần khách không đáp, "tháng sau mình đặt" bị đẩy tiếp, sticker không ai đáp). Lời nhắc có mục SALES (`generator.ts → salesRules`):
+  không dán lại bảng giá khi khách chưa hỏi lại; không hỏi lại câu page đã hỏi mà khách chưa đáp (kể cả cuối tin); khách nghi hàng thật /
+  giả thì chỉ trả lời nỗi lo + bằng chứng, không kèm giá; **khách hẹn mua sau** (Tuân: "vẫn xin thông tin ví dụ tên sđt địa chỉ lấy mấy bộ
+  và khoảng ngày bao nhiêu tháng sau, … gửi cảm ơn và nhắn đến ngày … thì tôi sẽ liên hệ lại bạn") — không giục, xin ĐỦ tên / SĐT /
+  địa chỉ / số bộ / lựa chọn / ngày muốn nhận, đủ thì cảm ơn + hẹn ngày shop liên hệ (không đọc lại món — Sale xác nhận ngày đó; thử thì AI
+  đọc nhầm "2 sets August, January 5"), AI trả `callback_date` → lượt "answered_order_later", báo Sale "liên hệ lại ngày dd/mm/yyyy", đánh
+  dấu chưa đọc (`validCallbackDate`: sau hôm nay, ≤ 120 ngày); **chốt xong thì chúc theo buổi của khách** ("chúc buổi tối hạnh phúc… khi
+  chốt đơn cũng thế") — lời nhắc có `<now>` = giờ địa phương của khách (`order_countries[*].timezone`, `localTimeLabel`). **Sticker / like**
+  (`attachmentTypes`, `isStickerOnlyTurn`): chat theo sản phẩm thì AI đáp một câu ngắn giữ nhịp, không gọi AI phân loại (nguồn "rule");
+  ảnh / tệp / page không chat theo sản phẩm vẫn chuyển Sale. Hồ sơ Birthstone sửa theo (mục "Khách hẹn ngày nhận" xin thêm địa chỉ + chúc,
+  bỏ "cuối câu luôn hỏi tháng sinh", sticker; Kích thước chỉ còn "nhẫn điều chỉnh được, vừa mọi tay" — Tuân: "nói nhẫn là được"). Đã đáp
+  Florencia (sticker, lượt mới) và gửi Darlene câu nhẫn chỉnh được size. Phép thử SP 23–24 + lõi.
+* Lời nhắc: hồ sơ dặn gửi ảnh nào thì làm đúng (thắng "không gửi ảnh nào"); hẹn kiểm tra lại thì không nói "check with the shop".
+* **"Xét lại ngay" giao hội thoại cho AI** (Tuân: "có tin nhắn, cho thông tin rồi sao k rep thế" — khách Hajjah Nurise gửi địa chỉ, AI
+  bỏ qua `sale_active` vì có tin người lúc 21:18 dưới tên "Tuân Lưu Minh"): lượt bấm tay bỏ qua tin Sale có từ TRƯỚC lúc bấm
+  (`saleGuards(…, ignoreHumanBefore)`); Sale nhắn thêm trong lúc AI soạn thì vẫn dừng. Phép thử SP 26.
+* **Sale nhắn mà quá 5 phút chưa trả lời tin khách → AI trả lời** (Tuân: "nếu sale nhắn sau 5p mà chưa rep thì bot rep luôn nhé"): luật
+  `ai_chatbot.sale_reply_wait_minutes` (5, sửa ở Cài đặt chung → "Chờ Sale trả lời (phút)"; 0 = không chờ). Trước: Sale nhắn trong
+  `sale_quiet_minutes` (30) là AI im cả 30 phút. Nay `sale_active` chỉ khi Sale nhắn trong 30 phút VÀ tin khách mới chưa tới 5 phút; lượt
+  đó không bỏ mà hẹn xét lại (`requeue` lý do `waiting_sale_reply`) đúng lúc tin khách đủ 5 phút — Sale trả lời trước thì lượt sau thấy
+  đã có người đáp, AI không chen. Phép thử 5, SP 26, SP 27.
+* **Ngôn ngữ hội thoại = đa số mấy tin gần đây** (khách Nurise viết Anh + vài câu Indonesia; tin "Orderr mmberapa PO.." có "PO" bị đoán
+  Tagalog → AI trả lời tiếng Tagalog hai lần): `conversationLanguage` bầu theo tối đa 6 tin khách gần nhất (≥ 3 từ), Anh + Tagalog gộp
+  một phe (Taglish), hoà thì tin mới hơn thắng; trước lấy theo MỘT tin. Thêm từ Indonesia hay gặp (`ID_WORDS`: sudah, yg, bagus, brp,
+  mmberapa…).
+* **Chỉ xin phần địa chỉ còn thiếu** (Tuân: "địa chỉ đã đủ để lên đơn chưa, sao AI vẫn hỏi lại nhỉ" — Nurise ghi "Sarjah Arripa / Villa
+  nmbr .310" + SĐT + tên, AI vẫn liệt kê lại đủ Emirate / City · Area · Building · Landmark): luật SALES mới — đọc mọi tin khách, chỉ hỏi phần
+  CÒN THIẾU, viết sai chính tả / viết tắt vẫn tính là đã ghi. Hồ sơ Birthstone (phần UAE): đủ lên đơn = Emirate + Area + Building / Villa
+  (khớp `order_countries.AE.required`); Street, Landmark không bắt buộc. Theo yêu cầu Tuân ("vậy xin lại địa chỉ khách đi"), đã gửi tay
+  cho Nurise một tin tiếng Anh xin địa chỉ đầy đủ (ghi outbox `#addr` để AI nhận là tin của mình).
+* **Tab Khách hẹn — khách hẹn mua sau** (migration 0021; Tuân: "tháng sau mới mua, hỏi thông tin xong thì log lại link page, tên fb, thông
+  tin đặt hàng, dữ liệu hiển thị 1 tab sau tab cài đặt chung để sau này lên lại đơn, sắp xếp thời gian sát nhất để lên đơn nhé, danh sách
+  cho phép xoá, chỉ cần có sđt là log lại được rồi" · "xoá là bay màu luôn nhé cho nhẹ dữ liệu"). AI trả thêm `later_order` {name, address,
+  items, wanted, date} ở MỌI lượt khách đang hẹn mua sau (đọc dễ dãi — `parseLaterOrder`, ô sai kiểu bỏ, không nhận SĐT); router lấy SĐT từ
+  chữ khách (`customerPhone`, luật SĐT của nước nếu có) và ghi `ai_reservations` khi gửi thật (`reservationFor` · `store-reservations.ts`).
+  Dòng mới chỉ ở lượt khách vừa gửi SĐT hoặc vừa chốt ngày hẹn — Sale xoá rồi khách nhắn "cảm ơn" thì không tự hiện lại; lượt khác bổ sung
+  ô còn trống. Tab `ai-reservations` (`ai-reservations-tab.tsx`, route `/api/talpha/ai-chatbot/reservations` GET / DELETE — xoá hẳn, lọc theo
+  nước): ngày lên đơn (quá hạn / hôm nay / còn N ngày), khách + link hội thoại Pancake, SĐT bấm để chép, tên nhận · địa chỉ · số lượng · sản
+  phẩm, page + link Facebook. Vai có Nhật ký AI thấy luôn tab này. Phép thử SP 28 + lõi + phân quyền.
+* **Chưa có SĐT cũng ghi Khách hẹn** (migration 0022; Tuân: "chưa có sđt cũng log lại luôn, có gắng xin được sđt càng tốt"): `phone` được
+  trống; `ai_bot_conversation_state.reservation_logged_at` nhớ hội thoại đã ghi — lần đầu ghi ngay, Sale xoá rồi thì chỉ ghi lại khi khách gửi
+  SĐT / chốt ngày mới. Lời nhắc: SĐT / WhatsApp quan trọng nhất — khách trả lời mà thiếu số thì hỏi lại MỘT lần, nói lý do (ngoại lệ duy nhất
+  của luật "không hỏi lại câu khách chưa đáp"). Tab hiện "Chưa có SĐT". Đã nhắn tay xin SĐT 2 khách hẹn trên page Birthstone (Florencia —
+  tháng sau; Melanie — mẫu August, giao sau Giáng sinh; outbox `#ask`) và ghi bù 2 dòng (ngày lên đơn 01/01/2027 · 26/12/2026).
+* Hồ sơ Birthstone (Tuân: "bỏ cái and it's pawnable đi, nếu khách hỏi mới bảo là được"): câu mẫu "vàng thật" bỏ "and it's pawnable";
+  thêm dòng "Cầm được (pawn, sanla, isangla…): CHỈ trả lời khi khách hỏi". Chạy thử: hỏi vàng thật (Anh / Tagalog) không còn nhắc cầm đồ;
+  hỏi "Can I pawn it?" / "pwede ba isangla" vẫn trả lời được. Hồ sơ khác vốn cấm nói cầm đồ — không đổi.
+
 ## 21/12/2026 — dọn Cài đặt theo page + Camp → Sản phẩm, bỏ tab AI Learning
 
 * User: "dọn dẹp lại cài đặt theo page và theo camp, tôi thấy rườm ra và khó dùng quá". Mỗi page còn ba tab:

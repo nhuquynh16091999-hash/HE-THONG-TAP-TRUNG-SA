@@ -7,13 +7,17 @@ import fs from "fs";
 import { query } from "@/lib/db";
 import { IMAGE_MAX_BYTES, sniffImageMime } from "@/lib/ai-chatbot/admin-pages";
 import { configPath } from "./config-path";
+import { listCombos } from "./product-combo-store";
 import { SHOP2MKT, RULES, posMoneyDivisor } from "./rules";
 import {
     comboFromNote, countryOf, imageKindOf, imagesFromHtml, landingFromNote, landingProductFromNote, ownImageUrl, productKey, readProfile,
     shopsOfCountries, type ProfileInfo,
 } from "./product-profile";
 
-export type ShopProduct = { shop: string; market: string; flag: string; currency: string; name: string; variationId: string; price: number | null; image: string | null };
+/** combo: món chỉ có trên dashboard (product_combos, 21/12/2026) — không có mã POS, không có giá / tồn / đơn. */
+export type ShopProduct = {
+    shop: string; market: string; flag: string; currency: string; name: string; variationId: string; price: number | null; image: string | null; combo?: boolean;
+};
 /**
  * oldForm: hồ sơ CÒN khuôn 17 ô cũ — info là bản máy vừa chuyển, chưa ai lưu (lưu là ghi đè bằng khuôn mới, không giữ bản cũ).
  * unsure: dòng giá / giao hàng cũ không rõ nước.
@@ -23,10 +27,16 @@ export type ProfileRow = {
     oldForm: boolean; unsure: string[];
 };
 
-/** Khoá món → các dòng sản phẩm ở từng shop (bảng product_catalog, làm mới mỗi ngày). */
+/**
+ * Khoá món → các dòng sản phẩm ở từng shop (bảng product_catalog, làm mới mỗi ngày) + combo tạo trên dashboard (product_combos —
+ * một dòng combo: true; khoá trùng món POS thì món POS thắng).
+ */
 export async function productShops(): Promise<Map<string, ShopProduct[]>> {
-    const rows = await query<{ shop_label: string; product_name: string; variation_id: string; retail_price: number | null; image: string | null }>(
-        `SELECT shop_label, product_name, variation_id, retail_price, image FROM product_catalog WHERE product_name <> ''`);
+    const [rows, combos] = await Promise.all([
+        query<{ shop_label: string; product_name: string; variation_id: string; retail_price: number | null; image: string | null }>(
+            `SELECT shop_label, product_name, variation_id, retail_price, image FROM product_catalog WHERE product_name <> ''`),
+        listCombos(),
+    ]);
     const markets = RULES.markets as Record<string, { flag?: string; currency?: string }>;
     const out = new Map<string, ShopProduct[]>();
     for (const r of rows) {
@@ -40,6 +50,11 @@ export async function productShops(): Promise<Map<string, ShopProduct[]>> {
             price: Number(r.retail_price) > 0 ? Number(r.retail_price) / posMoneyDivisor(shop) : null, image: r.image || null,
         });
         out.set(key, list);
+    }
+    for (const c of combos) {
+        const market = SHOP2MKT[c.shop];
+        if (!market || out.has(c.key)) continue;
+        out.set(c.key, [{ shop: c.shop, market, flag: markets[market]?.flag || "", currency: markets[market]?.currency || "", name: c.name, variationId: "", price: null, image: null, combo: true }]);
     }
     return out;
 }

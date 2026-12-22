@@ -14,6 +14,7 @@ import { formatNumber } from "../utils";
 import TabSkeleton from "@/components/ui/tab-skeleton";
 import type { InventoryPayload, SortKey } from "./products/types";
 import { ProductDetail, STATUS_PILL } from "./products/product-detail";
+import { ComboList } from "./products/combo-list";
 import { Pill, useApi } from "./ai-chatbot/shared";
 import type { SkuRow } from "../data/inventory";
 import { Thumb, CHART_COLORS, STATUS_STYLE, SortTh, daysColor } from "./products/inventory-ui";
@@ -41,6 +42,9 @@ export default function TALPHAProductsTab(_props: Props) {
     // Hồ sơ sản phẩm cho AI Chatbot (20/12/2026): tình trạng mọi món + món đang mở.
     const [open, setOpen] = useState<SkuRow | null>(null);
     const profiles = useApi<{ products: Record<string, { status: keyof typeof STATUS_PILL; filled: number; total: number; images: number; name: string | null }> }>("/api/talpha/product-profile");
+    // Combo chỉ có trên dashboard (21/12/2026): đổi version là khối Combo tải lại (sau khi lưu / bỏ combo trong khung chi tiết).
+    const [comboVer, setComboVer] = useState(0);
+    const onSaved = () => { void profiles.reload(); setComboVer((v) => v + 1); };
 
     useEffect(() => {
         let alive = true;
@@ -345,6 +349,8 @@ export default function TALPHAProductsTab(_props: Props) {
                 </div>
             </div>
 
+            <ComboList version={comboVer} profiles={profiles.data?.products} onOpen={setOpen} />
+
             {/* Bộ lọc */}
             <div className="rounded-lg border border-border bg-card p-4">
                 <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -442,7 +448,7 @@ export default function TALPHAProductsTab(_props: Props) {
                     </ol>
                 </div>
             )}
-            {open && <ProductDetail key={open.code} sku={open} onClose={() => setOpen(null)} onSaved={profiles.reload} />}
+            {open && <ProductDetail key={open.code} sku={open} onClose={() => setOpen(null)} onSaved={onSaved} />}
         </div>
     );
 }

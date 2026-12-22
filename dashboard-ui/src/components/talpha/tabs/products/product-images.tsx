@@ -97,7 +97,6 @@ function Editor({ im, d, info, set, variants, customs, busy, onSave, onMove, onD
                     options={d.countries.map((c) => ({ value: c.code, label: `${c.flag} ${c.label}`.trim() }))} values={countries}
                     onChange={(c) => setCountries((x) => (x.includes(c) ? x.filter((y) => y !== c) : [...x, c]))} />
             </div>
-            {tags.includes("certificate") && !info.evidence?.trim() && <Notice tone="warn">Ảnh Giấy chứng nhận chỉ được gửi khi ô Bằng chứng đã điền.</Notice>}
             <div className="flex flex-wrap gap-2">
                 <button type="button" className={cn(btnCls, "border-orange-400")} disabled={busy || !changed} onClick={() => onSave({ tags, countries, title: title.trim() || im.title })}>
                     <Check className="h-4 w-4" /> Lưu ảnh này
@@ -152,7 +151,6 @@ export function ProductImages({ sku, d, info, set, reload, onError }: Props) {
         ...variants.map((v) => ({ value: `variant:${v}`, label: `Mẫu · ${v}` })),
         ...customs.map((c) => ({ value: `custom:${c.name}`, label: c.name, hint: c.when })),
     ];
-    const certNoEvidence = d.images.some((i) => i.tags.includes("certificate")) && !info.evidence?.trim();
 
     return (
         <section className="space-y-2">
@@ -168,7 +166,6 @@ export function ProductImages({ sku, d, info, set, reload, onError }: Props) {
                     ))}
                 </div>
             )}
-            {certNoEvidence && <Notice tone="warn">Có ảnh Giấy chứng nhận mà ô Bằng chứng còn trống. Ảnh đó sẽ không được gửi.</Notice>}
             {editImage && d.can_write && (
                 <Editor key={editImage.id} im={editImage} d={d} info={info} set={set} variants={variants} customs={customs} busy={busy}
                     onClose={() => setEditing(null)}

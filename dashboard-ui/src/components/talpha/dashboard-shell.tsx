@@ -42,6 +42,7 @@ import MktPolicyTab from "./tabs/mkt-policy-tab";
 import AiOverviewTab from "./tabs/ai-chatbot/ai-overview-tab";
 import AiKnowledgeTab from "./tabs/ai-chatbot/ai-knowledge-tab";
 import AiLogsTab from "./tabs/ai-chatbot/ai-logs-tab";
+import AiReservationsTab from "./tabs/ai-chatbot/ai-reservations-tab";
 import AiSettingsTab from "./tabs/ai-chatbot/ai-settings-tab";
 import { PERSONAL_TABS } from "@/lib/talpha/personal-tabs";
 
@@ -55,7 +56,7 @@ const CARRIED_PARAMS = ["from", "to", "market"];
  * Chấm công có ô chọn tháng riêng, Tính biên lợi nhuận là bảng tính không theo ngày.
  */
 const IGNORES_DATE_RANGE = new Set(["ads-command", "ad-health", "ads-recon", "customer-segments", "competitor-research", "messages", "attendance",
-    "margin-calc", "mkt-policy", "ai-knowledge", "ai-settings"]);
+    "margin-calc", "mkt-policy", "ai-knowledge", "ai-settings", "ai-reservations"]);
 
 /**
  * Tab báo cáo số — không tính ngày trước mốc gốc `report_start_date` (talpha_rules.json,
@@ -378,6 +379,7 @@ export default function TALPHADashboardShell() {
                     {isTabShown("ai-knowledge") && <AiKnowledgeTab />}
                     {isTabShown("ai-logs") && <AiLogsTab dateRange={dateRange} />}
                     {isTabShown("ai-settings") && <AiSettingsTab />}
+                    {isTabShown("ai-reservations") && <AiReservationsTab />}
                     </>}
                 </div>
             </main>

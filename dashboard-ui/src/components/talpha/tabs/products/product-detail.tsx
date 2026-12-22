@@ -2,7 +2,8 @@
 
 // Chi tiết sản phẩm (20/12/2026) — bấm một dòng ở bảng SKU. Trái: ảnh + tag (product-images.tsx), số liệu thật (giá, combo, landing
 // page); phải: hồ sơ người dùng điền (profile-form.tsx — khuôn mới 21/12/2026: một ô nội dung chung + phần riêng từng nước). Hồ sơ ĐÃ
-// DUYỆT mới vào kiến thức của AI Chatbot (api/talpha/product-profile).
+// DUYỆT mới vào kiến thức của AI Chatbot (api/talpha/product-profile). Combo tạo trên dashboard (21/12/2026): cột trái là món lẻ trong
+// combo (combo-parts.tsx) thay cho số liệu POS.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Copy, X } from "lucide-react";
@@ -12,6 +13,7 @@ import { ActionButton, ErrorBox, Loading, Pill, api, btnCls, fmtNum, fmtTime, us
 import type { SkuRow } from "../../data/inventory";
 import { ProfileForm } from "./profile-form";
 import { ProductImages } from "./product-images";
+import { ComboParts } from "./combo-parts";
 import { PROFILE_API as API, type Detail } from "./profile-types";
 export const STATUS_PILL: Record<Detail["status"], { tone: "green" | "amber" | "blue" | "slate"; label: string }> = {
     approved: { tone: "green", label: "AI đang dùng" },
@@ -107,7 +109,7 @@ export function ProductDetail({ sku, onClose, onSaved }: { sku: SkuRow; onClose:
                     <div className="min-w-0 flex-1">
                         <h3 className="truncate text-base font-semibold text-foreground">{info.name || sku.name}</h3>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                            <span>Tên kho: {sku.name}</span>
+                            <span>{d?.combo ? `Combo trên dashboard: ${sku.name}` : `Tên kho: ${sku.name}`}</span>
                             {d && <Pill tone={STATUS_PILL[d.status].tone}>{STATUS_PILL[d.status].label}</Pill>}
                             {d && <span title={done.missing.length ? `Còn thiếu: ${done.missing.join(", ")}` : undefined}>Đã điền {done.filled}/{done.total} mục</span>}
                             {d?.updatedAt && <span>{d.updatedBy} sửa {fmtTime(d.updatedAt)}</span>}
@@ -120,7 +122,9 @@ export function ProductDetail({ sku, onClose, onSaved }: { sku: SkuRow; onClose:
                         <div className="grid flex-1 gap-6 overflow-y-auto p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
                             <div className="space-y-6">
                                 <ProductImages sku={sku} d={d} info={info} set={set} reload={reload} onError={(t) => setMsg(t ? { ok: false, text: t } : null)} />
-                                <Facts d={d} sku={sku} />
+                                {d.combo
+                                    ? <ComboParts combo={d.combo} canWrite={d.can_write} onSaved={onSaved} onRemoved={() => { onSaved(); onClose(); }} />
+                                    : <Facts d={d} sku={sku} />}
                             </div>
                             <ProfileForm d={d} info={info} set={set} />
                         </div>

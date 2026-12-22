@@ -30,22 +30,26 @@ assert.strictEqual(P.keyCountry("AE:JEWELRY - 01"), "AE");
 assert.strictEqual(P.keyCountry("VN:HẠT GIỐNG MÙNG TƠI"), "VN");
 assert.strictEqual(P.keyCountry("011"), null);
 
-// Câu cần bằng chứng — ô nội dung chung + phần riêng nước; mục "KHÔNG ĐƯỢC NÓI" không xét.
+// Câu nói mạnh — ô nội dung chung + phần riêng nước; mục "KHÔNG ĐƯỢC NÓI" không xét. Chỉ cảnh báo, không chặn duyệt (21/12/2026).
 const base = { name: "Dây chuyền", content: "## Mô tả\nDây chuyền mặt tim" };
 const withContent = (extra) => ({ ...base, content: `${base.content}\n\n${extra}` });
+const R = (info) => P.riskyClaims(info).length;
 assert.deepStrictEqual(P.approvalErrors(base), []);
-assert.strictEqual(P.approvalErrors(withContent("## Chất liệu\n18K Saudi Gold (AU750)")).length, 1);
-assert.strictEqual(P.approvalErrors(withContent("## Khách hay hỏi\nH: Real gold?\nĐ: Yes, pawnable anywhere")).length, 1);
-assert.strictEqual(P.approvalErrors(withContent("Vàng thật, không xi mạ")).length, 1);
-assert.strictEqual(P.approvalErrors(withContent("## Công dụng\nChữa khỏi bệnh đau khớp")).length, 1);
-assert.strictEqual(P.approvalErrors({ ...base, countries: { AE: "Real gold 18K, 149 AED" } }).length, 1);
+assert.strictEqual(R(withContent("## Chất liệu\n18K Saudi Gold (AU750)")), 1);
+assert.strictEqual(R(withContent("## Khách hay hỏi\nH: Real gold?\nĐ: Yes, pawnable anywhere")) > 0, true);
+assert.strictEqual(R(withContent("Vàng thật, không xi mạ")), 1);
+assert.strictEqual(R(withContent("## Công dụng\nChữa khỏi bệnh đau khớp")), 1);
+assert.strictEqual(R({ ...base, countries: { AE: "Real gold 18K, 149 AED" } }), 1);
 assert.strictEqual(P.riskyClaims({ ...base, countries: { AE: "Real gold 18K" } })[0].field, "Riêng AE");
-assert.deepStrictEqual(P.approvalErrors(withContent("## Chất liệu\nThép không gỉ mạ vàng 18K")), []);
-assert.deepStrictEqual(P.approvalErrors(withContent("Đây là thực phẩm bổ sung, không phải thuốc chữa bệnh")), []);
-assert.deepStrictEqual(P.approvalErrors(withContent("## KHÔNG ĐƯỢC NÓI\nVàng thật 18K, cầm được")), []);
-assert.deepStrictEqual(P.approvalErrors(withContent("Không được nói là vàng thật")), []);
+assert.strictEqual(R(withContent("## Chất liệu\nThép không gỉ mạ vàng 18K")), 0);
+assert.strictEqual(R(withContent("Đây là thực phẩm bổ sung, không phải thuốc chữa bệnh")), 0);
+assert.strictEqual(R(withContent("## KHÔNG ĐƯỢC NÓI\nVàng thật 18K, cầm được")), 0);
+assert.strictEqual(R(withContent("Không được nói là vàng thật")), 0);
+// Câu nói mạnh không chặn duyệt, có hay không có bằng chứng.
+assert.deepStrictEqual(P.approvalErrors(withContent("## Chất liệu\n18K Saudi Gold (AU750), pawnable")), []);
 assert.deepStrictEqual(P.approvalErrors({ ...withContent("## Chất liệu\n18K (AU750)"), evidence: "Phiếu kiểm định số 123" }), []);
-assert.deepStrictEqual(P.approvalErrors({ ...base, aliases: "real gold necklace", camp_names: "18K GOLD" }), []);   // không nói với khách
+assert.deepStrictEqual(P.approvalErrors({ name: "", content: "" }).length, 2);
+assert.strictEqual(R({ ...base, aliases: "real gold necklace", camp_names: "18K GOLD" }), 0);   // không nói với khách
 assert.strictEqual(P.approvalErrors({}).length, 2);
 assert.ok(P.approvalErrors({ name: "A", content: P.CONTENT_TEMPLATE }).includes("Chưa có nội dung chung"), "khung chưa điền không phải nội dung");
 

@@ -84,3 +84,13 @@ Người đọc vẫn chỉ đọc `pancake_pages.market`.
 * Migration chỉ `CREATE TABLE IF NOT EXISTS` + `CREATE INDEX IF NOT EXISTS` + 2 dòng luật mặc định (có `WHERE NOT EXISTS`).
 * Code mới chạy được khi chưa migrate: worker đọc cài đặt lỗi → dùng gốc (AI tắt), route trả 503 "chưa chạy migration".
 * Gỡ hẳn: xem DEPLOYMENT.md → "Quay lui".
+
+## Khách hẹn mua sau (migration 0021, 21/12/2026)
+
+`ai_reservations`: mỗi hội thoại MỘT dòng (`UNIQUE (page_id, conversation_id)`) — `market`, `page_name`, `customer_name` (tên Facebook),
+`phone` (code lấy từ chữ khách — `router-support.ts → customerPhone`, không qua AI; NULL = chưa cho, migration 0022), `contact_name`, `address`, `items`, `wanted` (nguyên lời
+khách), `order_date` (ngày lên đơn / liên hệ lại), `product` (món của camp). Router ghi khi AI trả `later_order` (hoặc `callback_date`), chưa có
+SĐT cũng ghi (0022), chỉ khi GỬI THẬT. `ai_bot_conversation_state.reservation_logged_at` (0022) nhớ hội thoại đã từng được ghi: lần đầu tạo dòng
+ngay; sau khi Sale xoá thì chỉ tạo lại ở lượt khách gửi SĐT hoặc chốt ngày hẹn mới; lượt khác bổ sung ô còn trống (ô trống không đè).
+Tab Khách hẹn xoá là xoá HẲN dòng (Tuân: "xoá là bay màu luôn nhé cho nhẹ dữ liệu"). Trong `PRIVATE_TABLES` (vai chỉ đọc không đọc được).
+

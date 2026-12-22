@@ -134,7 +134,7 @@ t("leader thấy Chi phí quảng cáo + Ads Command Center (route đã tự l�
     assert.ok(A.checkApi(thai, "/api/talpha/realtime", q("")).ok);
 });
 t("Thương thấy đơn, vận đơn, kho, khách + AI Chatbot — không báo cáo, không quảng cáo, không Kế toán", () => {
-    assert.deepStrictEqual([...thuong.tabs].sort(), ["ai-knowledge", "ai-logs", "ai-overview", "attendance", "customers", "mkt-policy", "order-ledger",
+    assert.deepStrictEqual([...thuong.tabs].sort(), ["ai-knowledge", "ai-logs", "ai-overview", "ai-reservations", "attendance", "customers", "mkt-policy", "order-ledger",
         "product-delivery", "products"]);
 });
 // Tuân chốt 21/12/2026: "cho tất cả mn dùng AI chatbot đi" — mọi vai có Tổng quan AI, Cài đặt theo page, Nhật ký AI (route lọc theo nước);
@@ -142,7 +142,9 @@ t("Thương thấy đơn, vận đơn, kho, khách + AI Chatbot — không báo 
 t("mọi vai dùng AI Chatbot (trừ Cài đặt chung) và chọn món cho camp mình thấy", () => {
     const mk = A.accessForUser({ id: "6", name: "MK", role: "marketer", teams: ["trung_dong"] });
     for (const a of [loc, thai, thuong, mk]) {
-        for (const tab of ["ai-overview", "ai-knowledge", "ai-logs"]) assert.ok(A.canTab(a, tab), `${a.name} ${tab}`);
+        // Khách hẹn mua sau (21/12/2026): ai thấy Nhật ký AI thì thấy luôn — Sale lên đơn đúng ngày hẹn.
+        for (const tab of ["ai-overview", "ai-knowledge", "ai-logs", "ai-reservations"]) assert.ok(A.canTab(a, tab), `${a.name} ${tab}`);
+        assert.ok(A.checkApi(a, "/api/talpha/ai-chatbot/reservations", q("")).ok, `${a.name} reservations`);
         assert.ok(!A.canTab(a, "ai-settings"), `${a.name} ai-settings`);
         assert.ok(A.checkApi(a, "/api/talpha/ai-camps", q("page_id=1")).ok, `${a.name} ai-camps`);
         assert.ok(A.checkApi(a, "/api/talpha/ai-chatbot/logs", q("")).ok, `${a.name} logs`);

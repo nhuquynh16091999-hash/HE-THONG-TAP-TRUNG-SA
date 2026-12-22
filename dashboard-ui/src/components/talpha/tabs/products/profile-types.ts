@@ -13,7 +13,10 @@ export type Detail = {
     /** Mọi nước chọn được ở "+ Thêm nước"; selling: mã nước đang bán món này. */
     countries: ProfileCountry[]; selling: string[];
     can_approve: boolean; can_write: boolean;
+    /** Combo tạo trên dashboard (21/12/2026) — null = món POS. */
+    combo?: { key: string; shop: string; name: string; parts: ComboPartRow[] } | null;
 };
+export type ComboPartRow = { variation_id: string; name: string; qty: number; variant: string };
 
 export const PROFILE_API = "/api/talpha/product-profile";
 
