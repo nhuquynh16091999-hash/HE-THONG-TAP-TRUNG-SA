@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 600;
 
 // ═══════════════════════════════════════════════════════════════════
-// QUÂN SƯ — mục 🔔 Thông báo → Quân sư (Sỹ Anh yêu cầu 22/12/2026). Chỉ giám đốc + việc nền (API_RULES: full).
+// QUÂN SƯ AI — mục 📒 Sổ tay quản lí → Quân sư AI (Sỹ Anh yêu cầu 22/12/2026). Chỉ giám đốc + việc nền (API_RULES: full).
 //
 //   GET [?date=YYYY-MM-DD]                          — bản tham mưu mới nhất (của ngày đó) + các ngày đã có bản.
 //   POST { action: "generate" }                     — lập bản mới (nút "Lập lại", lịch mỗi sáng qua ops/deploy/advisor-brief.sh).

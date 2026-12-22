@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Quân sư lập bản tham mưu (22/12/2026) — chạy bởi systemd talpha-advisor.timer mỗi sáng 07:50 (Docker: việc `quan_su`).
-# Gọi CHÍNH route của dashboard (nút "Lập lại" ở 🔔 Thông báo → Quân sư): đọc số các màn + cảnh báo đang mở, hỏi AI,
+# Gọi CHÍNH route của dashboard (nút "Lập lại" ở 📒 Sổ tay quản lí → Quân sư AI): đọc số các màn + cảnh báo đang mở, hỏi AI,
 # ghi bảng advisor_briefs. Chạy tay: bash /opt/talpha/ops/deploy/advisor-brief.sh
 set -uo pipefail
 

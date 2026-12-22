@@ -310,7 +310,7 @@ systemctl enable --now talpha-risk.timer >/dev/null 2>&1 \
 
 # ─────────────────────────────────────────────────────────────────
 # Quân sư (22/12/2026) — mỗi sáng AI lập bản tham mưu (định hướng, kế hoạch, việc hôm nay) từ số các màn + cảnh báo
-# đang mở, ghi bảng advisor_briefs cho mục 🔔 Thông báo → Quân sư. 07:50: ngay sau lượt quét cảnh báo 07:45.
+# đang mở, ghi bảng advisor_briefs cho mục 📒 Sổ tay quản lí → Quân sư AI. 07:50: ngay sau lượt quét cảnh báo 07:45.
 say "Quân sư · timer mỗi sáng 07:50"
 cat > /etc/systemd/system/talpha-advisor.service <<EOF
 [Unit]

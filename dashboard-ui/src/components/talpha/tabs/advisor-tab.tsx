@@ -8,7 +8,7 @@ import { cn } from "../utils";
 import { TAB_INFO } from "../nav-config";
 
 /*
- * 🔔 Thông báo → Quân sư (Sỹ Anh yêu cầu 22/12/2026: "làm quân sư… đưa ra các định hướng, kế hoạch phát triển, nhiệm vụ hằng
+ * 📒 Sổ tay quản lí → Quân sư AI (Sỹ Anh yêu cầu 22/12/2026: "làm quân sư… đưa ra các định hướng, kế hoạch phát triển, nhiệm vụ hằng
  * ngày để tham khảo"). Mỗi sáng 07:50 AI đọc số các màn + cảnh báo rủi ro đang mở rồi lập MỘT bản tham mưu; màn này chỉ ĐỌC
  * bản đó (/api/talpha/advisor) và cho tích việc đã làm. Gom số, lời nhắc AI, bản dự phòng: lib/talpha/advisor/.
  * Đây là ý kiến THAM KHẢO — số gốc luôn ở các màn, mỗi việc có nút mở đúng màn để tự soát.
@@ -112,7 +112,7 @@ export default function AdvisorTab() {
         <div className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                    <h2 className="text-base font-semibold text-foreground">Quân sư</h2>
+                    <h2 className="text-base font-semibold text-foreground">Quân sư AI</h2>
                     <p className="mt-0.5 text-sm text-muted-foreground">
                         Mỗi sáng 07:50 AI đọc số các màn và cảnh báo đang mở, đưa nhận định, định hướng, kế hoạch và việc nên làm hôm nay. Ý kiến để tham khảo — số gốc ở các màn.
                     </p>
