@@ -29,7 +29,7 @@ import { evaluateConfidence } from "./confidence";
 import { annotateShorthand, conversationLanguage, detectLanguage, dominantLanguage, keywordHit, redactPii, resolveTurnLanguage, truncate } from "./text";
 import {
     callJson, doEscalate, errText, markUnreadForSale, mergeRetrieved, MIN, notifySale, offerImages, pickImages, questionQueries, readSnapshot, reservationFor,
-    recordLearning, round3, saleGuards, saveState, sendTurnImages, type Usage,
+    recordLearning, round3, saleGuards, saveState, sendTurnImages, thanksNudgeOk, type Usage,
 } from "./router-support";
 
 // Hàm thuần dùng ở test / trang khác — giữ đường import cũ.
@@ -95,6 +95,8 @@ function withoutTags(c: ChatPort): ChatPort {
 
 /** Câu "hỏi" thay cho lượt khách chỉ thả sticker / like — AI đáp ngắn giữ nhịp (luật SALES của generator). */
 export const STICKER_QUESTION = "The customer replied with a sticker / like to the shop's last message.";
+/** Câu "hỏi" thay cho lượt khách chỉ cảm ơn / chào giữa cuộc chat (router-support.ts → thanksNudgeOk). */
+export const THANKS_QUESTION = "The customer only said thanks / a greeting after the shop's last message — thank them back and ask for the next order step (see SALES).";
 
 export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<RouterOutcome> {
     const deps: RouterDeps = depsIn.settings().tags_enabled ? depsIn : { ...depsIn, chat: withoutTags(depsIn.chat) };
@@ -334,6 +336,15 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     if (guard === "sale_active") {
         return { kind: "requeue", runAfter: (turn.lastCustomerAt ?? now) + S.sale_reply_wait_minutes * MIN + 1000, reason: "waiting_sale_reply", trace };
     }
+    // Dừng NGẮN sau khi AI tự chuyển Sale (câu hỏng — doEscalate): tin khách trong lúc dừng chờ hết dừng rồi xét lại; Sale trả lời trong lúc
+    // đó thì lượt thành "đã có người trả lời", không thì AI trả lời. Dừng dài (khách đòi người, khiếu nại, Sale tiếp nhận) vẫn bỏ qua như cũ.
+    if (guard === "paused:escalated") {
+        const until = (await deps.store.getConversationState(pageId, conversationId))?.pausedUntil ?? 0;
+        if (until > now && until - now <= Math.max(1, S.sale_reply_wait_minutes) * MIN + 1000) {
+            step("sale_guard", true, "AI vừa chuyển Sale — chờ hết dừng ngắn rồi xét lại");
+            return { kind: "requeue", runAfter: until + 1000, reason: "waiting_escalation_pause", trace };
+        }
+    }
     if (guard) { step("sale_guard", true, guard); return finish("skipped", guard); }
 
     // ── 5b. Món của hội thoại (21/12/2026): camp khách bấm vào → món (màn "Camp → Sản phẩm"), không có thì món mặc định của page.
@@ -472,7 +483,20 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         // lẫn với câu hỏi thật → chỉ trả lời câu thật (luật 7 của lời nhắc: không trả lời câu ngoài luồng, không tính là "chưa trả lời được").
         const offTopic = questions.filter((q) => q.intent === "off_topic");
         // Sau tin chào: câu không rõ ý ("Hm", "?") coi như chỉ chào — tin chào đã đủ, không trả lời thêm một tin cho có.
-        const real = questions.filter((q) => q.intent !== "greeting" && q.intent !== "off_topic" && !(greeted && q.intent === "unknown"));
+        const asked = questions.filter((q) => q.intent !== "greeting" && q.intent !== "off_topic" && !(greeted && q.intent === "unknown"));
+        // Khách chỉ cảm ơn / chào giữa cuộc chat ("Thanks Po Maam" sau bảng giá) → đáp một câu ngắn giữ nhịp về đơn (như sticker).
+        const thanks = !asked.length && thanksNudgeOk({
+            focus: !!focus?.approved, greeted: !!greeted, intents: questions.map((q) => q.intent), lastIntent: state?.lastIntent,
+            reserved: !!state?.reservationLoggedAt,
+            customerTexts: [...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind === "customer").map((m) => m.text),
+        });
+        if (thanks) {
+            step("thanks", true, "khách chỉ cảm ơn / chào giữa chừng — đáp một câu ngắn giữ nhịp về đơn");
+            classification = { ...classification, primaryIntent: "greeting" };
+        }
+        const real = thanks ? [{ text: THANKS_QUESTION, intent: "general" as const }] : asked;
+        // Câu cảm ơn không phải việc của Sale: AI không viết được / câu bị loại thì im, không chuyển Sale.
+        const quiet = (why: string) => { step("thanks", false, `${why} — câu cảm ơn, không chuyển Sale`); return finish("skipped", "greeting_only"); };
         if (greeted && !real.length) return finish("skipped", "greeting_only");
         if (!real.length && offTopic.length) {
             const declined = await runOffTopicReply({ deps, S, page, pageId, conversationId, turnId, state, classification, questions: offTopic,
@@ -538,7 +562,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
                 voice: S.voice, greet: !greeted && !state?.lastAiReplyAt && !turn.priorMessages.some((m) => m.kind === "ai_self"),
                 images: offeredImages, maxImages: S.images.max_per_turn, feedbackImages: S.images.feedback,
                 alreadySent: greeted?.text || undefined,
-                localNow: localTimeLabel(now, customerTimeZone()) || undefined, sticker: stickerOnly,
+                localNow: localTimeLabel(now, customerTimeZone()) || undefined, sticker: stickerOnly, thanks,
             });
             genPrompt = p;
             gen = await callJson(deps, usage, "generate", p.system, p.user, S.max_tokens, S.temperature, parseGenerated);
@@ -551,10 +575,11 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         if (!gen) { step("generate", false, "JSON không hợp lệ (2 lần)"); return escalate("generation_invalid", { questions: real }); }
         step("generate", true, `${gen.answer.length} ký tự · tự chấm ${gen.confidence}`);
 
-        const unansweredAll = [...unanswerable.map((q) => q.text), ...gen.unanswered];
+        // Lượt cảm ơn không có câu hỏi nào để "chưa trả lời được" (không ghi Learning, không báo Sale).
+        const unansweredAll = thanks ? [] : [...unanswerable.map((q) => q.text), ...gen.unanswered];
         // Tin chào đã trả lời hết câu khách hỏi (vd "price?") → AI trả "" — không gửi thêm.
         if (!gen.answer && greeted && !unansweredAll.length) return finish("skipped", "greeting_only");
-        if (!gen.answer) return escalate("no_knowledge", { questions: real });
+        if (!gen.answer) return thanks ? quiet("AI không viết câu nào") : escalate("no_knowledge", { questions: real });
         const checkOpts = {
             // Lời chào / câu kết của page cũng là căn cứ (hotline, link trong câu kết).
             retrievedIds: focus?.approved ? [FOCUS_SOURCE_ID] : merged.map((it) => it.entry.id), sourceText: `${knowledge}\n${S.voice.greeting}\n${S.voice.closing}`, customerText: text,
@@ -581,7 +606,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             check = { ok: check.problems.length === 1, problems: check.problems.filter((x) => x !== "language_mismatch") };
         }
         step("check_answer", check.ok, check.problems.join(", ") || "đạt");
-        if (!check.ok) return escalate(`answer_rejected:${check.problems[0]}`, { questions: real, draft: gen.answer });
+        if (!check.ok) return thanks ? quiet(`câu bị loại: ${check.problems[0]}`) : escalate(`answer_rejected:${check.problems[0]}`, { questions: real, draft: gen.answer });
 
         const conf = evaluateConfidence({
             classification, generated: gen, retrievalScores: answerable.map((x) => x.best), checkProblems: check.problems,
@@ -589,6 +614,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         });
         step("confidence", conf.score >= S.confidence_threshold, `${conf.score} (ngưỡng ${S.confidence_threshold})`);
         if (conf.score < S.confidence_threshold) {
+            if (thanks) return quiet(`độ tin ${conf.score}`);
             return escalate("low_confidence", { questions: real, draft: gen.answer, confidence: conf.score });
         }
         if (unansweredAll.length && !S.allow_partial_answers) {

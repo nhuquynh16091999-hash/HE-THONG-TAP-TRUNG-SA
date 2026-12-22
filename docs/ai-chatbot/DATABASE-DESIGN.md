@@ -85,6 +85,17 @@ Người đọc vẫn chỉ đọc `pancake_pages.market`.
 * Code mới chạy được khi chưa migrate: worker đọc cài đặt lỗi → dùng gốc (AI tắt), route trả 503 "chưa chạy migration".
 * Gỡ hẳn: xem DEPLOYMENT.md → "Quay lui".
 
+## Chăm khách (migration 0023 + 0024, 22/12/2026)
+
+`ai_nurture`: mỗi hội thoại MỘT dòng (PK `page_id, conversation_id`) — điểm AI chấm (`score` 0–100, `stage`, `reason`, `missing`, `language`,
+`product`, `scored_at`) theo MỐC = tin cuối không phải tin chăm (`anchor_message_id`, `anchor_at`); `plan` (jsonb: step, kind night/morning/last,
+at) + `steps` (jsonb nhật ký: sent/shadow/skipped/failed + chữ + lý do, giữ 20 dòng cuối); `status` watching (chưa đủ điểm) · active · done ·
+stopped; `manual_stop` (Sale bấm dừng — giữ qua mốc mới). Mốc đổi (khách / Sale nhắn) → chấm lại, lịch mới, nhật ký cũ bỏ. Tin chăm đã gửi
+nằm ở `ai_bot_outbox` khoá `…#nurture<n>` (đếm trần tuần, nhận ra tin của mình). Trong `PRIVATE_TABLES`.
+`customer_turns` (0024): số lượt khách nhắn lúc đọc gần nhất — dưới `ai_chatbot.nurture.min_customer_turns` thì không chấm, tab không liệt kê
+(NULL = dòng cũ chưa đếm, tab ẩn tới khi vòng quét đọc lại). Nút xoá ở tab xoá HẲN dòng; `ai_bot_conversation_state.nurture_dismissed_at`
+(0024) nhớ lúc xoá — hội thoại không có tin mới sau lúc đó thì vòng quét không chấm lại.
+
 ## Khách hẹn mua sau (migration 0021, 21/12/2026)
 
 `ai_reservations`: mỗi hội thoại MỘT dòng (`UNIQUE (page_id, conversation_id)`) — `market`, `page_name`, `customer_name` (tên Facebook),

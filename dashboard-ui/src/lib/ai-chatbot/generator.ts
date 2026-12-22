@@ -5,7 +5,7 @@
 import type { GeneratedAnswer, KbImage, LaterOrder, Question } from "./types";
 import { forbiddenTopicHit, type Voice } from "./page-settings";
 import { parseModelJson, validate, type FieldSchema } from "./json";
-import { answerLanguageOk, extractEmails, extractNumbers, extractPhones, extractUrls, hasVietnamese } from "./text";
+import { answerLanguageOk, extractEmails, extractNumbers, extractPhones, extractUrls, hasVietnamese, stripZodiacDates } from "./text";
 
 export const GENERATOR_SCHEMA: FieldSchema = {
     type: "object",
@@ -81,16 +81,19 @@ export const CONVERSATION_RULES = [
  * Khách hẹn mua sau: vẫn xin tên / SĐT / địa chỉ / số bộ / ngày muốn nhận, xong thì cảm ơn + hẹn ngày shop liên hệ; chốt xong thì chúc theo
  * buổi của khách để lấy thiện cảm (cả khi chốt đơn).
  */
-export function salesRules(sticker: boolean): string[] {
+export function salesRules(sticker: boolean, thanks = false): string[] {
     return [
         "Be a warm, caring sales person, never pushy. Keep every message short, one idea per message.",
         "Do not paste the full price list again if the shop already sent it in <history> — unless the customer asks about the price now. A few words about the best deal is enough.",
-        "Do not ask again a question the shop already asked in <history> that the customer did not answer — not even at the end of the message (e.g. \"Which birth month would you like?\" once more). End without a question, or ask something different and easier (e.g. who it is for).",
+        "Do not ask again a question the shop already asked in <history> that the customer did not answer — not even at the end of the message (e.g. \"Which birth month would you like?\" once more). End without a question, or ask something different and easier (e.g. who it is for) — except the order-details request in the next rule.",
+        "When the customer has already chosen what they want in <history> (e.g. the birth month / option) and now asks about delivery, size, payment or another detail before buying: answer it, then end the last message by offering to reserve it for them and asking for the order details of the FIRST order step that are still missing — their name and phone number (WhatsApp is fine), plus how many if they have not said it (asking how many again is allowed here, inside this request). Not when they want to buy later, said they do not want it, or already sent their details.",
         "When the customer doubts the product (real? original? fake? scam? quality?): answer only that doubt, warmly, with the proof <knowledge> gives (certificate, guarantee, customer feedback) and the matching photos from <images>. No price list in that message.",
         "When the customer wants to buy LATER (next month, after payday / salary, not now): agree warmly and never push. If <knowledge> says they pay on delivery, tell them they pay nothing now. Offer to reserve it for them now: in one short message ask for ALL of these that are still missing, even if <knowledge> lists fewer — full name, phone number (WhatsApp is fine), full delivery address, how many they want (and the option, if <knowledge> has options), and roughly which date they would like to receive it. The phone / WhatsApp number matters MOST — without it the shop cannot reach them on that day: if they answered but left the number out, ask for it once more, kindly and briefly, saying why (so the shop can contact them on that date) — this is the one question you may ask again. Once they have given all of it: thank them warmly, say the shop will contact them on that date to confirm and send it (write the date as day and month, e.g. \"5 January\") — do not read the order back (items, options, quantities): the shop confirms them on that day —, end with a warm wish, and put that date in \"callback_date\" (YYYY-MM-DD, counted from <now>). The reservation is not an unanswered question — do not list it in \"unanswered\". On EVERY reply while the customer is reserving to buy later — even before they gave everything — also fill \"later_order\" with what they have given so far, in their own words: \"name\", \"address\", \"items\" (how many + option), \"wanted\" (when they want it, as they said it), \"date\" (YYYY-MM-DD counted from <now>; only a month given → the 1st of that month; unknown → leave it out). Never put a phone number in it.",
         "When asking for order details (now or for later): first read EVERY customer message in <history> and <turn>, then ask ONLY for what is still missing — never list again something the customer already wrote. Misspellings, short forms and other languages count as given (e.g. \"Sarjah\" = Sharjah, \"nmbr\" = number, \"Tlp\" = phone; [sđt] = a phone number the customer already sent). If <knowledge> says which address parts are enough, do not ask for the optional ones once those are there.",
         "When the customer has just confirmed an order, or has just finished giving their order details (for now or for later): thank them and end the last message with a short warm wish that fits their local time of day in <now> (e.g. \"Have a lovely evening, dear 💛\") to leave a good feeling. Only then — not in every message.",
+        "When the customer says they do not want / need it (any more) — not interested, \"no thanks\", \"hindi na po\" (not buying later: see above): never push, no prices, no questions. In ONE short message thank them warmly and say that whenever they need it they can message the shop again anytime — the shop is always here and ready to help. It is not an unanswered question — do not list it in \"unanswered\".",
         ...(sticker ? ["The customer only replied with a sticker / like (shown as [sticker]): write ONE short, warm message that keeps the chat moving towards the order — e.g. thank them and ask the next easy step. Do not repeat prices or the product description."] : []),
+        ...(thanks ? ["The customer only said thanks / a greeting (no question) after the shop's last message. Write ONE short, warm message that thanks them back and asks for the next order step — it MUST end with that question. If the customer has already chosen what they want in <history> (e.g. the birth month / option): say you can reserve it for them (cash on delivery if <knowledge> says so) and ask for their name and phone number (WhatsApp is fine), plus how many if they have not said it yet — the phone number matters most. This wins over <knowledge> and the rules above: ask it even if <knowledge> says to offer only an easy step, or the shop already asked how many. If they have not chosen yet: ask one easy question that helps them choose. Never write \"no rush\", \"no worries\", \"take your time\", \"let me know anytime\", \"if you want\" or anything else that lets the chat end — anywhere in the message. Do not repeat prices or the product description."] : []),
     ];
 }
 
@@ -112,6 +115,8 @@ export function buildGeneratorPrompt(input: {
     localNow?: string;
     /** Lượt khách chỉ gửi sticker / like. */
     sticker?: boolean;
+    /** Lượt khách chỉ cảm ơn / chào giữa cuộc chat (router-support.ts → thanksNudgeOk). */
+    thanks?: boolean;
 }): { system: string; user: string } {
     const lang = LANGUAGE_NAMES[input.language] || input.language || "the customer's language";
     const images = input.images || [];
@@ -138,7 +143,7 @@ CONVERSATION
 ${CONVERSATION_RULES.map((x) => `- ${x}`).join("\n")}${sentRule}
 
 SALES
-${salesRules(!!input.sticker).map((x) => `- ${x}`).join("\n")}
+${salesRules(!!input.sticker, !!input.thanks).map((x) => `- ${x}`).join("\n")}
 
 MESSAGES
 - When <questions> lists 2 or more questions, answer each question in its OWN chat message, in the order they were asked, like a sales person replying to each question separately. Separate the messages with a line containing only ---. Put any question back to the customer at the end of the last message. At most ${MAX_ANSWER_PARTS} messages.
@@ -272,7 +277,8 @@ export function checkAnswer(g: GeneratedAnswer, opts: {
     // (số lượng "lấy 3 hộp") — không bao giờ là giá / SĐT.
     const okNums = new Set(extractNumbers(opts.sourceText));
     const customerSmall = new Set(extractNumbers(opts.customerText).filter((n) => Number(n) < CUSTOMER_NUMBER_MAX));
-    const badNums = extractNumbers(a).filter((n) => !okNums.has(n) && !customerSmall.has(n));
+    // Ngày ranh giới cung hoàng đạo ("Sagittarius: November 22 – December 21") là kiến thức chung — không tính là số bịa.
+    const badNums = extractNumbers(stripZodiacDates(a)).filter((n) => !okNums.has(n) && !customerSmall.has(n));
     if (badNums.length) problems.push(`ungrounded_number:${badNums.slice(0, 3).join(",")}`);
     const okUrls = new Set(extractUrls(opts.sourceText).map(normalizeUrl).filter(Boolean));
     if (extractUrls(a).some((u) => !okUrls.has(normalizeUrl(u)))) problems.push("ungrounded_link");

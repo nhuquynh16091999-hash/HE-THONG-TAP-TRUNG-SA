@@ -31,6 +31,8 @@ export const ALL_TABS = [
     "ai-overview", "ai-knowledge", "ai-logs", "ai-settings",
     // Khách hẹn mua sau (21/12/2026 — Tuân): ai thấy Nhật ký AI thì thấy luôn (Sale lên đơn đúng ngày hẹn); route lọc theo nước.
     "ai-reservations",
+    // Chăm khách (22/12/2026 — Tuân): danh sách khách tỷ lệ chốt cao + tin chúc tối / sáng bot gửi; ai thấy Khách hẹn thì thấy luôn.
+    "ai-nurture",
     // Tính biên lợi nhuận (28/11/2026) — bảng tính, không có số bán thật. Chỉ giám đốc (18/12/2026, DIRECTOR_ONLY_TABS).
     "margin-calc",
 ] as const;
@@ -221,6 +223,7 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/ai-chatbot/stats": { tabs: ["ai-overview"] },
     "/api/talpha/ai-chatbot/logs": { tabs: ["ai-logs"] },
     "/api/talpha/ai-chatbot/reservations": { tabs: ["ai-reservations"] },
+    "/api/talpha/ai-chatbot/nurture": { tabs: ["ai-nurture"] },
     "/api/talpha/ai-chatbot/knowledge": { tabs: ["ai-knowledge"] },
     // Cài đặt theo page (29/11/2026): xem = có tab; chọn / xoá / bật tắt / token — route tự chặn, chỉ giám đốc.
     "/api/talpha/ai-chatbot/pages": { tabs: ["ai-knowledge"] },

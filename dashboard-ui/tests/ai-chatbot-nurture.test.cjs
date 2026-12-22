@@ -1,0 +1,546 @@
+// node tests/ai-chatbot-nurture.test.cjs (chạy qua npm test)
+// AI Chatbot — Chăm khách (22/12/2026, Tuân: "buổi tối sẽ chúc ngủ ngon, buổi sáng sẽ chúc vui vẻ kèm chào hàng" · "buổi sáng, buổi tối và thêm
+// 1 tin sau 24h nhưng kiểu sáng hôm sau nữa"). Pancake, AI đều GIẢ; kho = MemoryStore + kho chăm khách trong bộ nhớ.
+const assert = require("assert");
+const B = "../.test-build/ai-chatbot/";
+const N = require(B + "nurture.js");
+const NR = require(B + "nurture-run.js");
+const MS = require(B + "memory-store.js");
+const S = require(B + "settings.js");
+const PS = require(B + "page-settings.js");
+
+const T = (s) => Date.parse(s);
+const MIN = 60_000;
+const DUBAI = "Asia/Dubai";
+const NS = N.DEFAULT_NURTURE;
+
+// Hội thoại kiểu khách Eilreg (page Birthstone UAE): đã chọn set, gửi SĐT, Sale xin lại địa chỉ rồi khách im.
+const MSGS = () => [
+    { id: "c1", kind: "customer", at: T("2026-12-19T07:26:00Z"), text: "Yes po" },
+    { id: "s1", kind: "human", at: T("2026-12-19T07:28:00Z"), text: "Okay po, noted 💛 1 Set May (Emerald), AED 149, pay on delivery." },
+    { id: "c2", kind: "customer", at: T("2026-12-20T07:30:00Z"), text: "my number 0501234567" },
+    { id: "s2", kind: "human", at: T("2026-12-20T08:03:00Z"), text: "Hi, the delivery address is incomplete. Please check and provide me with the correct address." },
+];
+const SCORE_OK = { score: 82, stage: "ordering", reason: "Đã chọn set tháng 5, gửi SĐT, hỏi WhatsApp", missing: "Số nhà / mốc giao", language: "en" };
+
+function setup(o = {}) {
+    let now = o.now ?? T("2026-12-20T10:00:00Z");
+    const store = new MS.MemoryStore(() => now);
+    store.pages.set("P1", { pageId: "P1", name: "Birthstone Story UAE", market: "AE", enabled: true, canSend: o.canSend ?? true,
+        settings: { nurture: { enabled: o.enabled ?? true, mode: o.mode || "live" }, ...(o.pageSettings || {}) } });
+    const settings = S.normalizeSettings({
+        enabled: true, mode: "live", market_language: { AE: "en" }, min_seconds_between_sends_page: 0, pause_tags: ["AI CHAT"],
+        order_countries: { AE: { country_code: "971", phone_regex: "^0?5\\d{8}$", timezone: DUBAI } },
+        reveal_phrases: ["ai assistant"], nurture: { ...(o.nurture || {}) },
+    }).settings;
+    const convs = new Map();
+    const addConv = (id, messages, extra = {}) => convs.set(id, {
+        info: { id, pageId: "P1", tags: extra.tags || [], assigneeIds: [], customerName: extra.name ?? "Eilreg Senoirb", adId: extra.adId || null },
+        messages, updatedAt: extra.updatedAt ?? null,
+    });
+    if (!o.noConv) addConv("C1", MSGS(), o.conv || {});
+    const chat = {
+        sends: [], sendResult: null, lists: 0, fetches: 0,
+        hidden: new Set(), windows: [],
+        // Danh sách chính của vòng quét (5 trang) không có hội thoại trong `hidden` (đã trôi khỏi 300 hội thoại gần nhất); tìm theo khung giờ
+        // (1 trang, khung hẹp) thì lọc đúng khung.
+        async listRecentConversations(p, since, until, maxPages) {
+            this.lists++;
+            const narrow = maxPages === 1 && since && until && until - since <= 600;
+            if (narrow) this.windows.push([since, until]);
+            return [...convs.values()].map((c) => {
+                const last = c.messages[c.messages.length - 1];
+                return { id: c.info.id, type: "INBOX", updated_at: new Date(c.updatedAt ?? last.at).toISOString(), at: c.updatedAt ?? last.at,
+                    tags: [null, ...c.info.tags.map((x, i) => ({ id: i + 1, text: x }))],
+                    last_sent_by: last.kind === "customer" ? { id: "CUSTOMER" } : { admin_name: "Sale" } };
+            }).filter((r) => (narrow ? r.at >= since * 1000 && r.at <= until * 1000 : !this.hidden.has(r.id)));
+        },
+        async fetchConversation(p, id) {
+            this.fetches++;
+            const c = convs.get(id);
+            return { conversation: { ...c.info }, messages: c.messages.map((m) => ({ ...m })), complete: true };
+        },
+        async sendText(p, id, text) {
+            this.sends.push({ id, text });
+            const r = this.sendResult || { ok: true, messageId: `OUT${this.sends.length}` };
+            // Tin gửi qua Public API hiện trong Pancake như tin "bot khác" — kho chăm khách nhận ra nhờ outbox.
+            if (r.ok) { const c = convs.get(id); c.messages.push({ id: r.messageId, kind: "other_bot", at: now, text }); c.updatedAt = now; }
+            return r;
+        },
+        async sendImages() { return { ok: true }; },
+        async addTag() { return { ok: true }; },
+    };
+    const ai = {
+        calls: [], queue: { classify: [], generate: [] },
+        defaults: { classify: SCORE_OK, generate: { message: "Good evening Eilreg 🌙 Hope your day went well, dear — still thinking of that May set?" } },
+        async chat(req) {
+            this.calls.push(req);
+            const q = this.queue[req.purpose];
+            const next = q && q.length ? q.shift() : this.defaults[req.purpose];
+            if (next instanceof Error) throw next;
+            return { text: typeof next === "string" ? next : JSON.stringify(next), provider: "deepseek", model: "x", inputTokens: 10, outputTokens: 5,
+                costUsd: 0.0001, latencyMs: 1 };
+        },
+    };
+    const rows = new Map();
+    const nurture = {
+        locked: false, dismissed: new Map(),
+        async dismissedAt(p, c) { return this.dismissed.get(`${p}|${c}`) ?? null; },
+        async get(p, c) { const r = rows.get(`${p}|${c}`); return r ? JSON.parse(JSON.stringify(r)) : null; },
+        async activeRows(p) { return [...rows.values()].filter((r) => r.pageId === p && r.status === "active" && !r.manualStop).map((r) => JSON.parse(JSON.stringify(r))); },
+        async save(r) { rows.set(`${r.pageId}|${r.conversationId}`, JSON.parse(JSON.stringify(r))); },
+        async sentSince(p, c, since) {
+            return [...store.outbox.entries()].filter(([k, v]) => k.startsWith(`${p}|${c}|`) && k.includes("#nurture") && v.status === "sent" && v.at >= since).length;
+        },
+        async ownNurture(p, c) {
+            const es = [...store.outbox.entries()].filter(([k, v]) => k.startsWith(`${p}|${c}|`) && k.includes("#nurture") && v.status === "sent");
+            return { ids: new Set(es.map(([, v]) => v.messageId).filter(Boolean)), texts: new Set(es.map(([, v]) => v.text.replace(/\s+/g, " ").trim())) };
+        },
+        async lock() { return this.locked ? null : async () => {}; },
+    };
+    const focus = {
+        async resolve() {
+            return { key: "AE:BIRTHSTONE", name: "Birthstone Jewelry Set", country: "AE", source: "page_default", campaignId: null, campaignName: null,
+                approved: true, knowledge: "1 set 149 AED, 2 sets 249 AED. Pay on delivery. Delivery 5-7 days.", greeting: "", images: [] };
+        },
+        async sentImageIds() { return []; },
+    };
+    const deps = { store, nurture, chat, ai: () => ai, focus, now: () => now, settings: async () => settings, pages: async () => [...store.pages.values()], log: () => {},
+        memo: o.memo };
+    return {
+        store, chat, ai, rows, nurture, deps, addConv, convs, settings,
+        setNow: (t) => { now = t; }, scan: () => NR.runNurtureScan(deps), row: (id = "C1") => rows.get(`P1|${id}`),
+        gens: () => ai.calls.filter((c) => c.purpose === "generate"),
+    };
+}
+
+let ok = 0;
+const tests = [];
+const t = (name, fn) => tests.push([name, fn]);
+
+// ═══ Phần thuần ═══
+t("cài đặt: mặc định an toàn (tắt, thử), số lạ bị loại có báo lỗi, page bật + chế độ riêng", () => {
+    const d = S.normalizeSettings({}).settings.nurture;
+    assert.strictEqual(d.enabled, false);
+    assert.strictEqual(d.mode, "shadow");
+    assert.strictEqual(d.night_at, "20:00");
+    const errs = [];
+    const n = N.parseNurture({ min_score: 300, night_at: "25:00", mode: "fast", max_messages: 2 }, N.DEFAULT_NURTURE, errs);
+    assert.strictEqual(n.min_score, 60);
+    assert.strictEqual(n.night_at, "20:00");
+    assert.strictEqual(n.max_messages, 2);
+    assert.strictEqual(errs.length, 3);
+    const base = S.normalizeSettings({ nurture: { min_score: 70 } }).settings;
+    const p = PS.applyPageSettings(base, { nurture: { enabled: true, mode: "live" } });
+    assert.deepStrictEqual([p.nurture.enabled, p.nurture.mode, p.nurture.min_score], [true, "live", 70]);
+    assert.deepStrictEqual(PS.normalizePageSettings({ nurture: { enabled: true, mode: "live" } }).value.nurture, { enabled: true, mode: "live" });
+    assert.ok(PS.normalizePageSettings({ nurture: { enabled: true, mode: "boom" } }).errors.length);
+});
+
+t("lịch 3 tin theo giờ của khách: im buổi trưa → tối nay 20:00 · sáng mai 08:30 · sáng hôm sau nữa", () => {
+    // Im từ 13:33 Dubai (09:33Z) ngày 20/12.
+    const plan = N.planSteps(T("2026-12-20T09:33:00Z"), DUBAI, NS);
+    assert.deepStrictEqual(plan.map((p) => [p.step, p.kind, new Date(p.at).toISOString()]), [
+        [1, "night", "2026-12-20T16:00:00.000Z"],
+        [2, "morning", "2026-12-21T04:30:00.000Z"],
+        [3, "last", "2026-12-22T04:30:00.000Z"],
+    ]);
+});
+t("lịch: im khuya → sáng mai, tối mai, rồi sáng sau tin tối; im giữa khung giờ tối → gửi ngay lúc yên", () => {
+    const late = N.planSteps(T("2026-12-20T19:00:00Z"), DUBAI, NS);        // 23:00 Dubai
+    assert.deepStrictEqual(late.map((p) => p.kind), ["morning", "night", "last"]);
+    assert.strictEqual(new Date(late[2].at).toISOString(), "2026-12-22T04:30:00.000Z");   // sáng hôm sau tin tối
+    const mid = N.planSteps(T("2026-12-20T16:15:00Z"), DUBAI, NS);         // 20:15 Dubai — khung 20:00–21:30 còn mở
+    assert.strictEqual(mid[0].kind, "night");
+    assert.strictEqual(N.sendAt(mid[0], T("2026-12-20T16:15:00Z")), T("2026-12-20T16:15:00Z"));
+    assert.strictEqual(N.planSteps(T("2026-12-20T09:33:00Z"), DUBAI, { ...NS, max_messages: 2 }).length, 2);
+    // Giờ Tokyo (UTC+9): 08:30 sáng = 23:30Z hôm trước.
+    assert.strictEqual(new Date(N.localSlot(T("2026-12-20T03:00:00Z"), 1, "08:30", "Asia/Tokyo")).toISOString(), "2026-12-20T23:30:00.000Z");
+});
+t("khung nhắn tin Facebook: 24 giờ; quá 24 giờ chỉ khách đến từ quảng cáo (tới 7 ngày)", () => {
+    const c = T("2026-12-20T07:30:00Z");
+    assert.strictEqual(N.messagingWindow(c + 23 * 3600_000, c, false), "24h");
+    assert.strictEqual(N.messagingWindow(c + 30 * 3600_000, c, false), null);
+    assert.strictEqual(N.messagingWindow(c + 30 * 3600_000, c, true), "ad");
+    assert.strictEqual(N.messagingWindow(c + 8 * 86_400_000, c, true), null);
+    assert.ok(N.isWindowError("Pancake từ chối: (#10) This message is sent outside of allowed window. (mã 10)"));
+    assert.ok(!N.isWindowError("Pancake từ chối: HTTP 502"));
+});
+t("đọc điểm AI: kẹp 0–100, giai đoạn lạ → chưa rõ, JSON hỏng → null; chỉ chăm khách đang quan tâm / chốt dở đủ điểm", () => {
+    assert.deepStrictEqual(N.parseScore('{"score": 140, "stage": "ordering", "reason": "x", "language": "EN"}'),
+        { score: 100, stage: "ordering", reason: "x", missing: "", language: "en" });
+    assert.strictEqual(N.parseScore('{"score": 50, "stage": "hot"}').stage, "unclear");
+    assert.strictEqual(N.parseScore("not json"), null);
+    assert.ok(N.worthNurturing({ score: 75, stage: "interested" }, 60));
+    assert.ok(!N.worthNurturing({ score: 95, stage: "ordered" }, 60));
+    assert.ok(!N.worthNurturing({ score: 95, stage: "later" }, 60));
+    assert.ok(!N.worthNurturing({ score: 55, stage: "ordering" }, 60));
+    assert.strictEqual(N.firstName("Eilreg Senoirb"), "Eilreg");
+    assert.strictEqual(N.firstName("💛💛"), null);
+});
+t("lời nhắc chấm điểm: che SĐT, đủ giai đoạn; lời nhắc soạn tin theo loại tin", () => {
+    const lines = N.chatLines(MSGS(), DUBAI);
+    assert.ok(lines.some((l) => l.includes("Customer:")) && !lines.join("\n").includes("0501234567"));
+    const p = N.buildScorePrompt({ pageName: "Birthstone", product: "Birthstone Jewelry Set", lines, localNow: "x" });
+    for (const s of N.STAGES) assert.ok(p.system.includes(s), s);
+    const night = N.buildNurturePrompt({ pageName: "B", persona: "", kind: "night", language: "en", maxChars: 350, knowledge: "k", lines, customerName: "Eilreg",
+        missing: "", localNow: "", addressForm: "", emoji: true });
+    assert.ok(night.system.includes("GOOD-EVENING") && night.system.includes('Never say "good night"') && night.system.includes("never mention AI"));
+    const morning = N.buildNurturePrompt({ pageName: "B", persona: "", kind: "morning", language: "en", maxChars: 350, knowledge: "k", lines, customerName: null,
+        missing: "số nhà", localNow: "", addressForm: "", emoji: false });
+    assert.ok(morning.system.includes("GOOD-MORNING") && morning.system.includes("No emoji"));
+    assert.strictEqual(N.parseNurtureMessage('{"message": "  Hi dear  "}'), "Hi dear");
+    assert.strictEqual(N.parseNurtureMessage('{"msg": "x"}'), null);
+});
+
+// ═══ Phần chạy ═══
+t("Eilreg: chấm 82 'đang chốt dở' → tối nay chào buổi tối, sáng mai chào hàng, sáng hôm sau nữa quá 24 giờ (không từ quảng cáo) → bỏ qua", async () => {
+    const s = setup();
+    let r = await s.scan();
+    assert.strictEqual(r.scored, 1);
+    assert.strictEqual(s.chat.sends.length, 0, "chưa tới mốc");
+    const row = s.row();
+    assert.deepStrictEqual([row.score, row.stage, row.status, row.anchorId, row.plan.length], [82, "ordering", "active", "s2", 3]);
+    assert.ok(!s.ai.calls[0].messages[0].content.includes("0501234567"), "AI chấm không thấy SĐT");
+
+    s.setNow(T("2026-12-20T16:05:00Z"));                                   // 20:05 Dubai
+    r = await s.scan();
+    assert.strictEqual(r.sent, 1);
+    assert.strictEqual(s.chat.sends[0].text, "Good evening Eilreg 🌙 Hope your day went well, dear — still thinking of that May set?");
+    assert.ok(s.gens()[0].system.includes("GOOD-EVENING") && s.gens()[0].messages[0].content.includes("Eilreg"));
+    assert.strictEqual(s.store.outbox.get("P1|C1|s2#nurture1").status, "sent");
+    assert.strictEqual(s.row().anchorId, "s2", "tin chăm không đổi mốc");
+    assert.strictEqual(s.ai.calls.filter((c) => c.purpose === "classify").length, 1, "không chấm lại vì tin chăm");
+
+    s.ai.defaults.generate = { message: "Good morning Eilreg ☀️ Your May set is still 149 AED, pay on delivery. Just send your building or a landmark and I'll ship it 💛" };
+    s.setNow(T("2026-12-21T04:40:00Z"));                                   // 08:40 Dubai, 21 giờ sau tin cuối của khách
+    r = await s.scan();
+    assert.strictEqual(r.sent, 1);
+    assert.ok(s.gens()[1].system.includes("GOOD-MORNING") && s.gens()[1].messages[0].content.includes("Số nhà"));
+
+    s.setNow(T("2026-12-22T04:40:00Z"));                                   // 45 giờ sau tin cuối của khách
+    await s.scan();
+    assert.strictEqual(s.chat.sends.length, 2);
+    const last = s.row().steps[2];
+    assert.deepStrictEqual([last.kind, last.status], ["last", "skipped"]);
+    assert.ok(/24 giờ/.test(last.detail));
+    assert.strictEqual(s.row().status, "done");
+});
+t("khách đến từ quảng cáo: tin sáng hôm sau nữa vẫn thử; Facebook từ chối vì ngoài khung → dừng hẳn", async () => {
+    const s = setup({ conv: { adId: "AD1" } });
+    await s.scan();
+    s.setNow(T("2026-12-20T16:05:00Z")); await s.scan();
+    s.setNow(T("2026-12-21T04:40:00Z")); await s.scan();
+    s.chat.sendResult = { ok: false, error: "Pancake từ chối: (#10) This message is sent outside of allowed window (mã 10)" };
+    s.setNow(T("2026-12-22T04:40:00Z")); await s.scan();
+    assert.strictEqual(s.chat.sends.length, 3, "tin 3 có thử gửi");
+    assert.strictEqual(s.row().status, "stopped");
+    assert.strictEqual(s.row().steps[2].status, "failed");
+});
+t("chế độ thử: AI soạn, ghi vào danh sách, KHÔNG gửi", async () => {
+    const s = setup({ mode: "shadow", now: T("2026-12-20T16:05:00Z") });
+    const r = await s.scan();
+    assert.strictEqual(r.shadow, 1);
+    assert.strictEqual(s.chat.sends.length, 0);
+    assert.strictEqual(s.row().steps[0].status, "shadow");
+    assert.ok(s.row().steps[0].text.startsWith("Good evening"));
+    // Page chưa có token page → cũng chỉ soạn.
+    const s2 = setup({ canSend: false, now: T("2026-12-20T16:05:00Z") });
+    await s2.scan();
+    assert.strictEqual(s2.chat.sends.length, 0);
+    assert.strictEqual(s2.row().steps[0].status, "shadow");
+});
+t("không chăm: điểm thấp / đã chốt đơn → không lập lịch, không gọi AI soạn", async () => {
+    for (const sc of [{ ...SCORE_OK, score: 40 }, { ...SCORE_OK, stage: "ordered" }, { ...SCORE_OK, stage: "later" }]) {
+        const s = setup({ now: T("2026-12-20T16:05:00Z") });
+        s.ai.queue.classify.push(sc);
+        await s.scan();
+        assert.deepStrictEqual([s.row().status, s.row().plan.length, s.gens().length, s.chat.sends.length], ["watching", 0, 0, 0]);
+    }
+});
+t("khách nhắn chưa ai trả lời / hội thoại đang chat dở → không chấm, không gửi", async () => {
+    const s = setup({ now: T("2026-12-20T16:05:00Z") });
+    s.convs.get("C1").messages.push({ id: "c3", kind: "customer", at: T("2026-12-20T15:30:00Z"), text: "ok po" });
+    await s.scan();
+    assert.strictEqual(s.ai.calls.length, 0);
+    const s2 = setup({ now: T("2026-12-20T08:30:00Z") });                 // Sale nhắn 08:03 — chưa đủ 90 phút
+    await s2.scan();
+    assert.strictEqual(s2.ai.calls.length, 0);
+});
+t("khách trả lời rồi lại im → mốc mới: chấm lại, lịch mới, nhật ký tin cũ bỏ", async () => {
+    const s = setup();
+    await s.scan();
+    s.setNow(T("2026-12-20T16:05:00Z")); await s.scan();
+    assert.strictEqual(s.chat.sends.length, 1);
+    const c = s.convs.get("C1");
+    c.messages.push({ id: "c3", kind: "customer", at: T("2026-12-20T16:30:00Z"), text: "thank you po, good night" });
+    c.messages.push({ id: "s3", kind: "human", at: T("2026-12-20T16:35:00Z"), text: "Good night dear" });
+    s.setNow(T("2026-12-20T20:00:00Z")); await s.scan();
+    const row = s.row();
+    assert.deepStrictEqual([row.anchorId, row.steps.length], ["s3", 0]);
+    assert.strictEqual(s.ai.calls.filter((x) => x.purpose === "classify").length, 2);
+    // Lịch mới tính từ lúc im (22:05 Dubai) — khung tối đã qua → tin đầu là sáng mai.
+    assert.strictEqual(row.plan[0].kind, "morning");
+});
+t("không gửi: Sale tạm dừng AI · tag tắt AI · AI đã lên đơn · đủ trần tuần · Sale bấm Dừng chăm", async () => {
+    const at = T("2026-12-20T16:05:00Z");
+    const s1 = setup({ now: at });
+    await s1.store.pauseConversation("P1", "C1", at + 3600_000, "escalated");
+    await s1.scan();
+    assert.strictEqual(s1.chat.sends.length, 0);
+    assert.ok(/tạm dừng/.test(s1.row().steps[0].detail));
+
+    const s2 = setup({ now: at, conv: { tags: ["AI CHAT"] } });
+    await s2.scan();
+    assert.strictEqual(s2.chat.sends.length, 0);
+    assert.ok(/tag/.test(s2.row().steps[0].detail));
+
+    const s3 = setup({ now: at });
+    s3.store.orders.set(1, { id: 1, pageId: "P1", conversationId: "C1", status: "created", posOrderId: "POS1", updatedAt: at - 3600_000 });
+    await s3.scan();
+    assert.strictEqual(s3.chat.sends.length, 0);
+    assert.strictEqual(s3.row().status, "stopped");
+
+    const s4 = setup({ now: at, nurture: { max_per_week: 1 } });
+    s4.store.outbox.set("P1|C1|old#nurture1", { status: "sent", text: "hi", messageId: "X", at: at - 86_400_000 });
+    await s4.scan();
+    assert.strictEqual(s4.chat.sends.length, 0);
+    assert.ok(/7 ngày/.test(s4.row().steps[0].detail));
+
+    const s5 = setup();
+    await s5.scan();
+    const stopped = NR.setManualStop(s5.row(), true, "Thương");
+    await s5.nurture.save(stopped);
+    s5.setNow(at); s5.convs.get("C1").updatedAt = T("2026-12-20T12:00:00Z"); await s5.scan();
+    assert.strictEqual(s5.chat.sends.length, 0);
+    const resumed = NR.setManualStop(s5.row(), false, "Thương");
+    assert.deepStrictEqual([resumed.manualStop, resumed.status], [false, "active"]);
+});
+t("câu AI soạn có số không có trong hồ sơ → viết lại một lần; vẫn sai → không gửi", async () => {
+    const s = setup({ now: T("2026-12-20T16:05:00Z") });
+    s.ai.queue.generate.push({ message: "Good evening dear! Only 99 AED left for you tonight 🌙" }, { message: "Good evening dear 🌙 How was your day?" });
+    await s.scan();
+    assert.strictEqual(s.chat.sends[0].text, "Good evening dear 🌙 How was your day?");
+    assert.ok(s.gens()[1].system.includes("rejected"));
+    const s2 = setup({ now: T("2026-12-20T16:05:00Z") });
+    s2.ai.queue.generate.push({ message: "Only 99 AED tonight!" }, { message: "Only 88 AED tonight!" });
+    await s2.scan();
+    assert.strictEqual(s2.chat.sends.length, 0);
+    assert.ok(/chưa đạt/.test(s2.row().steps[0].detail));
+});
+t("lỡ khung giờ (máy tắt) → ghi 'lỡ mốc', xét mốc sau; hội thoại im từ trước khi bật chăm → lịch từ bây giờ", async () => {
+    const s = setup();
+    await s.scan();
+    s.setNow(T("2026-12-21T06:30:00Z"));                                   // lỡ cả tối 20/12 lẫn sáng 21/12
+    await s.scan();
+    assert.strictEqual(s.chat.sends.length, 0);
+    assert.deepStrictEqual(s.row().steps.map((x) => [x.step, x.status]), [[1, "skipped"], [2, "skipped"]]);
+    assert.ok(/lỡ mốc/.test(s.row().steps[0].detail));
+
+    // Như khách Eilreg: im từ 20/12, tới 22/12 mới bật chăm → vẫn vào danh sách; tin tối 22/12 quá 24 giờ → Sale nhắn tay.
+    const s2 = setup({ now: T("2026-12-22T10:00:00Z") });
+    await s2.scan();
+    assert.strictEqual(s2.row().plan[0].at, T("2026-12-22T16:00:00Z"));
+    s2.setNow(T("2026-12-22T16:05:00Z")); await s2.scan();
+    assert.strictEqual(s2.chat.sends.length, 0);
+    assert.ok(/24 giờ/.test(s2.row().steps[0].detail));
+});
+t("page tắt chăm / AI tắt → không đọc Pancake; mỗi vòng chấm tối đa max_scores_per_scan hội thoại", async () => {
+    const off = setup({ enabled: false });
+    await off.scan();
+    assert.strictEqual(off.chat.lists, 0);
+    const s = setup({ nurture: { max_scores_per_scan: 1 } });
+    s.addConv("C2", MSGS().map((m) => ({ ...m, id: `${m.id}b` })), { name: "Melanie" });
+    let r = await s.scan();
+    assert.strictEqual(r.scored, 1);
+    r = await s.scan();
+    assert.strictEqual(r.scored, 1, "vòng sau chấm nốt");
+    assert.ok(s.row("C1") && s.row("C2"));
+});
+t("đỡ Pancake: hội thoại không có gì để chăm chỉ đọc một lần (tới khi có tin mới) · mỗi vòng đọc tối đa max_reads_per_scan", async () => {
+    const memo = new Map();
+    const s = setup({ memo, noConv: true });
+    // Khách nhắn lần cuối 9 ngày trước, page nhắn hôm nay → quá lookback, không chăm.
+    s.addConv("OLD", [{ id: "o1", kind: "customer", at: T("2026-12-11T07:00:00Z"), text: "price?" },
+        { id: "o2", kind: "human", at: T("2026-12-20T07:00:00Z"), text: "Hi dear, still interested?" }]);
+    await s.scan();
+    await s.scan();
+    assert.strictEqual(s.chat.fetches, 1, "vòng hai không đọc lại");
+    assert.strictEqual(s.row("OLD"), undefined);
+    s.convs.get("OLD").updatedAt = T("2026-12-20T07:30:00Z");               // có tin mới → đọc lại
+    await s.scan();
+    assert.strictEqual(s.chat.fetches, 2);
+
+    const s2 = setup({ noConv: true, nurture: { max_reads_per_scan: 5 } });
+    for (let i = 0; i < 7; i++) s2.addConv(`K${i}`, MSGS().map((m) => ({ ...m, id: `${m.id}-${i}` })));
+    let r = await s2.scan();
+    assert.deepStrictEqual([r.checked, s2.chat.fetches], [5, 5]);
+    r = await s2.scan();
+    assert.strictEqual(r.checked, 2, "vòng sau đọc nốt, không đọc lại hội thoại đã chấm");
+    // Hết lượt chấm thì không đọc hội thoại mới.
+    const s3 = setup({ noConv: true, nurture: { max_scores_per_scan: 2 } });
+    for (let i = 0; i < 4; i++) s3.addConv(`K${i}`, MSGS().map((m) => ({ ...m, id: `${m.id}-${i}` })));
+    await s3.scan();
+    assert.strictEqual(s3.chat.fetches, 2);
+});
+t("khách chỉ hỏi một lần rồi im → không chấm, không vào danh sách; dòng cũ chưa đếm lượt → đọc lại, ẩn + thôi chăm", async () => {
+    assert.strictEqual(N.customerTurns([{ kind: "customer" }, { kind: "customer" }, { kind: "human" }, { kind: "customer" }, { kind: "system" },
+        { kind: "customer" }, { kind: "ai" }]), 2);
+    assert.strictEqual(N.customerTurns([{ kind: "human" }, { kind: "customer" }, { kind: "customer" }, { kind: "other_bot" }]), 1);
+    const once = () => [{ id: "q1", kind: "customer", at: T("2026-12-20T07:00:00Z"), text: "How much po?" },
+        { id: "q2", kind: "customer", at: T("2026-12-20T07:00:20Z"), text: "magkano" },
+        { id: "q3", kind: "human", at: T("2026-12-20T07:05:00Z"), text: "Hi dear, 1 set 149 AED, 2 sets 249 AED. Pay on delivery 💛" }];
+    const s = setup({ noConv: true, memo: new Map() });
+    s.addConv("ONCE", once());
+    const r = await s.scan();
+    assert.deepStrictEqual([r.scored, s.ai.calls.length, s.row("ONCE")], [0, 0, undefined]);
+    await s.scan();
+    assert.strictEqual(s.chat.fetches, 1, "nhớ, không đọc lại");
+
+    // Dòng ghi trước bản này (chưa đếm lượt) của khách hỏi một lần, đang trong lịch chăm → đọc lại, ẩn, bỏ lịch.
+    const s2 = setup({ noConv: true });
+    s2.addConv("ONCE", once());
+    const upd = T("2026-12-20T07:05:00Z");
+    await s2.nurture.save({ pageId: "P1", conversationId: "ONCE", market: "AE", pageName: "B", customerName: "X", anchorId: "q3", anchorAt: upd,
+        convUpdatedAt: upd, lastCustomerAt: T("2026-12-20T07:00:20Z"), fromAd: true, customerTurns: null, score: 61, stage: "interested", reason: "r",
+        missing: null, language: "en", product: null, scoredAt: upd, plan: N.planSteps(upd + 90 * MIN, DUBAI, NS), steps: [], status: "active",
+        stopReason: null, manualStop: false });
+    await s2.scan();
+    assert.deepStrictEqual([s2.row("ONCE").customerTurns, s2.row("ONCE").status, s2.row("ONCE").plan.length, s2.ai.calls.length], [1, "watching", 0, 0]);
+    // Khách hai lượt: dòng cũ chưa đếm → đếm, giữ nguyên lịch.
+    const s3 = setup();
+    await s3.scan();
+    const row = s3.row();
+    await s3.nurture.save({ ...row, customerTurns: null });
+    await s3.scan();
+    assert.deepStrictEqual([s3.row().customerTurns, s3.row().status, s3.row().plan.length], [2, "active", 3]);
+    assert.strictEqual(s3.ai.calls.length, 1, "không chấm lại");
+});
+t("Sale đã gửi tin xác nhận đơn ('Your order total is 149 AED…') → đã chốt: không chấm, không vào danh sách; dòng đang chăm → dừng, không gửi (Marnely, Aileen)", async () => {
+    const PH = ["your order total is", "thank you for choosing and shopping with us"];
+    const parsed = N.parseNurture({ ordered_phrases: PH });
+    assert.deepStrictEqual(parsed.ordered_phrases, PH);
+    const errs = []; N.parseNurture({ ordered_phrases: "x" }, NS, errs); assert.ok(errs.length === 1);
+    const confirm = { id: "s9", kind: "human", at: T("2026-12-20T10:05:00Z"), text: "👉 Your order total is  149 AED. Your package is expected to arrive within 2–5 days ❤️" };
+    assert.strictEqual(N.orderConfirmedBy([{ kind: "customer", text: "your order total is?" }], PH), null, "chữ của khách không tính");
+    assert.strictEqual(N.orderConfirmedBy([confirm], PH), "your order total is");
+    assert.strictEqual(N.orderConfirmedBy([confirm], []), null);
+    const msgs = () => [...MSGS().filter((m) => m.at < confirm.at), confirm];
+    const s = setup({ noConv: true, memo: new Map(), nurture: { ordered_phrases: PH } });
+    s.addConv("C1", msgs());
+    await s.scan();
+    assert.deepStrictEqual([s.row(), s.ai.calls.length], [undefined, 0], "không chấm, không liệt kê");
+    // dòng chấm trước bản này (AI chấm nhầm "đang chốt dở") → lượt quét đọc lại thì dừng; tới mốc cũng không gửi
+    const s2 = setup({ nurture: { ordered_phrases: PH } });
+    await s2.scan();
+    assert.strictEqual(s2.row().status, "active");
+    s2.convs.get("C1").messages.push({ ...confirm, at: T("2026-12-20T10:30:00Z") });
+    s2.setNow(T("2026-12-20T16:05:00Z"));
+    await s2.scan();
+    assert.deepStrictEqual([s2.row().stage, s2.row().status, s2.row().plan.length, s2.chat.sends.length], ["ordered", "stopped", 0, 0], JSON.stringify(s2.row().steps));
+    assert.ok(s2.row().stopReason.includes("Sale đã chốt đơn"));
+    // lời nhắc chấm điểm: tin xác nhận đơn của shop = ordered
+    assert.ok(N.buildScorePrompt({ pageName: "B", product: null, lines: [], localNow: "" }).system.includes("When the shop has sent an order confirmation"));
+});
+t("Sale gắn thẻ 'Đã gửi' (lên đơn, không nhắn xác nhận — Lyn Alfonso) → không chấm; dòng đang chăm dừng hẳn dù giờ cập nhật không đổi, không gửi", async () => {
+    assert.deepStrictEqual(N.parseNurture({ ordered_tags: [" Đã gửi "] }).ordered_tags, ["Đã gửi"]);
+    const errs = []; N.parseNurture({ ordered_tags: "Đã gửi" }, NS, errs); assert.ok(errs.length === 1);
+    assert.deepStrictEqual(N.rowTagNames({ tags: [null, { id: 3, text: "Đã gửi" }, 7] }), ["Đã gửi"]);
+    assert.strictEqual(N.orderedTagHit(["Mua hàng", "da gui"], ["Đã gửi"]), "da gui", "không dấu, không phân biệt hoa thường");
+    assert.strictEqual(N.orderedTagHit(["Mua hàng"], ["Đã gửi"]), null, "thẻ 'Mua hàng' không tính");
+    assert.strictEqual(N.orderedTagHit(["Đã gửi"], []), null);
+    // hội thoại mới có thẻ → không đọc tin, không chấm, không liệt kê
+    const s = setup({ noConv: true, nurture: { ordered_tags: ["Đã gửi"] } });
+    s.addConv("C1", MSGS(), { tags: ["Đã gửi"] });
+    await s.scan();
+    assert.deepStrictEqual([s.row(), s.ai.calls.length, s.chat.fetches], [undefined, 0, 0]);
+    // dòng đang chăm, Sale gắn thẻ sau (giờ cập nhật không đổi) → vòng quét kế dừng hẳn, không gửi
+    const s2 = setup({ nurture: { ordered_tags: ["Đã gửi"] } });
+    await s2.scan();
+    assert.strictEqual(s2.row().status, "active");
+    s2.convs.get("C1").info.tags = ["Đã gửi"];
+    s2.setNow(T("2026-12-20T16:05:00Z"));                                   // mốc chào buổi tối
+    await s2.scan();
+    assert.deepStrictEqual([s2.row().stage, s2.row().status, s2.row().plan.length, s2.chat.sends.length], ["ordered", "stopped", 0, 0]);
+    assert.ok(s2.row().stopReason.includes('thẻ "Đã gửi"'), s2.row().stopReason);
+    // thẻ chỉ có trong bản đọc tin (danh sách trả thẻ dạng mã) → đọc tin vẫn soát thấy, dừng, không gửi
+    const s3 = setup({ nurture: { ordered_tags: ["Đã gửi"] } });
+    await s3.scan();
+    const list = s3.chat.listRecentConversations.bind(s3.chat);
+    s3.chat.listRecentConversations = async (...a) => (await list(...a)).map((r) => ({ ...r, tags: [3] }));
+    s3.convs.get("C1").info.tags = ["Đã gửi"];
+    s3.setNow(T("2026-12-20T16:05:00Z"));
+    await s3.scan();
+    assert.deepStrictEqual([s3.row().status, s3.chat.sends.length], ["stopped", 0], JSON.stringify(s3.row().steps));
+});
+t("khách đang chăm trôi khỏi danh sách hội thoại gần nhất (page nhiều khách — Marnely, Aileen) → tới mốc vẫn tìm đúng hội thoại theo giờ cập nhật (một lần gọi) và gửi; chưa tới mốc thì không gọi", async () => {
+    const s = setup();
+    await s.scan();
+    assert.strictEqual(s.row().status, "active");
+    s.chat.hidden.add("C1");
+    s.setNow(T("2026-12-20T12:00:00Z"));                                    // chưa tới mốc tối
+    await s.scan();
+    assert.deepStrictEqual([s.chat.windows.length, s.chat.sends.length], [0, 0], "chưa tới mốc: không tìm, không gửi");
+    s.setNow(T("2026-12-20T16:05:00Z"));                                    // 20:05 Dubai — mốc chào buổi tối
+    await s.scan();
+    assert.strictEqual(s.chat.windows.length, 1, "tìm theo khung ±1 phút quanh giờ cập nhật");
+    assert.strictEqual(s.chat.sends.length, 1, JSON.stringify(s.row().steps));
+    // dòng cần đọc lại (giờ cập nhật trống) dù chưa tới mốc → tìm theo giờ tin cuối lúc chấm
+    const s2 = setup();
+    await s2.scan();
+    await s2.nurture.save({ ...s2.row(), convUpdatedAt: null });
+    s2.chat.hidden.add("C1");
+    s2.setNow(T("2026-12-20T12:00:00Z"));
+    await s2.scan();
+    assert.deepStrictEqual([s2.chat.windows.length, s2.row().convUpdatedAt !== null], [1, true]);
+});
+t("Sale xoá khách khỏi danh sách → không chấm lại tới khi hội thoại có tin mới", async () => {
+    const s = setup();
+    await s.scan();
+    s.rows.clear();                                                          // nút xoá: xoá hẳn dòng …
+    s.nurture.dismissed.set("P1|C1", T("2026-12-20T10:05:00Z"));            // … nhớ lúc xoá
+    s.setNow(T("2026-12-20T16:05:00Z"));
+    await s.scan();
+    assert.deepStrictEqual([s.row(), s.chat.sends.length, s.ai.calls.length, s.chat.fetches], [undefined, 0, 1, 1]);
+    const c = s.convs.get("C1");
+    c.messages.push({ id: "c3", kind: "customer", at: T("2026-12-20T16:30:00Z"), text: "hello po" }, { id: "s3", kind: "human", at: T("2026-12-20T16:32:00Z"), text: "Hi dear 💛" });
+    s.setNow(T("2026-12-20T20:00:00Z"));
+    await s.scan();
+    assert.strictEqual(s.row().anchorId, "s3", "có tin mới sau lúc xoá → xét lại");
+});
+t("emoji ở chỗ cắt không bị cắt đôi (DeepSeek 400 'hex escape'); tin chăm viết ngôn ngữ page đang dùng, không theo tiếng khách gõ", async () => {
+    const TX = require(B + "text.js");
+    assert.strictEqual(TX.truncate("ab😀cd", 4), "ab…");
+    assert.strictEqual(TX.truncate("abc😀d", 4), "abc…");
+    const long = "x".repeat(298) + "😀😀😀";
+    const line = N.chatLines([{ id: "m", kind: "customer", at: T("2026-12-20T07:00:00Z"), text: long }], DUBAI)[0];
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(line), "không còn nửa emoji");
+    // Khách gõ Taglish, AI chấm ra "tl" — page vẫn nhắn tiếng Anh.
+    const s = setup({ now: T("2026-12-20T16:05:00Z") });
+    s.ai.queue.classify.push({ ...SCORE_OK, language: "tl" });
+    await s.scan();
+    assert.ok(s.gens()[0].system.includes("ONLY in English"), s.gens()[0].system.slice(0, 400));
+    // Bot đã trả lời khách bằng tiếng Indonesia → tin chăm theo.
+    const s2 = setup({ now: T("2026-12-20T16:05:00Z") });
+    await s2.store.saveConversationState({ ...(await s2.store.getConversationState("P1", "C1") || {}), pageId: "P1", conversationId: "C1", language: "id" });
+    await s2.scan();
+    assert.ok(/ONLY in (Indonesian|Bahasa|id)/.test(s2.gens()[0].system));
+});
+t("đang có job trả lời giữ khoá hội thoại → chưa gửi, vòng sau gửi (còn trong khung giờ)", async () => {
+    const s = setup({ now: T("2026-12-20T16:05:00Z") });
+    s.nurture.locked = true;
+    await s.scan();
+    assert.strictEqual(s.chat.sends.length, 0);
+    assert.strictEqual(s.row().steps.length, 0);
+    s.nurture.locked = false;
+    s.setNow(T("2026-12-20T16:15:00Z"));
+    await s.scan();
+    assert.strictEqual(s.chat.sends.length, 1);
+});
+
+(async () => {
+    for (const [name, fn] of tests) {
+        try { await fn(); ok++; console.log(`  ✓ ${name}`); } catch (e) { console.error(`  ✗ ${name}\n    ${e && e.stack || e}`); process.exitCode = 1; }
+    }
+    console.log(`ai-chatbot-nurture: ${ok}/${tests.length} pass`);
+})();

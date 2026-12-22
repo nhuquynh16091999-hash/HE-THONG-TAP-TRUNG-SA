@@ -33,7 +33,7 @@ export const dynamic = "force-dynamic";
 //   POST {action: "reveal_token", page_id}    → token page thật (ghi log ai xem)
 //   POST {action: "save_token", page_id, token} → dán tay token page (thử với Pancake trước khi lưu)
 //   POST {action: "save_settings", page_id, settings} → lưu cài đặt riêng (thay cả phần riêng; khoá bỏ = theo chung). Không gửi
-//        khoá `product` thì GIỮ món đang có (món lưu ở tab "Sản phẩm & camp" — save_product, 21/12/2026).
+//        khoá `product` thì GIỮ món đang có (món lưu ở tab "Sản phẩm & camp" — save_product, 21/12/2026); `nurture` cũng vậy (tab Chăm khách).
 //   POST {action: "save_product", page_id, product: {key, greeting}} → CHỈ đổi món mặc định + chào hàng của page, phần khác giữ nguyên
 //   POST {action: "copy_from", page_id, from_page_id, what: {settings, kb, images, tests}} → chép từ page khác
 // Xem: người có tab (page thuộc nước của mình); thao tác: CHỈ giám đốc ĐĂNG NHẬP (không chìa nội bộ / chế độ công khai — có token).
@@ -191,9 +191,11 @@ export async function POST(req: NextRequest) {
         }
         if (action === "save_settings") {
             const incoming: Record<string, unknown> = b.settings && typeof b.settings === "object" ? { ...b.settings } : {};
-            if (!("product" in incoming)) {
+            // Món (tab "Sản phẩm & camp") và Chăm khách (tab Chăm khách) lưu ở chỗ khác — form không gửi thì giữ nguyên.
+            if (!("product" in incoming) || !("nurture" in incoming)) {
                 const cur = await getPageSettings(query, pageId);
-                if (cur.product !== undefined) incoming.product = cur.product;
+                if (!("product" in incoming) && cur.product !== undefined) incoming.product = cur.product;
+                if (!("nurture" in incoming) && cur.nurture !== undefined) incoming.nurture = cur.nurture;
             }
             const n = normalizePageSettings(incoming);
             if (n.errors.length) return bad(n.errors);

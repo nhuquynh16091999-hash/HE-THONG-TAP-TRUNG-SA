@@ -1,5 +1,91 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 22/12/2026 — Khách chỉ cảm ơn giữa chừng · lượt quét không xếp lại hội thoại cũ
+
+* Tuân: "Bernadeth Casinova sao không rep khách này tiếp" — khách hỏi giá, AI gửi bảng giá + hỏi "1, 2 o 3 set?", khách đáp "Thanks Po
+  Maam" → AI xếp "chỉ chào hỏi" và im; Chăm khách cũng không nhận (tin cuối là của khách) → khách trôi. Nay page chat theo sản phẩm: khách
+  chỉ cảm ơn / chào giữa cuộc chat → AI đáp MỘT câu ngắn cảm ơn lại rồi kéo về đơn (`router-support.ts → thanksNudgeOk`, luật SALES của
+  `generator.ts`). Tuân: "họ chọn tháng 10 rồi, t nghĩ nên xin sđt để hướng đến tạo đơn hàng" · "ngữ cảnh như vậy khách sẽ im luôn đấy" (bản
+  đầu gửi "No rush at all — just let me know anytime") → khách đã chọn món thì xin tên + SĐT (WhatsApp) + số bộ nếu chưa nói, SĐT quan
+  trọng nhất, thắng hồ sơ (hồ sơ Birthstone dặn "mời bước tiếp dễ nhất"); tin phải kết bằng câu hỏi; cấm "no rush / no worries / take your
+  time / let me know anytime / if you want". Chưa chọn món thì hỏi một câu dễ giúp khách chọn. Không đáp khi: lượt đầu (tin chào đã đủ) ·
+  lượt AI trước cũng là đáp câu cảm ơn (không cảm ơn qua lại) · khách đã gửi SĐT hoặc đã hẹn mua sau (câu cảm ơn là lời kết). AI không viết
+  được / câu bị loại / độ tin thấp → im, KHÔNG chuyển Sale.
+* Khách báo KHÔNG CẦN NỮA (Tuân: "nếu khách nhắn không cần nữa thì nhắn lại cảm ơn kèm hẹn lúc nào cần thì liên hệ lại shop, shop luôn sẵn
+  sàng"): ý định mới `decline` (bộ phân loại + bộ dự phòng không cần AI: "no thanks", "hindi na", "không cần nữa"…; khác khách hẹn mua sau)
+  → AI cảm ơn, lúc nào cần cứ nhắn lại, shop luôn sẵn sàng — không giục, không giá, không hỏi (luật SALES). Sau đó khách "ok thanks" thì
+  im (không kéo về đơn). Chăm khách đã loại giai đoạn `not_interested` sẵn.
+* Chốt khi khách đã chọn món (Lehcar Enriquez: chọn tháng 7, hỏi size nhẫn + thời gian giao → AI chỉ trả lời, không xin thông tin, khách
+  im; Tuân duyệt "thêm luật đó"): khách đã chọn món mà hỏi giao hàng / size / thanh toán → trả lời xong, tin cuối ngỏ giữ hàng + xin tên + SĐT
+  (WhatsApp) + số bộ nếu chưa nói — được hỏi lại số bộ trong câu này (ngoại lệ của luật "không hỏi lại"). Không áp dụng khi khách hẹn mua
+  sau, đã từ chối, hoặc đã gửi thông tin. Cùng ngày gửi tay (Tuân duyệt) một tin xin tên + WhatsApp cho Lehcar — ghi vào `ai_bot_outbox`
+  (`manual:…`) để bot nhận là tin của mình, không coi là bot khác.
+* Chăm khách bỏ khách ĐÃ CHỐT (Tuân: "1 số tin đã chốt rồi nhưng bạn vẫn cho vào chăm" — Marnely Astudillo, Aileen Salag Bulac: Sale đã
+  gửi câu mẫu "👉 Your order total is 149 AED… Thank you for choosing and shopping with us!", AI chấm vẫn ghi "đang chốt dở, thiếu landmark"):
+  page có tin chứa câu trong `nurture.ordered_phrases` (talpha_rules.json) → không chấm, không liệt kê; dòng đang chăm → "Đã chốt đơn", dừng,
+  bỏ lịch (`nurture.ts → orderConfirmedBy`, kiểm cả lúc đọc hội thoại lẫn ngay trước khi gửi). Lời nhắc chấm điểm thêm: shop đã gửi tin xác
+  nhận đơn = ordered dù còn thiếu chi tiết nhỏ. Sale dùng câu chốt khác thì thêm câu vào `ordered_phrases`.
+* Chăm khách bỏ hội thoại có THẺ "Đã gửi" (Tuân: "chăm khách sẽ bỏ qua những thẻ đã gửi" — Lyn Alfonso: Sale gắn thẻ "Đã gửi" rồi lên đơn,
+  không nhắn tin xác nhận, nên không câu nào trong `ordered_phrases` bắt được; gắn thẻ cũng không đổi giờ cập nhật hội thoại nên vòng quét
+  không đọc lại). Thẻ khai ở `nurture.ordered_tags` (["Đã gửi"]; so không dấu, không phân biệt hoa thường — `orderedTagHit`). Đọc thẳng
+  từ bản ghi danh sách hội thoại (`rowTagNames`, không tốn lượt đọc tin) TRƯỚC mọi điều kiện khác; soát lại ở bản đọc tin và ngay trước khi
+  gửi. Có thẻ → không chấm, không liệt kê; dòng đang chăm → "Đã chốt đơn", dừng, lý do `Sale đã lên đơn (thẻ "Đã gửi")`. Thẻ "Mua hàng"
+  KHÔNG tính (Sale gắn cả khi khách đang chốt dở — Hajjah Nurise).
+* Tin chăm buổi tối là CHÀO BUỔI TỐI, không phải chúc ngủ ngon (Tuân: "chào buổi tối chứ k phải chúc ngủ ngon đâu, kiểu tầm ăn tối xong ấy,
+  lúc đó bắt đầu cầm đt"): mốc `night_at` 21:30 → 20:00 giờ của khách (khung gửi 20:00–21:30); lời nhắc soạn: chào buổi tối, hỏi thăm ngày
+  hôm nay, một câu nhẹ nhắc món khách thích (hay xin phần còn thiếu của đơn), kết bằng MỘT câu hỏi dễ trả lời — cấm "good night", cấm chúc
+  ngủ / nghỉ ngơi. Khoá loại tin `night` giữ nguyên (lịch đã lưu dùng nó); nhãn trên tab đổi thành "Chào buổi tối". Lịch của các dòng
+  đang chăm dời mốc tối sớm 90 phút cho khớp.
+* Abby Grace Gonzales (Tuân: "nhầm, khách này"): khách hỏi đá theo cung ("birthstone po ng saguittarius"), AI trả lời ĐÚNG "Sagittarius is
+  November 22 – December 21…" nhưng 22, 21 không có trong hồ sơ → loại câu, chuyển Sale, AI dừng 60 phút; khách hỏi tiếp "bao lâu nhận" +
+  "Interested!" không ai đáp. (1) Ngày ranh giới cung hoàng đạo (có tên cung + tên tháng + đúng ngày ranh giới) không tính là số bịa —
+  `text.ts → stripZodiacDates`; giá / số ngày giao vẫn soát như cũ. (2) Chuyển Sale vì câu của CHÍNH AI hỏng (bị loại, độ tin thấp, không có
+  dữ liệu, lỗi AI — `router-support.ts → SELF_FAILURE`) chỉ dừng bằng `sale_reply_wait_minutes` (5 phút), tin khách trong lúc dừng hẹn xét
+  lại khi hết dừng (Sale trả lời thì thôi, không thì AI trả lời — `waiting_escalation_pause`). Khách đòi người / khiếu nại / chủ đề cấm vẫn
+  dừng đủ `escalation_pause_minutes`.
+* Chăm khách xét cả khách đã trôi khỏi danh sách: vòng quét chỉ kéo 300 hội thoại gần nhất (5 trang), page nhiều khách thì hội thoại 1–2
+  ngày trước (Marnely, Aileen) không bao giờ được xét lại — lịch chăm của họ không chạy, khách đã chốt không bị loại. Nay vòng quét lấy các
+  dòng đang chăm (`activeRows`) nằm ngoài danh sách mà tới mốc gửi / cần đọc lại, tìm đúng hội thoại theo giờ cập nhật đã biết (khung ±1
+  phút, một lần gọi). Khách đang chăm được xét TRƯỚC (ngoài danh sách rồi trong danh sách), hội thoại mới chưa chấm xét sau — trần
+  `max_reads_per_scan` (40) từng bị hội thoại mới dùng hết, 8 khách đang chăm chờ mãi không tới lượt. Đọc hội thoại có giờ cập nhật
+  (`fetchConversation({hintMs})`) cũng tìm khung hẹp trước, không lật tới 10 trang danh sách cho hội thoại cũ (bớt lượt gọi Pancake, tránh 429).
+* Lượt quét (5 giây) lùi 60 giây trước mốc nên page không có hội thoại mới hơn thì xếp lại cùng hội thoại khách nhắn cuối mãi (đo: 231 job
+  trong 27 phút cho một hội thoại đã chuyển Sale, mỗi job đọc Pancake 1–2 lần — nguy cơ 429). Nay chỉ xếp khi `updated_at` đổi hoặc quá 10
+  phút (`pancake-client.ts → freshForQueue`, sổ trong bộ nhớ worker). Mọi lượt chờ (POS, Sale 5 phút, giãn nhịp) vẫn tự hẹn giờ trong job.
+* Phép thử: router 153 (thêm SP 23b, 23c), lõi 104 (thêm ý định decline), bộ chuyển đổi 23, chăm khách 24.
+
+## 22/12/2026 — Chăm khách (migration 0023 + 0024)
+
+* Tuân: "lập thêm danh sách tỷ lệ chốt đơn cao để chăm lại, ví dụ buổi tối sẽ chúc ngủ ngon, buổi sáng sẽ chúc vui vẻ kèm chào hàng để
+  lấy thiện cảm với khách"; chốt: bot tự gửi có trần · chấm mọi hội thoại page đã chọn · 3 tin "buổi sáng, buổi tối và thêm 1 tin sau 24h
+  nhưng kiểu sáng hôm sau nữa".
+* Tab 🧠 → **Chăm khách** (slug `ai-nurture`): bật theo page (Tắt / Thử — chỉ soạn / Gửi thật), danh sách khách xếp điểm cao trước — điểm +
+  giai đoạn, vì sao, còn thiếu gì, món, nhật ký từng tin chăm (đã gửi / soạn thử / bỏ qua + lý do), nút dừng / chăm lại từng khách.
+* Worker quét mỗi `nurture.scan_minutes` phút (`nurture-pg.ts` → `nurture-run.ts`, phần thuần `nurture.ts`): hội thoại tin cuối là của page,
+  yên `quiet_minutes` phút → AI chấm 0–100 + giai đoạn (đọc lịch sử chat đã che SĐT). Đủ `min_score` và đang quan tâm / chốt dở → lịch 3 tin
+  theo GIỜ CỦA KHÁCH (`order_countries[*].timezone`): hai mốc kế tiếp (21:30 chúc ngủ ngon · 08:30 chúc buổi sáng + chào hàng / hỏi phần
+  còn thiếu) + sáng hôm sau nữa (lời nhắc cuối). Lịch tính từ lúc yên, hoặc từ bây giờ nếu hội thoại yên từ trước khi bật.
+* Facebook chỉ cho page nhắn trong 24 giờ sau tin cuối của khách: tin quá 24 giờ chỉ thử với khách đến từ quảng cáo (tới 7 ngày), khách
+  khác bỏ qua ghi "Sale nhắn tay / gọi"; Facebook từ chối vì ngoài khung → dừng hẳn với khách đó.
+* Không gửi khi: khách trả lời (mốc mới → chấm lại), Sale tạm dừng AI, tag tắt AI, AI đã lên đơn, đủ `max_per_week` tin / 7 ngày, Sale bấm
+  dừng. Câu AI soạn qua bước soát như câu trả lời (số không có trong hồ sơ → viết lại một lần, vẫn sai → không gửi); gửi thật thì khoá hội
+  thoại, đọc lại tươi, mốc phải còn nguyên, outbox khoá `<tin mốc>#nurture<n>`.
+* Đỡ Pancake: mỗi vòng đọc tin tối đa `max_reads_per_scan` hội thoại, hội thoại đã đọc mà không có gì để chăm thì nhớ `updated_at` (bộ nhớ
+  tiến trình), hết lượt chấm thì không đọc hội thoại mới — Pancake trả 429 khi đọc dồn và job trả lời khách dùng chung giới hạn.
+* Chạy thử trên page Birthstone Story UAE (chế độ Thử): 14 khách được chấm, khách đã xác nhận đơn ra "đã chốt đơn" — không chăm.
+* **Khách chỉ hỏi một lần thì bỏ qua** (Tuân: "các khách chỉ hỏi 1 lần thì bỏ qua đi, đừng liệt kê vào gây nhiễu thông tin"): khách nhắn
+  chưa tới `min_customer_turns` (2) lượt — một lượt = các tin khách liền nhau, chưa ai trả lời xen giữa (`nurture.ts → customerTurns`) — thì
+  không chấm, không vào danh sách; dòng đã có thì ẩn + bỏ lịch. Cột `ai_nurture.customer_turns` (migration 0024); dòng cũ chưa đếm được đọc lại
+  một lần, tới lúc đó tab ẩn.
+* **Nút xoá** từng khách (Tuân: "có thêm nút xoá nhé, xoá thì xoá sạch khỏi db luôn"): xoá HẲN dòng `ai_nurture` (`store-nurture.ts →
+  deleteNurture`), chỉ nhớ lúc xoá ở `ai_bot_conversation_state.nurture_dismissed_at` (0024) để vòng quét không chấm lại ngay; hội thoại có
+  tin mới sau lúc xoá thì xét lại từ đầu. Ai thấy page đó thì xoá được.
+* Chạy thử lần đầu lộ hai lỗi, đã sửa: (1) `text.ts → truncate` cắt đôi emoji → nửa surrogate lẻ làm JSON gửi DeepSeek hỏng ("unexpected end
+  of hex escape", 3 hội thoại Birthstone lỗi mọi vòng) — nay không cắt giữa cặp surrogate (dùng chung cả bot); (2) tin chăm viết theo ngôn ngữ
+  khách gõ (khách Phi gõ Taglish → tin lẫn "po, paki") — nay theo ngôn ngữ page đang dùng với khách (`ai_bot_conversation_state.language`,
+  chưa có thì theo nước), lời nhắc cấm trộn tiếng khác.
+* Phép thử `tests/ai-chatbot-nurture.test.cjs` (21).
+
 ## 21/12/2026 tối — Combo trên dashboard (migration 0020)
 
 * Tuân: "tạm thêm 1 sản phẩm là combo, ví dụ Birthstone - combo, nếu chọn sp là combo thì sẽ chọn các sp trong combo sau này lên đơn sẽ lên

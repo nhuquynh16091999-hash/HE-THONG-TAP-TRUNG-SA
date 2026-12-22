@@ -137,11 +137,18 @@ export function createPancakeClient(o: PancakeClientOptions) {
     }
 
     /** Bản ghi hội thoại (tag, người phụ trách) — tìm trong danh sách cập nhật từ `sinceMs`, lật trang tới khi thấy. */
-    async function conversationRow(pageId: string, conversationId: string, fresh: boolean, sinceMs?: number): Promise<Raw | null> {
+    async function conversationRow(pageId: string, conversationId: string, fresh: boolean, sinceMs?: number, hintMs?: number): Promise<Raw | null> {
         const want = String(conversationId);
         const c = listCache.get(pageId);
         const cached = c && !fresh && now() - c.at < 15_000 ? c.rows.find((r) => String(r.id) === want) : null;
         if (cached) return cached;
+        // Biết giờ cập nhật (Chăm khách: hội thoại cũ 1–2 ngày, nằm sau vị trí 300 — 22/12/2026) → một lần gọi khung ±1 phút; hội thoại đã đổi
+        // từ đó (không thấy) thì lật danh sách như thường — khi ấy nó mới cập nhật, nằm ở đầu.
+        if (hintMs) {
+            const near = await listRecentConversations(pageId, Math.floor((hintMs - 60_000) / 1000), Math.floor((hintMs + 60_000) / 1000), 1);
+            const hit = near.find((r) => String(r.id) === want);
+            if (hit) return hit;
+        }
         const until = Math.floor(now() / 1000) + 60;
         const since = Math.floor((sinceMs ?? now() - 2 * 86400_000) / 1000);
         const rows = await listRecentConversations(pageId, since, until, ROW_MAX_PAGES, (batch) => batch.some((r) => String(r.id) === want));
@@ -169,7 +176,7 @@ export function createPancakeClient(o: PancakeClientOptions) {
 
         async fetchConversation(pageId, conversationId, opts): Promise<ConversationSnapshot> {
             const a = await o.auth(pageId);
-            const row = await conversationRow(pageId, conversationId, !!opts?.fresh, opts?.sinceMs).catch((e) => {
+            const row = await conversationRow(pageId, conversationId, !!opts?.fresh, opts?.sinceMs, opts?.hintMs).catch((e) => {
                 if (a.pageToken) throw e;
                 return null;
             });
@@ -312,6 +319,21 @@ export function conversationsNeedingCheck(rows: Raw[], pageId: string): { id: st
     return rows
         .filter((r) => r && r.id && String(r.type || "INBOX").toUpperCase() === "INBOX" && lastSentByPage(r, pageId) !== true)
         .map((r) => ({ id: String(r.id), updatedAt: r.updated_at ? String(r.updated_at) : null }));
+}
+
+/**
+ * Lượt quét lùi 60 s trước mốc nên thấy lại cùng hội thoại mỗi vòng (5 s) — page không có hội thoại nào mới hơn thì mốc đứng yên, hội
+ * thoại khách nhắn cuối mà AI đã quyết (bỏ qua / chuyển Sale) bị xếp lại liên tục, mỗi lượt đọc Pancake 1–2 lần (22/12/2026: 231 job
+ * trong 27 phút cho một hội thoại → nguy cơ 429 chung với job trả lời). Chỉ đưa vào hàng chờ khi `updated_at` KHÁC lần đã đưa, hoặc đã
+ * quá `recheckMs` (lưới an toàn). Mọi lượt chờ (POS, Sale, giãn nhịp) tự hẹn giờ trong job, không nhờ lượt quét. `seen` do bên gọi giữ.
+ */
+export function freshForQueue<T extends { id: string; updatedAt: string | null }>(list: T[], seen: Map<string, { u: string; at: number }>,
+    now: number, recheckMs = 10 * 60_000, maxSeen = 5000): T[] {
+    if (seen.size > maxSeen) seen.clear();
+    return list.filter((c) => {
+        const prev = seen.get(c.id);
+        return !prev || !c.updatedAt || prev.u !== c.updatedAt || now - prev.at >= recheckMs;
+    });
 }
 
 export type AccountPage = { id: string; name: string; platform: string | null; pageToken: string | null };

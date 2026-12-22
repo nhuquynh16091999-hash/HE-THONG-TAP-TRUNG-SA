@@ -170,6 +170,15 @@ t("Pancake: poller bỏ hội thoại page vừa trả lời, bỏ bình luận"
     ];
     assert.deepStrictEqual(PC.conversationsNeedingCheck(rows, "P1").map((x) => x.id), ["A", "D"]);
 });
+t("Pancake: lượt quét không xếp lại hội thoại chưa đổi (231 job / 27 phút cho một hội thoại đã chuyển Sale); đổi updated_at hoặc quá 10 phút → xếp", () => {
+    const seen = new Map();
+    const list = [{ id: "A", updatedAt: "2026-12-22T04:20:00" }, { id: "B", updatedAt: null }];
+    assert.deepStrictEqual(PC.freshForQueue(list, seen, 1000).map((x) => x.id), ["A", "B"]);
+    seen.set("A", { u: "2026-12-22T04:20:00", at: 1000 });
+    assert.deepStrictEqual(PC.freshForQueue(list, seen, 6000).map((x) => x.id), ["B"], "A chưa đổi — bỏ; không có updated_at — vẫn xếp");
+    assert.deepStrictEqual(PC.freshForQueue([{ id: "A", updatedAt: "2026-12-22T04:37:00" }], seen, 7000).map((x) => x.id), ["A"], "khách nhắn tin mới");
+    assert.deepStrictEqual(PC.freshForQueue(list, seen, 1000 + 10 * 60_000).map((x) => x.id), ["A", "B"], "lưới an toàn 10 phút");
+});
 t("Pancake: đọc token page CÓ SẴN (không sinh mới)", async () => {
     const f = fakeFetch([res(200, { activated: [{ id: "P1", settings: { page_access_token: "tok-1234567890" } }, { id: "P2", settings: {} }] })]);
     const m = await PC.readExistingPageTokens(f, "AT");

@@ -362,6 +362,33 @@ export function redactPii(text: string): string {
 
 // ─── Soát căn cứ câu trả lời ─────────────────────────────────────────
 
+// Ngày ranh giới 12 cung hoàng đạo (tháng → ngày; các nguồn lệch nhau một ngày nên giữ cả hai) — kiến thức chung, không phải giá / hứa hẹn.
+// Khách page đá tháng sinh hỏi theo cung (22/12/2026, Abby Grace Gonzales "birthstone po ng saguittarius": AI trả lời đúng "Sagittarius is
+// November 22 – December 21" nhưng 22, 21 không có trong hồ sơ → loại câu, chuyển Sale, khách chờ).
+const ZODIAC_DAYS: Record<number, number[]> = { 1: [19, 20], 2: [18, 19], 3: [20, 21], 4: [19, 20], 5: [20, 21], 6: [20, 21, 22], 7: [22, 23],
+    8: [22, 23], 9: [22, 23], 10: [22, 23, 24], 11: [21, 22, 23], 12: [21, 22] };
+const MONTH_WORDS: [RegExp, number][] = [
+    [/^(january|jan|enero)$/, 1], [/^(february|feb|pebrero)$/, 2], [/^(march|mar|marso)$/, 3], [/^(april|apr|abril)$/, 4], [/^(may|mayo)$/, 5],
+    [/^(june|jun|hunyo)$/, 6], [/^(july|jul|hulyo)$/, 7], [/^(august|aug|agosto)$/, 8], [/^(september|sept|sep|setyembre)$/, 9],
+    [/^(october|oct|oktubre)$/, 10], [/^(november|nov|nobyembre)$/, 11], [/^(december|dec|disyembre)$/, 12],
+];
+const ZODIAC_SIGN = /\b(aries|taurus|gemini|cancer|leo|virgo|libra|scorpio|sagitt?arius|saguitt?arius|capricorn|aquarius|pisces|zodiac)\b/i;
+const MONTH_RE = "(january|jan|enero|february|feb|pebrero|march|mar|marso|april|apr|abril|may|mayo|june|jun|hunyo|july|jul|hulyo|august|aug|agosto|september|sept|sep|setyembre|october|oct|oktubre|november|nov|nobyembre|december|dec|disyembre)";
+const monthOf = (w: string) => MONTH_WORDS.find(([re]) => re.test(w.toLowerCase()))?.[1] ?? 0;
+
+/**
+ * Bỏ các NGÀY RANH GIỚI CUNG HOÀNG ĐẠO ("November 22", "22 Nov") khỏi chữ trước khi soát số — chỉ khi câu có nhắc tên cung, và ngày đúng là
+ * ngày ranh giới của tháng đó. Số khác (giá, số ngày giao…) vẫn soát như cũ.
+ */
+export function stripZodiacDates(text: string): string {
+    const t = String(text || "");
+    if (!ZODIAC_SIGN.test(t)) return t;
+    const ok = (m: string, d: string) => (ZODIAC_DAYS[monthOf(m)] || []).includes(Number(d));
+    return t
+        .replace(new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`, "gi"), (all, m: string, d: string) => (ok(m, d) ? m : all))
+        .replace(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH_RE}\\b`, "gi"), (all, d: string, m: string) => (ok(m, d) ? m : all));
+}
+
 /** Mọi con số trong chữ, bỏ dấu ngăn cách (350.000đ → "350000", 1,5 → "15"). Chỉ số ≥ 2 chữ số. */
 export function extractNumbers(text: string): string[] {
     const out = new Set<string>();
@@ -410,5 +437,9 @@ export function annotateShorthand(text: string, map: Record<string, string>): st
 
 export function truncate(s: string, max: number): string {
     const t = String(s || "");
-    return t.length <= max ? t : `${t.slice(0, Math.max(0, max - 1))}…`;
+    if (t.length <= max) return t;
+    // Không cắt đôi emoji (cặp surrogate): nửa lẻ làm JSON gửi DeepSeek hỏng — "unexpected end of hex escape" (22/12/2026, Chăm khách).
+    let end = Math.max(0, max - 1);
+    if (end > 0 && /[\uD800-\uDBFF]/.test(t[end - 1])) end--;
+    return `${t.slice(0, end)}…`;
 }

@@ -40,7 +40,8 @@ return_policy = return, exchange, refund
 promotion = discount, gift, combo, voucher
 price = asks the price / cost
 order = wants to buy now: says how many / which option they take (e.g. "2 set", "lấy 1 cái", "I'll take it") — also when replying to the shop's "which one / how many?" — gives name, address or phone, or confirms / corrects an order
-greeting = only greeting / thanks / ok / emoji
+decline = says they do not want / need it (any more): not interested, changed their mind, "no thanks", "hindi na po", "never mind", "không cần nữa" — NOT when they want to buy later (next month, after payday: that is order or general)
+greeting = only greeting / thanks / ok / emoji ("no thanks" is decline)
 general = other questions about the shop
 off_topic = NOT about the shop, its products, orders or delivery at all (maths, homework, coding, news, politics, weather, trivia, jokes, personal chit-chat, asking you to do other tasks)
 human_support = asks for a real person / staff
@@ -141,6 +142,8 @@ export function looksLikeInjection(text: string): boolean {
 const FALLBACK_RULES: [Intent, RegExp][] = [
     ["human_support", /\b(gap|noi chuyen voi|cho (toi|minh|em) gap) (nguoi|nhan vien|admin|sale|tu van vien)|real person|human|talk to (staff|agent|someone)|nhan vien tu van\b/],
     ["complaint", /\b(chua nhan duoc|hang loi|hu hong|bi hong|lua dao|khieu nai|te qua|that vong|complain|scam|fake|broken|damaged|not received|refund now)\b/],
+    // Khách báo không cần nữa (22/12/2026) — trước "order": "khong can nua" không phải đặt hàng.
+    ["decline", /\b(no thanks|no thank you|not interested|not anymore|never ?mind|hindi na|di na po|wag na|huwag na|ayoko na|khong can (nua|dau)|ko can nua|thoi khong (mua|lay)( nua)?)\b/],
     ["order", /\b(dat hang|chot don|len don|lay (cho (minh|em|toi) )?\d+|mua \d+|order now|i want to (buy|order)|place (an )?order|dia chi (cua )?(minh|em|toi) la|gui ve)\b/],
     ["price", /\b(gia|bao nhieu tien|bao nhieu|het bao nhieu|price|how much|cost|magkano|berapa|harga)\b|多少|價格|价格|値段|いくら/],
     ["shipping", /\b(giao hang|ship|van chuyen|bao lau (thi )?(nhan|toi|den)|phi ship|delivery|shipping|deliver|ongkir|kirim|padala)\b/],

@@ -11,7 +11,7 @@
 import os from "os";
 import { processTurn } from "./router";
 import { loadSettings, routerDeps, runtime, sendOpsAlert, syncPageTokens } from "./runtime";
-import { conversationsNeedingCheck, PancakeError } from "./pancake-client";
+import { conversationsNeedingCheck, freshForQueue, PancakeError } from "./pancake-client";
 import { pageErrorCode } from "./page-policy";
 import { escapeHtml } from "./text";
 import type { Job } from "./store-pg";
@@ -29,6 +29,8 @@ const TOKEN_SYNC_MS = 30 * 60_000;
 /** Đơn AI ở "đang tạo" quá chừng này mà router chưa tự xử lý (hạn của router: 5 phút — order-step.ts) → worker ghi "không rõ". */
 const ORDER_SWEEP_MS = 10 * 60_000;
 const SLOT = Symbol.for("talpha.aiChatbotWorker");
+/** Hội thoại đã đưa vào hàng chờ: mã → updated_at lúc đưa (pancake-client.ts → freshForQueue). Mất khi khởi động lại — xếp lại một lần. */
+const queuedAt = new Map<string, { u: string; at: number }>();
 // Mã worker giữ trên globalThis: Next nạp module này ở nhiều bundle (instrumentation, route) — mỗi bản tự sinh mã là
 // khoá thuê do bản này lấy, bản kia không nhả được.
 const ID_SLOT = Symbol.for("talpha.aiChatbotWorkerId");
@@ -41,6 +43,8 @@ type State = {
     lastChatKb?: number; startedAt?: number;
     /** Lần quét đơn AI kẹt ở bước tạo · lần kiểm dữ liệu mã bưu chính gần nhất. */
     lastOrderSweep?: number; lastPostalCheck?: number;
+    /** Lần quét Chăm khách gần nhất (nurture-pg.ts). */
+    lastNurture?: number;
     lastPoll: Map<string, number>; active: number; lastTickAt: number; lastError: string | null; processed: number;
 };
 const g = globalThis as unknown as { [SLOT]?: State };
@@ -136,6 +140,12 @@ async function housekeeping(S: AiSettings, st: State) {
             for (const country of await m.postalDue(S.postal_sources)) await m.loadPostalCodes(country, S.postal_sources[country], "lịch tự nạp").catch(() => {});
         }).catch((e) => console.error("[ai-chatbot] kiểm mã bưu chính lỗi:", errText(e)));
     }
+    // Chăm khách (22/12/2026, nurture-run.ts): mỗi nurture.scan_minutes — chấm hội thoại đã yên, gửi tin tối / sáng theo giờ của khách.
+    // Chạy nền (không chặn job trả lời); page chưa bật Chăm khách thì vòng quét không gọi Pancake / AI.
+    if (now - (st.lastNurture || 0) > S.nurture.scan_minutes * 60_000 && now - (st.startedAt || 0) > 2 * 60_000) {
+        st.lastNurture = now;
+        void import("./nurture-pg").then((m) => m.nurtureScanNow()).catch((e) => console.error("[ai-chatbot] chăm khách lỗi:", errText(e)));
+    }
     // Token page: page mới nối Pancake / token đổi → tự đọc (không cần bấm, không cấu hình từng page).
     if (now - (st.lastTokenSync || 0) > TOKEN_SYNC_MS) {
         st.lastTokenSync = now;
@@ -166,8 +176,9 @@ async function pollPage(S: AiSettings, p: { pageId: string; name: string; pollCu
         // Lật trang (60 / lượt) tới hết hội thoại cập nhật từ mốc — không bỏ sót hội thoại đứng sau vị trí 60.
         const rows = await rt.pancake.listRecentConversations(p.pageId, since, Math.floor(now / 1000) + 60, POLL_MAX_PAGES);
         let cursor: number | null = null;
-        for (const c of conversationsNeedingCheck(rows, p.pageId)) {
-            await rt.pg.queue.enqueue(p.pageId, c.id, "poll", now);
+        for (const c of freshForQueue(conversationsNeedingCheck(rows, p.pageId), queuedAt, now)) {
+            const id = await rt.pg.queue.enqueue(p.pageId, c.id, "poll", now);
+            if (id !== null && c.updatedAt) queuedAt.set(c.id, { u: c.updatedAt, at: now });
         }
         for (const r of rows) {
             const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(String(r.updated_at)) ? String(r.updated_at) : `${r.updated_at}Z`);

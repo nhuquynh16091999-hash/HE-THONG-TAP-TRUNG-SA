@@ -823,6 +823,23 @@ t("kịch bản bán hàng (21/12/2026, hội thoại Florencia): luật SALES, 
     assert.ok(rules.includes("wants to buy LATER") && rules.includes("ALL of these that are still missing") && rules.includes("full delivery address") && rules.includes("not even at the end of the message") && rules.includes("callback_date"));
     assert.ok(rules.includes("warm wish") && !rules.includes("sticker"));
     assert.ok(G.salesRules(true).join(" ").includes("only replied with a sticker"));
+    // Abby Grace Gonzales (22/12/2026): ngày ranh giới cung hoàng đạo không phải số bịa — chỉ khi có tên cung + đúng ngày ranh giới
+    assert.strictEqual(T.stripZodiacDates("Ang Sagittarius ay November 22 – December 21 po"), "Ang Sagittarius ay November – December po");
+    assert.strictEqual(T.stripZodiacDates("Sagittarius: 22nd of Nov to Dec 21"), "Sagittarius: Nov to Dec");
+    assert.strictEqual(T.stripZodiacDates("Delivery on November 22"), "Delivery on November 22", "không nhắc cung → giữ nguyên");
+    assert.strictEqual(T.stripZodiacDates("Sagittarius, November 5"), "Sagittarius, November 5", "không phải ngày ranh giới");
+    const zg = (answer) => ({ answer, parts: [answer], language: "tl", usedSourceIds: [1], confidence: 0.9, unanswered: [], imageIds: [] });
+    const zc = (answer) => G.checkAnswer(zg(answer), { retrievedIds: [1], sourceText: "1 Set = AED 149", customerText: "birthstone po ng saguittarius", expectedLanguage: "tl", maxChars: 600 });
+    assert.deepStrictEqual(zc("Ang Sagittarius ay November 22 – December 21 po, kaya November (Citrine) o December (Tanzanite). 1 Set = AED 149").problems, []);
+    assert.ok(zc("Ang Sagittarius ay November 22 – December 21 po. 1 Set = AED 21").problems.some((x) => x.startsWith("ungrounded_number")), "giá bịa vẫn bị bắt");
+    // Lehcar Enriquez (22/12/2026): đã chọn tháng 7, hỏi size + thời gian giao → bot chỉ trả lời, không chốt. Nay trả lời xong xin tên + WhatsApp
+    assert.ok(rules.includes("now asks about delivery, size, payment or another detail before buying") && rules.includes("asking how many again is allowed here"));
+    // khách báo không cần nữa (22/12/2026, Tuân): cảm ơn + lúc nào cần cứ nhắn lại, shop luôn sẵn sàng — không giục, không hỏi
+    assert.ok(rules.includes("do not want / need it (any more)") && rules.includes("the shop is always here and ready to help") && rules.includes("never push, no prices, no questions"));
+    const Cl = require(B + "classifier.js");
+    for (const x of ["No thanks po", "hindi na po", "Not interested", "thôi không cần nữa shop ơi"]) assert.strictEqual(Cl.fallbackClassify(x).primaryIntent, "decline", x);
+    assert.strictEqual(Cl.fallbackClassify("Thanks po").primaryIntent, "greeting");
+    assert.ok(Cl.buildClassifierPrompt({ pageName: "S", history: [], turn: ["x"], recentProducts: [] }).system.includes("decline = says they do not want"));
     const p = G.buildGeneratorPrompt({ pageName: "S", persona: "", language: "en", maxChars: 450, knowledge: "k", history: [], turn: ["hi"], questions: [{ text: "hi", intent: "general" }],
         localNow: "Monday, 21 December 2026 at 18:30 (evening)" });
     assert.ok(p.system.includes("SALES") && p.user.includes("<now>\nCustomer's local time: Monday, 21 December 2026 at 18:30 (evening)"));

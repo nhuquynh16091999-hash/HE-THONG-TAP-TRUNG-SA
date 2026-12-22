@@ -36,9 +36,9 @@ const OWN_IMAGE_WINDOW_MS = 5 * MIN;
  * Đọc hội thoại + đánh dấu tin của chính module là ai_self: id có trong outbox; tin "bot khác" cùng chữ với tin module đã gửi;
  * tin CHỈ ẢNH gửi qua Public API sát giờ module gửi ảnh (outbox "<lượt>#img") — ngoài khoảng đó vẫn là bot khác.
  */
-export async function readSnapshot(deps: RouterDeps, pageId: string, conversationId: string, fresh: boolean, sinceMs: number): Promise<ConversationSnapshot> {
+export async function readSnapshot(deps: RouterDeps, pageId: string, conversationId: string, fresh: boolean, sinceMs: number, hintMs?: number): Promise<ConversationSnapshot> {
     const [snap, own, ownTexts, imageTimes] = await Promise.all([
-        deps.chat.fetchConversation(pageId, conversationId, { fresh, sinceMs }),
+        deps.chat.fetchConversation(pageId, conversationId, { fresh, sinceMs, ...(hintMs ? { hintMs } : {}) }),
         deps.store.ownSentMessageIds(pageId, conversationId),
         deps.store.ownSentTexts(pageId, conversationId),
         deps.store.ownImageSendTimes(pageId, conversationId),
@@ -49,6 +49,9 @@ export async function readSnapshot(deps: RouterDeps, pageId: string, conversatio
         || (m.kind === "other_bot" && (ownTexts.has(compactText(m.text)) || ownImage(m))));
     return { ...snap, messages: snap.messages.map((m): ChatMessage => (mine(m) ? { ...m, kind: "ai_self" } : m)) };
 }
+
+/** Lý do chuyển Sale do câu của CHÍNH AI hỏng (không phải khách đòi người) — dừng ngắn (doEscalate), tin khách sau đó chờ hết dừng rồi xét. */
+export const SELF_FAILURE: ReadonlySet<string> = new Set(["answer_rejected", "low_confidence", "no_knowledge", "no_knowledge_partial", "ai_error", "generation_invalid"]);
 
 /** Sale đang xử lý / AI tạm dừng → mã lý do; không gì → null. */
 export async function saleGuards(deps: RouterDeps, S: AiSettings, pageId: string, conversationId: string,
@@ -173,6 +176,21 @@ export async function sendTurnImages(deps: RouterDeps, pageId: string, conversat
         trace.push({ step: "send_images", ok: false, detail: errText(e) });
         return [];
     }
+}
+
+/**
+ * Khách chỉ cảm ơn / chào GIỮA cuộc chat (22/12/2026 — Bernadeth Casinova "Thanks Po Maam" sau bảng giá + câu hỏi số bộ, AI bỏ qua
+ * vì "chỉ chào hỏi", khách trôi; Tuân: "sao không rep khách này tiếp"): chat theo sản phẩm thì AI đáp MỘT câu ngắn giữ nhịp về đơn, như
+ * khi khách thả sticker. Không đáp khi: lượt đầu (tin chào đã đủ) · lượt AI trước cũng là đáp câu cảm ơn (không cảm ơn qua lại mãi) ·
+ * khách đã gửi SĐT hoặc đã hẹn mua sau (chốt xong — câu cảm ơn là lời kết).
+ */
+export function thanksNudgeOk(o: {
+    focus: boolean; greeted: boolean; intents: string[]; lastIntent: string | null | undefined; reserved: boolean; customerTexts: string[];
+}): boolean {
+    if (!o.focus || o.greeted || o.reserved || !o.intents.length || !o.intents.every((i) => i === "greeting")) return false;
+    // Lượt AI trước là đáp câu cảm ơn, hoặc khách vừa báo không cần nữa (AI đã chào kết) → "ok thanks" sau đó không kéo về đơn.
+    if (o.lastIntent === "greeting" || o.lastIntent === "decline") return false;
+    return !o.customerTexts.some((t) => redactPii(t).includes("[sđt]"));
 }
 
 // ─── Trạng thái, Learning, Telegram ────────────────────────────────
@@ -323,7 +341,11 @@ export async function doEscalate(
     }
     await notifySale(deps, S, page, snap, turn, base, reason, "", trace);
     if (S.escalation_pause_minutes > 0 && key !== "budget_exceeded") {
-        await deps.store.pauseConversation(base.pageId, base.conversationId, deps.now() + S.escalation_pause_minutes * MIN, "escalated");
+        // Chuyển Sale vì câu của CHÍNH AI hỏng (bị loại / độ tin thấp / không có dữ liệu / lỗi AI) → chỉ dừng bằng giờ chờ Sale: Sale không
+        // trả lời thì câu sau của khách AI vẫn trả lời (22/12/2026, Abby Grace Gonzales: một câu cung hoàng đạo bị loại → AI dừng 60 phút, khách
+        // hỏi tiếp "bao lâu nhận hàng", "Interested!" không ai đáp). Khách đòi gặp người / khiếu nại / chủ đề cấm → dừng đủ như cũ.
+        const minutes = SELF_FAILURE.has(key) ? Math.min(S.escalation_pause_minutes, Math.max(1, S.sale_reply_wait_minutes)) : S.escalation_pause_minutes;
+        await deps.store.pauseConversation(base.pageId, base.conversationId, deps.now() + minutes * MIN, "escalated");
     }
     return finish("escalated", reason, { answer: opts.draft ?? null, confidence: opts.confidence ?? null, tagStatus,
         sentMessageId: handoffSent?.id ?? null });

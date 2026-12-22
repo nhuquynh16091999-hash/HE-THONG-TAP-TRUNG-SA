@@ -11,7 +11,7 @@ import { DECISION_LABELS } from "@/lib/ai-chatbot/reasons";
 const INTENT_LABELS: Record<string, string> = {
     product_info: "Thông tin SP", product_usage: "Cách dùng", product_comparison: "So sánh SP", service_info: "Dịch vụ",
     warranty: "Bảo hành", shipping: "Giao hàng", return_policy: "Đổi trả", promotion: "Khuyến mãi", price: "Hỏi giá",
-    order: "Đặt hàng", greeting: "Chào hỏi", general: "Câu chung", human_support: "Gặp nhân viên", complaint: "Khiếu nại", unknown: "Không rõ",
+    order: "Đặt hàng", decline: "Không cần nữa", greeting: "Chào hỏi", general: "Câu chung", human_support: "Gặp nhân viên", complaint: "Khiếu nại", unknown: "Không rõ",
 };
 
 type Stats = {

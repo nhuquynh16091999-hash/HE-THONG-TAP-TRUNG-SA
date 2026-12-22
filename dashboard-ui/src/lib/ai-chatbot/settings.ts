@@ -9,6 +9,7 @@ import {
     type ActiveHours, type ImageRules, type ProductSettings, type Voice,
 } from "./page-settings";
 import { DEFAULT_ORDERS, parseOrderProducts, type CountryRule, type OrderSettings } from "./order-rules";
+import { DEFAULT_NURTURE, parseNurture, type NurtureSettings } from "./nurture";
 
 export const PROVIDERS = ["deepseek", "openai", "gemini"] as const;
 export type ProviderName = (typeof PROVIDERS)[number];
@@ -97,6 +98,8 @@ export type AiSettings = {
     orders: OrderSettings;
     /** Chat theo sản phẩm (21/12/2026): món mặc định của page + AI tự chào hàng — chỉ đặt theo page (page-settings.ts). */
     product: ProductSettings;
+    /** Chăm khách (22/12/2026, nurture.ts): số ở talpha_rules.json → ai_chatbot.nurture; bật + chế độ theo từng page (tab Chăm khách). */
+    nurture: NurtureSettings;
     /** Gắn tag "Bot AI" / "Bot AI - Cần hỗ trợ" lên hội thoại Pancake. Tắt từ 21/12/2026 (user: không gắn thẻ, Sale thấy trên Pancake). */
     tags_enabled: boolean;
     /** Chuyển Sale = đánh dấu hội thoại CHƯA ĐỌC trên Pancake để nổi lên đầu (API không có lệnh ghim — 20/12/2026). */
@@ -402,6 +405,7 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
             : {},
         orders: parseOrders(pick("orders"), parseOrders(b.orders, DEFAULT_ORDERS)),
         product: DEFAULT_PRODUCT,
+        nurture: parseNurture(b.nurture, DEFAULT_NURTURE),
         tags_enabled: bool("tags_enabled"),
         handoff_mark_unread: bool("handoff_mark_unread"),
         reply_jitter_seconds: num("reply_jitter_seconds"),

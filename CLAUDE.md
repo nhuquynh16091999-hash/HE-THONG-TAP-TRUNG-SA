@@ -246,6 +246,11 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   khách, khách xác nhận xong thì gửi Sale qua Telegram đủ thông tin kèm NOTE để lên đơn TAY (`order_manual`) — không tạo đơn POS.
   **Khách hẹn mua sau** (21/12/2026, migration 0021, tab 🧠 → Khách hẹn): khách hẹn tháng sau mới mua → router ghi `ai_reservations` (chưa có SĐT cũng ghi, AI cố xin SĐT)
   (SĐT code lấy, tên / địa chỉ / số lượng / ngày AI tóm vào `later_order`), Sale lên đơn đúng ngày rồi xoá (xoá hẳn) — `router-support.ts → reservationFor`.
+  **Chăm khách** (22/12/2026, migration 0023 + 0024, tab 🧠 → Chăm khách): page nhắn cuối rồi khách im (khách nhắn từ 2 lượt — hỏi một lần thì bỏ qua) → AI chấm
+  tỷ lệ chốt 0–100; nút xoá xoá hẳn dòng (nhớ lúc xoá ở `ai_bot_conversation_state.nurture_dismissed_at`); đủ điểm thì 3 tin theo giờ
+  của khách (chào buổi tối tầm ăn tối xong · chúc buổi sáng + chào hàng · sáng hôm sau nữa) — `nurture.ts` thuần + `nurture-run.ts`, bảng `ai_nurture`, luật
+  `ai_chatbot.nurture`. Chỉ trong khung 24 giờ của Facebook (khách từ quảng cáo tới 7 ngày); bật Tắt / Thử / Gửi thật theo page. Đọc Pancake có trần
+  mỗi vòng (`max_reads_per_scan`) — đọc dồn là 429, mà job trả lời khách dùng chung giới hạn.
   **Mã bưu chính tự tra** (29/11/2026, migration 0014): nước khai `order_countries[*].postal_lookup` (JP) thì khách không phải gõ mã —
   `postal.ts` (thuần) khớp địa chỉ với bảng `postal_codes` (file chính thức Japan Post, dashboard tự tải + làm mới theo
   `ai_chatbot.postal_sources`; bưu điện đổi đường dẫn thì sửa ở đó), gõ sai nhẹ tên khu thì đề xuất và hỏi một lần.

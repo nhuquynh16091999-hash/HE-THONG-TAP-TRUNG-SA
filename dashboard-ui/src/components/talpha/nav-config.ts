@@ -105,6 +105,7 @@ export const NAV_GROUPS: NavGroup[] = [
             { id: "ai-settings", label: "Cài đặt chung", slug: "ai-settings" },
             // Khách hẹn mua sau (21/12/2026 — Tuân): AI ghi khi khách hẹn mua sau và đã có SĐT; Sale lên đơn đúng ngày, xong thì xoá.
             { id: "ai-reservations", label: "Khách hẹn", slug: "ai-reservations" },
+            { id: "ai-nurture", label: "Chăm khách", slug: "ai-nurture" },
         ],
     },
     // Chấm công (20/11/2026): ai đăng nhập cũng thấy (PERSONAL_TABS) — tự chấm vào / ra, lịch tháng; giám đốc xem cả công ty.

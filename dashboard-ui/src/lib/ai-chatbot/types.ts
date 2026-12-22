@@ -6,7 +6,7 @@
 /** Ý định câu hỏi của khách. `price` mặc định là việc của luật POS (sổ luật `intent:price`). */
 export const INTENTS = [
     "product_info", "product_usage", "product_comparison", "service_info", "warranty", "shipping",
-    "return_policy", "promotion", "price", "order", "greeting", "general", "off_topic", "human_support", "complaint", "unknown",
+    "return_policy", "promotion", "price", "order", "decline", "greeting", "general", "off_topic", "human_support", "complaint", "unknown",
 ] as const;
 export type Intent = (typeof INTENTS)[number];
 
@@ -225,7 +225,7 @@ export type RunInput = {
 
 // ─── Cổng ra ngoài (router chỉ biết các interface này — Postgres / Pancake / AI thật hay giả đều được) ───
 
-export type AiPurpose = "classify" | "generate" | "test" | "sandbox" | "kb_extract";
+export type AiPurpose = "classify" | "generate" | "test" | "sandbox" | "kb_extract" | "nurture";
 export type AiChatRequest = {
     purpose: AiPurpose;
     system: string;
@@ -272,7 +272,8 @@ export interface ChatPort {
      * từ mốc này (để tìm đúng hội thoại trong danh sách). Lỗi → ném. `conversation = null` = KHÔNG đọc được tag / người
      * phụ trách → router coi là "không chắc", không gửi.
      */
-    fetchConversation(pageId: string, conversationId: string, opts?: { fresh?: boolean; sinceMs?: number }): Promise<ConversationSnapshot>;
+    /** `hintMs` = giờ cập nhật đã biết của hội thoại — tìm bản ghi trong khung ±1 phút quanh đó (một lần gọi) trước khi lật danh sách. */
+    fetchConversation(pageId: string, conversationId: string, opts?: { fresh?: boolean; sinceMs?: number; hintMs?: number }): Promise<ConversationSnapshot>;
     sendText(pageId: string, conversationId: string, text: string): Promise<SendResult>;
     /** Gửi ảnh (tải lên Pancake rồi gửi content_ids — MỘT tin, không kèm chữ: API cấm gửi chung). */
     sendImages(pageId: string, conversationId: string, files: ImageFile[]): Promise<SendResult>;

@@ -43,7 +43,9 @@ PRIVATE_TABLES = ("app_documents", "market_overrides", "market_monthly_reports",
               # Combo sản phẩm chỉ có trên dashboard (migration 0020, 21/12/2026).
               "product_combos",
               # Khách hẹn mua sau của AI Chatbot — SĐT, địa chỉ khách (migration 0021, 21/12/2026).
-              "ai_reservations")
+              "ai_reservations",
+              # Chăm khách của AI Chatbot — điểm chốt đơn + tin chăm từng hội thoại (migration 0023, 22/12/2026).
+              "ai_nurture")
 
 
 def _rules() -> dict:
