@@ -3,7 +3,7 @@ import { getAccess, unauthorized, forbidden } from "@/lib/talpha/access";
 import { MARKETS_PUBLIC } from "@/lib/talpha/rules";
 import { runScan } from "@/lib/talpha/risk/engine";
 import { countOpen, lastRun, listAlerts, runningRun, setAck } from "@/lib/talpha/risk/store";
-import { AGENT_LABEL, AGENT_ORDER } from "@/lib/talpha/risk/types";
+import { AGENT_LABEL, AGENT_ORDER, EXTERNAL_AGENTS } from "@/lib/talpha/risk/types";
 
 export const dynamic = "force-dynamic";
 // Một lượt quét gọi ~40 route của dashboard, 2 route một lúc — chậm nhất vài phút khi máy chủ đang bận.
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
             alerts, counts,
             last_run: last ? { started_at: last.started_at, finished_at: last.finished_at, ok: last.ok, triggered_by: last.triggered_by, summary: last.summary } : null,
             scanning: !!running,
-            agents: AGENT_ORDER.map((id) => ({ id, label: AGENT_LABEL[id] })),
+            agents: [...AGENT_ORDER.map((id) => ({ id, label: AGENT_LABEL[id] })), ...EXTERNAL_AGENTS],
             markets: MARKETS_PUBLIC.markets.map((m) => ({ code: m.code, display: m.display })),
         });
     } catch (e: any) {

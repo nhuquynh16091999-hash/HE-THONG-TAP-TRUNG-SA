@@ -156,6 +156,8 @@ export default function RiskAlertsTab() {
     if (!data) return <TabSkeleton />;
 
     const agentLabel = (id: string) => data.agents.find((x) => x.id === id)?.label || id;
+    // "guardian" ghi thẳng vào sổ (ops/guardian/board.py), không nằm trong lượt quét mỗi giờ.
+    const scanAgents = data.agents.filter((x) => x.id !== "guardian");
     const marketLabel = (code: string | null) => (code ? data.markets.find((m) => m.code === code)?.display || code : "Cả công ty");
     const base = groups[view];
     const countBy = <K extends string>(pick: (a: Alert) => K) => base.reduce<Record<string, number>>((m, a) => { const k = pick(a); m[k] = (m[k] || 0) + 1; return m; }, {});
@@ -179,7 +181,7 @@ export default function RiskAlertsTab() {
                 <div className="min-w-0">
                     <h2 className="text-base font-semibold text-foreground">Cảnh báo rủi ro</h2>
                     <p className="mt-0.5 text-sm text-muted-foreground">
-                        {data.agents.length} agent tự quét mỗi giờ: {data.agents.map((x) => x.label).join(" · ")}.
+                        {scanAgents.length} agent tự quét mỗi giờ: {scanAgents.map((x) => x.label).join(" · ")}. Bộ canh gác máy chủ soát 5 phút một lần, ghi ở nhãn "Cập nhật hệ thống".
                     </p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                         {run

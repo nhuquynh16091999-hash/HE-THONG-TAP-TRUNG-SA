@@ -1,14 +1,15 @@
 # Bộ canh gác + agent sửa lỗi (22/12/2026)
 
 Sỹ Anh: "xây dựng 1 hệ thống agent độc lập tự động kiểm soát lỗi và fix lỗi toàn bộ hệ thống antalo". Chốt cùng ngày:
-lỗi code thì agent **sửa xong chờ duyệt** (không tự deploy) · agent AI chạy trên **máy Mac** · tin gửi về **nhóm Telegram riêng**.
+lỗi code thì agent **sửa xong chờ duyệt** (không tự deploy) · agent AI chạy trên **máy Mac** · thông báo đẩy về **mục 🔔 Thông báo của dashboard**
+với nội dung "Cập nhật hệ thống: …" (Sỹ Anh đổi ý cùng ngày, trước đó chọn nhóm Telegram riêng — Telegram còn là tuỳ chọn).
 
 ## Hai tầng
 
 | Tầng | Ở đâu | Làm gì | Được phép |
 |:--|:--|:--|:--|
-| **Canh gác** `guardian.py` | Máy chủ, `talpha-guardian.timer`, 5 phút/lượt | Soát → tự sửa lỗi vận hành → báo Telegram → xếp hàng cho agent | Khởi động lại tiến trình, chạy lại việc nền, bật lại lịch, dọn nhật ký. Không đụng code / dữ liệu |
-| **Agent AI** `AGENT_PROMPT.md` | Máy Mac, tác vụ định kỳ của Claude Code (`antalo-agent-sua-loi`, mỗi giờ) | Nhận sự cố canh gác không sửa được: đọc log + code, tìm nguyên nhân gốc, sửa ở nhánh `guardian/fix-*`, chạy phép thử, báo Telegram | Sửa code ở worktree riêng. **Không** push `main`, **không** deploy khi Sỹ Anh chưa duyệt trong Claude |
+| **Canh gác** `guardian.py` | Máy chủ, `talpha-guardian.timer`, 5 phút/lượt | Soát → tự sửa lỗi vận hành → ghi mục 🔔 Thông báo → xếp hàng cho agent | Khởi động lại tiến trình, chạy lại việc nền, bật lại lịch, dọn nhật ký. Không đụng code / dữ liệu |
+| **Agent AI** `AGENT_PROMPT.md` | Máy Mac, tác vụ định kỳ của Claude Code (`antalo-agent-sua-loi`, mỗi giờ) | Nhận sự cố canh gác không sửa được: đọc log + code, tìm nguyên nhân gốc, sửa ở nhánh `guardian/fix-*`, chạy phép thử, ghi tiến độ lên mục Thông báo | Sửa code ở worktree riêng. **Không** push `main`, **không** deploy khi Sỹ Anh chưa duyệt trong Claude |
 
 Mac tắt / ngủ: canh gác vẫn soát + tự sửa + báo; lỗi cần agent chờ tới khi Mac mở.
 
@@ -33,6 +34,14 @@ mỗi sự cố tự sửa tối đa 2 lần cách nhau 9 phút, chưa hết th�
 `EXTERNAL` ở `common.py`) không đưa agent mà báo Sỹ Anh; còn mở thì 6 giờ nhắc một lần; hết thì báo "ĐÃ HẾT"; 08:00 mỗi sáng
 một tin tổng kết (im lặng không có nghĩa là đang canh).
 
+## Thông báo hiện ở đâu (`board.py`)
+
+🔔 Thông báo → Cảnh báo rủi ro, nhãn **Cập nhật hệ thống** (agent `guardian` của bảng `risk_alerts` — `risk/types.ts → EXTERNAL_AGENTS`).
+Mỗi sự cố đã báo là một dòng "Cập nhật hệ thống: <việc gì>": phần chi tiết ghi chứng cứ + việc đã tự sửa + ghi chú của agent AI,
+phần việc-nên-làm ghi bước kế (đang theo dõi / đã chuyển agent / có bản sửa chờ duyệt ở nhánh nào / cần Sỹ Anh). Canh gác cập nhật
+dòng mỗi lượt và tự đóng khi lỗi hết; lượt quét rủi ro mỗi giờ của dashboard không đụng các dòng này. Kho số chết thì không ghi
+được — đặt thêm nhóm Telegram (`--set-chat`) nếu muốn vẫn nhận tin lúc đó; tin tổng kết 08:00 chỉ gửi Telegram.
+
 ## Vận hành
 
 ```bash
@@ -40,7 +49,7 @@ G="/opt/talpha/.venv/bin/python /opt/talpha/ops/guardian/guardian.py"
 cd /opt/talpha && set -a && . dashboard-ui/.env.local && set +a
 $G --dry-run --full      # chỉ soát, in kết quả
 $G --status              # sổ sự cố đang mở
-$G --set-chat <mã nhóm>  # đặt nhóm Telegram nhận tin (thêm bot báo cáo vào nhóm trước) + gửi thử
+$G --set-chat <mã nhóm>  # TUỲ CHỌN: gửi thêm vào một nhóm Telegram (thêm bot báo cáo vào nhóm trước) + gửi thử
 journalctl -u talpha-guardian -n 40 --no-pager
 systemctl disable --now talpha-guardian.timer     # tắt hẳn
 ```

@@ -247,6 +247,12 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   ~40 route cùng lúc làm cạn pool Postgres, các màn khác chờ kết nối tới hết hạn (đo 22/12/2026). Sổ: `risk_alerts` · `risk_alert_runs`
   (migration 0019, `PRIVATE_TABLES`); khoá cảnh báo đứng yên qua các lượt, hết thấy thì tự đóng (agent thiếu nguồn thì giữ nguyên).
   Lịch: VPS `talpha-risk.timer` phút :45 → `ops/deploy/risk-scan.sh`; Docker việc `canh_bao`. Chưa gửi Telegram — chỉ hiện trên dashboard.
+* **Bộ canh gác + agent sửa lỗi** (22/12/2026 — Sỹ Anh: "hệ thống agent độc lập tự động kiểm soát lỗi và fix lỗi toàn bộ hệ thống"; `ops/guardian/README.md`):
+  VPS `talpha-guardian.timer` 5 phút/lượt chạy `ops/guardian/guardian.py` — soát dịch vụ, dashboard, bot, việc nền + lịch, vòng báo cáo, độ
+  tươi số, lỗi lặp trong nhật ký, route API chính; TỰ SỬA lỗi vận hành bằng thao tác lặp lại vô hại (`fixes.py`), 2 lần chưa hết thì xếp hàng
+  cho agent AI trên máy Mac (`AGENT_PROMPT.md`, tác vụ định kỳ `antalo-agent-sua-loi`) — agent sửa code ở nhánh `guardian/fix-*`, **chờ Sỹ Anh
+  duyệt mới deploy**. Thông báo ghi thẳng vào `risk_alerts` với agent `guardian`, tiêu đề "Cập nhật hệ thống: …" (`board.py` ↔
+  `risk/types.ts → EXTERNAL_AGENTS`); Telegram là tuỳ chọn. Sổ ở `data/guardian/` (ngoài git). Docker không chạy.
 * **AI Chatbot** (25/11/2026, `docs/ai-chatbot/` — đọc ARCHITECTURE.md trước khi sửa): AI trả lời tin nhắn Pancake mà luật
   POS không xử lý, chỉ khi có dữ liệu (Knowledge Base). Code `dashboard-ui/src/lib/ai-chatbot/` (`router.ts` thuần, test
   `tests/ai-chatbot-*.test.cjs`; `npm run test:ai-pg` cần Postgres), bảng `ai_*` (migration 0009, `PRIVATE_TABLES`), luật

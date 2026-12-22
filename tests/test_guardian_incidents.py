@@ -95,3 +95,17 @@ def test_messages_render():
     assert "ĐÃ HẾT" in m.format_resolved(todo["resolved"][0]) and "restart_dashboard" in m.format_resolved(todo["resolved"][0])
     s["counters"] = {"runs": 288, "opened": 1, "fixes": 1}
     assert "soát 288 lượt" in m.format_heartbeat(s, T0)
+
+
+def test_board_row_for_dashboard_notifications():
+    import board
+    s = {}
+    run(s, [f()], 0)
+    m.record_fix(s, "dashboard:http", "restart_dashboard", False, "chưa lên", T0)
+    row = board.row_of("dashboard:http", s["incidents"]["dashboard:http"])
+    assert row["key"] == "guardian:dashboard:http" and row["agent"] == "guardian" and row["severity"] == "critical"
+    assert row["title"].startswith("Cập nhật hệ thống: ")
+    assert "✗ restart_dashboard" in row["detail"] and "5 phút" in row["action"]
+    m.agent_mark(s, "dashboard:http", "proposed", "sửa pool", "guardian/fix-pool", T0)
+    row = board.row_of("dashboard:http", s["incidents"]["dashboard:http"])
+    assert "guardian/fix-pool" in row["action"] and "Agent AI: sửa pool" in row["detail"]

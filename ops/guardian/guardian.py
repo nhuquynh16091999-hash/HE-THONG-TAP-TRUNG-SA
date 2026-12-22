@@ -9,7 +9,8 @@ Chạy TRÊN MÁY CHỦ mỗi 5 phút (talpha-guardian.timer — ops/deploy/vps-
      hỏng, bật lại lịch đứng, dọn nhật ký khi đĩa đầy. KHÔNG đụng code, KHÔNG đụng dữ liệu, KHÔNG deploy.
   3. Sửa 2 lần chưa hết, hoặc lỗi cần đọc code → xếp hàng cho AGENT AI trên máy Mac (ops/guardian/AGENT_PROMPT.md):
      agent chẩn đoán, sửa ở nhánh riêng, chạy phép thử, rồi CHỜ Sỹ Anh duyệt mới deploy.
-  4. BÁO nhóm Telegram hệ thống: lúc phát hiện, lúc chuyển agent, lúc hết; mỗi sáng một tin tổng kết.
+  4. BÁO ở mục 🔔 Thông báo của dashboard ("Cập nhật hệ thống: …" — board.py) lúc phát hiện, cập nhật tiến độ, tự đóng
+     khi hết. Đã đặt nhóm Telegram (--set-chat, tuỳ chọn) thì gửi thêm vào đó + mỗi sáng một tin tổng kết.
 
 Lệnh:
   guardian.py                 một lượt soát + sửa + báo (timer gọi)
@@ -31,6 +32,7 @@ import sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import board  # noqa: E402
 import incidents as inc_mod  # noqa: E402
 from checks import CHECKS, PREFIXES  # noqa: E402
 from common import DIR, VN, finding, load_json, make_db, now_ts, save_json, send  # noqa: E402
@@ -77,6 +79,7 @@ def cycle(args):
         send(inc_mod.format_opened(incs[key], reminder=True, now=now), db)
     for inc in todo["resolved"]:
         send(inc_mod.format_resolved(inc), db)
+    board.publish(db, incs, todo["resolved"])     # mục 🔔 Thông báo của dashboard
 
     c = state.setdefault("counters", {})
     for k, n in (("runs", 1), ("opened", len(todo["opened"])), ("fixes", len(todo["fixes"])), ("escalated", len(todo["escalated"]))):
@@ -132,6 +135,7 @@ def main():
                 print("không có sự cố đang mở với khoá này")
                 return 1
             save_json("state.json", state)
+            board.publish(make_db(), state.get("incidents", {}), [])
             send("🤖 Agent AI — %s\n%s" % (inc["title"], inc_mod.format_opened(inc).split("\n")[-1] +
                                            ("\n" + args.note[:1500] if args.note and args.agent_mark[1] != "need_human" else "")), make_db())
             return 0
