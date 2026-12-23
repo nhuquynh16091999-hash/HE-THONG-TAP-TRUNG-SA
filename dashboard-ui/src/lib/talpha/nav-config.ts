@@ -111,12 +111,17 @@ export const NAV_GROUPS: NavGroup[] = [
     //   • Lãi lỗ (04/11/2026) đứng ĐẦU mục: kết quả kinh doanh đủ mọi khoản — doanh số → doanh
     //     thu (kiện giao thật, kiện đang đi theo tỉ lệ giao) → giá vốn → chi phí 3PL → chi phí
     //     khai thác (ads + vận hành) → lợi nhuận sau cùng.
+    //   • Tính biên lợi nhuận (28/11/2026; gộp vào đây 23/12/2026, Sỹ Anh: "tính biên độ lợi nhuận cho vào mục kế toán" —
+    //     trước là mục riêng 🧮 dưới Chấm công): bảng tính một combo COD trước khi chạy — giá bán theo nước (quy VNĐ), tiền
+    //     hàng theo số lượng combo, phí FFM, tỷ lệ giao ước tính → biên lợi nhuận. Không đọc số bán thật, không theo kỳ;
+    //     số mặc định từ talpha_rules.json (shipping_fees + margin_calculator).
     {
         id: "ke-toan", emoji: "💼", label: "Kế toán", folder: true,
         tabs: [
             { id: "income-statement", label: "Lãi lỗ", slug: "income-statement", access: "director", lockNote: "Số tiền chung cả công ty — Sỹ Anh chốt 18/12/2026: mục Kế toán chỉ giám đốc" },
             { id: "cod-recon", label: "Tiền COD về", slug: "cod-recon", access: "director", lockNote: "Số tiền chung cả công ty — Sỹ Anh chốt 18/12/2026: mục Kế toán chỉ giám đốc" },
             { id: "ads-recon", label: "Thanh toán quảng cáo", slug: "ads-recon", access: "director", lockNote: "Thẻ và TKQC chạy chung cả công ty, không chia được theo team" },
+            { id: "margin-calc", label: "Tính biên lợi nhuận", slug: "margin-calc", access: "director", lockNote: "Sỹ Anh chốt 18/12/2026: chỉ giám đốc" },
             { id: "mkt-policy", label: "Cơ chế MKT", slug: "mkt-policy", access: "personal", landing: false },
         ],
     },
@@ -185,13 +190,6 @@ export const NAV_GROUPS: NavGroup[] = [
     }),
     // Chấm công (20/11/2026): ai đăng nhập cũng thấy (PERSONAL_TABS) — tự chấm vào / ra, lịch tháng; giám đốc xem cả công ty.
     { id: "cham-cong", emoji: "🕒", label: "Chấm công", tabs: [{ id: "attendance", label: "Chấm công", slug: "attendance", access: "personal" }] },
-    // Tính biên lợi nhuận (28/11/2026, Sỹ Anh yêu cầu đặt dưới Chấm công): bảng tính một combo COD trước khi chạy — giá bán
-    // theo nước (quy VNĐ), tiền hàng theo số lượng combo, phí FFM, tỷ lệ giao ước tính → biên lợi nhuận. Không đọc số bán
-    // thật; số mặc định từ talpha_rules.json (shipping_fees + margin_calculator). Chỉ giám đốc (Sỹ Anh chốt 18/12/2026).
-    {
-        id: "bien-loi-nhuan", emoji: "🧮", label: "Tính biên lợi nhuận",
-        tabs: [{ id: "margin-calc", label: "Tính biên lợi nhuận", slug: "margin-calc", access: "director", lockNote: "Sỹ Anh chốt 18/12/2026: chỉ giám đốc" }],
-    },
 ];
 
 /** Đường dẫn → tab, tab → (nhãn, đường dẫn, mục). */

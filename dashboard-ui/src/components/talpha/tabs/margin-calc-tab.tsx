@@ -10,7 +10,7 @@ import {
 } from "@/lib/talpha/margin-calc";
 
 // ═══════════════════════════════════════════════════════════════════
-// Tab 🧮 Tính biên lợi nhuận (Sỹ Anh yêu cầu 28/11/2026, nằm dưới Chấm công).
+// Tab 🧮 Tính biên lợi nhuận (Sỹ Anh yêu cầu 28/11/2026, trong mục Kế toán từ 23/12/2026).
 // Bảng tính một combo COD TRƯỚC khi chạy — không đọc số bán thật:
 //   1. Giá bán theo nước + tỷ giá → VNĐ          3. Tỷ lệ giao hàng ước tính
 //   2. Phí FFM (đóng hàng, ship, VAT, thu hộ,     4. Tiền hàng theo số lượng trong combo

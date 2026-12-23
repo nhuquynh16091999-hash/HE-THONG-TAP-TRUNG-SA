@@ -240,14 +240,14 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   `/admin` → Chấm công, có nút lấy IP / vị trí hiện tại và "Kiểm tra ngay" cấu hình chưa lưu. Bảng `attendance_settings`
   · `attendance_punches` (migration 0008, sổ chỉ thêm — huỷ chứ không xoá). Phần thuần + test: `attendance-rules.ts`.
   IP đọc từ `X-Real-IP` nginx ghi đè — ai gọi thẳng cổng 3000 tự khai được header này; toạ độ GPS do trình duyệt gửi.
-* **Tính biên lợi nhuận** (28/11/2026): tab 🧮 ngay dưới Chấm công — bảng tính một combo COD trước khi chạy (giá bán theo nước
+* **Tính biên lợi nhuận** (28/11/2026; từ 23/12/2026 là mục con của 💼 Kế toán, trước là mục 🧮 riêng dưới Chấm công): bảng tính một combo COD trước khi chạy (giá bán theo nước
   quy VNĐ · tiền hàng theo số lượng combo · phí FFM · tỷ lệ giao ước tính · quảng cáo nhập bằng tiền một đơn HOẶC tỉ lệ ads GTC (quảng cáo ÷
   doanh thu giao thành công, 30/11/2026) → biên lợi nhuận, trần quảng cáo, tỷ lệ giao hoà vốn).
   Không đọc kho số. Đơn hoàn = đóng hàng + phí ship đơn hoàn của nước đó, KHÔNG cộng phí ship của đơn giao thành công (Sỹ Anh
   chốt 29/11/2026 — Saudi 5 + 6 = 11 SAR, khớp bảng ước tính D&T). Công thức thuần + test ở `lib/talpha/margin-calc.ts`; số mặc định từng nước từ `markets` + `shipping_fees`,
   nước đang cân nhắc chưa có shop khai ở `talpha_rules.json → margin_calculator.extra_markets` (đang trống: Ả Rập Saudi thành
   shop thật 01/12/2026, bảng phí dời sang `shipping_fees.SA`). Số người dùng gõ
-  chỉ nằm ở localStorage trình duyệt. Giám đốc + leader + marketer (`access.roles.*.tabs` có `margin-calc`).
+  chỉ nằm ở localStorage trình duyệt. Chỉ giám đốc từ 18/12/2026 (`access-rules.ts` → `DIRECTOR_ONLY_TABS`).
   **Nhật Bản tính theo bảng giá NAZA** (08/12/2026, báo giá Sỹ Anh gửi — `shipping_fees.JP`): bảng phí THEO CÂN (`weight_fees`) — cước tệ
   bậc 0,5 kg theo loại hàng + phí ủy thác thu hộ theo bậc tiền COD, tính cho từng combo (`weightMarketFees()`); đơn hoàn Nhật vẫn mất
   cước + thu hộ, cộng phí từ chối nhận 800¥ (cờ `ship_on_return` / `cod_on_return` của `MarginFees` — nước kho trong nước không bật).

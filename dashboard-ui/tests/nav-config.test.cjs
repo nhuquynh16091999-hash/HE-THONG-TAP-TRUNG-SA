@@ -44,10 +44,16 @@ t("Tin nhắn + Chatbot Sỹ Anh + AI Chatbot là MỘT mục, ba thư mục con
     assert.strictEqual(N.sectionOf(group("bao-cao"), "overview"), null);
 });
 t("Cơ chế MKT nằm trong Kế toán, vẫn ai đăng nhập cũng đọc; không còn mục Quy chế riêng", () => {
-    assert.deepStrictEqual(ids(group("ke-toan").tabs), ["income-statement", "cod-recon", "ads-recon", "mkt-policy"]);
+    assert.deepStrictEqual(ids(group("ke-toan").tabs), ["income-statement", "cod-recon", "ads-recon", "margin-calc", "mkt-policy"]);
     assert.strictEqual(N.TAB_INFO["mkt-policy"].access, "personal");
     for (const id of ["income-statement", "cod-recon", "ads-recon"]) assert.strictEqual(N.TAB_INFO[id].access, "director");
     assert.ok(!group("quy-che") && group("ke-toan").folder);
+});
+t("Tính biên lợi nhuận nằm trong Kế toán, vẫn chỉ giám đốc; không còn mục riêng, đường dẫn giữ nguyên", () => {
+    assert.ok(!group("bien-loi-nhuan"));
+    assert.strictEqual(N.TAB_INFO["margin-calc"].nhom, "ke-toan");
+    assert.strictEqual(N.TAB_INFO["margin-calc"].access, "director");
+    assert.strictEqual(N.TAB_BY_SLUG["margin-calc"], "margin-calc");
 });
 t("menu của một người: bỏ tab không được xem, bỏ thư mục con và mục trống", () => {
     const g = N.visibleGroups(["messages", "chatbot-queue", "mkt-policy", "attendance", "products"]);
