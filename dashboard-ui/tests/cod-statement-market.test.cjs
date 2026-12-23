@@ -129,6 +129,15 @@ t("file Sing chỉ có phí, không dòng nào ghi nước → màn nước khá
     assert.ok(/SINGAPORE/.test(S.pickNazaRows(n, "JP", "AT ĐỐI SOÁT COD SINGAPORE 2026-12-11.xlsx").loi || ""));
 });
 
+t("Sing 11/12/2026: chỉ sheet TỔNG + phí hoàn kho → vẫn là kỳ NAZA; TỔNG có COD mà không đọc ra dòng → không", () => {
+    const file = (summary) => ({ ...naza([], summary), fee_lines: [] });
+    const n = file({ cod_twd: 0, payable_vnd: -393855 });
+    assert.strictEqual(S.isNazaStatement(n), true);
+    assert.strictEqual(S.pickNazaRows(n, "SG", "AT ĐỐI SOÁT COD SINGAPORE 2026-12-11.xlsx").tong.phai_nhan_vnd, -393855);
+    assert.strictEqual(S.isNazaStatement(file({ cod_twd: 340, payable_vnd: 100 })), false);
+    assert.strictEqual(S.isNazaStatement(file({})), false);
+});
+
 console.log("── Thay kỳ cũ ──");
 const period = (id, filename, trks) => ({
     id, filename, uploaded_at: "2026-10-08T00:00:00Z", kieu: "bang", ngay: null, canh_bao: [],

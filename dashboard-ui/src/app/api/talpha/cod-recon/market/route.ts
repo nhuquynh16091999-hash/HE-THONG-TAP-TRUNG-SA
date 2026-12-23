@@ -9,7 +9,7 @@ import {
 } from "@/lib/talpha/cod-market";
 import { parseNazaStatement, xlsxToTables } from "@/lib/talpha/naza-statement";
 import {
-    pickNazaRows, pickStatementSheet, parseStatementCsv, matchMarketStatements, periodDate, statementStoreName, actionStoreName, replaceSamePeriod,
+    isNazaStatement, pickNazaRows, pickStatementSheet, parseStatementCsv, matchMarketStatements, periodDate, statementStoreName, actionStoreName, replaceSamePeriod,
     withPayableFromSummary,
     type StatementColumns, type MarketStatement,
 } from "@/lib/talpha/cod-statement-market";
@@ -190,7 +190,7 @@ export async function POST(req: NextRequest) {
             }
             // Sao kê kiểu NAZA — chỉ lấy dòng của nước đang mở. Kỳ chưa thu được COD nào thì file
             // chỉ có sheet TỔNG + PHÍ (Sing 24/09/2026) — vẫn là sao kê NAZA.
-            if (naza.cod_lines.length || naza.fee_lines.length) {
+            if (isNazaStatement(naza)) {
                 const c = pickNazaRows(naza, m.code, fileName);
                 if ("loi" in c) return NextResponse.json({ error: c.loi }, { status: 422 });
                 warnings.push(...c.canh_bao);

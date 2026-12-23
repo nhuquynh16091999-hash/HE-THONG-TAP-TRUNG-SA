@@ -152,6 +152,17 @@ export function pickStatementSheet(sheets: { name: string; rows: string[][] }[])
 // Sao kê kiểu NAZA — chỉ lấy dòng của nước đang mở
 // ─────────────────────────────────────────────────────────────────────────
 
+/**
+ * File này có phải sao kê NAZA không (đọc bằng bộ NAZA, hay dò cột như bảng thường).
+ * Có dòng COD hoặc dòng phí là đủ. Sing 11/12/2026: không COD, không phí ship, chỉ sheet TỔNG + phí hoàn về kho
+ * (退仓上架) — vẫn là một kỳ thật, phải nhận −393.855đ. Sheet TỔNG ghi CÓ thu COD mà không đọc được dòng nào thì
+ * không nhận: lưu vào là mất đơn mà không ai hay.
+ */
+export function isNazaStatement(naza: NazaStatement): boolean {
+    if (naza.cod_lines.length || naza.fee_lines.length) return true;
+    return naza.summary.payable_vnd != null && !naza.summary.cod_twd;
+}
+
 const TAIWAN_NAME_RE = /TAIWAN|ĐÀI LOAN|台湾/;
 /** Dòng có dấu hiệu Đài: kênh 'STWCOD专线-711', hoặc kênh có trong bảng giá Đài. */
 const isTaiwanChannel = (channel: string) => /台湾|STW|TAIWAN/i.test(channel) || matchChannel(channel) !== null;

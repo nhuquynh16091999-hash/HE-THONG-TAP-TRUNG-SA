@@ -286,6 +286,8 @@ Singapore / UAE** + kéo thả file vào màn, như Đài. Route `cod-recon/mark
     "COD Fee" không bị nhận là tiền). Đối tác đặt tên lạ → khai thêm ở
     `cod_settlement.column_map`. Màn hình in ra máy đã đọc cột nào để người tải soát.
   * Tiền có số lẻ kiểu "45,90" đọc là 45,9 (SGD/AED có xu) — "1,399" vẫn là nghìn.
+  * Kỳ NAZA không COD, không phí ship — chỉ sheet TỔNG + phí hoàn về kho (Sing 11/12/2026, −393.855đ) vẫn nhận
+    (`isNazaStatement`); TỔNG ghi có thu COD mà không đọc ra dòng nào thì từ chối.
 * **Tải lại cùng kỳ thì THAY**: cùng tên file, hoặc trùng từ một nửa số đơn trở lên (bản sửa
   hay đổi tên). Không dùng luật "cùng ngày trên tên file" — chưa biết đối tác gửi mấy file/ngày.
 * **Khớp với MỌI đơn của nước đó** (cả đơn bảng mình còn ghi "đang giao" — tiền thường về
