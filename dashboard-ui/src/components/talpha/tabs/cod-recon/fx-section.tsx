@@ -18,7 +18,7 @@ export function FxSection({ so: figure, fx, kyDangXem: viewedFile, te: currency 
                     sub={`qua ${fx.rows.filter((r) => r.thiet_vnd != null).length} kỳ đã có sao kê`} tone="red" />
                 <Kpi label="Tỷ giá tốt nhất NAZA từng đặt"
                     value={fx.best_vnd_per_twd != null ? `${fx.best_vnd_per_twd.toFixed(2)}đ/${currency.ky}` : "—"}
-                    sub={fx.best_period ? `kỳ chốt ${dmy(fx.best_period)}` : ""} tone="green" />
+                    sub={fx.best_period ? `kỳ sao kê ${dmy(fx.best_period)}` : ""} tone="green" />
                 <WorstPeriodKpi rows={fx.rows} />
             </div>
             <p className="flex items-start gap-2 border-b border-border/70 bg-muted/30 px-5 py-2.5 text-[12.5px] leading-relaxed text-muted-foreground">
@@ -38,7 +38,7 @@ export function FxSection({ so: figure, fx, kyDangXem: viewedFile, te: currency 
                     <table className="w-full min-w-[720px] whitespace-nowrap text-[13px]">
                         <thead>
                             <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                <th className="px-5 py-2.5 text-left">Kỳ chốt</th>
+                                <th className="px-5 py-2.5 text-left">Ngày sao kê</th>
                                 <th className="px-3 py-2.5 text-right">{currency.ma}→RMB</th>
                                 <th className="px-3 py-2.5 text-right">RMB→VND</th>
                                 <th className="px-3 py-2.5 text-right">Đồng / {currency.ky}</th>
@@ -94,7 +94,7 @@ function WorstPeriodKpi({ rows }: { rows: FxRow[] }) {
         .sort((a, b) => (b.thiet_vnd ?? 0) - (a.thiet_vnd ?? 0))[0];
     return (
         <Kpi label="Kỳ tệ nhất" value={w ? VND(w.thiet_vnd ?? 0) : "—"}
-            sub={w ? `kỳ chốt ${dmy(w.period_date)}` : "chưa đủ kỳ để so"} tone={w ? "cho" : undefined} />
+            sub={w ? `kỳ sao kê ${dmy(w.period_date)}` : "chưa đủ kỳ để so"} tone={w ? "cho" : undefined} />
     );
 }
 
@@ -186,7 +186,7 @@ function FxTooltip({ active, payload, te: currency = TW_CURRENCY }: { active?: b
     if (!d) return null;
     return (
         <div className="min-w-[210px] rounded-xl border border-border bg-card px-3.5 py-2.5 text-[12.5px] shadow-lg">
-            <div className="mb-1.5 font-semibold text-foreground">Kỳ chốt {dmy(d.period_date)}</div>
+            <div className="mb-1.5 font-semibold text-foreground">Kỳ sao kê {dmy(d.period_date)}</div>
             <div className="flex items-baseline justify-between gap-4">
                 <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                     <span className="h-2 w-2 rounded-full" style={{ background: "var(--fx-line)" }} />Đồng / {currency.ky}

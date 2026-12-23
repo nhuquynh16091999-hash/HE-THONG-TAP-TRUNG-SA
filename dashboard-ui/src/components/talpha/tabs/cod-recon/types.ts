@@ -47,6 +47,8 @@ export type ReceivedSummary = {
     so_ky: number; ky_da_doi_chieu_bank: number; thuc_nhan_vnd: number;
     ty_gia: { twd_rmb: number | null; rmb_vnd: number | null; ngay_sao_ke: string | null };
     con_lai_da_giao: Estimate; con_lai_chua_giao: Estimate;
+    /** Kỳ âm: không trừ vào "đã gửi về" — nêu riêng. */
+    ky_am?: number; am_vnd?: number;
     khong_tinh: { hoan: number; huy: number; tieu_huy: number; cod_twd: number };
     tien_hang: { loi: string | null; so_dot: number; doc_luc: string; nghi_ngo?: string[] };
     /** Tiền đang chờ bao lâu (13/11/2026). Máy chủ cũ chưa có thì không hiện. */
@@ -55,7 +57,7 @@ export type ReceivedSummary = {
     co_cau?: CodComposition | null;
 };
 export type Period = {
-    id: string; filename: string; period_date: string;
+    id: string; filename: string; period_date: string; last_received?: string;
     ngay_sao_ke: string | null; luong: MoneyFlow | null;
     orders_paid: number; total_twd: number; fee_rmb: number;
     lech_tien: { order_no: string; tracking: string; cod_twd: number; paid_twd: number | null; diff_twd: number | null }[];
@@ -63,7 +65,7 @@ export type Period = {
     thua_sao_ke: { order_no: string; tracking: string; amount_twd: number }[];
     settlement: { payable_vnd: number | null; purchase_vnd: number | null; math_ok: boolean | null; math_note: string } | null;
     bank: Bank | null;
-    trang_thai: PeriodState; trang_thai_chu: string; lech_bank_vnd: number | null;
+    trang_thai: PeriodState | "am"; trang_thai_chu: string; lech_bank_vnd: number | null;
 };
 export type Pending = UnpaidOrder;
 export type FxRow = {

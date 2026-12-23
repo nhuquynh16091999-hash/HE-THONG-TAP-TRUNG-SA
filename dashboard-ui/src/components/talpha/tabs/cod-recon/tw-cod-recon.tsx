@@ -156,7 +156,13 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
     const latest = periods[0];
     const sheetStale = isSheetStale(partnerImport);
 
-    const payableCell = (p: Period) => p.luong?.phai_nhan_vnd != null ? (
+    const payableCell = (p: Period) => p.trang_thai === "am" ? (
+        // Kỳ âm: tiền hàng + phí nhiều hơn COD thu được — không có tiền về kỳ này.
+        <span className="inline-flex flex-col items-end text-right">
+            <span className="text-[14px] font-bold tabular-nums text-rose-600 dark:text-rose-400">âm {VND(-(p.settlement?.payable_vnd ?? 0))}</span>
+            <span className="text-[11px] leading-snug text-muted-foreground">tiền hàng + phí &gt; COD</span>
+        </span>
+    ) : p.luong?.phai_nhan_vnd != null ? (
         <span className="text-[14px] font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{VND(p.luong.phai_nhan_vnd)}</span>
     ) : (p.luong?.rmb_rong ?? 0) < 0 ? (
         <span className="font-semibold tabular-nums text-amber-600 dark:text-amber-400" title="NAZA mang số âm sang trừ vào kỳ sau">
@@ -164,7 +170,7 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
         </span>
     ) : <span className="text-muted-foreground">không tính được</span>;
 
-    const receivedCell = (p: Period) => bankEntryFile === p.filename ? (
+    const receivedCell = (p: Period) => p.trang_thai === "am" ? <span className="text-muted-foreground">—</span> : bankEntryFile === p.filename ? (
         <FormBank goiY={p.settlement?.payable_vnd ?? null} busy={busy === p.filename}
             onHuy={() => setBankEntryFile("")} onGhi={(figure, date) => saveBankReceipt(p.filename, figure, date)} />
     ) : p.bank ? (
@@ -209,12 +215,12 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
                 nutNuoc={marketSwitcher}
                 nguon={<>
                     {stms.length} bản sao kê
-                    {/* Kỳ âm không có số phải trả → không vào ô "n kỳ sao kê" / "n kỳ khớp"; nói ra kẻo tưởng mất một kỳ. */}
+                    {/* Kỳ âm / thiếu số phải nhận → không vào ô "n kỳ sao kê" / "n kỳ khớp"; nói ra kẻo tưởng mất một kỳ. */}
                     {(() => {
-                        const negative = periods.filter((p) => p.settlement?.payable_vnd == null).length;
-                        return negative ? ` (${negative} kỳ không có tiền trả — âm/chuyển sang kỳ sau)` : "";
+                        const negative = periods.filter((p) => p.trang_thai === "am" || p.settlement?.payable_vnd == null).length;
+                        return negative ? ` (${negative} kỳ không có tiền về — âm hoặc file thiếu số phải nhận)` : "";
                     })()}
-                    {latest ? ` · mới nhất “${shortFile(latest.filename)}” (chốt đơn tới ${dmy(latest.period_date)})` : ""}
+                    {latest ? ` · mới nhất “${shortFile(latest.filename)}” (sao kê ${dmy(latest.period_date)})` : ""}
                     {importLabel ? ` · ${importLabel}` : ""}
                 </>}
                 phai={<>
@@ -293,7 +299,7 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
                         <table className="w-full min-w-[900px] whitespace-nowrap text-[13px]">
                             <thead>
                                 <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                    <th className="px-5 py-2.5 text-left">Kỳ chốt</th>
+                                    <th className="px-5 py-2.5 text-left">Ngày sao kê</th>
                                     <th className="px-3 py-2.5 text-right">Đơn</th>
                                     <th className="px-3 py-2.5 text-right">Tiền COD</th>
                                     <th className="px-3 py-2.5 text-right">Tiền hàng</th>
@@ -314,6 +320,7 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
                                             <td className={cn("px-5 py-3", selected && "shadow-[inset_3px_0_0_0_#FF7312]")}>
                                                 <div className="font-semibold tabular-nums text-foreground">{dmy(p.period_date)}</div>
                                                 <div className="text-[12px] text-muted-foreground">{shortFile(p.filename)}</div>
+                                                {p.last_received && <div className="text-[11.5px] text-muted-foreground">khách nhận hàng tới {dmy(p.last_received).slice(0, 5)}</div>}
                                             </td>
                                             <td className="px-3 py-3 text-right tabular-nums text-foreground/80">
                                                 {p.luong?.so_dong_sao_ke ?? p.orders_paid}
@@ -340,6 +347,12 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
                                                         <div className="text-[11.5px] text-muted-foreground">
                                                             {goods.cach_tra === "naza_tru" ? "NAZA trừ vào COD" : "tự chuyển khoản riêng"}
                                                         </div>
+                                                    </>
+                                                ) : goods?.naza_tru_vnd ? (
+                                                    // NAZA có trừ mà file tiền hàng không ghép được đợt nào — trước đây ô này trống.
+                                                    <>
+                                                        <div className="font-semibold tabular-nums text-orange-600 dark:text-orange-400">{VND(goods.naza_tru_vnd)}</div>
+                                                        <div className="text-[11.5px] text-amber-600 dark:text-amber-400">theo NAZA · chưa khớp file tiền hàng</div>
                                                     </>
                                                 ) : <span className="text-muted-foreground">—</span>}
                                             </td>
@@ -368,7 +381,7 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
 
             {/* ═══ ③ KỲ ĐANG MỞ ═══ */}
             {period && (
-                <Section so="3" ten={`Kỳ chốt ${dmy(period.period_date)}`} phamVi="one" phu={shortFile(period.filename)}
+                <Section so="3" ten={`Kỳ sao kê ${dmy(period.period_date)}`} phamVi="one" phu={shortFile(period.filename)}
                     phai={
                         <>
                             <div className="relative max-w-full">
@@ -376,7 +389,7 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
                                     className="h-8 max-w-[18rem] appearance-none truncate rounded-lg border border-border bg-card pl-3 pr-8 text-[13px] font-medium text-foreground shadow-sm focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 dark:[color-scheme:dark]">
                                     {periods.map((p, i) => (
                                         <option key={p.id} value={p.id}>
-                                            {i === 0 ? "★ " : ""}{shortFile(p.filename)} — chốt {dmy(p.period_date)}
+                                            {i === 0 ? "★ " : ""}{shortFile(p.filename)} — {dmy(p.period_date)}
                                         </option>
                                     ))}
                                 </select>
@@ -390,7 +403,8 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
                     {period.luong ? (() => {
                         const l = period.luong;
                         const goods = l.tien_hang;
-                        const isNegative = l.phai_nhan_vnd == null && (l.rmb_rong ?? 0) < 0;
+                        const negativeVnd = (l.phai_nhan_vnd ?? 0) < 0;
+                        const isNegative = negativeVnd || (l.phai_nhan_vnd == null && (l.rmb_rong ?? 0) < 0);
                         return (
                             <>
                                 <div className="grid grid-cols-2 gap-px border-b border-border/70 bg-border/60 sm:grid-cols-3 xl:grid-cols-5">
@@ -411,7 +425,8 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
                                             : (goods.con_no_vnd ?? 0) > 0 ? `tự chuyển · còn nợ ${VND(goods.con_no_vnd!)}` : "tự chuyển khoản riêng"}
                                         tone={(goods.con_no_vnd ?? 0) > 0 ? "red" : "hang"} />
                                     {isNegative
-                                        ? <Kpi label="Phải nhận" value={RMB2(l.rmb_rong!)} sub="âm → NAZA trừ vào kỳ sau" tone="red"
+                                        ? <Kpi label="Phải nhận" value={negativeVnd ? `âm ${VND(-l.phai_nhan_vnd!)}` : RMB2(l.rmb_rong!)}
+                                            sub={negativeVnd ? "tiền hàng + phí nhiều hơn COD" : "âm → NAZA trừ vào kỳ sau"} tone="red"
                                             className="col-span-2 xl:col-span-1" />
                                         : <Kpi label="Phải nhận" value={l.phai_nhan_vnd != null ? VND(l.phai_nhan_vnd) : "—"}
                                             sub="sau khi trừ hết" tone="green" className="col-span-2 xl:col-span-1" />}
@@ -433,7 +448,7 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
                             <p className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-amber-800 xl:col-span-2 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                                 <Info className="mt-0.5 h-4 w-4 flex-none" />
                                 <span>
-                                    Hai nhóm soát dưới đây là của <b className="font-semibold">kỳ mới nhất</b> — chốt {dmy(latest.period_date)} ({shortFile(latest.filename)}).
+                                    Hai nhóm soát dưới đây là của <b className="font-semibold">kỳ mới nhất</b> — {dmy(latest.period_date)} ({shortFile(latest.filename)}).
                                     Máy chỉ soát kỳ mới nhất; số tiền phía trên mới là của kỳ đang chọn.
                                 </span>
                             </p>

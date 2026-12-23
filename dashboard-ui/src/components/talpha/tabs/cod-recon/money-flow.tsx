@@ -132,8 +132,8 @@ export function MoneyFlowPanel({ l }: { l: MoneyFlow }) {
                             ghi="NAZA mang số âm kỳ trước sang" />
                     )}
                     <MoneyLine nhan="= Phải nhận" tong lon
-                        so={l.phai_nhan_vnd != null ? VND(l.phai_nhan_vnd) : (l.rmb_rong ?? 0) < 0 ? "0đ — trừ kỳ sau" : "—"}
-                        mau={l.phai_nhan_vnd != null ? STAGES.vnd.so : "text-rose-600 dark:text-rose-400"} />
+                        so={l.phai_nhan_vnd != null ? (l.phai_nhan_vnd < 0 ? `âm ${VND(-l.phai_nhan_vnd)}` : VND(l.phai_nhan_vnd)) : (l.rmb_rong ?? 0) < 0 ? "0đ — trừ kỳ sau" : "—"}
+                        mau={l.phai_nhan_vnd != null && l.phai_nhan_vnd >= 0 ? STAGES.vnd.so : "text-rose-600 dark:text-rose-400"} />
                 </MoneyStage>
             </div>
             {goods.file && goods.cach_tra === "tu_chuyen" && (

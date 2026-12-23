@@ -56,7 +56,7 @@ export async function buildOrderLedger(asOf: string, from: string | null) {
 
     // Ngày chốt của mọi kỳ, cũ → mới. Dùng để đếm "đã qua mấy kỳ" cho cả
     // đơn quá hạn lẫn việc đã đòi mà NAZA vẫn im.
-    const periodEnds = byPeriod.map((p) => p.period_date).filter(Boolean).sort();
+    const periodEnds = byPeriod.map((p) => p.last_received).filter(Boolean).sort();
 
     const rateTrend = buildRateTrend(byPeriod);
 

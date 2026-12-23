@@ -376,14 +376,21 @@ bằng token đăng nhập (JWT, sống chưa tới một ngày).
 
 Khối **Σ Tiền về** trên tab:
 
-* **NAZA đã gửi về** = cộng số *phải trả* NAZA ghi trên từng sao kê (kỳ âm đã
-  được NAZA trừ vào kỳ sau nên cộng là đủ). Chưa đối chiếu ngân hàng thì đây vẫn
+* **NAZA đã gửi về** = cộng số *phải trả* NAZA ghi trên từng sao kê. **Kỳ âm không cộng
+  vào đây** (từ 23/12/2026, như màn các nước khác): không có tiền về, tổng âm ghi riêng dưới ô.
+  Kỳ âm hiện "Âm · không tiền về", không phải nhập ngân hàng, không nằm trong "chưa đối chiếu". Chưa đối chiếu ngân hàng thì đây vẫn
   là số NAZA cam kết. Nếu NAZA trừ tiền hàng lệch file, dòng này ghi thêm số lẽ
   ra phải nhận.
 * **Còn phải gửi — đơn đã giao thành công**: đơn trạng thái Delivered chưa có
   trên sao kê nào.
 * **Còn phải gửi — tất cả đơn còn lại**: mọi đơn chưa được trả, **trừ** đơn hoàn
   và đơn huỷ (không bao giờ về tiền).
+
+**Ngày của kỳ Đài = ngày trên tên file sao kê** (23/12/2026; trước đó là ngày khách nhận hàng muộn nhất trong
+file, lệch 7–18 ngày). Ngày nhận muộn nhất hiện dòng nhỏ bên dưới và vẫn là thước đếm "đã qua mấy kỳ".
+
+**Ô gõ nhầm trong file tiền hàng** — ngày không có thật ("11/112") hoặc số tiền thiếu chữ số ("3.705.00") — thì nêu
+ở mục soát, không ghép vào kỳ nào; kỳ đó lấy tiền hàng theo sao kê NAZA.
 
 Hai số dự tính đi đúng luồng NAZA với tỷ giá của kỳ mới nhất:
 `(COD × tỷ giá TWD→RMB − phí) × tỷ giá RMB→VND`. Đơn đã bị NAZA trừ phí ship ở

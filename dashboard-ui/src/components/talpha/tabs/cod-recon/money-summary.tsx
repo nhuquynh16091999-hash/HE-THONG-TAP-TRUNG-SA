@@ -29,7 +29,7 @@ export function MoneySummary({ t, tq: overview }: { t: ReceivedSummary; tq: Over
         <div className="space-y-2">
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 <MoneyTile mau="xanh" nhan="NAZA đã gửi về" so={VND(t.da_gui_ve_vnd)}
-                    phu={`${formatNumber(t.so_ky)} kỳ sao kê`} />
+                    phu={`${formatNumber(t.so_ky)} kỳ sao kê${t.ky_am ? ` · không cộng ${t.ky_am} kỳ âm (${VND(t.am_vnd ?? 0)})` : ""}`} />
                 <MoneyTile mau="vang" uoc nhan="Còn phải gửi · đơn đã giao"
                     so={remainingDelivered.vnd_uoc != null ? VND(remainingDelivered.vnd_uoc) : "—"}
                     phu={`${formatNumber(remainingDelivered.so_don)} đơn · ${TWD(remainingDelivered.cod_twd)}`} />
