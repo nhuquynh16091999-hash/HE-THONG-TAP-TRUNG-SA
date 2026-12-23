@@ -562,7 +562,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
                 voice: S.voice, greet: !greeted && !state?.lastAiReplyAt && !turn.priorMessages.some((m) => m.kind === "ai_self"),
                 images: offeredImages, maxImages: S.images.max_per_turn, feedbackImages: S.images.feedback,
                 alreadySent: greeted?.text || undefined,
-                localNow: localTimeLabel(now, customerTimeZone()) || undefined, sticker: stickerOnly, thanks,
+                localNow: localTimeLabel(now, customerTimeZone()) || undefined, sticker: stickerOnly, thanks, singleProduct: !!focus?.approved,
             });
             genPrompt = p;
             gen = await callJson(deps, usage, "generate", p.system, p.user, S.max_tokens, S.temperature, parseGenerated);

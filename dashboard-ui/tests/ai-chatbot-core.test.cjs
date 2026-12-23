@@ -826,6 +826,13 @@ t("kịch bản bán hàng (21/12/2026, hội thoại Florencia): luật SALES, 
     assert.ok(rules.includes("wants to buy LATER") && rules.includes("ALL of these that are still missing") && rules.includes("full delivery address") && rules.includes("not even at the end of the message") && rules.includes("callback_date"));
     assert.ok(rules.includes("warm wish") && !rules.includes("sticker"));
     assert.ok(G.salesRules(true).join(" ").includes("only replied with a sticker"));
+    // Enen (23/12/2026) hỏi lắc tay / nhẫn ở page bán bộ dây chuyền + bông tai: chat theo hồ sơ một món → "shop chỉ có món này" + mời mua, không hứa kiểm tra.
+    assert.ok(!rules.includes("only has this product"));
+    const one = G.salesRules(false, false, true).join(" ");
+    assert.ok(one.includes("only has this product") && one.includes("Never say you will check") && one.includes("which / how many sets"));
+    const gp = (singleProduct) => G.buildGeneratorPrompt({ pageName: "S", persona: "", language: "en", maxChars: 450, knowledge: "k", history: [], turn: ["rings?"],
+        questions: [{ text: "rings?", intent: "product_info" }], singleProduct }).system;
+    assert.ok(gp(true).includes("only has this product") && !gp(false).includes("only has this product"));
     // Abby Grace Gonzales (22/12/2026): ngày ranh giới cung hoàng đạo không phải số bịa — chỉ khi có tên cung + đúng ngày ranh giới
     assert.strictEqual(T.stripZodiacDates("Ang Sagittarius ay November 22 – December 21 po"), "Ang Sagittarius ay November – December po");
     assert.strictEqual(T.stripZodiacDates("Sagittarius: 22nd of Nov to Dec 21"), "Sagittarius: Nov to Dec");

@@ -8,6 +8,11 @@
   không có giá / ảnh (Enen cùng QC chỉ được chào khi gõ thêm "How much"). Bước xét lượt vốn đã coi tin này là "system"; chỉ poller lệch.
   `lastSentByPage`: page không người gửi → "không biết" (poller xét, Chăm khách không coi là page nhắn cuối). Rủi ro còn đó như trước: Sale trả lời
   bằng Meta Business Suite (không qua Pancake) cũng không có người gửi → AI coi là tin hệ thống.
+* Khách hỏi món shop không có — Enen hỏi "Do you have bracelets and rings like that" ở page bán bộ dây chuyền + bông tai: AI hứa "để kiểm tra"
+  (tự chấm 0.68 < 0.75) → chuyển Sale, khách chờ im. Tuân: "chỉ cần trả lời là shop chỉ có sp ... thôi, và kiểu hiện tại đang sale lớn bạn có
+  muốn mua bộ nào k". Luật SALES mới (`salesRules(…, singleProduct)`), CHỈ khi AI chat theo hồ sơ một sản phẩm: nói shop hiện chỉ có món này
+  (một bộ gồm gì) + khuyến mãi đang chạy + hỏi lấy mấy bộ; không hứa kiểm tra, không ghi "unanswered". Chạy thử page Marikit Gold Taiwan: câu
+  của Enen và "May bracelet po kayo?" đều trả lời đúng kiểu, tự chấm 0.97.
 
 ## 22/12/2026 — Điền đơn POS tạo từ chat (migration 0025)
 

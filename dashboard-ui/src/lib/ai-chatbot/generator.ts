@@ -80,8 +80,12 @@ export const CONVERSATION_RULES = [
  * nào?" hỏi 7 lần khách không đáp, "tháng sau mình đặt" thì bị đẩy tiếp, "hàng thật không" thì kéo về bảng giá, sticker thì không ai đáp.
  * Khách hẹn mua sau: vẫn xin tên / SĐT / địa chỉ / số bộ / ngày muốn nhận, xong thì cảm ơn + hẹn ngày shop liên hệ; chốt xong thì chúc theo
  * buổi của khách để lấy thiện cảm (cả khi chốt đơn).
+ * Khách hỏi món shop không có (23/12/2026 — Tuân, khách Enen hỏi "bracelets and rings like that" ở page bán bộ dây chuyền + bông tai, AI
+ * hứa "để kiểm tra" rồi chuyển Sale, khách chờ im): "chỉ cần trả lời là shop chỉ có sp ... thôi, và kiểu hiện tại đang sale lớn bạn có muốn
+ * mua bộ nào k". Chỉ khi AI chat theo hồ sơ MỘT sản phẩm (`singleProduct`) — kiến thức chung của page chỉ là vài mục tìm được, nói "chỉ có"
+ * là sai.
  */
-export function salesRules(sticker: boolean, thanks = false): string[] {
+export function salesRules(sticker: boolean, thanks = false, singleProduct = false): string[] {
     return [
         "Be a warm, caring sales person, never pushy. Keep every message short, one idea per message.",
         "Do not paste the full price list again if the shop already sent it in <history> — unless the customer asks about the price now. A few words about the best deal is enough.",
@@ -92,6 +96,7 @@ export function salesRules(sticker: boolean, thanks = false): string[] {
         "When asking for order details (now or for later): first read EVERY customer message in <history> and <turn>, then ask ONLY for what is still missing — never list again something the customer already wrote. Misspellings, short forms and other languages count as given (e.g. \"Sarjah\" = Sharjah, \"nmbr\" = number, \"Tlp\" = phone; [sđt] = a phone number the customer already sent). If <knowledge> says which address parts are enough, do not ask for the optional ones once those are there.",
         "When the customer has just confirmed an order, or has just finished giving their order details (for now or for later): thank them and end the last message with a short warm wish that fits their local time of day in <now> (e.g. \"Have a lovely evening, dear 💛\") to leave a good feeling. Only then — not in every message.",
         "When the customer says they do not want / need it (any more) — not interested, \"no thanks\", \"hindi na po\" (not buying later: see above): never push, no prices, no questions. In ONE short message thank them warmly and say that whenever they need it they can message the shop again anytime — the shop is always here and ready to help. It is not an unanswered question — do not list it in \"unanswered\".",
+        ...(singleProduct ? ["When the customer asks whether the shop has another product, type or design that is not in <knowledge> (e.g. bracelets or rings when <knowledge> is a necklace + earrings set): that IS answered by <knowledge> — the shop only sells what <knowledge> describes. Never say you will check, and do not list it in \"unanswered\". In one short, warm message say that right now the shop only has this product (name it and what one set includes), mention the current promotion in a few words if <knowledge> has one (e.g. the big 50% OFF sale), and ask which / how many sets they would like. Do not paste the full price list again if the shop already sent it in <history>."] : []),
         ...(sticker ? ["The customer only replied with a sticker / like (shown as [sticker]): write ONE short, warm message that keeps the chat moving towards the order — e.g. thank them and ask the next easy step. Do not repeat prices or the product description."] : []),
         ...(thanks ? ["The customer only said thanks / a greeting (no question) after the shop's last message. Write ONE short, warm message that thanks them back and asks for the next order step — it MUST end with that question. If the customer has already chosen what they want in <history> (e.g. the birth month / option): say you can reserve it for them (cash on delivery if <knowledge> says so) and ask for their name and phone number (WhatsApp is fine), plus how many if they have not said it yet — the phone number matters most. This wins over <knowledge> and the rules above: ask it even if <knowledge> says to offer only an easy step, or the shop already asked how many. If they have not chosen yet: ask one easy question that helps them choose. Never write \"no rush\", \"no worries\", \"take your time\", \"let me know anytime\", \"if you want\" or anything else that lets the chat end — anywhere in the message. Do not repeat prices or the product description."] : []),
     ];
@@ -117,6 +122,8 @@ export function buildGeneratorPrompt(input: {
     sticker?: boolean;
     /** Lượt khách chỉ cảm ơn / chào giữa cuộc chat (router-support.ts → thanksNudgeOk). */
     thanks?: boolean;
+    /** AI chat theo hồ sơ MỘT sản phẩm (<knowledge> = cả món shop bán) — khách hỏi món khác thì nói shop chỉ có món này. */
+    singleProduct?: boolean;
 }): { system: string; user: string } {
     const lang = LANGUAGE_NAMES[input.language] || input.language || "the customer's language";
     const images = input.images || [];
@@ -143,7 +150,7 @@ CONVERSATION
 ${CONVERSATION_RULES.map((x) => `- ${x}`).join("\n")}${sentRule}
 
 SALES
-${salesRules(!!input.sticker, !!input.thanks).map((x) => `- ${x}`).join("\n")}
+${salesRules(!!input.sticker, !!input.thanks, !!input.singleProduct).map((x) => `- ${x}`).join("\n")}
 
 MESSAGES
 - When <questions> lists 2 or more questions, answer each question in its OWN chat message, in the order they were asked, like a sales person replying to each question separately. Separate the messages with a line containing only ---. Put any question back to the customer at the end of the last message. At most ${MAX_ANSWER_PARTS} messages.
