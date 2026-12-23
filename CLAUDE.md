@@ -226,7 +226,10 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   **Nhật Bản tính theo bảng giá NAZA** (08/12/2026, báo giá Sỹ Anh gửi — `shipping_fees.JP`): bảng phí THEO CÂN (`weight_fees`) — cước tệ
   bậc 0,5 kg theo loại hàng + phí ủy thác thu hộ theo bậc tiền COD, tính cho từng combo (`weightMarketFees()`); đơn hoàn Nhật vẫn mất
   cước + thu hộ, cộng phí từ chối nhận 800¥ (cờ `ship_on_return` / `cod_on_return` của `MarginFees` — nước kho trong nước không bật).
-  Đài / Singapore (NAZA, cân bằng tệ) vẫn tự nhập phí.
+  **Đài Loan + Singapore cũng theo cân** (23/12/2026, sheet báo giá 3PL "VẬN HÀNH CEO" Sỹ Anh chỉ): `weightFeesFromShippingBlock()` nhận ba kiểu
+  khối phí — Nhật (bậc 0,5 kg + thu hộ theo bậc), Đài (`channels`: cước theo kênh giao bậc 1 kg + đóng gói hộ 3 tệ, không thu hộ, phụ thu 1% khi COD
+  vượt ngưỡng kênh, đảo xa 220 NT$), Singapore (chặng đầu 0,1 kg + chặng cuối + gửi lẻ, thu hộ 4% tối thiểu 8 tệ chỉ đơn giao được, nhập kho hàng
+  hoàn 3 tệ). Cước Đài phải bằng `expectedShipFee()`, cước Singapore phải qua `auditFeeLine()` (có test). Mọi nước đang bán đều tự điền phí.
 * **Quy chế** (30/11/2026; từ 23/12/2026 nằm TRONG mục 💼 Kế toán — Sỹ Anh: "gộp quy chế vào mục kế toán", trước là mục 📜 riêng
   dưới Chấm công): mỗi văn bản quy chế một mục con của Kế toán, khai `access: "personal"` + `landing: false` (nhân viên thấy mục
   Kế toán nhưng trong đó chỉ có văn bản; vào dashboard vẫn ra màn làm việc của họ). Văn bản đầu "Cơ chế MKT" (`tabs/mkt-policy-tab.tsx`, tab `mkt-policy`) = bản đọc trên
