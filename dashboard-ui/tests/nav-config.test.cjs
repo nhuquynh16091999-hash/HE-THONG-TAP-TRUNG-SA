@@ -21,8 +21,8 @@ t("mục có thư mục con: tabs = mọi tab của các thư mục con, đúng 
         for (const s of g.sections) assert.ok(s.tabs.length > 0 && s.label, `${g.id}/${s.id}`);
     }
 });
-t("Sổ tay quản lí gồm Quân sư AI + Hỏi AI; không còn mục Hỏi AI riêng", () => {
-    assert.deepStrictEqual(ids(group("so-tay-quan-li").tabs), ["advisor", "ask-ai"]);
+t("Sổ tay quản lí gồm Quân sư AI + Agent kế toán + Hỏi AI; không còn mục Hỏi AI riêng", () => {
+    assert.deepStrictEqual(ids(group("so-tay-quan-li").tabs), ["advisor", "accounting-audit", "ask-ai"]);
     assert.ok(!group("hoi-ai"));
     assert.strictEqual(N.TAB_INFO["ask-ai"].nhom, "so-tay-quan-li");
     assert.strictEqual(N.TAB_BY_SLUG["ask-ai"], "ask-ai");   // link cũ /talpha/ask-ai vẫn mở

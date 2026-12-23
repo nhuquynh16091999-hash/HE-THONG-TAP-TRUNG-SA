@@ -89,8 +89,14 @@ export function pickSheets(book: { name: string; grid: Grid }[]) {
     const feeTok = SHEETS.fee || ["运费", "VẬN CHUYỂN"];
     const codTok = SHEETS.cod || ["COD"];
     const sumTok = SHEETS.summary || ["汇总", "TỔNG", "TOTAL"];
-    const fee = book.find((s) => sheetMatches(s.name, feeTok));
-    const cod = book.find((s) => s !== fee && sheetMatches(s.name, codTok));
+    // Sao kê Nhật có thêm sheet phí ĐƠN CHUYỂN TIẾP tính bằng YÊN ('转寄运费JPY PHÍ VC ĐƠN CHUYỂN TIẾP'). Kỳ 04/12/2026 file
+    // không có sheet phí tệ nên sheet này bị nhận nhầm: 800 yên đọc thành 800 tệ (~3 triệu đ một kiện).
+    const fee = book.find((s) => sheetMatches(s.name, feeTok) && !/JPY|转寄/i.test(s.name));
+    // Kỳ Nhật 04/12/2026 đặt tên sheet TỔNG cũng là ' COD对账 ĐỐI SOÁT COD', đứng trước sheet đơn thật ('COD账单…') → lấy
+    // sheet trùng tên đầu tiên thì ra 0 đơn, đơn NAZA đã trả vẫn bị kê "còn phải gửi". Ưu tiên sheet có tiêu đề cột mã đơn
+    // + tiền COD; sheet phí thu hộ / phí hoàn bằng yên cũng có chữ COD nên phải loại bằng cột tiền COD金额.
+    const codSheets = book.filter((s) => s !== fee && sheetMatches(s.name, codTok));
+    const cod = codSheets.find((s) => findHeader(s.grid, ["原单号", "COD金额"])) || codSheets[0];
     const summary = book.find((s) => s !== fee && s !== cod && sheetMatches(s.name, sumTok)) || book[0];
     return { summary, cod, fee };
 }
@@ -177,6 +183,32 @@ export function detectColumnShift(grid: Grid, headerRow: number, iOrd: number, i
         if (score > bestScore) { best = d; bestScore = score; }
     }
     return best;
+}
+
+/** Mã đơn POS ('20261117-346066889-630') — nằm ở cột mã vận đơn là đọc lệch cột. */
+const POS_ORDER_ID_RE = /^\d{8}-\d+-\d+/;
+/** Chuỗi có thể là mã vận đơn: có chữ số và không phải mã đơn POS. Tên khách ('ANH THAI') thì không. */
+export const looksLikeTracking = (v: string) => /\d/.test(v) && !POS_ORDER_ID_RE.test(v.trim());
+
+/**
+ * Cột mã vận đơn THẬT của sheet phí. Sao kê Nhật 27/11 và 18/12/2026 NAZA điền dữ liệu lệch tiêu đề: dưới cột
+ * '转单号 Mã Tracking' là mã đơn POS hoặc tên khách 'ANH THAI' — 145 kiện thành chung một "mã", phí trung bình một kiện
+ * ra 825.255đ và báo thu phí trùng 145 lần. Cột theo tiêu đề mà quá nửa không giống mã vận đơn thì tìm cột bên cạnh
+ * chứa mã hãng (10–14 chữ số, mỗi dòng một mã); không có cột nào thì trả -1 (để trống mã, đừng lấy tên người).
+ */
+export function trackingColumn(grid: Grid, headerRow: number, iTrk: number, iOrd: number): number {
+    if (iTrk < 0) return iTrk;
+    const sampleRows = grid.slice(headerRow + 1).filter((r) => iOrd >= 0 && cellText((r || [])[iOrd])).slice(0, 20);
+    const valuesAt = (i: number) => sampleRows.map((r) => cellText(r[i])).filter(Boolean);
+    const inHeaderColumn = valuesAt(iTrk);
+    if (inHeaderColumn.filter(looksLikeTracking).length * 2 > inHeaderColumn.length || !inHeaderColumn.length) return iTrk;
+    for (const i of [iTrk - 1, iTrk + 1, iTrk - 2, iTrk + 2]) {
+        if (i < 0 || i === iOrd) continue;
+        const values = valuesAt(i);
+        const codes = values.filter((v) => /^\d{10,14}$/.test(v));
+        if (codes.length * 2 > sampleRows.length && new Set(codes).size === codes.length) return i;
+    }
+    return inHeaderColumn.some((v) => /\d/.test(v)) ? iTrk : -1;
 }
 
 /** Cột ngày khi tiêu đề của nó bị mất (kỳ 2026.10.16): cột đầu tiên mà quá nửa dòng mẫu là ngày. */

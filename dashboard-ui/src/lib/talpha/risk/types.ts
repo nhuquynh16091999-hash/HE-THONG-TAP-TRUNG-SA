@@ -57,7 +57,8 @@ export const AGENT_LABEL: Record<AgentId, string> = {
 };
 export const AGENT_ORDER: AgentId[] = ["system", "ads", "orders", "delivery", "cod", "inventory", "profit"];
 /** Nguồn ghi thẳng vào sổ, KHÔNG chạy trong lượt quét (engine không tự đóng dòng của chúng — reconcile.ts → keysToResolve).
- *  guardian = bộ canh gác máy chủ (ops/guardian/board.py, 5 phút/lượt): lỗi hệ thống, việc đã tự sửa, tiến độ agent sửa lỗi. */
-export const EXTERNAL_AGENTS: { id: string; label: string }[] = [{ id: "guardian", label: "Cập nhật hệ thống" }];
+ *  guardian = bộ canh gác máy chủ (ops/guardian/board.py, 5 phút/lượt): lỗi hệ thống, việc đã tự sửa, tiến độ agent sửa lỗi.
+ *  accounting = Agent kế toán (lib/talpha/accounting-audit/, mỗi sáng 08:05): một dòng tổng, chi tiết ở màn của nó. */
+export const EXTERNAL_AGENTS: { id: string; label: string }[] = [{ id: "guardian", label: "Cập nhật hệ thống" }, { id: "accounting", label: "Agent kế toán" }];
 export const SEVERITY_RANK: Record<Severity, number> = { critical: 3, warning: 2, info: 1 };
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: "Nguy cấp", warning: "Cần xử lý", info: "Theo dõi" };

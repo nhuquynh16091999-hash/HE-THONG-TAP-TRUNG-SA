@@ -20,14 +20,14 @@
 import { OP_FEE_PER_PARCEL, matchChannel, expectedShipFee } from "./naza-statement-config";
 import {
     normTracking, toNumber, cellText, toIsoDate, pickSheets, findHeader, feeColumns, colIndex,
-    detectColumnShift, findUnlabeledDateColumn, toGrids, type Grid,
+    detectColumnShift, findUnlabeledDateColumn, toGrids, trackingColumn, type Grid,
 } from "./naza-statement-cells";
 import type { NazaCodLine, NazaFeeLine, NazaMarket, NazaSgPart, NazaStatement, NazaSummary } from "./naza-statement-types";
 
 // Cấu hình + bảng giá, đọc ô / sheet, kiểu dữ liệu nằm ở naza-statement-config.ts /
 // naza-statement-cells.ts / naza-statement-types.ts (tách 16/11/2026) — mặt tiền này giữ nguyên mọi tên cũ.
 export { FEE_TABLE_DECLARED, OP_FEE_PER_PARCEL, matchChannel, expectedShipFee } from "./naza-statement-config";
-export { normTracking, normOrderId, toNumber, toIsoDate, feeColumns, detectColumnShift, xlsxToTables } from "./naza-statement-cells";
+export { normTracking, normOrderId, toNumber, toIsoDate, feeColumns, detectColumnShift, looksLikeTracking, xlsxToTables } from "./naza-statement-cells";
 export type { NazaCodLine, NazaMarket, NazaFeeLine, NazaSgPart, NazaSummary, NazaStatement } from "./naza-statement-types";
 
 /**
@@ -248,7 +248,7 @@ export async function parseNazaStatement(buf: Buffer, fileName = ""): Promise<Na
             const shift = detectColumnShift(sFee.grid, h.row, colIndex(h.cols, "order_id"), feeColumn.iFee);
             const dich = (i: number) => (i >= 0 ? i + shift : -1);
             const iOrd = dich(colIndex(h.cols, "order_id"));
-            const iTrk = dich(colIndex(h.cols, "tracking"));
+            const iTrk = trackingColumn(sFee.grid, h.row, dich(colIndex(h.cols, "tracking")), iOrd);
             const iShp = dich(colIndex(h.cols, "ship_date"));
             const iKg = dich(colIndex(h.cols, "chargeable_kg"));
             const iCh = dich(h.cols.findIndex((c) => c.includes("运输方式")));

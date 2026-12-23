@@ -18,7 +18,7 @@
  */
 import { RULES } from "./rules";
 import { reconcile, parseAmount, parseDelimited, type PosOrder, type StatementRow } from "./cod-recon";
-import { isSgFile, matchChannel, normTracking, payableVndLine, toIsoDate, type NazaStatement } from "./naza-statement";
+import { isSgFile, looksLikeTracking, matchChannel, normTracking, payableVndLine, toIsoDate, type NazaStatement } from "./naza-statement";
 import type { CodOrder } from "./cod-market";
 import { keepNewestPeriods } from "./statement-batch";
 
@@ -318,6 +318,32 @@ export function withPayableFromSummary(s: MarketStatement): MarketStatement {
     if (!line) return s;
     return { ...s, naza: { ...n, phai_nhan_vnd: line.so }, canh_bao: [...(s.canh_bao || []), payableLabelWarning(line)] };
 }
+
+/** Cước Nhật cao nhất từng thấy ~50 tệ/kiện; dòng phí từ mức này trở lên là số YÊN bị đọc thành tệ. */
+const JP_YEN_FEE_FROM = 400;
+
+/**
+ * Kỳ Nhật tải lên TRƯỚC bản sửa 23/12/2026 đã lưu phí sai: 04/12 lấy sheet chuyển tiếp bằng YÊN làm phí tệ, 18/12 lấy tên
+ * khách làm mã vận đơn của cả 145 kiện. Sửa lúc đọc kho để số đúng ngay, không bắt tải lại; mã trống thì `feeLineKey` đếm
+ * theo mã đơn. Tải lại file thì có thêm mã vận đơn thật của từng kiện.
+ */
+export function withCleanFees(s: MarketStatement, code: string): MarketStatement {
+    const n = s.naza;
+    if (!n || code !== "JP" || !n.phi_dong?.length) return s;
+    const lines = n.phi_dong.filter((l) => l.ship < JP_YEN_FEE_FROM)
+        .map((l) => (looksLikeTracking(l.tracking) ? l : { ...l, tracking: "" }));
+    const duplicates = (n.trung_phi || []).filter((d) => looksLikeTracking(d.tracking));
+    return {
+        ...s, naza: {
+            ...n, phi_dong: lines, trung_phi: duplicates, don_phi: lines.length,
+            phi_rmb: Math.round(lines.reduce((t, l) => t + l.ship + l.first_leg + l.op, 0) * 100) / 100,
+        },
+    };
+}
+
+/** Khoá của một dòng phí: mã vận đơn, trống thì mã đơn — để kiện không có mã không bị gộp thành một. */
+export const feeLineKey = (l: { tracking: string; order_id?: string }) =>
+    normTracking(l.tracking) || `#${String(l.order_id ?? "").trim().toUpperCase()}`;
 
 export const statementStoreName = (code: string) => `cod_statements_${code.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
 /** Kho việc người làm (tiền về ngân hàng, đã hỏi / bỏ qua) của một nước — như `cod_actions` của Đài. */

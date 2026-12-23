@@ -32,7 +32,7 @@ export function MoneySummary({ t, tq: overview }: { t: ReceivedSummary; tq: Over
                     phu={`${formatNumber(t.so_ky)} kỳ sao kê${t.ky_am ? ` · không cộng ${t.ky_am} kỳ âm (${VND(t.am_vnd ?? 0)})` : ""}`} />
                 <MoneyTile mau="vang" uoc nhan="Còn phải gửi · đơn đã giao"
                     so={remainingDelivered.vnd_uoc != null ? VND(remainingDelivered.vnd_uoc) : "—"}
-                    phu={`${formatNumber(remainingDelivered.so_don)} đơn · ${TWD(remainingDelivered.cod_twd)}`} />
+                    phu={<>{formatNumber(remainingDelivered.so_don)} đơn · {TWD(remainingDelivered.cod_twd)}<br />Đơn đã giao mà NAZA chưa trả, tính mọi ngày</>} />
                 <MoneyTile mau="cam" uoc nhan="Chưa giao xong"
                     so={remainingUndelivered.vnd_uoc != null ? VND(remainingUndelivered.vnd_uoc) : "—"}
                     phu={`${formatNumber(remainingUndelivered.so_don)} đơn · ${TWD(remainingUndelivered.cod_twd)}`} />
@@ -86,8 +86,10 @@ export function MoneySummary({ t, tq: overview }: { t: ReceivedSummary; tq: Over
 }
 
 /** Σ tiền về nước ngoài Đài — bốn ô như TomTatTien của Đài; cách tính cất sau một nút. */
-export function MarketMoneySummary({ so: ledger, t, m, tien: formatAmount, ben: partnerName }: {
+export function MarketMoneySummary({ so: ledger, t, m, tien: formatAmount, ben: partnerName, daTra: paidDelivered }: {
     so: MarketLedger; t: MarketData["tong"]; m: MarketData["market"]; tien: (n: number) => string; ben: string;
+    /** Số đơn ĐÃ GIAO đã thấy trên sao kê — để ô "còn phải gửi" cộng ra đúng số đơn đã giao ở Sổ đơn hàng (23/12/2026). */
+    daTra: number;
 }) {
     const [showMethod, setShowMethod] = useState(false);
     const received = ledger.tien_ve, overview = ledger.tong_quan;
@@ -101,7 +103,10 @@ export function MarketMoneySummary({ so: ledger, t, m, tien: formatAmount, ben: 
                     so={received.so_ky ? VND(received.da_gui_ve_vnd) : "—"}
                     phu={received.so_ky ? `${formatNumber(received.so_ky)} kỳ sao kê${received.ky_am ? ` · không cộng ${received.ky_am} kỳ âm` : ""}` : "chưa có sao kê nào"} />
                 <MoneyTile mau="vang" uoc nhan="Còn phải gửi · đơn đã giao"
-                    so={remainingDelivered.vnd_uoc != null ? VND(remainingDelivered.vnd_uoc) : "—"} phu={`${formatNumber(remainingDelivered.so_don)} đơn · ${formatAmount(remainingDelivered.cod_local)}`} />
+                    so={remainingDelivered.vnd_uoc != null ? VND(remainingDelivered.vnd_uoc) : "—"} phu={<>
+                        {formatNumber(remainingDelivered.so_don)} đơn · {formatAmount(remainingDelivered.cod_local)}
+                        <br />Đã giao {formatNumber(paidDelivered + remainingDelivered.so_don)} đơn = đã trả {formatNumber(paidDelivered)} + chờ trả {formatNumber(remainingDelivered.so_don)}. Tính mọi ngày
+                    </>} />
                 <MoneyTile mau="cam" uoc nhan="Chưa giao xong"
                     so={remainingUndelivered.vnd_uoc != null ? VND(remainingUndelivered.vnd_uoc) : "—"} phu={`${formatNumber(remainingUndelivered.so_don)} đơn · ${formatAmount(remainingUndelivered.cod_local)}`} />
                 {overview.ky_lech > 0

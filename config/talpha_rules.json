@@ -1760,6 +1760,19 @@
     "_note_system_alerts": "12/11/2026 — stalled_shop_*: ads của nước tiêu từ stalled_shop_min_ads_vnd trong stalled_shop_days ngày trọn gần nhất mà shop POS nước đó không có đơn mới ngần ấy ngày → bot Zalo kêu (nước nghỉ ads thì không kêu). health_check_stale_minutes: bộ soát từng TKQC/shop (report_account_health) không ghi lượt mới quá ngần ấy phút trong khi sync vẫn chạy → bot kêu (30/09→12/11 nó hỏng 6 tuần không ai biết).",
     "_note_cogs": "cogs_coverage_min_trust: dưới mức này thì lãi gộp/net_profit KHÔNG đáng tin (giá vốn mới khai một phần) — view lớp 1 gắn cờ net_profit_reliable=FALSE thay vì im lặng."
   },
+  "accounting_audit": {
+    "_note": "23/12/2026 (Sỹ Anh: agent độc lập soát phần kế toán, 📒 Sổ tay quản lí → Agent kế toán) — ngưỡng của dashboard-ui/src/lib/talpha/accounting-audit/. Khoá nào xoá đi thì dùng số mặc định trong config.ts (ý nghĩa từng khoá ghi ở đó).",
+    "mismatch_orders": 2,
+    "period_gap_days": 13,
+    "statement_late_days": 10,
+    "max_fee_rmb_per_parcel": 120,
+    "fee_share_warn": 0.4,
+    "fee_share_critical": 0.6,
+    "critical_vnd": 30000000,
+    "parcel_fee_share": 0.35,
+    "missing_cost_parcels": 10,
+    "ads_recon_stale_days": 35
+  },
   "risk_alerts": {
     "_note": "22/12/2026 (Sỹ Anh: hệ thống agent tự cảnh báo rủi ro, mục 🔔 Thông báo → Cảnh báo rủi ro) — ngưỡng của 7 agent ở dashboard-ui/src/lib/talpha/risk/. Khoá nào xoá đi thì dùng số mặc định trong risk/config.ts (ý nghĩa từng khoá ghi ở đó). Tỉ lệ ghi dạng 0–1, tiền là VND. Sửa xong deploy là lượt quét kế tiếp dùng số mới.",
     "system": {

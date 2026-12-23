@@ -70,6 +70,7 @@ export const NAV_GROUPS: NavGroup[] = [
         id: "so-tay-quan-li", emoji: "📒", label: "Sổ tay quản lí", folder: true,
         tabs: [
             { id: "advisor", label: "Quân sư AI", slug: "advisor", access: "director", lockNote: "Bản tham mưu gộp lãi lỗ, tiền COD, ads của mọi nước" },
+            { id: "accounting-audit", label: "Agent kế toán", slug: "accounting-audit", access: "director", lockNote: "Soát sao kê, tiền COD, lãi lỗ của mọi nước" },
             { id: "ask-ai", label: "Hỏi AI", slug: "ask-ai", access: "director", lockNote: "AI truy vấn số của mọi nước, chưa lọc theo team" },
         ],
     },

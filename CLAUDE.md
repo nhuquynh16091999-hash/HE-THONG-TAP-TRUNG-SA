@@ -297,6 +297,12 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   bản đưa cho AI đã viết sẵn tiền bằng chữ ("469,7 triệu", "1,74 tỷ") và tỷ lệ bằng % (`brief.ts → digestForAi`; đưa số đồng trần thì 2
   trong 3 lượt thử AI viết "1,744 triệu") — thêm ô tiền / tỷ lệ vào bản tóm thì khai tên khoá ở đó; sổ vẫn lưu số. Mã nước AI lỡ viết
   trong câu chữ được đổi thành tên nước sau khi AI trả lời (`spellOutMarkets`), không trông vào lời nhắc.
+* **Agent kế toán** (23/12/2026 — Sỹ Anh: "1 Agent độc lập đi phân tích, tìm lỗi và báo cho tao về phần kế toán"): 📒 Sổ tay quản lí → tab
+  `accounting-audit`, chỉ giám đốc. Mỗi sáng 08:05 (VPS `talpha-accounting.timer` → `ops/deploy/accounting-audit.sh`; Docker việc `ke_toan`)
+  `lib/talpha/accounting-audit/engine.ts` đọc JSON các màn Kế toán + Sổ đơn → `audit.ts` (THUẦN, có test) soát. CHỈ ĐỌC sổ kế toán. Lỗi do
+  luật tìm ra; AI chỉ viết đoạn tóm tắt, có số không nằm trong danh sách lỗi thì bỏ cả đoạn (`summary.ts`). Bằng chứng chỉ ghi mã đơn, KHÔNG
+  tên khách / SĐT. Ngưỡng ở `talpha_rules.json → accounting_audit`; sổ là dòng `accounting_audit` của `app_documents`; dấu "đã xử lý" gắn theo
+  câu lỗi nên số đổi thì lỗi hiện lại. Ở Thông báo chỉ có MỘT dòng (agent `accounting`, `risk/store.ts → publishExternal`).
 * **Bộ canh gác + agent sửa lỗi** (22/12/2026 — Sỹ Anh: "hệ thống agent độc lập tự động kiểm soát lỗi và fix lỗi toàn bộ hệ thống"; `ops/guardian/README.md`):
   VPS `talpha-guardian.timer` 5 phút/lượt chạy `ops/guardian/guardian.py` — soát dịch vụ, dashboard, bot, việc nền + lịch, vòng báo cáo, độ
   tươi số, lỗi lặp trong nhật ký, route API chính; TỰ SỬA lỗi vận hành bằng thao tác lặp lại vô hại (`fixes.py`), 2 lần chưa hết thì xếp hàng

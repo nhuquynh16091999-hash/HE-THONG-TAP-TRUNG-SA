@@ -462,6 +462,18 @@ của nó xuất hiện ở khoá khác; đơn biến mất khỏi Sheet thì v�
 
 ---
 
+## Ba lỗi đọc sao kê Nhật đã sửa (23/12/2026)
+
+- **18/12:** tên khách nằm dưới cột mã vận đơn → 145 kiện bị gộp thành một. `trackingColumn` tìm cột có mã thật.
+- **04/12 (phí):** sheet phí chuyển tiếp ghi bằng yên bị đọc là tệ. `pickSheets` bỏ sheet có `JPY` / `转寄` trong tên.
+- **04/12 (COD):** sheet TỔNG cũng tên "COD对账…" nên bị nhận nhầm là sheet đơn. Giờ ưu tiên sheet có cột `原单号` + `COD金额`.
+
+Kỳ đã lưu được `withCleanFees` sửa phần phí lúc đọc. Muốn có đủ đơn COD và phí từng kiện thì tải lại file 04/12 và 18/12.
+
+Ô "Còn phải gửi · đơn đã giao" tính **mọi ngày**, không theo khoảng ngày trên đầu trang: đã giao = đã trả + chờ trả, bằng số Giao thành công ở Sổ đơn hàng khi để mọi ngày. Agent kế toán soát phép này mỗi sáng.
+
+---
+
 ## Kết quả hiện tại
 
 Đo trên 7 kỳ, 361 đơn đã giao:

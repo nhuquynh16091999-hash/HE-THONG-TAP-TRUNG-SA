@@ -108,3 +108,27 @@ export async function runningRun(): Promise<RunRow | null> {
         WHERE finished_at IS NULL AND started_at > now() - interval '10 minutes' ORDER BY id DESC LIMIT 1`);
     return rows[0] || null;
 }
+
+/** Một agent ngoài lượt quét (EXTERNAL_AGENTS) giữ đúng MỘT dòng ở Thông báo: có việc thì mở / cập nhật, null thì đóng.
+ *  "Đã nắm" chỉ mất khi câu tiêu đề đổi (số lỗi tăng / giảm) hoặc dòng vừa mở lại. */
+export async function publishExternal(
+    agent: string, alert: { key: string; severity: Finding["severity"]; title: string; detail: string; action: string; tab?: string } | null,
+): Promise<void> {
+    if (!alert) {
+        await query(`UPDATE risk_alerts SET status = 'resolved', resolved_at = now() WHERE agent = @agent AND status = 'open'`, { agent });
+        return;
+    }
+    await query(`
+        INSERT INTO risk_alerts (key, agent, severity, market, title, detail, action, tab)
+        VALUES (@key, @agent, @severity, NULL, @title, @detail, @action, @tab)
+        ON CONFLICT (key) DO UPDATE SET
+            severity = EXCLUDED.severity, title = EXCLUDED.title, detail = EXCLUDED.detail, action = EXCLUDED.action, tab = EXCLUDED.tab,
+            last_seen_at = now(), resolved_at = NULL, status = 'open',
+            first_seen_at = CASE WHEN risk_alerts.status <> 'open' THEN now() ELSE risk_alerts.first_seen_at END,
+            seen_count = CASE WHEN risk_alerts.status <> 'open' THEN 1 ELSE risk_alerts.seen_count + 1 END,
+            ack_at = CASE WHEN risk_alerts.status <> 'open' OR risk_alerts.title <> EXCLUDED.title THEN NULL ELSE risk_alerts.ack_at END,
+            ack_by = CASE WHEN risk_alerts.status <> 'open' OR risk_alerts.title <> EXCLUDED.title THEN NULL ELSE risk_alerts.ack_by END,
+            ack_by_name = CASE WHEN risk_alerts.status <> 'open' OR risk_alerts.title <> EXCLUDED.title THEN NULL ELSE risk_alerts.ack_by_name END,
+            ack_note = CASE WHEN risk_alerts.status <> 'open' OR risk_alerts.title <> EXCLUDED.title THEN '' ELSE risk_alerts.ack_note END`,
+        { agent, ...alert, tab: alert.tab ?? null });
+}

@@ -490,4 +490,19 @@ t("Sing vẫn so phí với MỘT dòng 速递运费 gộp (ship + chặng đầ
     assert.ok(N.isFeeLine("速递运费  RMB") && N.isFeeLine("操作费 RMB") && !N.isFeeLine("转寄运费JPY") && !N.isFeeLine("本期应退金额RMB"));
 });
 
+t("Nhật 04/12 + 18/12/2026 đã lưu phí sai → tự sạch lúc đọc: bỏ dòng yên, tên khách không phải mã vận đơn", () => {
+    const line = (tracking, order_id, ship) => ({ tracking, order_id, kg: 0.5, ship, first_leg: 0, op: 3 });
+    const dirty = { ...jp06, naza: { ...jp06.naza, phi_rmb: 10330, don_phi: 4,
+        phi_dong: [line("ANH THAI", "20261205-1818917091-62A", 45), line("ANH THAI", "20261206-812795524-2100A", 45),
+            line("20261117-346066889-630", "J1094", 45), line("856137844041", "256500694240-Z", 800)],
+        trung_phi: [{ tracking: "ANHTHAI", order_ids: ["a", "b"], times: 2, extra_rmb: 48 }] } };
+    const c = S2.withCleanFees(dirty, "JP");
+    assert.deepStrictEqual(c.naza.phi_dong.map((l) => l.tracking), ["", "", ""]);
+    assert.strictEqual(new Set(c.naza.phi_dong.map(S2.feeLineKey)).size, 3);
+    assert.strictEqual(c.naza.phi_rmb, 144);
+    assert.strictEqual(c.naza.don_phi, 3);
+    assert.deepStrictEqual(c.naza.trung_phi, []);
+    assert.strictEqual(S2.withCleanFees(dirty, "SG"), dirty);
+});
+
 console.log(`\n${pass} phép thử đạt`);

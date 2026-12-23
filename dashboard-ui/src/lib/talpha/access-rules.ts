@@ -295,6 +295,8 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/people-health": { full: true },
     // Quân sư (22/12/2026) — bản tham mưu AI lập mỗi sáng; lịch gọi bằng chìa nội bộ.
     "/api/talpha/advisor": { full: true },
+    // Agent kế toán (23/12/2026) — soát chéo sao kê, sổ đơn, lãi lỗ mọi nước; lịch gọi bằng chìa nội bộ.
+    "/api/talpha/accounting-audit": { full: true },
     // AI Chatbot (25/11/2026) — route tự cắt page / kiến thức / nhật ký theo nước của người xem. Mỗi route đúng tab của nó
     // (có tab Tổng quan không có nghĩa là sửa được Kiến thức). Tiền tố trần + cài đặt + worker: giám đốc.
     "/api/talpha/ai-chatbot": { full: true },

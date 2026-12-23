@@ -31,9 +31,14 @@ async function fetchSource(path: string): Promise<Source> {
     }
 }
 
-export async function loadSources(today: string, markets: MarketRef[], only?: string[]): Promise<Sources> {
+export function loadSources(today: string, markets: MarketRef[], only?: string[]): Promise<Sources> {
     // `only` — chỉ đọc các khoá nguồn này (Quân sư cần một tập con, lib/talpha/advisor/engine.ts).
-    const queue = Object.entries(sourcePaths(today, markets)).filter(([k]) => !only || only.includes(k));
+    return fetchPaths(Object.fromEntries(Object.entries(sourcePaths(today, markets)).filter(([k]) => !only || only.includes(k))));
+}
+
+/** Gọi một nhóm route của dashboard, 2 route một lúc. Agent kế toán dùng danh sách đường dẫn riêng (accounting-audit/). */
+export async function fetchPaths(paths: Record<string, string>): Promise<Sources> {
+    const queue = Object.entries(paths);
     const out: Sources = {};
     const worker = async () => {
         for (;;) {

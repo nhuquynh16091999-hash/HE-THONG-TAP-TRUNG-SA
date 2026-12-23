@@ -263,7 +263,8 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
             <UploadResults results={results} onClose={clearResults} />
 
             {/* ═══ Σ TIỀN VỀ — bốn ô số, như Đài ═══ */}
-            <MarketMoneySummary so={ledger} t={t} m={m} tien={formatAmount} ben={partnerName} />
+            <MarketMoneySummary so={ledger} t={t} m={m} tien={formatAmount} ben={partnerName}
+                daTra={d.don.filter((x) => x.nhom === "da_giao" && x.da_tra).length} />
 
             {/* ═══ ① VIỆC HÔM NAY ═══ */}
             <TasksSection viec={ledger.viec} busy={busy} copied={copied} onChep={copyText}

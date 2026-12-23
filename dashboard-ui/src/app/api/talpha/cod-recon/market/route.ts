@@ -10,7 +10,7 @@ import {
 import { parseNazaStatement, xlsxToTables } from "@/lib/talpha/naza-statement";
 import {
     isNazaStatement, pickNazaRows, pickStatementSheet, parseStatementCsv, matchMarketStatements, periodDate, statementStoreName, actionStoreName, replaceSamePeriod,
-    withPayableFromSummary,
+    withCleanFees, withPayableFromSummary,
     type StatementColumns, type MarketStatement,
 } from "@/lib/talpha/cod-statement-market";
 import { buildCodMarketLedger } from "@/lib/talpha/cod-market-ledger";
@@ -127,7 +127,7 @@ export async function GET(req: NextRequest) {
         const twMergedDates = (twStatementStore?.statements || []).filter((s) => s.naza?.sg_gop)
             .map((s) => statementDateFromName(s.filename.normalize("NFC"))).filter((d): d is string => !!d);
         // Kỳ lưu trước 01/12/2026 với nhãn phải nhận lạ ('本期应退金额 USD') → đọc lại số từ dòng sheet TỔNG đã lưu.
-        const statements = statementStore.statements.map(withPayableFromSummary);
+        const statements = statementStore.statements.map((s) => withCleanFees(withPayableFromSummary(s), m.code));
         const k = matchMarketStatements(orders, statements, m.rate_vnd, twMergedDates);
         // Sổ dựng đúng các khối của màn Đài (08/10/2026): tiền về · việc hôm nay · các kỳ + ngân hàng ·
         // luồng tiền + máy soát · tỷ giá. Mốc "hôm nay" theo ?to= như màn Đài, mặc định hôm nay.

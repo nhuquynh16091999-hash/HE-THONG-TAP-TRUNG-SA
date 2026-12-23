@@ -19,6 +19,7 @@
 // tên hàng (markets.UAE.product_costs_vnd) qua lib/talpha/order-costs.ts.
 // ═══════════════════════════════════════════════════════════════════
 import { query } from "@/lib/db";
+import { withCleanFees, type MarketStatement } from "@/lib/talpha/cod-statement-market";
 import { readStoreFresh } from "@/lib/talpha/store";
 import {
     COST_RATE_RMB_VND, EXCHANGE_RATES, RULES, SHOP2MKT, costPriceVnd,
@@ -135,17 +136,7 @@ async function twParcels(asOf: string): Promise<MarketSource> {
 // ─────────────────────────────────────────────────────────────────────────
 // SINGAPORE · NHẬT — bảng đối tác + sao kê NAZA nước đó
 // ─────────────────────────────────────────────────────────────────────────
-type MarketStatementStore = {
-    statements: {
-        filename: string; ngay?: string;
-        rows?: { tracking: string; amount: number }[];
-        naza?: {
-            ty_gia_rmb?: number | null; ty_gia_vnd?: number | null;
-            phi_dong?: { tracking: string; kg: number | null; ship: number; first_leg: number; op: number }[];
-            thu_ho?: { tracking: string; phi_rmb: number }[];
-        } | null;
-    }[];
-};
+type MarketStatementStore = { statements: MarketStatement[] };
 
 async function partnerParcels(code: "SG" | "JP", asOf: string): Promise<MarketSource> {
     const mk = trackMarket(code);
@@ -160,12 +151,13 @@ async function partnerParcels(code: "SG" | "JP", asOf: string): Promise<MarketSo
     // hai kỳ (NAZA thu bù hàng đặc thù kỳ sau) — cộng dồn.
     const outboundFees = new Map<string, number>(), codFees = new Map<string, number>(), parcelWeights: number[] = [];
     let rateChain: { tw: number; rv: number; ngay: string } | null = null;
-    for (const s of sk.statements) {
+    for (const s of sk.statements.map((x) => withCleanFees(x, code))) {
         const n = s.naza;
         if (!n) continue;
         const rv = Number(n.ty_gia_vnd) || COST_RATE_RMB_VND;
         for (const l of n.phi_dong || []) {
-            const k = clean(l.tracking);
+            // Dòng phí không đọc được mã vận đơn thì giữ theo mã đơn — gộp chung một khoá rỗng là phí trung bình sai.
+            const k = clean(l.tracking) || `#${clean(l.order_id)}`;
             outboundFees.set(k, (outboundFees.get(k) || 0) + (Number(l.ship) + Number(l.first_leg) + Number(l.op)) * rv);
             if (Number(l.kg) > 0) parcelWeights.push(Number(l.kg));
         }
@@ -201,7 +193,7 @@ async function partnerParcels(code: "SG" | "JP", asOf: string): Promise<MarketSo
         const group = classifyParcel(s.status, s.sub_status, s.raw_status, !!s.ship_date);
         const codVnd = s.cod_local * rLocal;
         const codRmb = rateChain ? s.cod_local * rateChain.tw : codVnd / COST_RATE_RMB_VND;
-        let di = outboundFees.get(k);
+        let di = outboundFees.get(k) ?? outboundFees.get(`#${clean(s.order_id)}`);
         const that = di != null;
         let deliveryFee = 0, returnFee = 0;
         if (code === "SG") {
