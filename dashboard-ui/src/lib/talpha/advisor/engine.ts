@@ -5,7 +5,7 @@ import { todayVn } from "@/lib/talpha/order-ledger";
 import { activeMarkets, loadSources } from "@/lib/talpha/risk/engine";
 import { listAlerts } from "@/lib/talpha/risk/store";
 import { buildDigest, digestSourceKeys } from "./digest";
-import { ADVISOR_SYSTEM_PROMPT, advisorUserPrompt, normalizeBrief, parseJsonLoose, ruleBrief } from "./brief";
+import { ADVISOR_SYSTEM_PROMPT, advisorUserPrompt, normalizeBrief, parseJsonLoose, ruleBrief, spellOutMarkets } from "./brief";
 import { askAdvisorModel } from "./llm";
 import { insertBrief, type BriefRow } from "./store";
 
@@ -36,6 +36,6 @@ async function generate(triggeredBy: string): Promise<BriefRow> {
     if (!ai.ok) notes.unshift(`${ai.error} Đây là bản dự phòng dựng bằng luật.`);
     return insertBrief({
         date: today, by: triggeredBy, source: brief ? "ai" : "rule", model: brief && ai.ok ? ai.model : null,
-        note: notes.join(" "), content: brief || ruleBrief(digest), digest,
+        note: notes.join(" "), content: spellOutMarkets(brief || ruleBrief(digest), markets), digest,
     });
 }

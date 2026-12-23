@@ -256,6 +256,12 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   khuôn (`brief.ts → normalizeBrief`) → bảng `advisor_briefs` (migration 0020, `PRIVATE_TABLES`; giữ cả bản tóm đã đưa AI để soát).
   AI lỗi / chưa có khoá thì ghi bản dự phòng dựng bằng luật (`ruleBrief`) kèm lý do — màn không bao giờ trống. Là ý kiến THAM KHẢO:
   lời nhắc cấm AI bịa số, nhưng không có bước nào soát từng con số AI viết. Test `tests/advisor.test.cjs`.
+  **Mỗi nhóm số trong bản tóm phải nói KỲ ngay ở tên khoá** (`bay_ngay`, `san_pham_7_ngay`, `nguoi_chay_7_ngay`, `thang`; ngày cụ thể ở
+  `ky`, lấy từ `risk/sources-plan.ts → sourceWindows`) và phần trăm AI hay nhắc thì tính sẵn (`thay_doi_doanh_so`) — 23/12/2026 bản AI thật
+  đầu tiên viết doanh số 7 ngày của một mã thành "mỗi ngày" vì khoá `san_pham` không ghi kỳ. **AI không tự đổi đơn vị, không tự tính**:
+  bản đưa cho AI đã viết sẵn tiền bằng chữ ("469,7 triệu", "1,74 tỷ") và tỷ lệ bằng % (`brief.ts → digestForAi`; đưa số đồng trần thì 2
+  trong 3 lượt thử AI viết "1,744 triệu") — thêm ô tiền / tỷ lệ vào bản tóm thì khai tên khoá ở đó; sổ vẫn lưu số. Mã nước AI lỡ viết
+  trong câu chữ được đổi thành tên nước sau khi AI trả lời (`spellOutMarkets`), không trông vào lời nhắc.
 * **Bộ canh gác + agent sửa lỗi** (22/12/2026 — Sỹ Anh: "hệ thống agent độc lập tự động kiểm soát lỗi và fix lỗi toàn bộ hệ thống"; `ops/guardian/README.md`):
   VPS `talpha-guardian.timer` 5 phút/lượt chạy `ops/guardian/guardian.py` — soát dịch vụ, dashboard, bot, việc nền + lịch, vòng báo cáo, độ
   tươi số, lỗi lặp trong nhật ký, route API chính; TỰ SỬA lỗi vận hành bằng thao tác lặp lại vô hại (`fixes.py`), 2 lần chưa hết thì xếp hàng

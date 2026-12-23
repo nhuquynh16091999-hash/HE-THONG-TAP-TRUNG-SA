@@ -3,10 +3,17 @@ import type { MarketRef } from "./types";
 
 const shift = (today: string, days: number) => new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
+/** Các mốc ngày của một lượt đọc số. Bản tóm của Quân sư ghi lại ĐÚNG các mốc này cho AI (`advisor/digest.ts → ky`). */
+export function sourceWindows(today: string) {
+    return {
+        d1: shift(today, -1), d7: shift(today, -7), d8: shift(today, -8), d14: shift(today, -14), d45: shift(today, -45),
+        monthStart: `${today.slice(0, 8)}01`,
+    };
+}
+
 /** Khoá nguồn → đường dẫn sau /api/talpha/. `today` = ngày giờ VN. */
 export function sourcePaths(today: string, markets: MarketRef[]): Record<string, string> {
-    const d1 = shift(today, -1), d7 = shift(today, -7), d8 = shift(today, -8), d14 = shift(today, -14), d45 = shift(today, -45);
-    const monthStart = `${today.slice(0, 8)}01`;
+    const { d1, d7, d8, d14, d45, monthStart } = sourceWindows(today);
     const paths: Record<string, string> = {
         sync: "sync-health",
         refresh: "refresh",
