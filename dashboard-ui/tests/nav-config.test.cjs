@@ -27,6 +27,11 @@ t("Sổ tay quản lí gồm Quân sư AI + Hỏi AI; không còn mục Hỏi AI
     assert.strictEqual(N.TAB_INFO["ask-ai"].nhom, "so-tay-quan-li");
     assert.strictEqual(N.TAB_BY_SLUG["ask-ai"], "ask-ai");   // link cũ /talpha/ask-ai vẫn mở
 });
+t("Thông báo gồm 2 tab: Cập nhật hệ thống + Cảnh báo, đều chỉ giám đốc", () => {
+    assert.deepStrictEqual(ids(group("thong-bao").tabs), ["system-updates", "risk-alerts"]);
+    assert.deepStrictEqual(group("thong-bao").tabs.map((x) => x.label), ["Cập nhật hệ thống", "Cảnh báo"]);
+    for (const id of ["system-updates", "risk-alerts"]) assert.strictEqual(N.TAB_INFO[id].access, "director");
+});
 t("Tin nhắn + Chatbot Sỹ Anh + AI Chatbot là MỘT mục, ba thư mục con", () => {
     const g = group("tin-nhan");
     assert.deepStrictEqual(g.sections.map((s) => s.label), ["Tin nhắn", "Chatbot Sỹ Anh", "AI Chatbot"]);

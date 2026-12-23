@@ -66,7 +66,7 @@ const CARRIED_PARAMS = ["from", "to", "market"];
  */
 const IGNORES_DATE_RANGE = new Set(["ads-command", "ad-health", "ads-recon", "customer-segments", "competitor-research", "messages", "attendance",
     "margin-calc", "mkt-policy", "ai-knowledge", "ai-learning", "ai-settings",
-    "chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning", "risk-alerts", "advisor"]);
+    "chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning", "risk-alerts", "system-updates", "advisor"]);
 
 /**
  * Tab báo cáo số — không tính ngày trước mốc gốc `report_start_date` (talpha_rules.json,
@@ -430,7 +430,8 @@ export default function TALPHADashboardShell() {
                     {isTabShown("attendance") && <AttendanceTab />}
                     {isTabShown("margin-calc") && <MarginCalcTab />}
                     {isTabShown("mkt-policy") && <MktPolicyTab />}
-                    {isTabShown("risk-alerts") && <RiskAlertsTab />}
+                    {isTabShown("system-updates") && <RiskAlertsTab scope="system" />}
+                    {isTabShown("risk-alerts") && <RiskAlertsTab scope="alerts" />}
                     {isTabShown("advisor") && <AdvisorTab />}
                     {isTabShown("ai-overview") && <AiOverviewTab dateRange={dateRange} />}
                     {isTabShown("ai-knowledge") && <AiKnowledgeTab />}

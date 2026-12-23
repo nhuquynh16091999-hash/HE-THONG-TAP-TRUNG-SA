@@ -53,7 +53,12 @@ export const NAV_GROUPS: NavGroup[] = [
     // (lib/talpha/risk/). Đặt NGAY SAU Báo cáo, không đặt đầu: mục đầu menu là trang mở ra khi vào /talpha. Chỉ giám đốc.
     {
         id: "thong-bao", emoji: "🔔", label: "Thông báo", folder: true,
-        tabs: [{ id: "risk-alerts", label: "Cảnh báo rủi ro", slug: "risk-alerts", access: "director", lockNote: "Một màn gộp tiền COD, lãi lỗ, ads của mọi nước, chưa cắt theo team" }],
+        // Tách 2 tab 23/12/2026 (Sỹ Anh: "phân thành 2 tab là cập nhật hệ thống và cảnh báo"): cùng sổ risk_alerts —
+        // Cập nhật hệ thống = dòng của bộ canh gác máy chủ (agent guardian), Cảnh báo = dòng của 7 agent quét mỗi giờ.
+        tabs: [
+            { id: "system-updates", label: "Cập nhật hệ thống", slug: "system-updates", access: "director", lockNote: "Tình trạng máy chủ và việc nền, chỉ giám đốc" },
+            { id: "risk-alerts", label: "Cảnh báo", slug: "risk-alerts", access: "director", lockNote: "Một màn gộp tiền COD, lãi lỗ, ads của mọi nước, chưa cắt theo team" },
+        ],
     },
     // Sổ tay quản lí (22/12/2026, Sỹ Anh: "làm 1 thư mục mới tên là sổ tay quản lí, tạo thư mục con trong đó tên là quân sư AI"):
     // thư mục các công cụ riêng cho người quản lí. Mục con đầu "Quân sư AI" (Sỹ Anh: "làm quân sư… đưa ra các định hướng, kế

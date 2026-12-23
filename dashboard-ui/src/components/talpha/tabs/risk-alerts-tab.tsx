@@ -12,7 +12,15 @@ import { TAB_INFO } from "../nav-config";
  * cáo, đơn hàng, giao hàng, tiền COD, tồn kho, lợi nhuận) và ghi rủi ro vào sổ. Màn này chỉ ĐỌC sổ (/api/talpha/risk-alerts)
  * — agent + ngưỡng ở lib/talpha/risk/, ngưỡng sửa ở talpha_rules.json → risk_alerts. Mỗi cảnh báo có nút mở đúng màn
  * để xử lý; "Đã nắm" đẩy nó xuống dưới (rủi ro nặng lên thì tự nổi lại); rủi ro hết thì tự đóng ở lượt quét sau.
+ *
+ * Tách 2 tab 23/12/2026 (Sỹ Anh: "phân thành 2 tab là cập nhật hệ thống và cảnh báo") — cùng một sổ, cùng component này:
+ *   • scope "system" = tab Cập nhật hệ thống: chỉ dòng của bộ canh gác máy chủ (agent "guardian", ops/guardian/board.py).
+ *   • scope "alerts" = tab Cảnh báo: dòng của 7 agent quét mỗi giờ.
  */
+
+/** Agent thuộc tab Cập nhật hệ thống; mọi agent khác thuộc tab Cảnh báo. */
+const SYSTEM_AGENTS = new Set(["guardian"]);
+export type RiskScope = "system" | "alerts";
 
 type Severity = "critical" | "warning" | "info";
 interface Alert {
@@ -63,7 +71,8 @@ const clock = (iso: string | null) => {
 
 type View = "open" | "acked" | "resolved";
 
-export default function RiskAlertsTab() {
+export default function RiskAlertsTab({ scope }: { scope: RiskScope }) {
+    const isSystem = scope === "system";
     const [data, setData] = useState<Data | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [scanning, setScanning] = useState(false);
@@ -137,13 +146,13 @@ export default function RiskAlertsTab() {
     };
 
     const groups = useMemo(() => {
-        const all = data?.alerts || [];
+        const all = (data?.alerts || []).filter((a) => SYSTEM_AGENTS.has(a.agent) === isSystem);
         return {
             open: all.filter((a) => a.status === "open" && !a.ack_at),
             acked: all.filter((a) => a.status === "open" && !!a.ack_at),
             resolved: all.filter((a) => a.status === "resolved"),
         };
-    }, [data]);
+    }, [data, isSystem]);
 
     const shown = useMemo(() => {
         const list = groups[view].filter((a) =>
@@ -157,7 +166,7 @@ export default function RiskAlertsTab() {
 
     const agentLabel = (id: string) => data.agents.find((x) => x.id === id)?.label || id;
     // "guardian" ghi thẳng vào sổ (ops/guardian/board.py), không nằm trong lượt quét mỗi giờ.
-    const scanAgents = data.agents.filter((x) => x.id !== "guardian");
+    const scanAgents = data.agents.filter((x) => !SYSTEM_AGENTS.has(x.id));
     const marketLabel = (code: string | null) => (code ? data.markets.find((m) => m.code === code)?.display || code : "Cả công ty");
     const base = groups[view];
     const countBy = <K extends string>(pick: (a: Alert) => K) => base.reduce<Record<string, number>>((m, a) => { const k = pick(a); m[k] = (m[k] || 0) + 1; return m; }, {});
@@ -179,35 +188,45 @@ export default function RiskAlertsTab() {
             {/* ── Đầu màn: lượt quét gần nhất + nút quét ── */}
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                    <h2 className="text-base font-semibold text-foreground">Cảnh báo rủi ro</h2>
-                    <p className="mt-0.5 text-sm text-muted-foreground">
-                        {scanAgents.length} agent tự quét mỗi giờ: {scanAgents.map((x) => x.label).join(" · ")}. Bộ canh gác máy chủ soát 5 phút một lần, ghi ở nhãn "Cập nhật hệ thống".
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                        {run
-                            ? <>Quét gần nhất {clock(run.finished_at || run.started_at)} ({ago(run.finished_at || run.started_at, now)}){run.ok === false && <span className="font-semibold text-rose-600 dark:text-rose-400"> — lượt đó HỎNG{run.summary?.error ? `: ${run.summary.error}` : ""}</span>}.</>
-                            : "Chưa có lượt quét nào — bấm “Quét ngay”."}
-                    </p>
+                    <h2 className="text-base font-semibold text-foreground">{isSystem ? "Cập nhật hệ thống" : "Cảnh báo"}</h2>
+                    {isSystem ? (
+                        <p className="mt-0.5 text-sm text-muted-foreground">
+                            Bộ canh gác máy chủ soát 5 phút một lần: việc nền, vòng kéo số, dashboard, bot. Lỗi nào tự sửa được thì sửa rồi ghi lại ở đây; lỗi còn lại ghi kèm tiến độ xử lý.
+                        </p>
+                    ) : (
+                        <>
+                            <p className="mt-0.5 text-sm text-muted-foreground">
+                                {scanAgents.length} agent tự quét mỗi giờ: {scanAgents.map((x) => x.label).join(" · ")}.
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                {run
+                                    ? <>Quét gần nhất {clock(run.finished_at || run.started_at)} ({ago(run.finished_at || run.started_at, now)}){run.ok === false && <span className="font-semibold text-rose-600 dark:text-rose-400"> — lượt đó HỎNG{run.summary?.error ? `: ${run.summary.error}` : ""}</span>}.</>
+                                    : "Chưa có lượt quét nào — bấm “Quét ngay”."}
+                            </p>
+                        </>
+                    )}
                 </div>
-                <button
-                    onClick={scan} disabled={isScanning}
-                    className="flex shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-muted disabled:opacity-60"
-                >
-                    <RefreshCw className={cn("h-4 w-4", isScanning && "animate-spin")} />
-                    {isScanning ? "Đang quét (1–2 phút)…" : "Quét ngay"}
-                </button>
+                {!isSystem && (
+                    <button
+                        onClick={scan} disabled={isScanning}
+                        className="flex shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-muted disabled:opacity-60"
+                    >
+                        <RefreshCw className={cn("h-4 w-4", isScanning && "animate-spin")} />
+                        {isScanning ? "Đang quét (1–2 phút)…" : "Quét ngay"}
+                    </button>
+                )}
             </div>
 
             {scanNote && <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-foreground">{scanNote}</div>}
             {error && <div className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">Không đọc lại được sổ: {error}</div>}
-            {blind.length > 0 && (
+            {!isSystem && blind.length > 0 && (
                 <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                     Lượt quét gần nhất có agent không đọc đủ số: {blind.map((x) => `${agentLabel(x.id)}${x.error ? " (lỗi)" : ` (${x.failed_sources.length} màn)`}`).join(" · ")} — cảnh báo cũ của các agent này được giữ nguyên, chưa tự đóng.
                 </div>
             )}
 
             {/* ── Ô đếm theo mức — bấm để lọc ── */}
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className={cn("grid gap-3", isSystem ? "grid-cols-3" : "grid-cols-2 md:grid-cols-4")}>
                 {SEVERITIES.map((s) => {
                     const n = groups.open.filter((a) => a.severity === s).length;
                     const active = view === "open" && severity === s;
@@ -225,11 +244,11 @@ export default function RiskAlertsTab() {
                         </button>
                     );
                 })}
-                <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
+                {!isSystem && <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
                     <div className="text-xs font-medium text-muted-foreground">Tiền đang nằm trong rủi ro</div>
                     <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">{moneyShort(moneyAtRisk) || "0"}</div>
                     <div className="text-[11px] text-muted-foreground">cộng các cảnh báo đang mở — có khoản tính trùng</div>
-                </div>
+                </div>}
             </div>
 
             {/* ── Chọn nhóm: chưa nhận · đã nắm · đã hết ── */}
@@ -245,7 +264,7 @@ export default function RiskAlertsTab() {
             </div>
 
             {/* ── Lọc theo agent, theo nước ── */}
-            <div className="space-y-2">
+            {!isSystem && <div className="space-y-2">
                 <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                     <button className={pill(!agent)} onClick={() => setAgent(null)}>Mọi agent</button>
                     {data.agents.filter((x) => byAgent[x.id]).map((x) => (
@@ -259,13 +278,13 @@ export default function RiskAlertsTab() {
                         <button key={m.code} className={pill(market === m.code)} onClick={() => setMarket(market === m.code ? null : m.code)}>{m.display} {byMarket[m.code]}</button>
                     ))}
                 </div>
-            </div>
+            </div>}
 
             {/* ── Danh sách ── */}
             {shown.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                    {view === "open" ? (base.length ? "Không có cảnh báo nào khớp bộ lọc." : "Không có cảnh báo nào chưa nhận. 🎉")
-                        : view === "acked" ? "Chưa có cảnh báo nào được đánh dấu “Đã nắm”." : "7 ngày qua chưa có cảnh báo nào tự hết."}
+                    {view === "open" ? (base.length ? "Không có dòng nào khớp bộ lọc." : isSystem ? "Hệ thống đang chạy bình thường, không có sự cố nào đang mở. 🎉" : "Không có cảnh báo nào chưa nhận. 🎉")
+                        : view === "acked" ? "Chưa có dòng nào được đánh dấu “Đã nắm”." : isSystem ? "7 ngày qua chưa có sự cố nào đã xong." : "7 ngày qua chưa có cảnh báo nào tự hết."}
                 </div>
             ) : (
                 <ul className="space-y-2.5">
@@ -277,8 +296,8 @@ export default function RiskAlertsTab() {
                             <li key={a.key} className={cn("rounded-xl border border-l-4 border-border bg-card p-3.5 shadow-sm md:p-4", sev.border, a.status === "resolved" && "opacity-70")}>
                                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
                                     <span className={cn("rounded-md px-1.5 py-0.5", sev.chip)}>{sev.label}</span>
-                                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">{agentLabel(a.agent)}</span>
-                                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">{marketLabel(a.market)}</span>
+                                    {!isSystem && <span className="rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">{agentLabel(a.agent)}</span>}
+                                    {!isSystem && <span className="rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">{marketLabel(a.market)}</span>}
                                     {money && <span className="rounded-md bg-muted px-1.5 py-0.5 tabular-nums text-foreground">≈ {money}</span>}
                                     <span className="ml-auto font-normal text-muted-foreground" title={`Thấy lần đầu ${clock(a.first_seen_at)} · ${a.seen_count} lượt quét liên tiếp`}>
                                         {a.status === "resolved" ? `hết ${ago(a.resolved_at, now)}` : `từ ${ago(a.first_seen_at, now)}`}
@@ -324,8 +343,10 @@ export default function RiskAlertsTab() {
             )}
 
             <p className="text-xs text-muted-foreground">
-                Rủi ro hết thì cảnh báo tự chuyển sang “Đã hết” ở lượt quét sau; “Đã nắm” chỉ đẩy nó xuống — nặng lên một mức là tự nổi lại.
-                Ngưỡng của từng agent sửa ở <code className="rounded bg-muted px-1">talpha_rules.json → risk_alerts</code>.
+                {isSystem
+                    ? "Sự cố hết thì bộ canh gác tự chuyển dòng sang “Đã hết”; “Đã nắm” chỉ đẩy nó xuống."
+                    : <>Rủi ro hết thì cảnh báo tự chuyển sang “Đã hết” ở lượt quét sau; “Đã nắm” chỉ đẩy nó xuống — nặng lên một mức là tự nổi lại.
+                        Ngưỡng của từng agent sửa ở <code className="rounded bg-muted px-1">talpha_rules.json → risk_alerts</code>.</>}
             </p>
         </div>
     );
