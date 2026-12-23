@@ -25,6 +25,7 @@ Mac tắt / ngủ: canh gác vẫn soát + tự sửa + báo; lỗi cần agent 
 | `timer:<việc>` | lịch tắt hoặc quá hạn không chạy | bật lại lịch |
 | `report:stale` / `failed` | `sync_health` cũ > 135 phút · vòng gần nhất `ok = false` | chạy lại vòng báo cáo |
 | `fresh:ads` / `orders` | `fb_ads_all` đứng > 3 giờ · không đơn mới > 8 giờ (10h–23h) | — |
+| `pancake:token` | hai lượt kéo tin liền nhau: không token nào đọc được page (nặng) · vài token chết (nhẹ, nêu số token) | — (báo Sỹ Anh) |
 | `log:<chữ ký>` | cùng một lỗi lặp lại trong `dashboard-error.log` (đã lọc tiếng ồn quen) | — (agent) |
 | `api:<route>` | route chính trả 5xx / không trả lời (15 phút soát một lần) | — (agent) |
 | `system:disk` / `memory` | đĩa ≥ 80% · RAM + swap < 200 MB | dọn nhật ký |

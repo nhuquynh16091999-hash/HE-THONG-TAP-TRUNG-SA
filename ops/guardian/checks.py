@@ -179,6 +179,35 @@ def check_freshness(ctx):
     return out
 
 
+PANCAKE_DEAD = "chưa có token Pancake đọc được page nào"      # đầu câu tóm tắt của sync/talpha/pancake_inbox_sync.py
+
+
+def check_pancake(ctx):
+    """Hộp thư Pancake: token chết thì lượt kéo tin vẫn ghi "ok" + thoát mã 0 (23/12/2026: 4 token chết từ 02/12, 22 ngày không
+    ai biết). Phải thấy ở HAI lượt kéo liền nhau — một lượt có thể chỉ do Pancake chập chờn."""
+    if ctx.get("db_down"):
+        return []
+    conn = ctx["db"]()
+    runs = conn.execute("""SELECT coalesce(summary, ''), EXTRACT(EPOCH FROM started_at)::bigint FROM pancake_sync_runs
+                           WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 2""").fetchall()
+    if len(runs) < 2:
+        return []
+    how = "Lấy token mới ở Pancake rồi dán vào Quản trị → Khoá kết nối → Pancake."
+    if all(r[0].startswith(PANCAKE_DEAD) for r in runs):
+        last = conn.execute("""SELECT to_char(max(finished_at) AT TIME ZONE 'Asia/Ho_Chi_Minh', 'HH24:MI DD/MM') FROM pancake_sync_runs
+                               WHERE status = 'ok' AND summary NOT LIKE %s""", (PANCAKE_DEAD + "%",)).fetchone()[0]
+        return [finding("pancake:token", "Hộp thư Pancake ngừng kéo tin — mọi token đều không đọc được page nào",
+                        "Lần cuối kéo được: %s. Tab Tin nhắn không có tin mới từ đó. %s" % (last or "chưa rõ", how),
+                        level="critical", owner="human")]
+    _, log = sh(["journalctl", "-u", "talpha-pancake", "--since", "@%d" % runs[1][1], "--no-pager", "-o", "cat"])
+    bad = re.findall(r"TALPHA_PANCAKE_API_TOKEN(?:_(\d+))?: không đọc được danh sách page", log)
+    dead = sorted({int(n or 1) for n in bad if bad.count(n) >= 2})
+    if not dead:
+        return []
+    return [finding("pancake:token", "Token Pancake số %s đã chết — page của tài khoản đó không kéo được tin" % ", ".join(map(str, dead)),
+                    how, owner="human")]
+
+
 def check_log(ctx):
     """Lỗi MỚI trong nhật ký lỗi của dashboard từ lượt trước. Gom theo chữ ký (bỏ số); lỗi lặp lại thì đưa cho agent."""
     path = "/var/log/talpha/dashboard-error.log"
@@ -238,6 +267,7 @@ def check_api(ctx):
 
 CHECKS = (("system", check_system), ("service", check_services), ("db", check_db), ("dashboard", check_dashboard),
           ("pm2", check_pm2), ("unit", check_units), ("report", check_report), ("fresh", check_freshness),
+          ("pancake", check_pancake),
           ("log", check_log), ("api", check_api))
 # Một hàm soát có thể sinh sự cố mang nhiều tiền tố
 PREFIXES = {"pm2": ("pm2", "pm2crash"), "unit": ("unit", "timer")}
