@@ -1765,8 +1765,14 @@
     "system": {
       "sync_stale_minutes": 150,
       "tracking_stale_hours": 6,
-      "tiktok_stale_hours": 30,
-      "account_min_spend_7d_vnd": 500000
+      "tiktok_stale_hours": 12,
+      "account_min_spend_7d_vnd": 500000,
+      "silent_account_hours": 6,
+      "silent_account_min_spend_vnd": 500000,
+      "unknown_runner_min_spend_vnd": 300000,
+      "unknown_runner_critical_vnd": 3000000,
+      "unknown_tag_min_orders": 5,
+      "unknown_seller_min_orders": 20
     },
     "ads": {
       "min_spend_vnd": 1500000,

@@ -102,8 +102,10 @@ def apply_market_overrides(rules: dict, overrides) -> dict:
 
 
 def load_rules(base_path=None, repo=None) -> dict:
-    """talpha_rules.json (mặc định của repo) ĐÃ phủ thị trường nhập trên trang."""
+    """talpha_rules.json (mặc định của repo) ĐÃ phủ thị trường nhập trên trang, rồi danh bạ nhân sự nhập trên
+    trang (/admin → Nhân sự, 23/12/2026 — sync/core/staff_directory.py)."""
+    from sync.core.staff_directory import apply_staff_directory, load_staff_directory
     rules_path = base_path or str(Path(repo or REPO) / "config" / "talpha_rules.json")
     with open(rules_path, encoding="utf-8") as fh:
         rules = json.load(fh)
-    return apply_market_overrides(rules, load_market_overrides(repo))
+    return apply_staff_directory(apply_market_overrides(rules, load_market_overrides(repo)), load_staff_directory(repo))

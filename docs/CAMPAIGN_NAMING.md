@@ -113,10 +113,12 @@ ROAS Đài xấu đi, Singapore trông như không tiêu đồng nào.
 | Chinh (từ 13/12/2026) | `CHINH` |
 | Tuân (từ 13/12/2026) | `TUAN` |
 
-Người mới chạy mà CHƯA có mã trong bảng (chưa khai ở `talpha_rules.json → marketers` + `camp_marketer_tokens`) thì máy
+Người mới chạy mà CHƯA có mã (từ 23/12/2026 khai ở `/admin` → Nhân sự, khỏi sửa `talpha_rules.json`; bảng trên là phần có sẵn
+trong file luật) thì máy
 không nhận ra ô marketer và **bỏ cả camp khỏi báo cáo** — tiền ads vẫn hiện ở tab Marketing & Ads / Ads Command Center
 nhưng không vào TỔNG TEAM, tab Tổng quan, tin Telegram (04–13/12/2026: camp của Hường, Chinh, Tuân, 4,28tr). Báo
-giám đốc thêm mã TRƯỚC khi lên camp đầu tiên.
+giám đốc thêm mã TRƯỚC khi lên camp đầu tiên. Quên thì mục 🔔 Thông báo có cảnh báo "tiền ads không tính cho ai — mã người
+chạy lạ trên tên camp" và trang Nhân sự liệt kê mã lạ để gán cho đúng người; camp không ghi mã nước ở đầu thì phải đổi tên camp.
 
 **Vì sao phải là mã không dấu:** chữ hoa tiếng Việt **vẫn giữ dấu**. `"Thắng"`
 viết hoa ra `"THẮNG"` — máy so với `"THANG"` là **không khớp**. Đây là lỗi thật,

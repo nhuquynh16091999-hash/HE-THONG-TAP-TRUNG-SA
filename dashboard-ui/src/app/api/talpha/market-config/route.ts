@@ -5,14 +5,15 @@ import { getCredential, verifyCredential, saveCredential } from "@/lib/talpha/cr
 import { maskCredential, credentialValueError } from "@/lib/talpha/credential-utils";
 import { POS_API_URL } from "@/lib/talpha/rules";
 import { overrideFromInput, marketInputErrors, inputFromRules, marketOfCampaign, applyMarketOverrides, parseTokenInput, type MarketInput } from "@/lib/talpha/market-config";
-import { needsRestart, readOverrides, readBaseRules, scheduleRestart, latestRules, saveMarketOverride, overridesFingerprint } from "@/lib/talpha/market-store";
+import { needsRestart, readOverrides, readBaseRules, scheduleRestart, latestRules, saveMarketOverride, overridesFingerprint, readStaffDoc, rulesFingerprint } from "@/lib/talpha/market-store";
 
 export const dynamic = "force-dynamic";
 
 // Thị trường (04/11/2026) — trang /admin → Thị trường. Chỉ giám đốc (API_RULES: full).
 //
 //   GET                       → mọi nước (đã phủ), lấy từ đâu, có key POS chưa, danh sách team
-//   GET ?overrides=1          → chỉ phần phủ + dấu vân tay — cho bot Zalo (chìa nội bộ) nạp luật
+//   GET ?overrides=1          → chỉ phần phủ + dấu vân tay — cho bot Zalo (chìa nội bộ) nạp luật; từ 23/12/2026 kèm
+//                               danh bạ nhân sự (`staff`, /admin → Nhân sự) và vân tay tính trên CẢ hai
 //   POST {nuoc, la_moi, key_pos?} → thêm / sửa / bật / tắt một nước; có key_pos (15/11/2026) thì gọi thử
 //                             shop bằng key đó rồi lưu luôn key (bảng api_credentials, mã hoá) — khỏi
 //                             sang Khoá kết nối; bật bán thì gọi thử shop POS trước
@@ -82,8 +83,8 @@ function parseMarketInput(b: Record<string, unknown>, ownTokens: string[]): Mark
 export async function GET(req: NextRequest) {
     try {
         if (req.nextUrl.searchParams.get("overrides") === "1") {
-            const overrides = await readOverrides();
-            return NextResponse.json({ overrides, fingerprint: overridesFingerprint(overrides) });
+            const [overrides, staff] = await Promise.all([readOverrides(), readStaffDoc()]);
+            return NextResponse.json({ overrides, staff, fingerprint: rulesFingerprint(overrides, staff) });
         }
         return NextResponse.json(await listMarkets());
     } catch (e) {

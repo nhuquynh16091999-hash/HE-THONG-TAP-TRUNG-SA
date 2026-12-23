@@ -291,6 +291,8 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/margin-calc": { full: true },
     // Cảnh báo rủi ro (22/12/2026) — sổ cảnh báo, "Đã nắm", "Quét ngay"; lịch mỗi giờ gọi bằng chìa nội bộ.
     "/api/talpha/risk-alerts": { full: true },
+    // Soát "người" trong số liệu (23/12/2026) — tên lạ trên camp / đơn, TKQC mất dấu, TikTok im: nguồn của agent Hệ thống.
+    "/api/talpha/people-health": { full: true },
     // Quân sư (22/12/2026) — bản tham mưu AI lập mỗi sáng; lịch gọi bằng chìa nội bộ.
     "/api/talpha/advisor": { full: true },
     // AI Chatbot (25/11/2026) — route tự cắt page / kiến thức / nhật ký theo nước của người xem. Mỗi route đúng tab của nó
@@ -352,6 +354,9 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/ad-accounts": { admin: true },
     // Phân quyền (22/12/2026): vai trò × tab, sửa trên trang — lib/talpha/access-roles-store.ts.
     "/api/talpha/access-roles": { admin: true },
+    // Nhân sự (23/12/2026): danh bạ người chạy quảng cáo / sale (tên, vai, mã trên tên camp, tên tài khoản POS, ngày
+    // vào / ngừng chạy), sửa trên trang — lib/talpha/staff-store.ts.
+    "/api/talpha/staff": { admin: true },
     // Bot điều khiển từ trang (16/11/2026); nhánh /bot chỉ nhận chìa nội bộ — route tự chặn. Xem trạng thái (dải báo
     // trên dashboard): người xem toàn bộ; ra lệnh cho bot (POST): route tự chặn, chỉ người có quyền Quản trị.
     "/api/talpha/zalo": { full: true },

@@ -7,10 +7,22 @@ export const RISK_DEFAULTS = {
         sync_stale_minutes: 150,
         /** Sổ vận đơn (bảng đối tác / tra hãng) nạp mỗi giờ phút :10. */
         tracking_stale_hours: 6,
-        /** Ads TikTok đọc màn hình 5 lần/ngày. */
-        tiktok_stale_hours: 30,
+        /** Ads TikTok đọc màn hình 5 lần/ngày (8h55 → 22h55; quãng nghỉ đêm dài nhất 10 giờ) — quá nửa ngày không có
+         *  lượt ghi mới là lượt đọc đang đứng (23/12/2026; trước là 30 giờ). */
+        tiktok_stale_hours: 12,
         /** TKQC bị khoá / nợ mà 7 ngày qua còn tiêu từ ngần này mới kêu (TK bỏ lâu thì thôi). */
         account_min_spend_7d_vnd: 500_000,
+        /** TKQC vào báo cáo mà quá ngần này giờ không token Meta nào còn THẤY (vòng kéo số hỏi mỗi giờ)… */
+        silent_account_hours: 6,
+        /** …và 7 ngày trước khi mất dấu nó tiêu từ ngần này (TK bỏ lâu thì thôi). */
+        silent_account_min_spend_vnd: 500_000,
+        /** Camp mang mã người chạy máy không nhận ra: 7 ngày qua tiêu từ ngần này mới kêu; từ mức thứ hai là nguy cấp. */
+        unknown_runner_min_spend_vnd: 300_000,
+        unknown_runner_critical_vnd: 3_000_000,
+        /** Tên gắn trên đơn POS chưa có trong danh bạ: từ ngần này đơn trong 7 ngày. */
+        unknown_tag_min_orders: 5,
+        /** Tài khoản đang lên đơn chưa có trong danh bạ: từ ngần này đơn trong 7 ngày (mức "biết để khai"). */
+        unknown_seller_min_orders: 20,
     },
     ads: {
         /** Nước / người / sản phẩm tiêu dưới mức này trong 7 ngày thì chưa xét (mẫu quá nhỏ). */

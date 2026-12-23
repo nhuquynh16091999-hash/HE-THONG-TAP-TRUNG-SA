@@ -5,9 +5,10 @@
 // Golden-test 29/07: các hàm này ≡ format_all.py trên 502 campaign + 18 tên POS thật.
 // ═══════════════════════════════════════════════════════════════════
 import fs from "fs";
-import { RULES_JSON, MARKET_OVERRIDES_TEST_FILE } from "./config-path";
+import { RULES_JSON, MARKET_OVERRIDES_TEST_FILE, STAFF_DIRECTORY_TEST_FILE } from "./config-path";
 import { getStartupData } from "./startup-data";
 import { applyMarketOverrides, resolveSameAs, type OverridesFile } from "./market-config";
+import { applyStaffDirectory, normPosName, type StaffDoc } from "./staff-directory";
 import type { PhoneRule } from "./whatsapp";
 import type { MarketInfo, MarketStatus, ProductCost, Rules } from "./rules-types";
 
@@ -38,12 +39,29 @@ function loadStartupOverrides(): OverridesFile | null {
 /** Phần phủ đã nạp lúc khởi động — market-store.ts so với kho để biết luật đang chạy đã cũ chưa. */
 export const STARTUP_OVERRIDES: OverridesFile | null = loadStartupOverrides();
 
-/** Luật gốc (talpha_rules.json) ĐÃ phủ thị trường nhập trên trang — mọi thứ bên dưới sinh từ đây.
- *  Đọc một lần lúc khởi động: lưu thị trường trên trang xong thì dashboard tự khởi động lại.
- *  Khối "mượn" (same_as — UAE LDP mượn phí ship, vận đơn, giá vốn của UAE) được nối ngay ở đây nên mọi
- *  nơi đọc RULES thấy khối đầy đủ, không phải tự lần theo. */
-export const RULES: Rules = resolveSameAs(
-    applyMarketOverrides(JSON.parse(fs.readFileSync(RULES_JSON(), "utf-8")), STARTUP_OVERRIDES));
+/** Danh bạ nhân sự nhập ở /admin → Nhân sự (kho `staff_directory`, 23/12/2026) — nạp cùng lượt với thị trường.
+ *  TALPHA_STAFF_DIRECTORY_FILE (chỉ test) trỏ vào một FILE danh bạ; đang test bằng file phủ thị trường mà không
+ *  đặt biến này = không có danh bạ. */
+function loadStartupStaff(): StaffDoc | null {
+    const staffFile = STAFF_DIRECTORY_TEST_FILE();
+    if (staffFile) {
+        if (!fs.existsSync(staffFile)) return null;
+        try { return JSON.parse(fs.readFileSync(staffFile, "utf-8")); }
+        catch (e) { console.error(`rules: ${staffFile} hỏng định dạng — bỏ qua danh bạ nhân sự nhập trên trang:`, e); return null; }
+    }
+    if (MARKET_OVERRIDES_TEST_FILE() || !process.env.DATABASE_URL) return null;
+    return (getStartupData()?.staffDirectory as StaffDoc | null | undefined) ?? null;   // chưa nạp: loadStartupOverrides đã kêu
+}
+
+/** Danh bạ đã nạp lúc khởi động — staff-store.ts so với kho để biết luật đang chạy đã cũ chưa. */
+export const STARTUP_STAFF: StaffDoc | null = loadStartupStaff();
+
+/** Luật gốc (talpha_rules.json) ĐÃ phủ thị trường nhập trên trang, rồi danh bạ nhân sự nhập trên trang — mọi thứ
+ *  bên dưới sinh từ đây. Đọc một lần lúc khởi động: lưu thị trường / nhân sự trên trang xong thì dashboard tự
+ *  khởi động lại. Khối "mượn" (same_as — UAE LDP mượn phí ship, vận đơn, giá vốn của UAE) được nối ngay ở đây
+ *  nên mọi nơi đọc RULES thấy khối đầy đủ, không phải tự lần theo. */
+export const RULES: Rules = resolveSameAs(applyStaffDirectory(
+    applyMarketOverrides(JSON.parse(fs.readFileSync(RULES_JSON(), "utf-8")), STARTUP_OVERRIDES), STARTUP_STAFF));
 
 // ── Tỷ giá & thị trường ──
 // Nước sắp chạy có tỷ giá null → 0 ở đây: doanh thu của nó
@@ -195,19 +213,62 @@ export const GRAND_SHEET_BY_MONTH: Record<string, string> = Object.fromEntries(
 const CAMP_TOKENS = Object.fromEntries(
     Object.entries(RULES.camp_marketer_tokens).filter(([k]) => !k.startsWith("_")));
 
-/** Segment campaign NGAY SAU thị trường → key marketer (exact-token). */
+/** Segment campaign NGAY SAU thị trường → key marketer (exact-token). Chuẩn Unicode NFC trước khi tra (23/12/2026):
+ *  mã trong luật và danh bạ /admin → Nhân sự đều là NFC. ≡ norm_nv (talpha_rules.py). */
 export function normCampMarketer(s?: string | null): string | null {
     if (!s) return null;
-    const u = s.trim().toUpperCase().replace(/\./g, "").replace(/ /g, "");
+    const u = s.normalize("NFC").trim().toUpperCase().replace(/\./g, "").replace(/ /g, "");
     return CAMP_TOKENS[u] || null;
 }
 
-/** Tên marketer tag trong POS ($.name) → key marketer; null = ngoài team. */
+// Tên TÀI KHOẢN POS đã khai (khớp NGUYÊN tên) → khoá người — khai ở /admin → Nhân sự (pos_account_names,
+// 23/12/2026), tra TRƯỚC luật chữ: 'Huong Huong' là Hường chứ không dính chữ 'THUONG', 'Tô Lâm' của một bạn sale
+// không rơi vào luật 'LÂM' của Lộc.
+const POS_ACCOUNTS = new Map<string, string>(
+    Object.entries(RULES.pos_account_names || {}).filter(([k]) => !k.startsWith("_")));
+
+/** Tên marketer tag trong POS ($.name) → key marketer; null = không tính cho ai ở bậc tag (ngoài team, hoặc tài
+ *  khoản đã khai của người CHỈ làm sale). ≡ norm_pos_nv (talpha_rules.py). */
 export function normPosMarketer(name?: string | null): string | null {
     if (!name) return null;
+    const account = POS_ACCOUNTS.get(normPosName(String(name)));
+    if (account !== undefined) return Object.prototype.hasOwnProperty.call(RULES.marketers, account) ? account : null;
     const u = String(name).toUpperCase();
     for (const r of RULES.pos_marketer_rules) if (u.includes(r.contains)) return r.key;
     return null;
+}
+
+// ═══ AI ĐƯỢC TÍNH SỐ — ≡ credited_marketer bên talpha_rules.py và creditedMarketer bên ops/zalo-alerts/rules.js ═══
+// Người đã ngừng chạy (marketers.*.inactive_from — Thương từ 01/10/2026): từ ngày đó số mang tên họ tính cho
+// người CẦM nước (markets.*.owner). Chạy lấn nước của team khác → người cầm nước, CHỈ với số tới hết
+// cross_market_credit.until (19/12/2026: từ tháng 12 ai chạy nước nào số giữ tên người đó).
+type TeamMembers = { markets?: string[]; members?: string[] };
+const CROSS_MARKET_CREDIT_UNTIL: string = RULES.cross_market_credit?.until || "";
+const PERSON_MARKETS: Record<string, Set<string>> = {};
+for (const [teamKey, t] of Object.entries(
+    (RULES as unknown as { access?: { teams?: Record<string, TeamMembers | string> } }).access?.teams || {})) {
+    if (teamKey.startsWith("_") || !t || typeof t !== "object") continue;
+    for (const member of t.members || []) {
+        const own = (PERSON_MARKETS[member] = PERSON_MARKETS[member] || new Set<string>());
+        for (const m of t.markets || []) own.add(m);
+    }
+}
+export const MARKET_OWNER: Record<string, string> = Object.fromEntries(
+    MARKET_ENTRIES.filter(([, v]) => v.owner).map(([m, v]) => [m, v.owner as string]));
+/** {key người: ngày ngừng chạy "YYYY-MM-DD"} — người có marketers.*.inactive_from. */
+export const INACTIVE_SINCE: Record<string, string> = Object.fromEntries(
+    Object.entries(RULES.marketers).filter(([, v]) => v && v.inactive_from).map(([k, v]) => [k, v.inactive_from as string]));
+
+/** Người được tính số của (người chạy, nước, ngày "YYYY-MM-DD"). Không truyền ngày = số hiện tại. */
+export function creditedMarketer(key: string, marketKey: string | null | undefined, date?: string | null): string {
+    const day = date ? String(date).slice(0, 10) : null;
+    const market = marketKey || "";
+    const since = INACTIVE_SINCE[key];
+    if (since && (!day || day >= since)) return MARKET_OWNER[market] || key;
+    if (!day || day > CROSS_MARKET_CREDIT_UNTIL) return key;
+    const own = PERSON_MARKETS[key];
+    if (!own || own.has(market)) return key;
+    return MARKET_OWNER[market] || key;
 }
 
 // ═══ SALE ═══
@@ -324,8 +385,18 @@ export function costPriceVnd(sku?: string | null): number | null {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// GÁN MARKETER — RULE CEO 3 BẬC
-//   1. Tag marketer trong POS → 2. ad_id → chủ campaign → 3. "(không gán)"
+// GÁN MARKETER — RULE CEO 3 BẬC (Sỹ Anh chốt 23/12/2026, thay luật "tag POS thắng")
+//   1. Mã quảng cáo của đơn → chủ campaign (camp CÙNG NƯỚC với shop của đơn)
+//   2. Đơn không có mã / mã không ra người → tag marketer trong POS
+//   3. "(không gán)"
+// Tag POS là tên người THAO TÁC đơn (thường là sale chốt đơn); mã quảng cáo / UTM là dấu vết của chính
+// lượt bấm quảng cáo. Tháng 12/2026 shop Saudi có 39 đơn / 44,3tr đến từ camp 'SAUDI LDP/S.ANH/…' mà mang
+// tag 'Tô Lâm' (tài khoản của Lộc) → tiền ads đứng tên Sỹ Anh, doanh số đứng tên Lộc.
+//
+// SỐ theo người của mọi tab lấy từ vòng báo cáo (ops/talpha_reports/report_data.py → _add_orders, đọc qua
+// market-monthly-report.ts) — các hàm dưới đây chỉ dựng NHÃN người trên TỪNG ĐƠN (Sổ đơn, vận đơn, đối
+// soát COD) và phải cùng thứ tự với vòng báo cáo. Nhãn là người CHẠY camp; bước "người đã ngừng chạy → người
+// cầm nước" (credited_marketer) chỉ áp khi cộng số.
 // ═══════════════════════════════════════════════════════════════════
 export const UNASSIGNED = "(không gán)";
 export type AttrSource = "pos_tag" | "ad_id" | "unassigned";
@@ -437,7 +508,7 @@ export function parseCampaign(cn?: string | null): [string | null, string | null
     return [market, scanCampaignMarketer(cn)];
 }
 
-/** [{ad_id, campaign_name}] → {ad_id: key marketer} — bảng tra cho BẬC 2. */
+/** [{ad_id, campaign_name}] → {ad_id: key marketer} — bảng tra chủ camp theo mã quảng cáo (BẬC 1). */
 export function buildAdidOwner(rows: { ad_id?: string | number | null; campaign_name?: string | null }[]): Record<string, string> {
     const out: Record<string, string> = {};
     for (const r of rows) {
@@ -449,45 +520,83 @@ export function buildAdidOwner(rows: { ad_id?: string | number | null; campaign_
 }
 
 /**
+ * [{ad_id, campaign_name}] → {ad_id: key thị trường của camp} — đi cùng buildAdidOwner. Mã quảng cáo chỉ được
+ * tin khi camp CÙNG NƯỚC với shop của đơn (17/09/2026: đơn Đài #381 mang quảng cáo của camp Singapore của Lộc →
+ * Lộc ngày 15/09 ra 3 đơn, POS 2). Vòng báo cáo so đúng như vậy (`ad_same_market`).
+ */
+export function buildAdidMarket(rows: { ad_id?: string | number | null; campaign_name?: string | null }[]): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const r of rows) {
+        if (r.ad_id === null || r.ad_id === undefined || r.ad_id === "") continue;
+        const market = campaignMarket(r.campaign_name).market;
+        if (market) out[String(r.ad_id)] = market;
+    }
+    return out;
+}
+
+/** Nước của đơn (key thị trường, vd "Saudi") + bảng tra nước của từng mã quảng cáo (buildAdidMarket). */
+export type AdMarketCheck = { market: string | null | undefined; adidMarket: Record<string, string> };
+
+/** Chủ camp của MỘT mã quảng cáo — null khi không có mã, mã không ra người, hoặc camp khác nước với đơn. */
+function adOwnerOf(
+    id: string | number | null | undefined,
+    adidOwner: Record<string, string>,
+    check?: AdMarketCheck,
+): string | null {
+    if (id === null || id === undefined || id === "") return null;
+    const k = String(id);
+    const owner = adidOwner[k];
+    if (!owner) return null;
+    if (check?.market && check.adidMarket[k] && check.adidMarket[k] !== check.market) return null;
+    return owner;
+}
+
+/**
  * Tên người phụ trách hiện ở Sổ đơn / Theo dõi vận đơn của nước đọc đơn THẲNG từ POS (UAE, UAE LDP,
- * Việt Nam). Cùng rule 3 bậc: tag POS → chủ quảng cáo tra theo mã (quảng cáo hoặc nhóm quảng cáo). Thêm một
- * bậc cho đơn LANDING PAGE (27/11/2026): không tag, mã không tra ra chủ (TKQC token không đọc được) thì đọc ô
- * marketer trong TÊN CAMP ghi ở UTM — chỉ khi tên đó đúng chuẩn, ô đầu là nước. Shop landing UAE: 35/46 đơn
+ * Việt Nam, Saudi). Cùng rule 3 bậc với vòng báo cáo (23/12/2026): chủ quảng cáo tra theo mã (quảng cáo hoặc
+ * nhóm quảng cáo) → ô marketer trong TÊN CAMP ghi ở UTM (đơn LANDING PAGE, 27/11/2026: mã không tra ra chủ vì
+ * TKQC token không đọc được — chỉ khi tên đó đúng chuẩn, ô đầu là nước) → tag POS. Shop landing UAE: 35/46 đơn
  * không có tag POS, trước đây cột này ghi "unknown". null = không bậc nào ra người (nơi gọi tự xử lý).
+ * `check` (nước của đơn): có thì mã / tên camp nước KHÁC không được tính.
  */
 export function posOrderMarketerDisplay(
     posMarketer: string | null | undefined,
     adIds: (string | number | null | undefined)[],
     utmCampaign: string | null | undefined,
     adidOwner: Record<string, string>,
+    check?: AdMarketCheck,
 ): string | null {
     const show = (key: string) => DISPLAY[key] || key;
-    const tagged = normPosMarketer(posMarketer);
-    if (tagged) return show(tagged);
     for (const id of adIds) {
-        const owner = id === null || id === undefined || id === "" ? undefined : adidOwner[String(id)];
+        const owner = adOwnerOf(id, adidOwner, check);
         if (owner) return show(owner);
     }
     const name = String(utmCampaign || "");
-    if (name.includes("/") && campaignMarket(name).source === "o_dau") {
-        const [, nv] = parseCampaign(name);
-        if (nv) return show(nv);
+    if (name.includes("/")) {
+        const cm = campaignMarket(name);
+        if (cm.source === "o_dau" && (!check?.market || cm.market === check.market)) {
+            const [, nv] = parseCampaign(name);
+            if (nv) return show(nv);
+        }
     }
-    return null;
+    const tagged = normPosMarketer(posMarketer);
+    return tagged ? show(tagged) : null;
 }
 
-/** Gán 1 đơn về marketer theo rule CEO 3 bậc. */
+/**
+ * Gán 1 đơn về marketer theo rule CEO 3 bậc: chủ camp của mã quảng cáo → tag POS → "(không gán)".
+ * `check` (nước của đơn + bảng nước của mã): có thì mã quảng cáo của camp nước KHÁC coi như không có.
+ */
 export function attributeOrder(
     posMarketer?: string | null,
     adId?: string | number | null,
     adidOwner?: Record<string, string>,
+    check?: AdMarketCheck,
 ): { key: string; source: AttrSource } {
+    // Mã quảng cáo là dấu vết của chính lượt bấm → chủ camp thắng tag POS (tag = người thao tác đơn).
+    const owner = adidOwner ? adOwnerOf(adId, adidOwner, check) : null;
+    if (owner) return { key: owner, source: "ad_id" };
     const tagged = normPosMarketer(posMarketer);
-    // Tag POS là bằng chứng mạnh nhất — có tag thì KHÔNG rơi xuống bậc 2.
     if (tagged) return { key: tagged, source: "pos_tag" };
-    if (adId !== null && adId !== undefined && adId !== "" && adidOwner) {
-        const owner = adidOwner[String(adId)];
-        if (owner) return { key: owner, source: "ad_id" };
-    }
     return { key: UNASSIGNED, source: "unassigned" };
 }

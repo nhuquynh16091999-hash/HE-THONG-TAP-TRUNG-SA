@@ -26,9 +26,10 @@ from talpha_rules import (MARKETS, market_token_index, SHOP2MKT, GTC_CAT, POS_TZ
                           credited_marketer)
 
 RULES_MARKETS = {m: v for m, v in _RULES["markets"].items() if isinstance(v, dict)}
-# ĐƠN HÀNG — MARKETER: ưu tiên TAG marketer trong POS (JSON $.name) (rule CEO, không đổi).
-# Đơn KHÔNG tag → chủ CAMPAIGN nối được theo nguồn đơn → chủ campaign của quảng cáo (ad_id).
-# Vẫn không gán được → gom "(không gán)" (chỉ hiện ở file TỔNG THÁNG, không bỏ lặng lẽ).
+# ĐƠN HÀNG — MARKETER (Sỹ Anh chốt 23/12/2026, thay luật "tag POS thắng"): đơn mang MÃ QUẢNG CÁO (ad / nhóm
+# quảng cáo / UTM) nối được về một camp cùng nước → CHỦ CAMP đó. Đơn không có mã (sale tự lên, chat không ghi
+# nguồn) → TAG marketer trong POS (JSON $.name) → chủ camp nối theo nguồn đơn (tên page).
+# Vẫn không gán được → gom "(không gán)" (chỉ hiện ở file TỔNG THÁNG, không bỏ lặng lẽ). Xem _add_orders.
 UNASSIGNED = "(không gán)"
 # Tiền tố đánh dấu người ngoài team — để grand_tab() loại khỏi TỔNG mà vẫn có tab riêng.
 EXT_PREFIX = "~ngoai~"
@@ -46,6 +47,9 @@ class ReportCells:
     pancake_mess: dict
     # {mã shop: bộ đếm} — đơn nào được tính ĐÃ GIAO theo hãng vận chuyển, theo POS (carrier_delivery.py).
     delivery_stats: dict = field(default_factory=dict)
+    # Số ĐÃ ĐỔI TÊN ở bước _reassign_cross_market (người ngừng chạy, lấn nước): {(nước, ngày, từ, sang): ô}.
+    # Ghi kèm bản số theo nước (report_store.write_market_report) để màn hình nói được "camp Thương chạy — tính cho Sỹ Anh".
+    transfers: dict = field(default_factory=dict)
 
 
 def run_select(pg, sql: str) -> list:
@@ -202,7 +206,17 @@ def campaign_from_utm(utm_campaign, utm_content, utm_term, campaign_ids: dict, a
 def _add_orders(orders: list, page_index: dict, pos_names: dict, camp_tab: dict, ad2nv: dict,
                 test_ads: set, ad2camp: dict, purely_test_pages: set, cell: dict,
                 cell_test: dict, campaign_ids: dict) -> collections.Counter:
-    """Đơn POS vào ô — marketer theo tag POS → camp nối theo nguồn đơn → chủ quảng cáo. Trả MATCH_COUNTS."""
+    """Đơn POS vào ô — marketer theo MÃ QUẢNG CÁO của đơn → tag POS → camp nối theo nguồn đơn. Trả MATCH_COUNTS.
+
+    Thứ tự (Sỹ Anh duyệt đề xuất 23/12/2026: đơn có mã quảng cáo thì tính cho chủ camp thay vì theo tag POS):
+      1. Đơn mang mã quảng cáo / nhóm quảng cáo / UTM nối được về một camp CÙNG NƯỚC với shop, ô người chạy của
+         camp là người trong team → chủ camp đó. Mã là dấu vết của chính lượt bấm quảng cáo; tag POS là tên người
+         THAO TÁC đơn (thường là sale chốt đơn).
+      2. Không có mã / mã không ra người → tag marketer trên POS.
+      3. Không tag → người ngoài team (nếu tag khớp) → chủ camp nối theo nguồn đơn (tên page) → "(không gán)".
+    Trước ngày này tag POS đứng trên cùng: tháng 12/2026 shop Saudi có 39 đơn / 44,3tr đến từ camp
+    'SAUDI LDP/S.ANH/…' nhưng mang tag 'Tô Lâm' (tài khoản Lộc — người chốt đơn) nên tiền ads đứng tên Sỹ Anh còn
+    doanh số đứng tên Lộc: Sỹ Anh ở Saudi ra 46,4% ads, đúng theo camp là 9,6%."""
     MATCH_COUNTS=collections.Counter()
     for r in orders:
         mkt=SHOP2MKT.get((r.shop_label or "").upper())
@@ -219,14 +233,26 @@ def _add_orders(orders: list, page_index: dict, pos_names: dict, camp_tab: dict,
         camp,match_type=find_campaign_by_page(r.page_name, str(r.d), page_index, cqc, market=mkt)   # chỉ camp cùng nước với shop
         MATCH_COUNTS[match_type]+=1
         nv_camp=parse_camp(camp)[1] if camp else None
-        # Người NGOÀI TEAM chạy chung TKQC + bán chung shop POS. Nhận diện TRƯỚC bậc 2 để
-        # camp/ad_id không đẩy đơn của họ sang người trong team.
-        nv = norm_pos_nv(r.nm)
-        if not nv:
+        # BẬC 1 — chủ camp của MÃ QUẢNG CÁO trên đơn. Tên camp mới nhất không đọc ra người (đổi tên sai chuẩn) thì
+        # lùi về chủ ghi nhận trước đó của chính mã đó (ad2nv). Người đã nghỉ (UNASSIGN) không thắng tag POS —
+        # ad2nv cũng không chứa họ.
+        nv_ad=None
+        if ad_same_market:
+            nv_ad=parse_camp(cqc)[1] or ad2nv.get(r.ad_id or "") or ad2nv.get(r.adset_id or "")
+            if nv_ad in UNASSIGN: nv_ad=None
+        nv_tag=norm_pos_nv(r.nm)
+        if nv_ad:
+            nv=nv_ad; MATCH_COUNTS["ma_qc"]+=1
+            if utm_camp: MATCH_COUNTS["utm"]+=1
+            # Đơn mà tag POS chỉ người KHÁC chủ camp — đúng phần số đổi chủ so với luật cũ; in ở cuối log để soát.
+            if nv_tag and nv_tag!=nv_ad: MATCH_COUNTS["ma_qc_khac_tag"]+=1
+        elif nv_tag:
+            nv=nv_tag   # BẬC 2 — không có mã quảng cáo: tag POS
+        else:
+            # Người NGOÀI TEAM chạy chung TKQC + bán chung shop POS: nhận diện TRƯỚC khi lùi về camp theo page,
+            # để camp không đẩy đơn của họ sang người trong team.
             ex = norm_pos_external(r.nm)
-            nv = EXT_PREFIX + ex if ex else (nv_camp or (ad_same_market and (ad2nv.get(r.ad_id or "") or ad2nv.get(r.adset_id or "")
-                                                                       or (utm_camp and parse_camp(utm_camp)[1]))) or UNASSIGNED)
-            if utm_camp and nv and not nv.startswith(EXT_PREFIX) and nv!=UNASSIGNED: MATCH_COUNTS["utm"]+=1
+            nv = EXT_PREFIX + ex if ex else (nv_camp or UNASSIGNED)
         prod = order_tab_name(r.page_name, pos_names) or camp_tab.get(camp or cqc or "") or "(khác)"   # tab = page
         # Đã nghỉ → "(không gán)" (bucket_nv), kể cả khi tag POS ghi đúng tên họ.
         nv=bucket_nv(nv)
@@ -243,11 +269,18 @@ def _add_orders(orders: list, page_index: dict, pos_names: dict, camp_tab: dict,
 # Từ số ngày 01/12/2026 KHÔNG chuyển lấn nước nữa (cross_market_credit, Sỹ Anh chốt 19/12/2026).
 # Số của người đã ngừng chạy (Thương từ 01/10/2026) vẫn chuyển theo ngày. Làm SAU khi gom đủ ads + đơn,
 # TRƯỚC khi ghi file — Sheet, file riêng và số cho bot Zalo cùng một cách tính.
-def _reassign_cross_market(cells):
-    merged=collections.defaultdict(lambda:{"spend":0.0,"tiktok":0.0,"msg":0,"pur":0,"orders":0,"cod":0.0,"cod_gtc":0.0}); cross=collections.defaultdict(lambda:[0.0,0])
+def _reassign_cross_market(cells, transfers=None):
+    """Đổi tên ô theo credited_marketer. `transfers` (dict, tuỳ chọn) nhận phần ĐÃ ĐỔI TÊN theo
+    (nước, ngày, từ, sang) — cùng khoá số với ô — để ghi kèm bản số theo nước."""
+    new_cell=lambda:{"spend":0.0,"tiktok":0.0,"msg":0,"pur":0,"orders":0,"cod":0.0,"cod_gtc":0.0}
+    merged=collections.defaultdict(new_cell); cross=collections.defaultdict(lambda:[0.0,0])
     for (nv,mkt,tab,d),c in cells.items():
         nv2=credited_marketer(nv,mkt,d)
-        if nv2!=nv: cross[(nv,nv2,mkt)][0]+=c["spend"]; cross[(nv,nv2,mkt)][1]+=c["orders"]
+        if nv2!=nv:
+            cross[(nv,nv2,mkt)][0]+=c["spend"]; cross[(nv,nv2,mkt)][1]+=c["orders"]
+            if transfers is not None:
+                y=transfers.setdefault((mkt,d,nv,nv2),new_cell())
+                for kk in y: y[kk]+=c.get(kk,0)
         x=merged[(nv2,mkt,tab,d)]
         for kk in x: x[kk]+=c.get(kk,0)
     return merged,cross
@@ -301,7 +334,8 @@ def collect_cells(pg, date_from: str, date_to: str) -> ReportCells:
     AND {sql_is_empty_order()} GROUP BY 1 ORDER BY 1""")
     MATCH_COUNTS = _add_orders(ORDERS, PAGE_INDEX, POS_NAMES, CAMP_TAB, ad2nv, test_ads, ad2camp,
                                purely_test_pages, cell, cell_test, _campaign_ids(Q, date_from, date_to))
-    cell,_CROSS_MARKET=_reassign_cross_market(cell); cell_test,_=_reassign_cross_market(cell_test)
+    TRANSFERS={}
+    cell,_CROSS_MARKET=_reassign_cross_market(cell, TRANSFERS); cell_test,_=_reassign_cross_market(cell_test)
     for (_a,_b,_m),(_s,_o) in sorted(_CROSS_MARKET.items()):
         print(f"CHUYEN SO: {DISPLAY.get(_a,_a)} chay {_m} → tinh cho {DISPLAY.get(_b,_b)}: {_s:,.0f} d ads · {_o} don")
-    return ReportCells(cell, cell_test, MATCH_COUNTS, EMPTY_ORDERS, DROPPED, MISSING_MARKET, PANCAKE_MESS, DELIVERY_STATS)
+    return ReportCells(cell, cell_test, MATCH_COUNTS, EMPTY_ORDERS, DROPPED, MISSING_MARKET, PANCAKE_MESS, DELIVERY_STATS, TRANSFERS)

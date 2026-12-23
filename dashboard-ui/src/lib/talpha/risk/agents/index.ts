@@ -12,7 +12,7 @@ export type AgentFn = (src: Sources, cfg: RiskConfig, ctx: AgentContext) => Find
 
 /** Mỗi agent + các nguồn nó ĐỌC (tiền tố khoá ở sources.ts — "ledger_" = sổ đơn của mọi nước). */
 export const AGENTS: { id: AgentId; run: AgentFn; reads: string[] }[] = [
-    { id: "system", run: systemAgent, reads: ["sync", "refresh", "adAccounts", "ledger_"] },
+    { id: "system", run: systemAgent, reads: ["sync", "refresh", "adAccounts", "people", "ledger_"] },
     { id: "ads", run: adsAgent, reads: ["sheet7", "sheetPrev7", "pnl7", "adsAlerts", "delivery7_"] },
     { id: "orders", run: ordersAgent, reads: ["ledger_"] },
     { id: "delivery", run: deliveryAgent, reads: ["ledger_", "pnl7", "delivery_"] },

@@ -19,6 +19,8 @@ export function sourcePaths(today: string, markets: MarketRef[]): Record<string,
         refresh: "refresh",
         adsAlerts: "ads-alerts",
         adAccounts: "ad-accounts",
+        // Tên lạ trên camp / đơn 7 ngày qua, TKQC đang tiêu thì mất dấu (từ 1 giờ — ngưỡng thật ở risk_alerts), TikTok im.
+        people: "people-health?days=7&silent_hours=1",
         inventory: "inventory",
         targets: "targets",
         // 7 ngày TRỌN gần nhất (hôm nay còn dở — ads tiêu trước, đơn về sau) so với 7 ngày trước đó.

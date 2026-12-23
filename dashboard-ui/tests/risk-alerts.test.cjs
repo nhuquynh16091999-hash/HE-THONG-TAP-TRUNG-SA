@@ -71,6 +71,73 @@ t("vận đơn / TikTok lâu không cập nhật; sổ báo thiếu nguồn", ()
     assert.strictEqual(find(r, "system:tracking-stale:SG").severity, "critical");
 });
 
+// ── Soát "người" trong số liệu (23/12/2026): nguồn people = /api/talpha/people-health ──
+const peopleOk = { days: 7, unknown_runners: [], unknown_pos_tags: [], unknown_sellers: [], silent_ad_accounts: [], tiktok: { last_write_at: hoursAgo(3), hours_since: 3, spend_7d_vnd: 9e6 } };
+t("danh bạ đủ, TKQC đủ → không kêu", () => {
+    assert.deepStrictEqual(systemAgent({ people: ok(peopleOk), refresh: ok({ tiktok_luc: hoursAgo(3) }) }, CFG, CTX), []);
+});
+t("TKQC đang tiêu thì mất dấu → nguy cấp, kèm ước tính tiền ads thiếu; TK bỏ lâu / vừa chớp thì thôi", () => {
+    const r = systemAgent({ people: ok({ ...peopleOk, silent_ad_accounts: [
+        { account_id: "1", name: "UAE - 06 - BM Hoang 1", hours_unseen: 192, spend_before_vnd: 7e6, missing_estimate_vnd: 8e6 },
+        { account_id: "2", name: "UAE - 05 - BM Hoang 1", hours_unseen: 30, spend_before_vnd: 3.5e6, missing_estimate_vnd: 625000 },
+        { account_id: "3", name: "TK bỏ lâu", hours_unseen: 900, spend_before_vnd: 100000, missing_estimate_vnd: 500000 },
+        { account_id: "4", name: "Vừa chớp", hours_unseen: 2, spend_before_vnd: 9e6, missing_estimate_vnd: 100000 },
+        { account_id: "5", name: "Đã ngừng từ trước", hours_unseen: 94, spend_before_vnd: 643390, missing_estimate_vnd: 0, still_spending: false },
+    ] }) }, CFG, CTX);
+    assert.deepStrictEqual(keys(r), ["system:ad-accounts-silent"]);
+    const f = r[0];
+    assert.strictEqual(f.severity, "critical");
+    assert.ok(/^2 tài khoản quảng cáo đang tiêu tiền thì mất dấu/.test(f.title));
+    assert.ok(/UAE - 06 - BM Hoang 1 — 8 ngày nay/.test(f.detail) && /UAE - 05 - BM Hoang 1 — 30 giờ nay/.test(f.detail), f.detail);
+    assert.ok(!/TK bỏ lâu|Vừa chớp|Đã ngừng từ trước/.test(f.detail));
+    assert.strictEqual(f.money_vnd, 8625000);
+    assert.strictEqual(f.tab, "ad-spend");
+});
+t("mã người chạy lạ trên tên camp: dưới ngưỡng thì thôi, đủ tiền → cảnh báo, nhiều tiền → nguy cấp; mở Quản trị → Nhân sự", () => {
+    const runner = (spend) => ({ token: "HÀ", label: "Hà", spend_vnd: spend, campaigns: 2, markets: ["Taiwan"], example: "TW/Hà/PHI/042/Page/2012", last_day: "2026-12-22" });
+    assert.deepStrictEqual(systemAgent({ people: ok({ ...peopleOk, unknown_runners: [runner(200000)] }) }, CFG, CTX), []);
+    const warn = systemAgent({ people: ok({ ...peopleOk, unknown_runners: [runner(1.2e6), { ...runner(300000), token: "", label: "" }] }) }, CFG, CTX);
+    assert.deepStrictEqual(keys(warn), ["system:unknown-camp-runners"]);
+    assert.strictEqual(warn[0].severity, "warning");
+    assert.strictEqual(warn[0].title, "1,5 triệu tiền ads 7 ngày qua không tính cho ai — 1 mã người chạy lạ trên tên camp, 2 camp đặt tên sai quy ước");
+    assert.ok(/Hà: 1,2 triệu · 2 camp/.test(warn[0].detail) && /Tên camp không theo quy ước: 300 nghìn/.test(warn[0].detail), warn[0].detail);
+    assert.deepStrictEqual([warn[0].tab, warn[0].money_vnd], ["admin:staff", 1500000]);
+    const crit = systemAgent({ people: ok({ ...peopleOk, unknown_runners: [runner(4.27e6)] }) }, CFG, CTX);
+    assert.strictEqual(crit[0].severity, "critical");
+});
+t("tên gắn trên đơn POS / tài khoản lên đơn chưa có trong danh bạ: đủ số đơn mới kêu", () => {
+    const few = systemAgent({ people: ok({ ...peopleOk, unknown_pos_tags: [{ name: "Ai Đó", orders: 4 }], unknown_sellers: [{ name: "Austin Fortin", orders: 19 }] }) }, CFG, CTX);
+    assert.deepStrictEqual(few, []);
+    const r = systemAgent({ people: ok({ ...peopleOk,
+        unknown_pos_tags: [{ name: "Tuân Lưu Minh", orders: 12 }, { name: "Huong Huong", orders: 3 }],
+        unknown_sellers: [{ name: "Lê Xuyến Nguyên", orders: 150 }, { name: "Austin Fortin", orders: 90 }] }) }, CFG, CTX);
+    assert.deepStrictEqual(keys(r), ["system:unknown-pos-tags", "system:unknown-sellers"]);
+    assert.strictEqual(find(r, "system:unknown-pos-tags").severity, "warning");
+    assert.ok(/^15 đơn 7 ngày qua gắn tên người chạy chưa có trong danh bạ \(2 tên\)/.test(find(r, "system:unknown-pos-tags").title));
+    assert.strictEqual(find(r, "system:unknown-sellers").severity, "info");
+    assert.ok(/^2 tài khoản POS đang lên đơn chưa có trong danh bạ \(240 đơn/.test(find(r, "system:unknown-sellers").title));
+    assert.ok(r.every((f) => f.tab === "admin:staff"));
+});
+t("TikTok quá nửa ngày không có số mới → cảnh báo (quá một ngày → nguy cấp); TikTok không chạy 7 ngày thì không kêu", () => {
+    assert.strictEqual(CFG.system.tiktok_stale_hours, 12);
+    // Quãng nghỉ đêm của lịch đọc (22h55 → 8h55 = 10 giờ) không được kêu.
+    assert.deepStrictEqual(systemAgent({ refresh: ok({ tiktok_luc: hoursAgo(10.5) }), people: ok(peopleOk) }, CFG, CTX), []);
+    const warn = systemAgent({ refresh: ok({ tiktok_luc: hoursAgo(13) }), people: ok({ ...peopleOk, tiktok: { spend_7d_vnd: 8.4e6 } }) }, CFG, CTX);
+    assert.deepStrictEqual(keys(warn), ["system:tiktok-stale"]);
+    assert.strictEqual(warn[0].severity, "warning");
+    assert.ok(/chưa có số mới 13 giờ/.test(warn[0].title) && /7 ngày qua TikTok tiêu 8,4 triệu/.test(warn[0].detail));
+    assert.strictEqual(warn[0].money_vnd, 650000);
+    assert.strictEqual(systemAgent({ refresh: ok({ tiktok_luc: hoursAgo(30) }), people: ok(peopleOk) }, CFG, CTX)[0].severity, "critical");
+    assert.deepStrictEqual(systemAgent({ refresh: ok({ tiktok_luc: hoursAgo(200) }), people: ok({ ...peopleOk, tiktok: { spend_7d_vnd: 0 } }) }, CFG, CTX), []);
+    // Không đọc được nguồn people thì vẫn kêu theo giờ (không biết TikTok có chạy không → báo cho chắc).
+    assert.deepStrictEqual(keys(systemAgent({ refresh: ok({ tiktok_luc: hoursAgo(13) }) }, CFG, CTX)), ["system:tiktok-stale"]);
+});
+t("nguồn people hỏng → agent Hệ thống bị che mắt một phần, cảnh báo đang mở của nó được giữ", () => {
+    const r = runAgents({ people: { ok: false, status: 500, path: "people-health?days=7&silent_hours=1", body: null, error: "HTTP 500" } }, CFG, CTX);
+    assert.deepStrictEqual(r.agents.find((a) => a.id === "system").failed_sources, ["people"]);
+    assert.ok(find(r.findings, "system:sources-unreadable"));
+});
+
 console.log("── Agent Quảng cáo ──");
 const sheet = (markets, extra = {}) => ({ markets, marketers: [], team: { ads: 0, don: 0, doanh_so: 0 }, unassigned: { don: 0, doanh_so: 0 }, ...extra });
 t("ads ÷ doanh thu giao được: dưới ngưỡng im, vượt thì cảnh báo / nguy cấp; tiêu mà 0 đơn → nguy cấp", () => {
@@ -235,5 +302,6 @@ t("danh sách route: 7 ngày TRỌN (không gồm hôm nay), Đài không có co
     assert.strictEqual(p.income, "income-statement?from=2026-12-01&to=2026-12-22");
     assert.strictEqual(p.ledger_TW, "order-ledger?from=2026-11-07&to=2026-12-22");
     assert.ok(!p.cod_TW && p.cod_SG === "cod-recon/market?market=SG" && p.delivery7_AE && p.delivery_TW);
+    assert.strictEqual(p.people, "people-health?days=7&silent_hours=1");
 });
 console.log(`\n${pass} phép thử cảnh báo rủi ro đều qua.`);

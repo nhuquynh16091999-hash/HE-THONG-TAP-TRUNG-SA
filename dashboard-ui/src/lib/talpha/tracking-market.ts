@@ -15,7 +15,7 @@
  */
 import { query } from "@/lib/db";
 import { readStoreFresh, updateStore } from "@/lib/talpha/store";
-import { buildAdidOwner, posOrderMarketerDisplay } from "@/lib/talpha/rules";
+import { buildAdidOwner, buildAdidMarket, posOrderMarketerDisplay, SHOP2MKT } from "@/lib/talpha/rules";
 import {
     mergeStatus, partnerOrderShipment, TERMINAL, TRACK_CFG,
     type PartnerOrderRow, type SavedTrack, type Shipment, type TrackMarket,
@@ -128,8 +128,10 @@ async function readPosOrders(posMarket: string, drafts: boolean): Promise<{ rows
                          FROM fb_adset_data WHERE adset_id IS NOT NULL GROUP BY 1`),
     ]);
     const adidOwner = { ...buildAdidOwner(adsetRows), ...buildAdidOwner(adRows) };
+    // Mã quảng cáo / tên camp ở UTM chỉ được tin khi camp CÙNG NƯỚC với shop đang đọc (như vòng báo cáo).
+    const marketCheck = { market: SHOP2MKT[posMarket], adidMarket: { ...buildAdidMarket(adsetRows), ...buildAdidMarket(adRows) } };
     const marketerOf = (r: PosOrderRow) =>
-        posOrderMarketerDisplay(r.marketer, [r.resolved_ad_id, r.resolved_adset_id], r.p_utm_campaign, adidOwner) ?? (r.marketer || null);
+        posOrderMarketerDisplay(r.marketer, [r.resolved_ad_id, r.resolved_adset_id], r.p_utm_campaign, adidOwner, marketCheck) ?? (r.marketer || null);
     return { rows, marketerOf };
 }
 

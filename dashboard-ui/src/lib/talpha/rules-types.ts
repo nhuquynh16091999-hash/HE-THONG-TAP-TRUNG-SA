@@ -12,14 +12,29 @@ export type MarketInfo = {
     phone?: { cc: string; national_len: number; trunk?: string; mobile?: string; wa_style?: string; whatsapp?: boolean };
     /** "pancake" = Meta không báo số tin nhắn ở nước này (Nhật), đếm ở hộp thư Pancake. */
     mess_source?: string;
+    /** Người CẦM nước (khoá trong `marketers`) — nhận số của người đã ngừng chạy (creditedMarketer). */
+    owner?: string | null;
+};
+/** Một người chạy quảng cáo trong `marketers`. `inactive_from` (YYYY-MM-DD): từ ngày đó người này KHÔNG chạy
+ *  nữa — số mang tên họ tính cho người cầm nước (markets.*.owner). */
+export type MarketerInfo = {
+    display: string; full: string; aliases?: string[]; also_sale?: boolean;
+    inactive_from?: string; inactive?: boolean;
+    /** Ngày vào ("YYYY-MM-DD") — khai ở /admin → Nhân sự, chỉ để ghi nhớ. */
+    joined?: string;
 };
 export type ScanRule = { key: string; substrings?: string[]; word_tokens?: string[]; regex?: string };
 export type ShipFee = { partner?: string; packing: number; delivery: number; cod_pct: number; cod_flat: number };
 export type Rules = {
     version: string;
-    marketers: Record<string, { display: string; full: string; inactive?: boolean }>;
+    marketers: Record<string, MarketerInfo>;
+    /** Luật "chạy lấn nước → người cầm nước" chỉ áp cho số tới hết ngày `until` (19/12/2026). */
+    cross_market_credit?: { until?: string };
     camp_marketer_tokens: Record<string, string>;
     pos_marketer_rules: { contains: string; key: string }[];
+    /** Tên TÀI KHOẢN POS (viết hoa, gộp khoảng trắng) → khoá người (marketer hoặc sale) — khớp NGUYÊN tên, tra trước
+     *  `pos_marketer_rules`. Sinh từ danh bạ /admin → Nhân sự (lib/talpha/staff-directory.ts). */
+    pos_account_names?: Record<string, string>;
     camp_scan_rules: ScanRule[];
     markets: Record<string, MarketInfo>;
     market_aliases: Record<string, string>;

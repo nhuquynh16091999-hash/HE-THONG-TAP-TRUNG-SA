@@ -15,6 +15,8 @@ export function systemAgent(src: Sources, cfg: RiskConfig, ctx: AgentContext): F
     const c = cfg.system;
     const sync = src.sync?.ok ? src.sync.body : null;
     const refresh = src.refresh?.ok ? src.refresh.body : null;
+    // Soát "người" trong số liệu (23/12/2026 — /api/talpha/people-health): tên lạ, TKQC mất dấu, TikTok.
+    const people = src.people?.ok ? src.people.body : null;
 
     if (sync) {
         const lastOk = sync.last_ok_age_minutes == null ? null : num(sync.last_ok_age_minutes);
@@ -84,13 +86,79 @@ export function systemAgent(src: Sources, cfg: RiskConfig, ctx: AgentContext): F
 
     if (refresh) {
         const tiktokHours = hoursSince(refresh.tiktok_luc, ctx.now);
-        if (refresh.tiktok_luc && tiktokHours != null && tiktokHours > c.tiktok_stale_hours) {
+        // 7 ngày qua TikTok không tiêu đồng nào (đã ngừng chạy TikTok) thì không có gì để chờ — không kêu.
+        const tiktokSpend7d = people?.tiktok ? num(people.tiktok.spend_7d_vnd) : null;
+        if (refresh.tiktok_luc && tiktokHours != null && tiktokHours > c.tiktok_stale_hours && tiktokSpend7d !== 0) {
             out.push({
-                key: "system:tiktok-stale", agent: "system", severity: "warning", market: null,
-                title: `Tiền ads TikTok chưa cập nhật ${Math.round(tiktokHours)} giờ`,
-                detail: "Ads TikTok đọc từ màn hình Chrome 5 lần/ngày. Lượt đọc đang đứng → tiền ads TikTok trong báo cáo thấp hơn thật.",
-                action: "Mở máy đang chạy lịch đọc TikTok Ads, đăng nhập lại TikTok Ads Manager nếu bị thoát.",
-                tab: "ad-spend",
+                key: "system:tiktok-stale", agent: "system", severity: tiktokHours > 2 * c.tiktok_stale_hours ? "critical" : "warning", market: null,
+                title: `Tiền ads TikTok chưa có số mới ${Math.round(tiktokHours)} giờ`,
+                detail: `Ads TikTok đọc từ màn hình Chrome 5 lần/ngày (8h55 → 22h55). Lượt đọc đang đứng → tiền ads TikTok trong báo cáo thấp hơn thật${tiktokSpend7d ? `; 7 ngày qua TikTok tiêu ${vnd(tiktokSpend7d)}` : ""}.`,
+                action: "Mở máy đang chạy lịch đọc TikTok Ads, đăng nhập lại TikTok Ads Manager nếu bị thoát. Đang tạm dừng mọi camp TikTok thì bấm “Đã nắm”.",
+                tab: "ad-spend", money_vnd: tiktokSpend7d ? Math.round((tiktokSpend7d / 7) * (tiktokHours / 24)) : null,
+            });
+        }
+    }
+
+    if (people) {
+        // TKQC đang tiêu tiền thì không token nào còn THẤY: vòng kéo số không có gì để đọc nên không báo lỗi, đơn từ camp
+        // của TK đó vẫn về → tiền ads thiếu, lãi đẹp giả (15/12/2026: UAE - 05 / 06 mất dấu 8 ngày không ai biết).
+        const silent: any[] = (people.silent_ad_accounts || [])
+            // still_spending = còn tiêu tới sát lúc mất dấu. TK đã tự ngừng tiêu vài ngày rồi mới bị gỡ thì báo cáo không thiếu gì.
+            .filter((a: any) => num(a.hours_unseen) >= c.silent_account_hours && num(a.spend_before_vnd) >= c.silent_account_min_spend_vnd && a.still_spending !== false);
+        if (silent.length) {
+            const missing = silent.reduce((s, a) => s + num(a.missing_estimate_vnd), 0);
+            const since = (h: number) => (h >= 48 ? `${Math.round(h / 24)} ngày` : `${Math.round(h)} giờ`);
+            out.push({
+                key: "system:ad-accounts-silent", agent: "system", severity: "critical", market: null,
+                title: `${silent.length} tài khoản quảng cáo đang tiêu tiền thì mất dấu — tiền ads trong báo cáo đang thiếu`,
+                detail: `${listSome(silent.map((a) => `${a.name} — ${since(num(a.hours_unseen))} nay không token Meta nào thấy, 7 ngày trước đó tiêu ${vnd(a.spend_before_vnd)}`), 4)}. `
+                    + `Ước tính ${vnd(missing)} tiền ads chưa vào báo cáo (theo mức tiêu trước khi mất dấu). Vòng kéo số không báo lỗi vì token không còn thấy TK để đọc; đơn từ camp của các TK này vẫn về nên lãi đang đẹp giả.`,
+                action: "Vào Meta Business cấp lại các TK này cho người dùng hệ thống của token (hoặc dán token mới ở Quản trị → Khoá kết nối → Meta), rồi bấm “Cập nhật ngay”. TK đã bỏ hẳn thì đổi loại ở Quản trị → TKQC.",
+                tab: "ad-spend", money_vnd: Math.round(missing),
+            });
+        }
+
+        const days = num(people.days) || 7;
+        // Mã người chạy lạ trên tên camp: vòng báo cáo bỏ CẢ camp (13/12/2026: 4,27 triệu của ba người mới không vào TỔNG TEAM).
+        const runners: any[] = (people.unknown_runners || []).filter((u: any) => num(u.spend_vnd) > 0);
+        const runnerSpend = runners.reduce((s, u) => s + num(u.spend_vnd), 0);
+        const codes = runners.filter((u) => u.token);
+        const misnamed = runners.find((u) => !u.token);   // camp không có mã nước / không có ô người chạy: gom một dòng
+        if (runnerSpend >= c.unknown_runner_min_spend_vnd) {
+            out.push({
+                key: "system:unknown-camp-runners", agent: "system", severity: runnerSpend >= c.unknown_runner_critical_vnd ? "critical" : "warning", market: null,
+                title: `${vnd(runnerSpend)} tiền ads ${days} ngày qua không tính cho ai — ${[
+                    codes.length ? `${codes.length} mã người chạy lạ trên tên camp` : "",
+                    misnamed ? `${num(misnamed.campaigns)} camp đặt tên sai quy ước` : "",
+                ].filter(Boolean).join(", ")}`,
+                detail: `${listSome(runners.map((u) => `${u.token ? u.label : "Tên camp không theo quy ước"}: ${vnd(u.spend_vnd)} · ${num(u.campaigns)} camp, vd “${u.example}”`), 4)}. `
+                    + "Máy không nhận ra người chạy thì bỏ cả camp: số tiền này không có trong báo cáo theo người, TỔNG TEAM và tin Telegram.",
+                action: "Vào Quản trị → Nhân sự, mục “Tên máy chưa nhận ra”: gán từng mã cho đúng người hoặc thêm người mới. Tên camp thiếu ô người chạy thì sửa tên camp theo quy ước Nước / Người chạy / …",
+                tab: "admin:staff", money_vnd: Math.round(runnerSpend),
+            });
+        }
+        // Tên gắn trên đơn POS chưa có trong danh bạ: đơn không có mã quảng cáo mang tên này rơi "(không gán)".
+        const tags: any[] = people.unknown_pos_tags || [];
+        const tagOrders = tags.reduce((s, u) => s + num(u.orders), 0);
+        if (tagOrders >= c.unknown_tag_min_orders) {
+            out.push({
+                key: "system:unknown-pos-tags", agent: "system", severity: "warning", market: null,
+                title: `${tagOrders} đơn ${days} ngày qua gắn tên người chạy chưa có trong danh bạ (${tags.length} tên)`,
+                detail: `${listSome(tags.map((u) => `${u.name}: ${num(u.orders)} đơn`), 5)}. Đơn có mã quảng cáo vẫn về chủ camp; đơn không có mã mà gắn các tên này thì nằm ở “(không gán)”.`,
+                action: "Vào Quản trị → Nhân sự, gán từng tên tài khoản POS cho đúng người (người chỉ làm Sale thì tích vai Sale).",
+                tab: "admin:staff",
+            });
+        }
+        // Tài khoản đang lên đơn chưa khai: chưa đổi số nào, nhưng chưa biết đơn của sale nào.
+        const sellers: any[] = people.unknown_sellers || [];
+        const sellerOrders = sellers.reduce((s, u) => s + num(u.orders), 0);
+        if (sellerOrders >= c.unknown_seller_min_orders) {
+            out.push({
+                key: "system:unknown-sellers", agent: "system", severity: "info", market: null,
+                title: `${sellers.length} tài khoản POS đang lên đơn chưa có trong danh bạ (${sellerOrders} đơn ${days} ngày qua)`,
+                detail: `${listSome(sellers.map((u) => `${u.name}: ${num(u.orders)} đơn`), 5)}. Chưa làm sai số nào — nhưng chưa biết tài khoản nào là của ai thì chưa tính được việc của từng sale.`,
+                action: "Vào Quản trị → Nhân sự, gán từng tài khoản cho đúng người (tích vai Sale).",
+                tab: "admin:staff",
             });
         }
     }

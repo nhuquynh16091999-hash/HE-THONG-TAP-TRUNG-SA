@@ -41,8 +41,15 @@ status GTC · pattern campaign test · phí 3PL · giá vốn SKU · ngưỡng R
 | `ops/talpha_reports/talpha_rules.py` | Python | `format_all.py`, `report_account_health.py`, sync |
 | `ops/zalo-alerts/rules.js` | JS | bot Zalo |
 
-Rule CEO ba bậc (gán đơn về marketer) phía TS là `attributeOrder` + `buildAdidOwner`; phía
-Python `format_all.py` tự gán trong vòng ghi Sheet. Các hàm Python `attribute_order`,
+**Danh bạ Nhân sự phủ lên file luật** (23/12/2026): người chạy / sale khai ở `/admin` → Nhân sự (kho `staff_directory` của
+`app_documents`) được cả ba module phủ lên `marketers`, `sales`, `camp_marketer_tokens`, `camp_scan_rules` và khối
+`pos_account_names` (tên tài khoản POS khớp NGUYÊN tên → người; tra TRƯỚC luật chữ `pos_marketer_rules`) — sau phần phủ thị
+trường. Ba bản phủ: `lib/talpha/staff-directory.ts`, `sync/core/staff_directory.py`, `ops/zalo-alerts/staff_directory.js`,
+chung bộ dữ liệu `tests/fixtures/staff_directory.json`.
+
+Rule CEO ba bậc (gán đơn về marketer — thứ tự từ 23/12/2026: mã quảng cáo → tag POS → "(không gán)") phía Python là
+`report_data.py → _add_orders` của vòng ghi báo cáo — nguồn SỐ theo người của mọi màn; phía TS `attributeOrder` +
+`buildAdidOwner` + `posOrderMarketerDisplay` chỉ dựng NHÃN người trên từng đơn (Sổ đơn, vận đơn, đối soát) và phải cùng thứ tự. Các hàm Python `attribute_order`,
 `parse_campaign`, `build_adid_owner`, `shipping_vnd` không còn nơi nào gọi nên đã gỡ 12/11/2026. Bot Zalo
 đọc cùng file JSON nhưng chỉ có phần nó cần (chủ camp `campaignOwner`, người được tính số
 `creditedCampaignOwner`, nước của camp `campaignMarket`). Mã nước chỉ nhận ở ô đầu tên camp
@@ -64,7 +71,7 @@ Python `format_all.py` tự gán trong vòng ghi Sheet. Các hàm Python `attrib
 | **Tin nhắn** | action `onsite_conversion.messaging_conversation_started_7d` | Cùng |
 | **Nguồn đơn** | Kho số `sale_order`. Đơn bị **xoá trên POS** tự rời bảng ở vòng sync kế tiếp (dòng đánh dấu trong `sale_order_raw`, không xoá dữ liệu — xem `DELETED_ON_POS` trong `sync/core/pg_writer.py`) | Hybrid: kho số (≥2 ngày trước) + POS API live (hôm qua/nay) |
 | **Đơn trống** | Đơn **không sản phẩm, tổng tiền 0, cod 0** KHÔNG tính vào số đơn (Sỹ Anh chốt 17/09/2026 — tháng 9 shop Đài 87 đơn trống, toàn đơn không tag marketer, làm số đơn thổi lên ~4 lần). Log mỗi vòng in `BO DON TRONG`. Đơn được điền sản phẩm sau đó tự tính lại. Code: `is_empty_order`, `sql_is_empty_order` | Chưa áp |
-| **Gán đơn → marketer** | Rule CEO: 1) TAG trong POS (`marketer.$.name`); 2) không tag → chủ **campaign nối theo nguồn đơn** (dòng dưới), trượt thì chủ campaign của `ad_id`/`adset_id`; 3) vẫn không → tab **"(không gán)"**. KHÔNG bỏ đơn lặng lẽ | `ad_id` → ad; không khớp thì fallback `marketer+market+page_id` (chỉ khi khoá trỏ đúng một campaign); vẫn không → "chưa map" kèm lý do |
+| **Gán đơn → marketer** | Rule CEO, thứ tự mới 23/12/2026 (Sỹ Anh duyệt: đơn có mã quảng cáo tính cho chủ camp): 1) đơn mang **mã quảng cáo** (`ad_id` / `adset_id` / UTM) nối về một camp CÙNG NƯỚC với shop, ô người chạy là người trong team → **chủ camp đó**; 2) không có mã / mã không ra người → **TAG trong POS** (`marketer.$.name` — tên tài khoản đã khai ở Nhân sự khớp nguyên tên trước, rồi luật chữ `pos_marketer_rules`); 3) không tag → chủ **campaign nối theo nguồn đơn** (tên page, dòng dưới); vẫn không → tab **"(không gán)"**. KHÔNG bỏ đơn lặng lẽ. Trước 23/12/2026 tag POS đứng đầu — mà tag là tên người THAO TÁC đơn (sale chốt), nên đơn của camp người này mang doanh số sang người kia (Saudi 12/2026: 39 đơn / 44,3tr). Log mỗi vòng: `ma_qc` (đơn gán theo mã), `ma_qc_khac_tag` (đơn mà tag chỉ người khác chủ camp). Tháng đã chốt không tự dựng lại | `ad_id` → ad; không khớp thì fallback `marketer+market+page_id` (chỉ khi khoá trỏ đúng một campaign); vẫn không → "chưa map" kèm lý do |
 | **Nối đơn → campaign** (sản phẩm, marketer, tiền ads) | **Theo NGUỒN ĐƠN** — Sỹ Anh chốt 17/09/2026: đơn POS → cột "Nguồn đơn" (tên page, đồng bộ vào `sale_order.page_name`) → khớp ô tên page trong tên camp Meta → camp đó. Khớp theo thứ tự: trùng tên → tên camp bắt đầu bằng tên page (ngày dính vào tên) → tên page nằm lệch ô. Page nhiều camp → quảng cáo của chính đơn → camp tiêu tiền trên page đúng ngày đơn về (thiếu thì ngày gần nhất trước đó) → camp tiêu nhiều nhất. Không nối được → theo `ad_id`/`adset_id`; vẫn không có marketer thì vào tab **"(không gán)"**. Log mỗi vòng in dòng `NOI NGUON DON` đếm số đơn theo từng cách khớp. Sale = `assigning_seller` trên POS (`sale_order.seller_name`). Code: `find_campaign_by_page` | Chưa dùng |
 | **Tab trong file riêng từng người** | **Mỗi PAGE một tab, đặt theo tên page** (Sỹ Anh chốt 17/09/2026). Tên theo cách viết trên POS (cột Nguồn đơn) để tiền ads của camp và đơn của page vào cùng tab: camp dò ô tên page sang tên page POS (trùng → đầu tên → lệch ô; nhiều tên khớp lấy tên dài nhất). Page chưa có đơn trên POS: tên trong camp, cắt đuôi ngày dính (" - 25"), biến thể gộp về tên ngắn nhất. Đơn không ghi nguồn: tab page của camp theo quảng cáo, không có → `(khác)`. Page 0 tiền, 0 tin nhắn, 0 đơn trong tháng: không có tab. Code: `build_page_tab_names`, `order_tab_name` | Không có tab |
 | **Ngày của đơn** | **VN +7** (`Asia/Ho_Chi_Minh`) | Đơn đã match: theo tz TKQC; chưa match: VN +7 |
@@ -97,8 +104,8 @@ shop mới: lấy một đơn thật từ POS API, so với giá bán thật, r�
 2. **Ngày ads ≠ ngày đơn**: spend theo ngày timezone TKQC, đơn theo ngày VN.
    **Từng NGÀY lệch, cả THÁNG khớp.** Đừng so CPO/ROAS theo ngày của TKQC lệch múi giờ
    với cảm nhận theo ngày VN.
-3. **Gán đơn**: Sheet theo tag POS; dashboard ưu tiên `ad_id`. Lệch nhỏ với marketer có
-   tag đầy đủ, lệch to với đơn không tag.
+3. **Gán đơn**: từ 23/12/2026 Sheet và dashboard cùng thứ tự (mã quảng cáo → tag POS) và bảng theo người của các tab đọc
+   thẳng số vòng báo cáo; còn lệch là ở Ads Command Center (gọi Meta / POS live, nối theo `ad_id` của riêng nó).
 4. **Hai định nghĩa doanh thu**: tab đọc kho số đếm đơn GIAO THÀNH CÔNG; Ads Command
    Center đếm đơn ĐÃ ĐẶT. ROAS hai nơi không so trực tiếp được.
 

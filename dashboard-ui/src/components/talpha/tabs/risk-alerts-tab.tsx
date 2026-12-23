@@ -6,6 +6,7 @@ import { ArrowUpRight, Check, RefreshCw, RotateCcw } from "lucide-react";
 import TabSkeleton, { ErrorState } from "@/components/ui/tab-skeleton";
 import { cn } from "../utils";
 import { TAB_INFO } from "../nav-config";
+import { ADMIN_SECTIONS } from "@/components/admin/admin-sections";
 
 /*
  * 🔔 Thông báo → Cảnh báo rủi ro (Sỹ Anh yêu cầu 22/12/2026): 7 agent quét mỗi giờ mọi mảng kinh doanh (hệ thống, quảng
@@ -290,7 +291,12 @@ export default function RiskAlertsTab({ scope }: { scope: RiskScope }) {
                 <ul className="space-y-2.5">
                     {shown.map((a) => {
                         const sev = SEVERITY[a.severity] || SEVERITY.info;
-                        const target = a.tab ? TAB_INFO[a.tab] : null;
+                        // Nơi xử lý: một tab của dashboard, hoặc "admin:<slug>" = một mục của trang Quản trị.
+                        const adminSection = a.tab?.startsWith("admin:") ? ADMIN_SECTIONS.find((s) => s.slug === a.tab!.slice(6)) : null;
+                        const tabTarget = a.tab && !adminSection ? TAB_INFO[a.tab] : null;
+                        const target = adminSection
+                            ? { href: `/admin/${adminSection.slug}`, label: `Quản trị → ${adminSection.label}` }
+                            : tabTarget ? { href: `/talpha/${tabTarget.slug}${a.tab_query ? `?${a.tab_query}` : ""}`, label: tabTarget.label } : null;
                         const money = moneyShort(a.money_vnd);
                         return (
                             <li key={a.key} className={cn("rounded-xl border border-l-4 border-border bg-card p-3.5 shadow-sm md:p-4", sev.border, a.status === "resolved" && "opacity-70")}>
@@ -319,7 +325,7 @@ export default function RiskAlertsTab({ scope }: { scope: RiskScope }) {
                                     <div className="mt-3 flex flex-wrap items-center gap-2">
                                         {target && (
                                             <Link
-                                                href={`/talpha/${target.slug}${a.tab_query ? `?${a.tab_query}` : ""}`}
+                                                href={target.href}
                                                 className="flex items-center gap-1 rounded-lg bg-foreground px-2.5 py-1.5 text-xs font-medium text-background transition-opacity hover:opacity-85"
                                             >
                                                 Mở {target.label} <ArrowUpRight className="h-3.5 w-3.5" />

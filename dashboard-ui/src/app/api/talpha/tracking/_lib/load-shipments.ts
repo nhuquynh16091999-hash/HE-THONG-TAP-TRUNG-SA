@@ -1,7 +1,7 @@
 import { query } from "@/lib/db";
 import {
     DISPLAY, UNASSIGNED, SALE_DISPLAY, SALE_UNASSIGNED,
-    attributeOrder, buildAdidOwner, resolveSale, normPosMarketer,
+    attributeOrder, buildAdidOwner, buildAdidMarket, resolveSale, normPosMarketer, SHOP2MKT,
 } from "@/lib/talpha/rules";
 import { trackingFromLink } from "@/lib/talpha/cod-recon";
 import { fixTrack17Code, pickupCode, type Shipment, type TrackMarket } from "@/lib/talpha/tracking";
@@ -89,6 +89,8 @@ export async function loadShipments(mk: TrackMarket, from: string, to: string): 
              WHERE ad_id IS NOT NULL AND campaign_name IS NOT NULL`,
         );
         const adidOwner = buildAdidOwner(adRows);
+        // Câu dưới chỉ đọc shop Đài (v.market = 'TW') → mã quảng cáo của camp nước khác không được tính.
+        const marketCheck = { market: SHOP2MKT.TW, adidMarket: buildAdidMarket(adRows) };
 
         const rows = await query<Record<string, unknown>>(
             `
@@ -115,7 +117,7 @@ export async function loadShipments(mk: TrackMarket, from: string, to: string): 
             if (!tracking) continue;
             const divisor = Number(r.pos_money_divisor) || 1;
             const { key } = attributeOrder(
-                r.marketer_name as string | null, r.resolved_ad_id as string | null, adidOwner);
+                r.marketer_name as string | null, r.resolved_ad_id as string | null, adidOwner, marketCheck);
             const saleKey = resolveSale({
                 order_uid: r.order_uid as string,
                 seller_name: r.seller_name as string | null,

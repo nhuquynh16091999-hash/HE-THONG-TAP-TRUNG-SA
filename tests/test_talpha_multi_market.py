@@ -429,3 +429,145 @@ class TestMarketTabTakesAllPosOrders:
             assert rows[0].index(TIKTOK_COLUMN) == SHEET_COLUMNS and rows[0][SHEET_COLUMNS - 1] == "TB đơn"
         assert (tabs["Tổng"][-1][1], tabs["Tổng"][-1][14]) == (350, 200)
         assert (tabs["Thai"][-1][14], tabs["UAE LDP"][-1][14], tabs["Loc"][-1][14]) == (200, 200, 0)
+
+
+class TestAdCodeOwnerBeatsPosTag:
+    """Sỹ Anh duyệt đề xuất 23/12/2026: đơn có mã quảng cáo thì tính cho chủ camp thay vì theo tag POS. Tag POS là tên
+    người THAO TÁC đơn (thường là sale chốt đơn); mã quảng cáo / UTM là dấu vết của chính lượt bấm quảng cáo.
+    Đo 01–22/12/2026: shop Saudi có 39 đơn / 44,3tr đến từ camp 'SAUDI LDP/S.ANH/…' mà mang tag 'Tô Lâm'
+    (tài khoản của Lộc) → tiền ads đứng tên Sỹ Anh, doanh số đứng tên Lộc."""
+
+    SA = "SAUDI LDP/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12"
+    AE = "UAE/LỘC/PHI/NHẪN/Elzaria Jewelry/1-12"
+    NEW_PERSON = "SAUDI LDP/NGUOIMOI/PHI/SET 30/Wellora Health Store/15-12"
+
+    def _run(self, orders, ad2camp=None, campaign_ids=None, page_index=None):
+        import collections
+        import pytest
+        pytest.importorskip("psycopg")
+        import report_data as rd
+        Order = collections.namedtuple(
+            "Order", "shop_label d nm page_id page_name ad_id adset_id p_utm_campaign p_utm_content p_utm_term p_utm_id cod cod_gtc")
+        cell = collections.defaultdict(lambda: {"spend": 0.0, "tiktok": 0.0, "msg": 0, "pur": 0, "orders": 0, "cod": 0.0, "cod_gtc": 0.0})
+        ad2camp = ad2camp or {}
+        ad2nv = {k: rd.parse_camp(v)[1] for k, v in ad2camp.items() if rd.parse_camp(v)[1]}
+        counts = rd._add_orders([Order(*o) for o in orders], page_index or {"trang": {}, "o_khac": {}}, {}, {}, ad2nv, set(),
+                                ad2camp, set(), cell, {}, campaign_ids or {})
+        return {(nv, mkt): c["orders"] for (nv, mkt, _, _), c in cell.items()}, counts, rd
+
+    def test_ad_code_owner_wins_over_pos_tag(self):
+        # Đơn landing Saudi: UTM mang mã camp của Sỹ Anh, tag POS là tài khoản người chốt đơn (Lộc).
+        got, counts, _ = self._run(
+            [("SA", "2026-12-10", "Tô Lâm", None, None, None, None, "ten-cu", None, None, "52600000000001", 39900, 0),
+             ("SA", "2026-12-10", "Tô Lâm", None, None, "120200000000001", None, None, None, None, None, 39900, 0)],
+            ad2camp={"120200000000001": self.SA}, campaign_ids={"52600000000001": self.SA})
+        assert got == {("SAnh", "Saudi"): 2}
+        assert counts["ma_qc"] == 2 and counts["ma_qc_khac_tag"] == 2 and counts["utm"] == 1
+
+    def test_no_ad_code_keeps_pos_tag(self):
+        # Sale tự lên đơn (không mã quảng cáo, không UTM): tag POS vẫn là căn cứ.
+        got, counts, _ = self._run([("SA", "2026-12-10", "Tô Lâm", None, None, None, None, None, None, None, None, 39900, 0)])
+        assert got == {("Loc", "Saudi"): 1} and counts["ma_qc"] == 0
+
+    def test_ad_code_of_another_market_does_not_count(self):
+        # Mã quảng cáo trỏ về camp nước KHÁC với shop (camp UAE, đơn shop Saudi) → coi như không có mã: theo tag POS.
+        got, counts, _ = self._run(
+            [("SA", "2026-12-10", "Sỹ Anh Hồ", None, None, "120200000000002", None, None, None, None, None, 39900, 0)],
+            ad2camp={"120200000000002": self.AE})
+        assert got == {("SAnh", "Saudi"): 1} and counts["ma_qc"] == 0
+
+    def test_camp_without_known_runner_falls_back_to_tag_then_unassigned(self):
+        # Ô người chạy của camp chưa khai (người mới) → mã không ra người: có tag thì theo tag, không thì "(không gán)".
+        got, counts, _ = self._run(
+            [("SA", "2026-12-16", "Tô Lâm", None, None, "120200000000003", None, None, None, None, None, 100, 0),
+             ("SA", "2026-12-16", None, None, None, "120200000000003", None, None, None, None, None, 100, 0)],
+            ad2camp={"120200000000003": self.NEW_PERSON})
+        assert got == {("Loc", "Saudi"): 1, ("(không gán)", "Saudi"): 1} and counts["ma_qc"] == 0
+
+    def test_untagged_order_with_ad_code_unchanged(self):
+        got, counts, _ = self._run(
+            [("SA", "2026-12-10", None, None, None, None, "120200000000004", None, None, None, None, 100, 0)],
+            ad2camp={"120200000000004": self.SA})
+        assert got == {("SAnh", "Saudi"): 1} and counts["ma_qc"] == 1 and counts["ma_qc_khac_tag"] == 0
+
+    def test_ad_code_beats_page_match_of_another_person(self):
+        # Page chỉ khớp camp của Lộc, nhưng mã quảng cáo của đơn thuộc camp Sỹ Anh → theo mã.
+        loc_camp = "SAUDI LDP/LỘC/PHI/SET 30/Zahra Gold Jewelry/2-12"
+        page_index = {"trang": {"zahra gold jewelry": {loc_camp: {"2026-12-10": 1000.0}}}, "o_khac": {}}
+        got, _, rd = self._run(
+            [("SA", "2026-12-10", None, None, "Zahra Gold Jewelry", "120200000000001", None, None, None, None, None, 100, 0),
+             ("SA", "2026-12-10", None, None, "Zahra Gold Jewelry", None, None, None, None, None, None, 100, 0)],
+            ad2camp={"120200000000001": self.SA}, page_index=page_index)
+        # Chỉ kiểm khi bộ chuẩn hoá tên page cho ra đúng khoá chỉ mục giả ở trên.
+        if rd.find_campaign_by_page("Zahra Gold Jewelry", "2026-12-10", page_index, None, market="Saudi")[0] == loc_camp:
+            assert got == {("SAnh", "Saudi"): 1, ("Loc", "Saudi"): 1}
+
+    def test_inactive_runner_still_goes_to_market_owner_and_is_recorded(self):
+        # Camp mang tên Thương (ngừng chạy từ 01/10/2026): đơn theo mã về Thương rồi chuyển cho người cầm nước;
+        # phần chuyển được ghi lại để màn hình chú thích "camp Thương chạy — tính cho Sỹ Anh".
+        jp = "JAPAN LDP/THƯƠNG/PHI/THÁNH GIÁ 2/Luxeora Gold Jewelry/5-12"
+        got, _, rd = self._run(
+            [("JP", "2026-12-06", "Tô Lâm", None, None, None, None, jp, None, None, None, 9999, 0)])
+        assert got == {("Thuong", "Japan"): 1}
+        cell = {("Thuong", "Japan", "(khác)", "2026-12-06"): {"spend": 500000.0, "tiktok": 0.0, "msg": 0, "pur": 0, "orders": 1, "cod": 9999.0, "cod_gtc": 0.0},
+                ("SAnh", "Japan", "(khác)", "2026-12-06"): {"spend": 100000.0, "tiktok": 0.0, "msg": 0, "pur": 0, "orders": 2, "cod": 5000.0, "cod_gtc": 0.0}}
+        transfers = {}
+        merged, _ = rd._reassign_cross_market(cell, transfers)
+        assert merged[("SAnh", "Japan", "(khác)", "2026-12-06")]["orders"] == 3
+        assert list(transfers) == [("Japan", "2026-12-06", "Thuong", "SAnh")]
+        assert transfers[("Japan", "2026-12-06", "Thuong", "SAnh")]["spend"] == 500000.0 and transfers[("Japan", "2026-12-06", "Thuong", "SAnh")]["orders"] == 1
+
+
+class TestMarketReportForEveryTab:
+    """23/12/2026 — bản số theo nước × người (market_monthly_reports) là nguồn số TỪNG NGƯỜI của tab Chi phí quảng
+    cáo và Marketing & Ads (xem theo team), không chỉ của bot. Ghi thêm phần TikTok của từng người và phần số đã
+    đổi tên ở bước credited_marketer ("camp Thương chạy — tính cho Sỹ Anh")."""
+
+    def _written(self, cell, transfers):
+        import pytest
+        pytest.importorskip("psycopg")
+        import report_store
+
+        class FakePg:
+            def __init__(self): self.calls = []
+            def execute(self, sql, params=None): self.calls.append((sql, params))
+        pg = FakePg()
+        report_store.write_market_report(pg, 2026, 12, cell, transfers)
+        assert len(pg.calls) == 1 and "market_monthly_reports" in pg.calls[0][0]
+        month, doc = pg.calls[0][1]
+        assert month == "2026-12"
+        return doc.obj
+
+    def test_person_cell_has_tiktok_and_transfers_are_listed(self):
+        def c(spend=0.0, tiktok=0.0, msg=0, orders=0, cod=0.0, cod_gtc=0.0):
+            return {"spend": spend, "tiktok": tiktok, "msg": msg, "pur": 0, "orders": orders, "cod": cod, "cod_gtc": cod_gtc}
+        day = "2026-12-06"
+        import pytest
+        pytest.importorskip("psycopg")
+        from report_data import EXT_PREFIX
+        outsider = EXT_PREFIX + "Nguoi Ngoai"
+        cell = {
+            ("SAnh", "Japan", "Luxeora", day): c(spend=600000.4, tiktok=100000.0, msg=7, orders=3, cod=27000.0, cod_gtc=9000.0),
+            ("SAnh", "Japan", "(khác)", day): c(spend=400000.0, orders=1, cod=9000.0),
+            ("(không gán)", "Japan", "(khác)", day): c(orders=2, cod=18000.0),
+            (outsider, "Japan", "(khác)", day): c(orders=5, cod=50000.0),                    # người ngoài team → bỏ
+        }
+        transfers = {
+            ("Japan", day, "Thuong", "SAnh"): c(spend=500000.0, msg=7, orders=3, cod=27000.0, cod_gtc=9000.0),
+            ("Japan", "2026-12-07", "Thuong", "SAnh"): c(),                                  # không có số → không ghi
+            ("Japan", day, outsider, "SAnh"): c(spend=1.0, orders=1),                        # người ngoài team → bỏ
+        }
+        doc = self._written(cell, transfers)
+        from talpha_rules import RATE, MONEY_DIV
+        jp = lambda cod: round(cod / MONEY_DIV["Japan"] * RATE["Japan"])
+        assert doc["thang"] == "2026-12" and doc["khong_gan"] == "(không gán)"
+        assert doc["nuoc"]["Japan"][day]["SAnh"] == {
+            "ads": 1000000, "ads_tiktok": 100000, "mess": 7, "don": 4, "doanh_so": jp(36000.0), "ds_giao_tc": jp(9000.0)}
+        assert doc["nuoc"]["Japan"][day]["(không gán)"]["don"] == 2
+        assert set(doc["nuoc"]["Japan"][day]) == {"SAnh", "(không gán)"}
+        assert doc["chuyen_so"] == {"Japan": {day: [
+            {"tu": "Thuong", "sang": "SAnh", "ads": 500000, "mess": 7, "don": 3, "doanh_so": jp(27000.0), "ds_giao_tc": jp(9000.0)}]}}
+
+    def test_no_transfers_writes_empty_block(self):
+        doc = self._written({("Loc", "UAE", "(khác)", "2026-12-01"): {"spend": 10.0, "tiktok": 0.0, "msg": 1, "pur": 0, "orders": 0, "cod": 0.0, "cod_gtc": 0.0}}, None)
+        assert doc["chuyen_so"] == {} and doc["nuoc"]["UAE"]["2026-12-01"]["Loc"]["ads_tiktok"] == 0

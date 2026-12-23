@@ -132,7 +132,14 @@ def marketer_group_sql(col: str = "_mk_name") -> str:
     external = like(r.get("pos_external_rules", []), "external")
     if not team:
         raise SystemExit("❌ rules file thiếu `pos_marketer_rules` — không sinh được phân loại.")
-    return "CASE\n" + "\n".join(team + external) + "\n        ELSE 'unknown'\n    END"
+    # Tên TÀI KHOẢN POS khai ở /admin → Nhân sự (pos_account_names, 23/12/2026) — khớp NGUYÊN tên, đứng TRƯỚC
+    # luật chữ, cùng thứ tự với norm_pos_nv. Người trong danh bạ (marketer lẫn sale) đều là người của team.
+    # Tên có dấu nháy ("Toasty's Weird") là tên thật trên POS → nhân đôi dấu nháy, không từ chối.
+    names = sorted(k for k in (r.get("pos_account_names") or {}) if isinstance(k, str) and k and not k.startswith("_"))
+    account_sql = ", ".join("'" + n.replace("'", "''") + "'" for n in names)
+    exact = ([f"        WHEN UPPER(BTRIM(REGEXP_REPLACE(NORMALIZE({col}, NFC), '\\s+', ' ', 'g'))) IN ({account_sql}) THEN 'team'"]
+             if names else [])
+    return "CASE\n" + "\n".join(exact + team + external) + "\n        ELSE 'unknown'\n    END"
 
 
 def product_costs_sql() -> str:

@@ -26,7 +26,8 @@ export type Finding = {
     detail: string;
     /** Việc nên làm ngay. */
     action: string;
-    /** Tab mở ra để xử lý (id ở nav-config.ts) + tham số kèm (vd "market=SG"). */
+    /** Tab mở ra để xử lý (id ở nav-config.ts) + tham số kèm (vd "market=SG"). "admin:<slug>" = một mục của trang
+     *  Quản trị (vd "admin:staff" → /admin/staff, 23/12/2026). */
     tab?: string;
     tab_query?: string;
     /** Tiền đang nằm trong rủi ro (VND) — để xếp thứ tự và cộng tổng. */

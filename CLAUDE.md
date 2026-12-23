@@ -146,14 +146,37 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   gọi POS; `disabled` giữ lịch sử. Lưu xong
   dashboard và bot tự khởi động lại (pm2; docker nhờ `TALPHA_AUTO_RESTART=1`, tên cũ `TALPHA_TU_KHOI_DONG` vẫn
   nhận); vòng sync đầu giờ tự dựng lại view khi tỷ giá / số chia đổi.
-* **Nạp lúc khởi động** (16/11/2026): `rules.ts` (luật gốc + phần phủ `market_overrides`) và `getCredential()`
+* **Nhân sự trên trang** (23/12/2026): `/admin` → Nhân sự khai người chạy quảng cáo / sale — tên, vai (MKT / Sale), mã ghi trên
+  tên camp, tên tài khoản POS, ngày vào, ngày ngừng chạy; người mới, đổi mã, đổi tài khoản không còn phải sửa file luật rồi
+  deploy. Lưu MỘT dòng `staff_directory` của `app_documents` (`lib/talpha/staff-store.ts`), PHỦ lên `talpha_rules.json` SAU
+  phần phủ thị trường ở ba bản: dashboard (`lib/talpha/staff-directory.ts`), sync / vòng báo cáo / view
+  (`sync/core/staff_directory.py`), bot (`ops/zalo-alerts/staff_directory.js`) — chạy chung
+  `tests/fixtures/staff_directory.json`, sửa luật phủ thì sửa cả ba. Mã camp chỉ THÊM (mã đang của người khác / trùng mã nước
+  không giành); tên POS vào khối `pos_account_names` (khớp NGUYÊN tên, tra trước `pos_marketer_rules`); người chỉ làm Sale thì
+  tên họ gắn trên đơn không tính thành số quảng cáo; người đã là marketer trong file luật không gỡ vai được — dừng một người
+  bằng ngày "Ngừng chạy từ" (`inactive_from`). Lưu xong dashboard + bot tự khởi động lại như Thị trường
+  (`market-config?overrides=1` trả thêm `staff`); số từng người đổi từ vòng báo cáo kế tiếp. Bỏ phần khai của người đang đứng
+  tên camp đã tiêu tiền bị chặn (409). Đầu trang liệt kê tên máy chưa nhận ra 30 ngày (`lib/talpha/people-health.ts` thuần +
+  `people-health-sources.ts`, route `/api/talpha/people-health`) — cũng là nguồn các cảnh báo "mã người chạy lạ", "tên lạ trên
+  đơn", "TKQC đang tiêu tiền mất dấu", "TikTok không có số mới" của agent Hệ thống. Test: `tests/staff-directory.test.cjs`,
+  `tests/test_staff_directory.py`, `ops/zalo-alerts/staff_directory.test.js`.
+* **Số theo người: MỘT bộ tính** (23/12/2026): chỉ vòng báo cáo (`ops/talpha_reports/report_data.py → _add_orders` +
+  `_reassign_cross_market`) gán đơn / tiền ads cho người. Mọi bảng theo người trên dashboard đọc kết quả của nó —
+  `monthly_report_tabs` (Tổng quan, Marketing bản giám đốc) hoặc bản số theo nước `market_monthly_reports` qua
+  `lib/talpha/market-report-store.ts → personNumbersFromReports` (`/api/talpha/ad-spend` phần "Theo marketer",
+  `/api/talpha/marketer-perf`); bản số có thêm `ads_tiktok` từng người và `chuyen_so` (số của người ngừng chạy đã tính cho ai —
+  màn in dòng "Camp Thương chạy ở … — đã tính cho …"). **Đừng viết route tự gán người từ kho số**: trước ngày này tab Chi phí
+  quảng cáo ghi Sỹ Anh 7,9tr ads trong khi Tổng quan ghi 57,9tr. Hàm TS `attributeOrder` / `posOrderMarketerDisplay` chỉ dựng
+  NHÃN người trên từng đơn (Sổ đơn, vận đơn, đối soát) và phải cùng thứ tự với vòng báo cáo. Số trên các bảng này chỉ đổi sau
+  lượt vòng báo cáo kế tiếp (phút :20); bản số tháng còn dạng cũ thì màn vẫn chạy, thiếu cột TikTok + dòng ghi chú.
+* **Nạp lúc khởi động** (16/11/2026): `rules.ts` (luật gốc + phần phủ `market_overrides` + danh bạ nhân sự `staff_directory`, 23/12/2026) và `getCredential()`
   đọc ĐỒNG BỘ, nên `src/instrumentation.ts → register()` nạp sẵn hai bảng đó BẤT ĐỒNG BỘ một lần
   (`primeStartupData()`, `lib/talpha/startup-data.ts`) trước khi server nhận request — thay cho `execFileSync`
   (`db-sync.ts` + `scripts/sync-query.cjs`, đã xoá) từng chặn event loop. Bot cũng vậy: `bot.js` gọi
   `primeMarketOverrides()` (`market_config.js`, hỏi dashboard bằng `fetch`) rồi mới nạp `bot_main.js`. Module
   đọc luật bị nạp TRƯỚC bước này là chạy bằng luật gốc, thiếu nước nhập trên trang. Bước nạp có hạn 15 giây;
   kho lỗi / chưa lên thì dashboard vẫn mở cửa (luật gốc + khoá `.env.local`) và `startup-recovery.ts` đọc lại
-  mỗi 30 giây — thị trường nhập trên trang khác luật đang chạy thì tự khởi động lại.
+  mỗi 30 giây — thị trường / nhân sự nhập trên trang khác luật đang chạy thì tự khởi động lại.
 * **Dữ liệu người dùng nhập nằm trong Postgres** (15/11/2026):
   `app_documents` (sao kê COD, việc đối soát, thanh toán QC, vận đơn, chi phí vận hành — đọc/ghi qua
   `lib/talpha/store.ts`), `market_overrides`, `market_monthly_reports` (số nước × người cho bot, bot
@@ -249,7 +272,8 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   tích hợp vào phần thông báo"): mục 🔔 Thông báo (thư mục, ngay sau Báo cáo — không đặt đầu menu vì mục đầu là trang mở ra khi vào
   `/talpha`) → tab `risk-alerts`, chỉ giám đốc. 7 agent ở `lib/talpha/risk/agents/` (hệ thống · quảng cáo · đơn hàng · giao hàng · tiền
   COD · tồn kho · lợi nhuận) là HÀM THUẦN trên JSON của chính các route dashboard — **agent không tự tính lại số bán / số giao**, muốn
-  thêm rủi ro thì đọc thêm route (`risk/sources-plan.ts`) rồi thêm luật vào agent + test (`tests/risk-alerts.test.cjs`). Ngưỡng ở
+  thêm rủi ro thì đọc thêm route (`risk/sources-plan.ts`) rồi thêm luật vào agent + test (`tests/risk-alerts.test.cjs`). Cảnh báo
+  xử lý ở trang Quản trị ghi `tab: "admin:<slug>"` (vd `admin:staff`) — màn tự dựng nút "Quản trị → …" (23/12/2026). Ngưỡng ở
   `talpha_rules.json → risk_alerts` (mặc định + ý nghĩa: `risk/config.ts`). Lượt quét (`risk/engine.ts`) gọi 2 route một lúc — gọi cả
   ~40 route cùng lúc làm cạn pool Postgres, các màn khác chờ kết nối tới hết hạn (đo 22/12/2026). Sổ: `risk_alerts` · `risk_alert_runs`
   (migration 0019, `PRIVATE_TABLES`); khoá cảnh báo đứng yên qua các lượt, hết thấy thì tự đóng (agent thiếu nguồn thì giữ nguyên).
@@ -326,6 +350,9 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
 * **Số chia tiền POS không phải lúc nào cũng 100.** Shop Đài lưu nguyên TWD nên chia 1;
   Singapore và UAE chia 100 (đã đo trên đơn thật). Dùng `posMoneyDivisor()`, đừng gõ `/100`.
 * **Chi phí quảng cáo đã là VND.** Không quy đổi thêm lần nào.
+* **Đơn có mã quảng cáo tính cho CHỦ CAMP; tag POS chỉ dùng khi đơn không có mã** (Sỹ Anh duyệt 23/12/2026). Tag POS là tên
+  người thao tác đơn (sale chốt), không phải người chạy quảng cáo. Thứ tự: mã quảng cáo / UTM → tag POS → camp nối theo tên
+  page → "(không gán)". Tháng đã chốt không tự dựng lại theo luật mới. Chỉ vòng báo cáo gán người — xem "Số theo người".
 * **Kho số: không tự chạy DELETE / DROP / TRUNCATE lên bảng dữ liệu.** Sync ghi `<bảng>_raw` CHỈ THÊM, bảng
   sạch dựng lại từ raw trong MỘT transaction (`sync/core/pg_writer.py`) — fetch hỏng thì bảng cũ còn
   nguyên. Pattern drop-trước-khi-fetch bị CẤM (đã mất trắng dữ liệu ngày 06/07 vì nó).
