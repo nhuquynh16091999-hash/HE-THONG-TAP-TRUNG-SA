@@ -47,6 +47,22 @@ def check_db(ctx):
         return [finding("db:connect", "Không nối được kho số Postgres", str(e)[:300], level="critical", owner="human")]
 
 
+DEPLOY_GRACE_S = 900
+
+
+def _deploy_grace(ctx, key):
+    """Đang deploy thì lượt deploy tự khởi động lại dashboard / bot / nginx — hỏng thoáng qua vài giây là bình thường
+    (23/12/2026: lượt soát rơi đúng giây deploy khởi động lại → báo 🔴 nhầm + xếp hàng agent). Tha ĐÚNG MỘT lượt cho mỗi
+    key: lượt kế (5 phút sau) vẫn hỏng thì báo như thường, kể cả khi deploy còn chạy (deploy treo không che được lỗi)."""
+    if not deploy_running():
+        return False
+    seen = ctx["state"].setdefault("deploy_grace", {})
+    if ctx["now"] - seen.get(key, 0) < DEPLOY_GRACE_S:
+        return False
+    seen[key] = ctx["now"]
+    return True
+
+
 def check_dashboard(ctx):
     code = 0
     for i in range(3):
@@ -61,6 +77,8 @@ def check_dashboard(ctx):
                         ANSI.sub("", tail), level="critical", fix="restart_dashboard")]
     code, _ = http("/login", timeout=10, insecure=True, base="https://127.0.0.1")
     if code != 200:
+        if _deploy_grace(ctx, "dashboard:https"):
+            return []
         return [finding("dashboard:https", "Dashboard chạy nhưng cổng HTTPS (nginx) trả %s" % (code or "không nối được"),
                         level="critical", fix="restart_unit:nginx")]
     return []
@@ -79,6 +97,8 @@ def check_pm2(ctx):
         a = apps.get(name)
         status = a["pm2_env"]["status"] if a else "không có trong pm2"
         if status != "online":
+            if _deploy_grace(ctx, "pm2:" + name):
+                continue
             fix = None if deploy_running() else ("restart_dashboard" if name == "talpha-dashboard" else "restart_pm2:" + name)
             out.append(finding("pm2:" + name, "Tiến trình %s đang %s" % (name, status), level="critical", fix=fix))
             continue
