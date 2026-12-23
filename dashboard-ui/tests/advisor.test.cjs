@@ -3,6 +3,7 @@ const assert = require("assert");
 const { buildDigest, digestSourceKeys } = require("../.test-build/advisor/digest.js");
 const { normalizeBrief, parseJsonLoose, ruleBrief, advisorUserPrompt, spellOutMarkets, digestForAi, moneyText, percentText, changeText, ADVISOR_SYSTEM_PROMPT, TASK_TABS } = require("../.test-build/advisor/brief.js");
 const { sourcePaths } = require("../.test-build/risk/sources-plan.js");
+const { checkBrief } = require("../.test-build/advisor/verify.js");
 
 let pass = 0;
 const t = (name, fn) => { fn(); pass++; console.log("  ✓", name); };
@@ -157,5 +158,88 @@ t("bản dự phòng: nhận định có số, việc = cảnh báo nặng nhấ
     assert.deepStrictEqual(b.viec_hom_nay[0], { id: "v1", viec: "Đòi sao kê", vi_sao: "UAE: 367 triệu chưa có sao kê", ai_lam: "Giám đốc", nuoc: "AE", man: "cod-recon" });
     assert.strictEqual(b.viec_hom_nay[1].man, "risk-alerts");   // tab lạ → về màn Cảnh báo
     assert.ok(normalizeBrief(b, ["TW", "AE"]), "bản dự phòng cũng phải đúng khuôn");
+});
+
+// ── SOÁT SỐ bản AI viết (23/12/2026) — số liệu phỏng theo bản thật ngày 23/12, câu thử là câu AI đã viết thật ──
+const V = buildDigest({
+    ...SRC,
+    sheet7: ok({
+        team: { ads: 48_100_000, don: 497, doanh_so: 469_663_790 },
+        markets: [{ code: "TW", ads: 4_100_000, don: 97, doanh_so: 76_600_000 }, { code: "AE", ads: 24_700_000, don: 234, doanh_so: 226_600_000 }],
+        marketers: [{ display: "Chinh", ads: 8_008_824, don: 142, doanh_so: 18_900_000 }],
+    }),
+    sheetPrev7: ok({ team: { ads: 60e6, don: 600, doanh_so: 659_500_000 }, markets: [{ code: "TW", ads: 29_000_000, don: 300, doanh_so: 294_800_000 }, { code: "AE", ads: 10e6, don: 96, doanh_so: 84_000_000 }] }),
+    sheetMonth: ok({ team: { ads: 187_118_516, don: 1831, doanh_so: 1_744_404_067 } }),
+    pnl7: ok({ delivery_rates: { TW: { r: 0.637 }, AE: { r: 0.399 } } }),
+    income: ok({ nuoc: [{ code: "TW", don: 400, doanh_so: 800e6, ads: 100e6, loi_nhuan: { du_kien: 230_300_000, toi_thieu: 60e6 } }, { code: "AE", don: 300, doanh_so: 600e6, ads: 200e6, loi_nhuan: { du_kien: 382_600_000, toi_thieu: 90e6 } }] }),
+    targets: ok({ monthly_revenue_vnd: { "2026-12": 1_200_000_000 } }),
+    delivery7_TW: ok({ rows: [{ ten: "HEALTH PRODUCT - 01 · Thuốc mất ngủ", ads: 2_200_000, don: 57, doanh_so: 33_412_000 }, { ten: "099 - SET 31", ads: 1_500_000, don: 33, doanh_so: 20_300_000 }] }),
+    delivery7_AE: ok({ rows: [] }),
+}, [
+    { severity: "critical", market: "AE", title: "UAE: 367,4 triệu tiền đã giao chưa có sao kê nào để đối chiếu", detail: "427 đơn khách đã nhận, đơn lâu nhất 91 ngày.", action: "Xin sao kê", money_vnd: 367_409_000, tab: "cod-recon" },
+    { severity: "critical", market: null, title: "2 mã hàng đang bán sẽ hết trong 14 ngày", detail: "Health Product - 01 (TW): còn 18, bán 8,1/ngày → 2 ngày · Jewelry - 05 (AE): còn 55, bán 2,3/ngày → 24 ngày", action: "Đặt hàng", money_vnd: null, tab: "products" },
+    { severity: "warning", market: null, title: "Chinh: ads ÷ doanh số 42%, gấp 4,2 lần cả team", detail: "7 ngày: ads 8 triệu · 142 đơn · doanh số 18,9 triệu. Cả team: 10%.", action: "Rà camp", money_vnd: 8_008_824, tab: "marketing" },
+], "2026-12-23", MARKETS);
+const briefOf = (over) => ({ nhan_dinh: "", diem_sang: [], diem_yeu: [], dinh_huong: [], ke_hoach: [], viec_hom_nay: [], ...over });
+const flagsOf = (text, digest = V) => checkBrief(briefOf({ nhan_dinh: text }), digest).flags.map((f) => `${f.kind}:${f.text}`);
+
+t("soát số: số chép đúng / làm tròn đúng thì không đánh dấu; số đếm nhỏ, ngày, giờ không soát", () => {
+    const c = checkBrief(briefOf({ nhan_dinh: "Tháng cộng dồn đạt 1,74 tỷ so KPI 1,2 tỷ, lãi dự kiến 612,9 triệu; 7 ngày doanh số giảm 28,8% từ 659,5 triệu còn 469,7 triệu, 497 đơn. UAE tỷ lệ giao 39,9%, 367,4 triệu chưa có sao kê, đơn lâu nhất 91 ngày." }), V);
+    assert.deepStrictEqual(c, { total: 10, matched: 10, flags: [] });          // "7 ngày" không tính
+    assert.deepStrictEqual(flagsOf("Doanh số khoảng 470 triệu, giảm 29%, tháng đạt 1,7 tỷ (1.744 triệu, tức 1,744 tỷ), lãi lỗ -382,6 triệu."), []);
+    assert.deepStrictEqual(checkBrief(briefOf({ nhan_dinh: "Ngày 23/12 lúc 07:50, kỳ 16/12 – 22/12/2026: làm trong 3 ngày, 5 mã, SET 31, việc v8, 0 đơn." }), V), { total: 1, matched: 1, flags: [] });
+    // AI chép ĐÚNG chữ đã đưa cho nó thì không bao giờ bị đánh dấu
+    const given = [];
+    (function walk(x) { if (typeof x === "string" && /\d/.test(x) && !/^\d{4}-/.test(x)) given.push(x); else if (x && typeof x === "object") Object.values(x).forEach(walk); })(digestForAi(V));
+    assert.ok(given.length > 40);
+    assert.deepStrictEqual(flagsOf(given.join("; ")), []);
+});
+t("soát số: số AI tự đề / tự tính / viết sai đơn vị bị đánh dấu — kể cả khi tròn gần một số thật", () => {
+    assert.deepStrictEqual(flagsOf("Mục tiêu doanh số tháng 2 tỷ, tỷ lệ giao UAE lên 60%, gọi cứu ít nhất 150 kiện trị giá 150 triệu, lãi 673,5 triệu."),
+        ["khong_co:2 tỷ", "khong_co:60%", "khong_co:150", "khong_co:150 triệu", "khong_co:673,5 triệu"]);
+    // lỗi thật 23/12/2026: 1,74 tỷ viết thành "1,744 triệu", KPI 1,2 tỷ thành "1,200 triệu" (có ô 1,2 triệu cũng không được khớp)
+    assert.deepStrictEqual(flagsOf("Tháng này doanh số đạt 1,744 triệu, vượt KPI 1,200 triệu."), ["khong_co:1,744 triệu", "khong_co:1,200 triệu"]);
+    assert.deepStrictEqual(flagsOf("Đạt 145% KPI, ads giảm 85,8%, hiện tổng 398,3 triệu, hẹn giao lại trong 48 giờ."), ["khong_co:145%", "khong_co:85,8%", "khong_co:398,3 triệu", "khong_co:48"]);
+    assert.deepStrictEqual(flagsOf("469,7 đơn"), ["khong_co:469,7"], "tiền không khớp vào số đếm");
+});
+t("soát số: chép đúng một con số rồi gắn kỳ khác → sai kỳ; mức mỗi ngày cảnh báo đã ghi sẵn thì được", () => {
+    // hai câu AI viết thật ngày 23/12/2026
+    const a = checkBrief(briefOf({ nhan_dinh: "Hết hàng trong 1-2 ngày sẽ mất doanh số ít nhất 33,4 triệu/ngày từ Health Product - 01." }), V).flags;
+    assert.deepStrictEqual(a.map((f) => [f.kind, f.text]), [["sai_ky", "33,4 triệu/ngày"]]);
+    assert.strictEqual(a[0].note, "Trong số liệu gốc, 33,4 triệu là doanh số 7 ngày của HEALTH PRODUCT - 01 · Thuốc mất ngủ (Đài Loan) — TỔNG 7 ngày (16/12 – 22/12), không phải số mỗi ngày.");
+    const b = checkBrief(briefOf({ nhan_dinh: "Duy trì lợi nhuận toàn công ty ≥ 612,9 triệu/tháng." }), V).flags;
+    assert.strictEqual(b[0].note, "Trong số liệu gốc, 612,9 triệu là lãi dự kiến cộng dồn tháng của cả team — số cộng dồn từ đầu tháng tới hôm nay, tháng chưa hết, không phải số mỗi tháng.");
+    assert.deepStrictEqual(flagsOf("Lãi ≥613 triệu/tháng; Chinh chốt 142 đơn/ngày; mỗi ngày mất 33,4 triệu doanh số; doanh số 469,7 triệu mỗi ngày."),
+        ["sai_ky:613 triệu/tháng", "sai_ky:142 đơn/ngày", "sai_ky:33,4 triệu", "sai_ky:469,7 triệu mỗi ngày"]);
+    // đúng kỳ / đã ghi sẵn / không phải nói số mỗi kỳ → không đánh dấu
+    assert.deepStrictEqual(flagsOf("Doanh số 33,4 triệu/7 ngày; cả team 469,7 triệu/tuần; KPI 1,2 tỷ/tháng; Health Product - 01 còn 18 bán 8,1/ngày, Jewelry - 05 còn 55 bán 2,3/ngày."), []);
+    assert.deepStrictEqual(flagsOf("Mỗi ngày xem lại 367,4 triệu chưa có sao kê; đơn hàng tháng này đạt 1,74 tỷ; theo dõi tồn kho mỗi ngày, hiện còn 18."), []);
+    // số tròn kèm "/ngày" trùng gần một ô (2,2 triệu) là AI tự đề → vàng, không đỏ
+    assert.deepStrictEqual(flagsOf("Tăng ngân sách thêm 2 triệu/ngày."), ["khong_co:2 triệu/ngày"]);
+});
+t("soát số: số bỏ lửng đơn vị mượn đơn vị số bên cạnh; vị trí đánh dấu đúng từng ô chữ", () => {
+    assert.deepStrictEqual(flagsOf("Đài Loan tụt 74% (294,8 → 76,6 triệu), ads từ 29 còn 4,1 triệu; UAE từ 84 triệu lên 226,6."), []);
+    assert.deepStrictEqual(flagsOf("Tụt từ 500 → 76,6 triệu."), ["khong_co:500"]);
+    const b = briefOf({
+        nhan_dinh: "Ổn.",
+        viec_hom_nay: [{ id: "v1", viec: "Đòi sao kê UAE", vi_sao: "367,4 triệu chưa có sao kê, thêm 99 triệu nữa", ai_lam: "Kế toán", nuoc: "AE", man: "cod-recon" }],
+        dinh_huong: [{ tieu_de: "Siết UAE", vi_sao: "tỷ lệ giao 39,9%", cach_lam: "kéo lên 70%" }],
+        ke_hoach: [{ ky: "7 ngày tới", muc_tieu: "Cứu ít nhất 150 kiện", buoc: ["Gọi 427 khách", "Đạt 900 triệu"], thuoc_do: "" }],
+    });
+    const c = checkBrief(b, V);
+    assert.deepStrictEqual([c.total, c.matched], [7, 3]);
+    assert.deepStrictEqual(c.flags.map((f) => [f.path, f.where, f.text]), [
+        ["viec_hom_nay.0.vi_sao", "Việc hôm nay 1", "99 triệu"], ["dinh_huong.0.cach_lam", "Định hướng 1 — cách làm", "70%"],
+        ["ke_hoach.0.muc_tieu", "Kế hoạch 7 ngày tới — mục tiêu", "150"], ["ke_hoach.0.buoc.1", "Kế hoạch 7 ngày tới — bước 2", "900 triệu"],
+    ]);
+    const at = { "viec_hom_nay.0.vi_sao": b.viec_hom_nay[0].vi_sao, "dinh_huong.0.cach_lam": b.dinh_huong[0].cach_lam, "ke_hoach.0.muc_tieu": b.ke_hoach[0].muc_tieu, "ke_hoach.0.buoc.1": b.ke_hoach[0].buoc[1] };
+    for (const f of c.flags) assert.strictEqual(at[f.path].slice(f.start, f.end), f.text);
+});
+t("soát số: bản lập trước 23/12/2026 (khoá san_pham / nguoi_chay, tỷ lệ viết 0,637) vẫn soát được", () => {
+    const old = { ...V, ky: undefined, nuoc: V.nuoc.map(({ san_pham_7_ngay, ...m }) => ({ ...m, san_pham: san_pham_7_ngay })), nguoi_chay: V.nguoi_chay_7_ngay, nguoi_chay_7_ngay: undefined };
+    const f = checkBrief(briefOf({ nhan_dinh: "Đài Loan tỷ lệ giao 0,637; mất 33,4 triệu/ngày; Chinh 18,9 triệu/ngày; tỷ lệ 0,123." }), old).flags;
+    assert.deepStrictEqual(f.map((x) => `${x.kind}:${x.text}`), ["sai_ky:33,4 triệu/ngày", "sai_ky:18,9 triệu/ngày", "khong_co:0,123"]);
+    assert.ok(f[0].note.includes("TỔNG 7 ngày, không phải số mỗi ngày") && f[1].note.includes("của Chinh"));
+    assert.deepStrictEqual(checkBrief(briefOf({ nhan_dinh: "Có 12 việc." }), null).flags.length, 1, "không có bản tóm thì số nào cũng lạ — route không gọi soát khi thiếu bản tóm");
 });
 console.log(`\n${pass} phép thử Quân sư đều qua.`);

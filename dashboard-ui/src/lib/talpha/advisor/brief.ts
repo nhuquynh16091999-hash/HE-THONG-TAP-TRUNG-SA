@@ -85,8 +85,9 @@ export function moneyText(vnd: number): string {
 export const percentText = (ratio: number) => `${vnNumber(ratio * 100, 1)}%`;
 export const changeText = (ratio: number) => (ratio === 0 ? "không đổi" : `${ratio > 0 ? "tăng" : "giảm"} ${percentText(Math.abs(ratio))}`);
 
-const MONEY_KEYS = new Set(["ads", "doanh_so", "kpi_doanh_so", "loi_nhuan_du_kien", "loi_nhuan_toi_thieu", "tien"]);
-const RATIO_KEYS = new Set(["ty_le_giao", "ads_tren_doanh_thu_giao", "ads_tren_doanh_so"]);
+/** Tên khoá của ô TIỀN / ô TỶ LỆ trong bản tóm — `digestForAi` viết sẵn thành chữ, bộ soát số (`verify.ts`) xếp loại theo đó. */
+export const MONEY_KEYS = new Set(["ads", "doanh_so", "kpi_doanh_so", "loi_nhuan_du_kien", "loi_nhuan_toi_thieu", "tien"]);
+export const RATIO_KEYS = new Set(["ty_le_giao", "ads_tren_doanh_thu_giao", "ads_tren_doanh_so"]);
 
 /**
  * Bản tóm ĐƯA CHO AI: cùng khuôn với `Digest` nhưng tiền và tỷ lệ đã viết sẵn bằng chữ, để AI chép chứ không tự đổi đơn vị.

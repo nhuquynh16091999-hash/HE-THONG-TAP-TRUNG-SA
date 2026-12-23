@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Check, Compass, ListChecks, RefreshCw, Target, ThumbsDown, ThumbsUp } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Check, Compass, ListChecks, RefreshCw, ShieldCheck, Target, ThumbsDown, ThumbsUp } from "lucide-react";
 import TabSkeleton, { ErrorState } from "@/components/ui/tab-skeleton";
 import { cn } from "../utils";
 import { TAB_INFO } from "../nav-config";
@@ -12,9 +12,18 @@ import { TAB_INFO } from "../nav-config";
  * ngày để tham khảo"). Mỗi sáng 07:50 AI đọc số các màn + cảnh báo rủi ro đang mở rồi lập MỘT bản tham mưu; màn này chỉ ĐỌC
  * bản đó (/api/talpha/advisor) và cho tích việc đã làm. Gom số, lời nhắc AI, bản dự phòng: lib/talpha/advisor/.
  * Đây là ý kiến THAM KHẢO — số gốc luôn ở các màn, mỗi việc có nút mở đúng màn để tự soát.
+ *
+ * SOÁT SỐ (23/12/2026 — Sỹ Anh duyệt "con số nào AI viết mà không có trong số gốc thì đánh dấu ngay trên màn"): API trả kèm
+ * `check` (lib/talpha/advisor/verify.ts) — con số không có trong số đã đưa cho AI tô CAM (nền nhạt, gạch chấm), con số bị nói sai
+ * kỳ tô ĐỎ (nền đậm chữ trắng), lý do ở khung soát số đầu bản (điện thoại không rê chuột được). Bảng màu ANTALO không có vàng
+ * (amber = cam) và hai nền nhạt cam / đỏ gần như một màu — đừng đổi về hai nền nhạt. Máy không bắt được số đúng mà gắn nhầm
+ * nước: khung phải nói rõ điều đó.
  */
 
 interface Task { id: string; viec: string; vi_sao: string; ai_lam: string; nuoc: string | null; man: string | null }
+/** Một con số máy đánh dấu. `path` = ô chữ chứa nó, đúng đường dẫn trong `content` ("ke_hoach.0.buoc.1"); `start`–`end` = vị trí trong ô. */
+interface Flag { path: string; where: string; start: number; end: number; text: string; kind: "khong_co" | "sai_ky"; note: string }
+interface NumberCheck { total: number; matched: number; flags: Flag[] }
 interface Brief {
     id: number; brief_date: string; created_at: string; triggered_by: string; source: string; model: string | null; note: string;
     content: {
@@ -24,6 +33,8 @@ interface Brief {
         viec_hom_nay: Task[];
     };
     task_state: Record<string, { done_at: string; by: string }>;
+    /** null = không soát (bản dự phòng dựng bằng luật, hoặc bản không còn giữ số gốc). */
+    check?: NumberCheck | null;
 }
 interface Data { brief: Brief | null; dates: string[]; generating: boolean; markets: { code: string; display: string }[] }
 
@@ -42,6 +53,79 @@ function Section({ icon, title, hint, children }: { icon: React.ReactNode; title
             </div>
             {children}
         </section>
+    );
+}
+
+const MARK = "cursor-help rounded px-1";
+const MARK_KIND: Record<Flag["kind"], string> = {
+    khong_co: "bg-amber-200 text-amber-900 underline decoration-amber-600 decoration-dotted underline-offset-2 dark:bg-amber-400/30 dark:text-amber-100 dark:decoration-amber-300",
+    sai_ky: "bg-rose-700 font-semibold text-white dark:bg-rose-600",
+};
+
+/** Câu chữ của bản tham mưu; con số bị máy đánh dấu thì tô màu (rê chuột xem lý do — lý do cũng ghi ở khung soát số). */
+function Marked({ text, flags }: { text: string; flags?: Flag[] }) {
+    if (!flags?.length) return <>{text}</>;
+    const out: React.ReactNode[] = [];
+    let at = 0;
+    for (const f of [...flags].sort((a, b) => a.start - b.start)) {
+        if (f.start < at || text.slice(f.start, f.end) !== f.text) continue;      // chữ không còn đúng chỗ máy đã soát → không tô, còn hơn tô nhầm
+        out.push(text.slice(at, f.start), <mark key={f.start} title={f.note} className={cn(MARK, MARK_KIND[f.kind])}>{f.text}</mark>);
+        at = f.end;
+    }
+    out.push(text.slice(at));
+    return <>{out}</>;
+}
+
+/** Con số bị đánh dấu kèm mấy chữ hai bên, cho danh sách ở khung soát số. */
+function Snippet({ text, flag: f }: { text: string; flag: Flag }) {
+    const mark = <mark className={cn(MARK, MARK_KIND[f.kind])}>{f.text}</mark>;
+    if (text.slice(f.start, f.end) !== f.text) return mark;
+    const a = Math.max(0, f.start - 45), z = Math.min(text.length, f.end + 35);
+    return <>{a > 0 && "…"}{text.slice(a, f.start)}{mark}{text.slice(f.end, z)}{z < text.length && "…"}</>;
+}
+
+/**
+ * Khung SOÁT SỐ: máy đối từng con số AI viết với số gốc đã đưa cho AI. Con số sai kỳ hiện sẵn kèm lý do; con số AI tự đề /
+ * tự tính gom vào một danh sách mở ra được. Luôn kèm câu nói rõ máy KHÔNG soát được gì.
+ */
+function NumberCheckBox({ check, textAt }: { check: NumberCheck; textAt: (path: string) => string }) {
+    const wrong = check.flags.filter((f) => f.kind === "sai_ky"), own = check.flags.filter((f) => f.kind !== "sai_ky");
+    const clean = check.flags.length === 0;
+    const tone = clean ? "border-emerald-300 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10"
+        : wrong.length ? "border-rose-300 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10"
+            : "border-amber-300 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10";
+    const item = (f: Flag, i: number, withNote: boolean) => (
+        <li key={`${f.path}-${f.start}-${i}`}>
+            <span className="text-xs font-semibold text-muted-foreground">{f.where}: </span>
+            <Snippet text={textAt(f.path)} flag={f} />
+            {withNote && <div className="mt-0.5 text-xs text-muted-foreground">{f.note}</div>}
+        </li>
+    );
+    return (
+        <div className={cn("rounded-xl border px-4 py-3 text-sm text-foreground", tone)}>
+            <div className="flex items-start gap-2">
+                {clean ? <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    : <AlertTriangle className={cn("mt-0.5 h-4 w-4 shrink-0", wrong.length ? "text-rose-600 dark:text-rose-400" : "text-amber-600 dark:text-amber-400")} />}
+                <div className="min-w-0 flex-1">
+                    <p className="font-medium">
+                        Máy đã đối {check.total} con số AI viết với số gốc đưa cho AI lúc lập bản:{" "}
+                        {clean ? "con nào cũng có trong số gốc." : <>{check.matched} con khớp.</>}
+                        {own.length > 0 && <> {own.length} con <mark className={cn(MARK, MARK_KIND.khong_co)}>tô cam</mark> không có trong số gốc — AI tự đề ra hoặc tự tính.</>}
+                        {wrong.length > 0 && <> {wrong.length} con <mark className={cn(MARK, MARK_KIND.sai_ky)}>tô đỏ</mark> có trong số gốc nhưng bị nói sai kỳ.</>}
+                    </p>
+                    {wrong.length > 0 && <ul className="mt-2 space-y-2">{wrong.map((f, i) => item(f, i, true))}</ul>}
+                    {own.length > 0 && (
+                        <details className="mt-2">
+                            <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">Xem {own.length} con số AI tự đề ra hoặc tự tính</summary>
+                            <ul className="mt-2 space-y-1.5">{own.map((f, i) => item(f, i, false))}</ul>
+                        </details>
+                    )}
+                    <p className="mt-2 text-xs text-muted-foreground">
+                        Máy chỉ soát được hai điều: con số có trong số gốc không, và có bị đổi kỳ không (tổng 7 ngày nói thành mỗi ngày). Máy không bắt được số đúng mà gắn nhầm nước, nhầm sản phẩm; số AI tự đề mà trùng một số có thật cũng lọt — muốn chắc thì bấm nút mở màn ở từng việc để soát. Số đếm từ 10 trở xuống không soát.
+                    </p>
+                </div>
+            </div>
+        </div>
     );
 }
 
@@ -107,6 +191,14 @@ export default function AdvisorTab() {
     const marketName = (code: string | null) => data.markets.find((m) => m.code === code)?.display || code;
     const tasks = b?.content.viec_hom_nay || [];
     const doneCount = tasks.filter((t) => b?.task_state?.[t.id]).length;
+    // Con số máy đánh dấu, gom theo ô chữ; `mk` vẽ một ô chữ kèm dấu.
+    const flagsAt = new Map<string, Flag[]>();
+    for (const f of b?.check?.flags || []) flagsAt.set(f.path, [...(flagsAt.get(f.path) || []), f]);
+    const mk = (path: string, text: string) => <Marked text={text} flags={flagsAt.get(path)} />;
+    const textAt = (path: string) => {
+        const v = path.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), b?.content);
+        return typeof v === "string" ? v : "";
+    };
 
     return (
         <div className="space-y-4">
@@ -156,20 +248,25 @@ export default function AdvisorTab() {
 
             {b && (
                 <>
+                    {b.check && <NumberCheckBox check={b.check} textAt={textAt} />}
+                    {b.source === "ai" && !b.check && (
+                        <p className="text-xs text-muted-foreground">Bản này máy chưa soát được số AI viết (không đọc được số gốc đã đưa cho AI lúc lập bản).</p>
+                    )}
+
                     <Section icon={<Compass className="h-4 w-4 text-orange-500" />} title="Nhận định">
-                        <p className="text-sm leading-relaxed text-foreground">{b.content.nhan_dinh}</p>
+                        <p className="text-sm leading-relaxed text-foreground">{mk("nhan_dinh", b.content.nhan_dinh)}</p>
                         {(b.content.diem_sang.length > 0 || b.content.diem_yeu.length > 0) && (
                             <div className="mt-3 grid gap-3 md:grid-cols-2">
                                 {b.content.diem_sang.length > 0 && (
                                     <div className="rounded-lg bg-emerald-50 p-3 dark:bg-emerald-500/10">
                                         <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"><ThumbsUp className="h-3.5 w-3.5" /> Đang tốt</div>
-                                        <ul className="space-y-1.5 text-sm text-foreground">{b.content.diem_sang.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                                        <ul className="space-y-1.5 text-sm text-foreground">{b.content.diem_sang.map((x, i) => <li key={i}>{mk(`diem_sang.${i}`, x)}</li>)}</ul>
                                     </div>
                                 )}
                                 {b.content.diem_yeu.length > 0 && (
                                     <div className="rounded-lg bg-rose-50 p-3 dark:bg-rose-500/10">
                                         <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300"><ThumbsDown className="h-3.5 w-3.5" /> Đang kéo lãi xuống</div>
-                                        <ul className="space-y-1.5 text-sm text-foreground">{b.content.diem_yeu.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                                        <ul className="space-y-1.5 text-sm text-foreground">{b.content.diem_yeu.map((x, i) => <li key={i}>{mk(`diem_yeu.${i}`, x)}</li>)}</ul>
                                     </div>
                                 )}
                             </div>
@@ -179,7 +276,7 @@ export default function AdvisorTab() {
                     {tasks.length > 0 && (
                         <Section icon={<ListChecks className="h-4 w-4 text-orange-500" />} title="Việc hôm nay" hint={`${doneCount}/${tasks.length} đã xong · xếp theo mức quan trọng`}>
                             <ul className="divide-y divide-border">
-                                {tasks.map((t) => {
+                                {tasks.map((t, i) => {
                                     const done = b.task_state?.[t.id];
                                     const info = t.man ? TAB_INFO[t.man] : null;
                                     return (
@@ -192,8 +289,8 @@ export default function AdvisorTab() {
                                                 {done && <Check className="h-3.5 w-3.5" />}
                                             </button>
                                             <div className="min-w-0 flex-1">
-                                                <div className={cn("text-sm font-medium text-foreground", done && "text-muted-foreground line-through")}>{t.viec}</div>
-                                                {t.vi_sao && <div className="mt-0.5 text-xs text-muted-foreground">{t.vi_sao}</div>}
+                                                <div className={cn("text-sm font-medium text-foreground", done && "text-muted-foreground line-through")}>{mk(`viec_hom_nay.${i}.viec`, t.viec)}</div>
+                                                {t.vi_sao && <div className="mt-0.5 text-xs text-muted-foreground">{mk(`viec_hom_nay.${i}.vi_sao`, t.vi_sao)}</div>}
                                                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                                                     <span className="rounded bg-muted px-1.5 py-0.5 font-medium text-foreground">{t.ai_lam}</span>
                                                     {t.nuoc && <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{marketName(t.nuoc)}</span>}
@@ -220,9 +317,9 @@ export default function AdvisorTab() {
                             <div className="grid gap-3 md:grid-cols-2">
                                 {b.content.dinh_huong.map((d, i) => (
                                     <div key={i} className="rounded-lg border border-border p-3">
-                                        <div className="text-sm font-semibold text-foreground">{i + 1}. {d.tieu_de}</div>
-                                        {d.vi_sao && <p className="mt-1.5 text-sm text-foreground"><span className="text-xs font-semibold text-muted-foreground">Vì sao: </span>{d.vi_sao}</p>}
-                                        {d.cach_lam && <p className="mt-1.5 text-sm text-foreground"><span className="text-xs font-semibold text-muted-foreground">Cách làm: </span>{d.cach_lam}</p>}
+                                        <div className="text-sm font-semibold text-foreground">{i + 1}. {mk(`dinh_huong.${i}.tieu_de`, d.tieu_de)}</div>
+                                        {d.vi_sao && <p className="mt-1.5 text-sm text-foreground"><span className="text-xs font-semibold text-muted-foreground">Vì sao: </span>{mk(`dinh_huong.${i}.vi_sao`, d.vi_sao)}</p>}
+                                        {d.cach_lam && <p className="mt-1.5 text-sm text-foreground"><span className="text-xs font-semibold text-muted-foreground">Cách làm: </span>{mk(`dinh_huong.${i}.cach_lam`, d.cach_lam)}</p>}
                                     </div>
                                 ))}
                             </div>
@@ -235,9 +332,9 @@ export default function AdvisorTab() {
                                 {b.content.ke_hoach.map((p, i) => (
                                     <div key={i} className="rounded-lg border border-border p-3">
                                         <div className="text-xs font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400">{p.ky}</div>
-                                        {p.muc_tieu && <div className="mt-1 text-sm font-semibold text-foreground">{p.muc_tieu}</div>}
-                                        {p.buoc.length > 0 && <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-foreground">{p.buoc.map((s, j) => <li key={j}>{s}</li>)}</ol>}
-                                        {p.thuoc_do && <p className="mt-2 text-xs text-muted-foreground"><span className="font-semibold">Thước đo: </span>{p.thuoc_do}</p>}
+                                        {p.muc_tieu && <div className="mt-1 text-sm font-semibold text-foreground">{mk(`ke_hoach.${i}.muc_tieu`, p.muc_tieu)}</div>}
+                                        {p.buoc.length > 0 && <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-foreground">{p.buoc.map((s, j) => <li key={j}>{mk(`ke_hoach.${i}.buoc.${j}`, s)}</li>)}</ol>}
+                                        {p.thuoc_do && <p className="mt-2 text-xs text-muted-foreground"><span className="font-semibold">Thước đo: </span>{mk(`ke_hoach.${i}.thuoc_do`, p.thuoc_do)}</p>}
                                     </div>
                                 ))}
                             </div>

@@ -24,6 +24,12 @@ export async function latestBrief(date?: string | null): Promise<BriefRow | null
     return rows[0] || null;
 }
 
+/** Bản tóm số đã đưa cho AI khi lập bản này — căn cứ để soát số AI viết (`verify.ts`). Không gửi ra trình duyệt. */
+export async function briefDigest(id: number): Promise<unknown | null> {
+    const rows = await query<{ digest: unknown }>(`SELECT digest FROM advisor_briefs WHERE id = @id`, { id });
+    return rows[0]?.digest ?? null;
+}
+
 /** Các ngày đã có bản tham mưu (30 ngày gần nhất), mới trước. */
 export async function briefDates(): Promise<string[]> {
     const rows = await query<{ d: string }>(`

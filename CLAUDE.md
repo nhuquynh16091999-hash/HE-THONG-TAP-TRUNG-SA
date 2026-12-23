@@ -257,8 +257,14 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   `lib/talpha/advisor/engine.ts` đọc số các màn (tập con nguồn của bộ cảnh báo, `loadSources(…, only)`) + cảnh báo đang mở → bản tóm
   (`digest.ts`, thuần, KHÔNG có tên khách / SĐT) → DeepSeek bằng khoá của Hỏi AI (`ASK_AI_DEEPSEEK_API_KEY`, `llm.ts`) → làm sạch theo
   khuôn (`brief.ts → normalizeBrief`) → bảng `advisor_briefs` (migration 0020, `PRIVATE_TABLES`; giữ cả bản tóm đã đưa AI để soát).
-  AI lỗi / chưa có khoá thì ghi bản dự phòng dựng bằng luật (`ruleBrief`) kèm lý do — màn không bao giờ trống. Là ý kiến THAM KHẢO:
-  lời nhắc cấm AI bịa số, nhưng không có bước nào soát từng con số AI viết. Test `tests/advisor.test.cjs`.
+  AI lỗi / chưa có khoá thì ghi bản dự phòng dựng bằng luật (`ruleBrief`) kèm lý do — màn không bao giờ trống. Là ý kiến THAM KHẢO.
+  Test `tests/advisor.test.cjs`.
+  **Soát số lúc ĐỌC** (23/12/2026 — Sỹ Anh: "con số nào AI viết mà không có trong số gốc thì đánh dấu ngay trên màn"): route trả kèm `check` =
+  `advisor/verify.ts → checkBrief(bản, bản tóm đã đưa AI)` — thuần, không lưu, nên bản cũ cũng được soát và sửa luật soát không phải lập lại
+  bản. Số không có trong bản tóm → tô cam (AI tự đề / tự tính); số chép đúng nhưng gắn kỳ khác ("33,4 triệu/ngày" trong khi là TỔNG 7 ngày)
+  → tô đỏ; lý do ghi ở khung soát số đầu bản. Máy KHÔNG bắt được: số đúng gắn nhầm nước / nhầm sản phẩm, số tự đề trùng một số có thật, số
+  đếm ≤ 10 — khung trên màn nói rõ điều đó, đừng đổi câu chữ thành "đã soát đúng". Bản dự phòng dựng bằng luật không soát (`check: null`).
+  Sửa luật khớp thì chạy lại trên các bản AI THẬT trong `advisor_briefs` (`content` + `digest`), không chỉ chạy test.
   **Mỗi nhóm số trong bản tóm phải nói KỲ ngay ở tên khoá** (`bay_ngay`, `san_pham_7_ngay`, `nguoi_chay_7_ngay`, `thang`; ngày cụ thể ở
   `ky`, lấy từ `risk/sources-plan.ts → sourceWindows`) và phần trăm AI hay nhắc thì tính sẵn (`thay_doi_doanh_so`) — 23/12/2026 bản AI thật
   đầu tiên viết doanh số 7 ngày của một mã thành "mỗi ngày" vì khoá `san_pham` không ghi kỳ. **AI không tự đổi đơn vị, không tự tính**:
