@@ -124,6 +124,11 @@ t("mẫu Sing: tiền về lệch sheet TỔNG → cảnh báo bằng tệ", () 
     assert.ok(/349,05¥.*400¥/.test(S.pickNazaRows(n, "SG", "新加坡COD对账单.xlsx").canh_bao[0]));
 });
 
+t("file Sing chỉ có phí, không dòng nào ghi nước → màn nước khác vẫn chặn theo tên file", () => {
+    const n = naza([], {});
+    assert.ok(/SINGAPORE/.test(S.pickNazaRows(n, "JP", "AT ĐỐI SOÁT COD SINGAPORE 2026-12-11.xlsx").loi || ""));
+});
+
 console.log("── Thay kỳ cũ ──");
 const period = (id, filename, trks) => ({
     id, filename, uploaded_at: "2026-10-08T00:00:00Z", kieu: "bang", ngay: null, canh_bao: [],

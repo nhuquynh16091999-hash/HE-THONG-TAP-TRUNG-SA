@@ -16,13 +16,13 @@ import { ChecksPanel, CheckGroup } from "./checks-panel";
 import { MoneyFlowPanel } from "./money-flow";
 import { MoneySummary } from "./money-summary";
 import { FxSection } from "./fx-section";
+import { UploadResults, useStatementUpload } from "./statement-upload";
 
 /** Tiền COD về — màn Đài Loan: toàn bộ quy trình sao kê NAZA (bố cục ở chú thích đầu cod-recon-tab.tsx). */
 export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabProps & { nutNuoc?: ReactNode }) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [upErr, setUpErr] = useState("");
-    const [uploading, setUploading] = useState(false);
     const [tasks, setTasks] = useState<Task[]>([]);
     const [checks, setChecks] = useState<Check[]>([]);
     const [periods, setPeriods] = useState<Period[]>([]);
@@ -106,21 +106,8 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
         if (p) setTimeout(() => document.getElementById(`ky-${p.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
     };
 
-    const upload = async (f: File) => {
-        setUploading(true); setUpErr("");
-        try {
-            const fd = new FormData(); fd.append("file", f);
-            const res = await fetch("/api/talpha/cod-recon", { method: "POST", body: fd });
-            const d = await res.json();
-            if (!res.ok) throw new Error(d.error || "Tải lên thất bại");
-            await load();
-        } catch (e) {
-            setUpErr(e instanceof Error ? e.message : "Tải lên thất bại");
-        } finally {
-            setUploading(false);
-            if (fileRef.current) fileRef.current.value = "";
-        }
-    };
+    const { uploading, busyText, results, clearResults, uploadFiles } = useStatementUpload("/api/talpha/cod-recon", load);
+    const pickFiles = (files: File[]) => { setUpErr(""); uploadFiles(files); };
 
     const period = periods.find((p) => p.id === pid) || periods[0];
     // Đòi NAZA tiền đơn quá hạn là việc THEO ĐƠN → khung "Đòi tiền NAZA" ở Sổ đơn hàng (07/10/2026,
@@ -206,17 +193,17 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
             onDrop={(e) => {
                 if (!e.dataTransfer.files?.length) return;
                 e.preventDefault(); setDragging(false);
-                upload(e.dataTransfer.files[0]);
+                pickFiles(Array.from(e.dataTransfer.files));
             }}>
             {dragging && (
                 <div className="pointer-events-none absolute inset-0 z-30 grid place-items-start justify-center rounded-2xl border-2 border-dashed border-orange-400 bg-orange-50/85 pt-24 dark:bg-orange-500/15">
                     <div className="flex items-center gap-2 rounded-xl bg-card px-4 py-3 text-[15px] font-bold text-orange-700 shadow-lg dark:text-orange-300">
-                        <FileSpreadsheet className="h-5 w-5" />Thả file sao kê NAZA để tải lên
+                        <FileSpreadsheet className="h-5 w-5" />Thả các file sao kê NAZA để tải lên
                     </div>
                 </div>
             )}
-            <input ref={fileRef} type="file" accept=".xlsx,.csv,.tsv,.txt" className="hidden"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); }} />
+            <input ref={fileRef} type="file" multiple accept=".xlsx,.csv,.tsv,.txt" className="hidden"
+                onChange={(e) => { const files = Array.from(e.target.files || []); e.target.value = ""; pickFiles(files); }} />
 
             <HeaderBar
                 nutNuoc={marketSwitcher}
@@ -231,9 +218,9 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
                     {importLabel ? ` · ${importLabel}` : ""}
                 </>}
                 phai={<>
-                    <span className="hidden text-[11.5px] text-muted-foreground lg:inline">hoặc kéo thả file .xlsx vào màn</span>
-                    <span title="File .xlsx ba sheet của NAZA — máy tự đọc, tự soát 8 mục, tự cập nhật Sổ đơn hàng. Tải lại cùng một file thì THAY, không cộng thêm.">
-                        <ActionButton kieu="chinh" busy={uploading} busyText="Đang đọc và soát…" onClick={() => fileRef.current?.click()}>
+                    <span className="hidden text-[11.5px] text-muted-foreground lg:inline">chọn hoặc kéo thả nhiều file .xlsx một lúc</span>
+                    <span title="File .xlsx ba sheet của NAZA — máy tự đọc, tự soát 8 mục, tự cập nhật Sổ đơn hàng. Chọn nhiều file một lúc được — mỗi file tự vào đúng kỳ của nó. Tải lại cùng một file thì THAY, không cộng thêm.">
+                        <ActionButton kieu="chinh" busy={uploading} busyText={busyText} onClick={() => fileRef.current?.click()}>
                             <Upload className="h-4 w-4" />Tải sao kê NAZA
                         </ActionButton>
                     </span>
@@ -244,6 +231,8 @@ export function TwCodRecon({ dateRange, nutNuoc: marketSwitcher }: CodReconTabPr
                     <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" />{upErr}
                 </p>
             )}
+
+            <UploadResults results={results} onClose={clearResults} />
 
             {/* Bảng đối tác đã cũ → khung đỏ to như trước: số trên màn KHÔNG phải của hôm nay. */}
             {sheetStale && <PartnerSheetImporter n={partnerImport} />}

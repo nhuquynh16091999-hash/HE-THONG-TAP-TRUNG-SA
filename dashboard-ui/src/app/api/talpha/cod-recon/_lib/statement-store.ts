@@ -1,6 +1,7 @@
 import type { StatementRow } from "@/lib/talpha/cod-recon";
 import type { NazaStatement } from "@/lib/talpha/naza-statement";
 import { statementDateFromName } from "@/lib/talpha/purchase-sheet";
+import { keepNewestPeriods } from "@/lib/talpha/statement-batch";
 
 export const STORE = "cod_statements";
 
@@ -53,6 +54,18 @@ export function replaceSameFile(list: Statement[], filename: string): Statement[
     const statementDate = statementDateFromName(normalizeFileName(filename));
     return list.filter((s) => normalizeFileName(s.filename).toLowerCase() !== key
         && !(statementDate && statementDateFromName(normalizeFileName(s.filename)) === statementDate));
+}
+
+/** Ngày của kỳ đọc từ tên file — trả về cho màn hình xếp kết quả tải theo tuần. */
+export const statementPeriod = (s: Pick<Statement, "filename">) => statementDateFromName(normalizeFileName(s.filename));
+
+/** Thêm một kỳ vào kho: thay bản cũ cùng kỳ, quá số kỳ giữ thì bỏ kỳ có NGÀY cũ nhất. */
+export function addStatement(list: Statement[], incoming: Statement): { statements: Statement[]; replaced: string[] } {
+    const kept = replaceSameFile(list, incoming.filename);
+    return {
+        statements: keepNewestPeriods([...kept, incoming], (s) => statementPeriod(s) || s.uploaded_at.slice(0, 10)),
+        replaced: list.filter((s) => !kept.includes(s)).map((s) => s.filename),
+    };
 }
 
 // Từ 08/10/2026 Singapore có kho sao kê riêng (/api/talpha/cod-recon/market?market=SG).

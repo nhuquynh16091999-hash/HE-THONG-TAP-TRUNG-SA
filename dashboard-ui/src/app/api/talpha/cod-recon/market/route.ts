@@ -17,6 +17,7 @@ import { buildCodMarketLedger } from "@/lib/talpha/cod-market-ledger";
 import { emptyActions, type CodActions } from "@/lib/talpha/cod-actions";
 import { statementDateFromName } from "@/lib/talpha/purchase-sheet";
 import { readStoreFresh, updateStore } from "@/lib/talpha/store";
+import { isJpFile, JP_STATEMENT_REJECTED } from "@/lib/talpha/statement-batch";
 import { MAX_UPLOAD_BYTES, tooBigMessage } from "@/lib/talpha/upload-limit";
 
 export const dynamic = "force-dynamic";
@@ -172,6 +173,7 @@ export async function POST(req: NextRequest) {
         }
 
         const fileName = file.name.normalize("NFC").trim();
+        if (m.code !== "JP" && isJpFile(fileName)) return NextResponse.json({ error: JP_STATEMENT_REJECTED }, { status: 422 });
         const warnings: string[] = [];
         let st: Omit<MarketStatement, "id" | "uploaded_at" | "ngay">;
 
@@ -227,7 +229,7 @@ export async function POST(req: NextRequest) {
         });
         return NextResponse.json({
             ok: true,
-            statement: { id: newStatement.id, filename: newStatement.filename, kieu: newStatement.kieu, so_dong: newStatement.rows.length, cot: newStatement.cot },
+            statement: { id: newStatement.id, filename: newStatement.filename, kieu: newStatement.kieu, ngay: newStatement.ngay, so_dong: newStatement.rows.length, cot: newStatement.cot },
             thay: replaced,
             canh_bao: warnings,
         });

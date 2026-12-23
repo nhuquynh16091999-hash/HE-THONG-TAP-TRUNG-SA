@@ -20,6 +20,7 @@ import { RULES } from "./rules";
 import { reconcile, parseAmount, parseDelimited, type PosOrder, type StatementRow } from "./cod-recon";
 import { isSgFile, matchChannel, normTracking, payableVndLine, toIsoDate, type NazaStatement } from "./naza-statement";
 import type { CodOrder } from "./cod-market";
+import { keepNewestPeriods } from "./statement-batch";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Dò cột của bảng sao kê
@@ -207,7 +208,8 @@ export function pickNazaRows(naza: NazaStatement, code: string, filename: string
         else if (!lines.length && (sgFee.length || isSgName)) { picked = []; pickedFees = sgFee.length ? sgFee : fees; }
         else return { loi: "File này là sao kê ĐÀI LOAN (không có dòng COD nào của Singapore). Bấm nút Đài Loan rồi tải lại ở đó." };
     } else {
-        if (sgCod.length || sgFee.length) return { loi: "File này là sao kê SINGAPORE. Bấm nút Singapore rồi tải lại ở đó." };
+        // Kỳ Sing chỉ có phí có khi không dòng nào ghi nước (11/12/2026) — tin thêm tên file.
+        if (sgCod.length || sgFee.length || isSgName) return { loi: "File này là sao kê SINGAPORE. Bấm nút Singapore rồi tải lại ở đó." };
         const allChannels = [...lines.map((l) => l.channel), ...fees.map((l) => l.channel)];
         if (TAIWAN_NAME_RE.test(upperFileName) || (allChannels.length && allChannels.filter(isTaiwanChannel).length * 2 >= allChannels.length)) {
             return { loi: "File này là sao kê ĐÀI LOAN. Bấm nút Đài Loan rồi tải lại ở đó." };
@@ -335,7 +337,7 @@ export function replaceSamePeriod(list: MarketStatement[], incoming: MarketState
         if (smallerSize > 0 && shared * 2 >= smallerSize) { replaced.push(s.filename); return false; }
         return true;
     });
-    return { list: [...giu, incoming].slice(-30), thay: replaced };
+    return { list: keepNewestPeriods([...giu, incoming], (s) => s.ngay || s.uploaded_at.slice(0, 10)), thay: replaced };
 }
 
 export function periodDate(filename: string, rows: StatementRow[], dateFromName: (f: string) => string | null): string | null {

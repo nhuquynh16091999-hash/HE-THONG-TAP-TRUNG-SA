@@ -395,6 +395,10 @@ giao + 3 RMB thao tác. **Chưa trừ tiền hàng các kỳ tới** — chưa b
 Mỗi lần NAZA gửi sao kê:
 
 1. Vào **🧮 Đối soát → Tải sao kê lên**, chọn file `.xlsx` (không phải đổi sang CSV)
+   — chọn / kéo thả **nhiều file nhiều tuần một lúc** được (23/12/2026, mọi màn có nút tải; `lib/talpha/statement-batch.ts`):
+   mỗi file là một kỳ, xếp theo ngày trên tên file, gửi lần lượt; file hỏng không chặn file khác; hai file cùng kỳ thì bản
+   lưu về máy sau thay bản trước. Kho giữ 60 kỳ mỗi nước, quá thì bỏ kỳ có NGÀY cũ nhất (trước: 20 / 30 bản tải gần nhất).
+   File tên có NHẬT / JAPAN tải nhầm sang màn khác bị chặn — cùng ngày với kỳ Đài là đè mất kỳ Đài.
 2. Xem **Quyết toán kỳ này** — phép tính có tự khớp không
 3. Xem **Soát phí** — có dòng nào lệch bảng giá không
 4. Xem ô **QUÁ HẠN** — đơn nào phải đi đòi
