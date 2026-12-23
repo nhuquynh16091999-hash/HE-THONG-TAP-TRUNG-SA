@@ -52,3 +52,11 @@ def test_https_502_without_deploy_is_reported_at_once(monkeypatch):
     setup(monkeypatch, deploying=False, https_code=502)
     out = c.check_dashboard({"state": {}, "now": T0})
     assert keys(out) == ["dashboard:https"] and out[0]["fix"] == "restart_unit:nginx"
+
+
+def test_incident_open_before_deploy_is_not_skipped(monkeypatch):
+    """Bỏ qua lúc sự cố đang mở thì sổ đóng nó và báo "đã hết" dù còn hỏng."""
+    setup(monkeypatch, deploying=True, https_code=502)
+    state = {"incidents": {"dashboard:https": {}, "pm2:talpha-dashboard": {}}}
+    assert keys(c.check_dashboard({"state": state, "now": T0})) == ["dashboard:https"]
+    assert keys(c.check_pm2({"state": state, "now": T0})) == ["pm2:talpha-dashboard"]

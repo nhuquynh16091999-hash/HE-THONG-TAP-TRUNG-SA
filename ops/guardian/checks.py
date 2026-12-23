@@ -54,7 +54,8 @@ def _deploy_grace(ctx, key):
     """Đang deploy thì lượt deploy tự khởi động lại dashboard / bot / nginx — hỏng thoáng qua vài giây là bình thường
     (23/12/2026: lượt soát rơi đúng giây deploy khởi động lại → báo 🔴 nhầm + xếp hàng agent). Tha ĐÚNG MỘT lượt cho mỗi
     key: lượt kế (5 phút sau) vẫn hỏng thì báo như thường, kể cả khi deploy còn chạy (deploy treo không che được lỗi)."""
-    if not deploy_running():
+    # Sự cố đã mở từ TRƯỚC thì không tha: bỏ qua một lượt là sổ tưởng đã hết và báo "đã xong" nhầm.
+    if key in ctx["state"].get("incidents", {}) or not deploy_running():
         return False
     seen = ctx["state"].setdefault("deploy_grace", {})
     if ctx["now"] - seen.get(key, 0) < DEPLOY_GRACE_S:
