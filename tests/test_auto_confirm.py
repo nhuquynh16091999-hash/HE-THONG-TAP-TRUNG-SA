@@ -1,10 +1,12 @@
 """Tự xác nhận đơn landing Việt Nam: đọc địa chỉ khách gõ + luật để lại cho Sale. Không gọi POS."""
+import json
 from datetime import datetime
 
 import pytest
 
 from sync.core.vn_address import VnGeo, vn_phone
-from sync.talpha.auto_confirm_rules import decide, held_variations, learn_combos, mismatches, needs_review, untouched
+from sync.talpha import auto_confirm
+from sync.talpha.auto_confirm_rules import decide, held_variations, learn_combos, mismatches, needs_review, tagged_wrong, untouched
 
 GEO = VnGeo({
     "P": [{"id": "811", "name": "Bến Tre", "new_id": "84_VN130"}, {"id": "84_VN130", "name": "Vĩnh Long"},
@@ -130,6 +132,91 @@ def test_repeat_customer_and_held_product():
     assert run(order(9), [sale(8, phone="0912345678", status=6)])[0] is not None          # đơn trước đã huỷ thì không tính
     held = held_variations([sale(i, status=11) for i in range(3)], 3)
     assert held == {"V"} and run(order(9), held=held)[0] is None
+
+
+def test_customer_who_refused_before_is_left_for_a_call():
+    cfg = {**CFG, "hold_returned_phone": True}
+    old = {"inserted_at": "2026-11-12T03:00:00.0"}                                       # ngoài hạn trùng đơn 14 ngày
+
+    def why(prev, cfg=cfg):
+        return decide(order(9), SAMPLES + [prev], GEO, learn_combos(SAMPLES, 3, .7), set(), cfg, NOW)[1]
+    returning = {"extend_update": [{"status": "Giao hàng không thành công"}, {"status": "Chuyển hoàn"}]}
+    mine = {"phone": "0912345678"}
+    assert "gọi khách" in why({**sale(8, status=5, **mine), **old}) and "gọi khách" in why({**sale(8, status=4, **mine), **old})
+    assert "gọi khách" in why({**sale(8, status=2, **mine), **old, "partner": returning})  # POS chưa kịp đổi trạng thái
+    assert why({**sale(8, status=3, **mine), **old, "partner": None}) == ""                # lần trước nhận hàng
+    assert why({**sale(8, status=6, **mine), **old, "partner": returning}) == ""           # đơn huỷ không tính
+    assert why({**sale(8, status=5, phone="0987654321"), **old}) == ""                     # khách khác
+    assert why({**sale(8, status=5, **mine), **old}, CFG) == ""                            # nước không bật luật
+
+
+def test_province_with_many_returns_is_left_for_a_call():
+    def why(provinces, address="93 ấp An Thạnh xã An Khánh huyện Châu Thành tỉnh Bến Tre"):
+        o = order(9, shipping_address={"address": address})
+        return decide(o, SAMPLES, GEO, learn_combos(SAMPLES, 3, .7), set(), {**CFG, "hold_provinces": provinces}, NOW)[1]
+    assert "gọi khách" in why(["Bến Tre"]) and why(["Hà Nội"]) == "" and why([]) == ""
+    assert "gọi khách" in why(["Vĩnh Long"], "Ấp 2 xã Phú Túc tỉnh Vĩnh Long")              # tên tỉnh sau sáp nhập
+
+
+def test_call_first_reason_wins_over_other_reasons():
+    cfg = {**CFG, "hold_returned_phone": True, "hold_provinces": ["Bến Tre"]}
+
+    def why(o, *prev):
+        return decide(o, SAMPLES + list(prev), GEO, learn_combos(SAMPLES, 3, .7), set(), cfg, NOW)[1]
+    far = {"address": "ấp 2 xã Phú Túc Hà Nội"}
+    assert "từng không nhận" in why(order(9, duplicated_phone=True, shipping_address=far), sale(8, status=5, phone="0912345678"))
+    assert "tỉnh hay hoàn" in why(order(9, shipping_address={"address": "chợ gì đó, bến tre"}))      # không đọc ra xã
+    assert "gọi khách" not in why(order(9, shipping_address=far))
+
+
+def pos_run(monkeypatch, tmp_path, waiting, on_put=lambda o, body: o.update(body), tags=()):
+    """Chạy cả lượt run_market trên một POS giả giữ trạng thái."""
+    store, all_tags, writes = {o["id"]: o for o in waiting}, list(tags), []
+
+    def call(method, path, key="", **kw):
+        if path.endswith("/orders/tags"):
+            if method == "POST":
+                writes.append("POST thẻ")
+                all_tags.append({"id": 90, "name": kw["json"]["name"]})
+                return {"data": all_tags[-1]}
+            return {"data": all_tags}
+        if path.endswith("/orders"):
+            return {"data": list(store.values())}
+        o = store[int(path.rsplit("/", 1)[1])]
+        if method == "PUT":
+            writes.append((o["id"], kw["json"]))
+            on_put(o, kw["json"])
+            o["updated_at"] = "sau"
+        return {"data": json.loads(json.dumps(o))}
+    for name, value in {"call": call, "load_geo": lambda d: GEO, "sellable_variations": lambda s, k: {"V"},
+                        "fetch_orders": lambda *a: SAMPLES + json.loads(json.dumps(list(store.values()))),
+                        "OFF_FILE": str(tmp_path / "off"), "LOG_FILE": str(tmp_path / "log"), "SEEN_FILE": str(tmp_path / "seen")}.items():
+        monkeypatch.setattr(auto_confirm, name, value)
+    monkeypatch.setattr(auto_confirm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(auto_confirm, "too_young", lambda *a: False)
+    cfg = {**CFG, "recheck_minutes": 0, "learn_days": 60, "geo_max_age_days": 30, "combo_min_samples": 3, "combo_min_share": .7,
+           "held_min_orders": 3, "max_per_run": 20, "max_age_hours": 10 ** 6, "min_age_minutes": 0,
+           "hold_provinces": ["Bến Tre"], "call_first_tag": "Gọi trước khi gửi"}
+    rc = auto_confirm.run_market("VN", {"key": "k", "shop_id": "1"}, cfg, False)
+    return rc, store, writes, (tmp_path / "off").exists()
+
+
+def test_held_order_gets_the_tag_once_and_stays_new(monkeypatch, tmp_path):
+    held = order(9, updated_at="a", tags=[{"id": 8, "name": "Hẹn gọi"}])
+    rc, store, writes, stopped = pos_run(monkeypatch, tmp_path, [held])
+    assert (rc, stopped, store[9]["status"]) == (0, False, 0)
+    assert [t["id"] for t in store[9]["tags"]] == [8, 90]                                 # giữ thẻ cũ
+    assert writes == ["POST thẻ", (9, {"tags": [{"id": 8, "name": "Hẹn gọi"}, {"id": 90, "name": "Gọi trước khi gửi"}]})]
+    assert json.loads((tmp_path / "seen").read_text())["VN"]["orders"] == {"9": "sau"}    # khỏi quét lại vì chính mình sửa
+    assert pos_run(monkeypatch, tmp_path, [store[9]])[2] == []                            # đã có thẻ thì thôi
+
+
+def test_tag_not_saved_is_only_reported_but_damage_stops_the_job(monkeypatch, tmp_path):
+    rc, _, _, stopped = pos_run(monkeypatch, tmp_path, [order(9, updated_at="a")], on_put=lambda o, b: None)
+    assert (rc, stopped) == (0, False) and "không gắn được thẻ" in (tmp_path / "log").read_text()
+    rc, _, _, stopped = pos_run(monkeypatch, tmp_path, [order(9, updated_at="a")], on_put=lambda o, b: o.update(b, cod=5))
+    assert (rc, stopped) == (1, True)
+    assert tagged_wrong(order(9), order(9, tags=[{"id": 90}]), 90) == []
 
 
 def test_seller_is_assigned_when_configured():

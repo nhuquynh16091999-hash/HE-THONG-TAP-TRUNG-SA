@@ -2615,6 +2615,10 @@
     "markets": {
       "VN": {
         "enabled": true,
+        "hold_returned_phone": true,
+        "call_first_tag": "Gọi trước khi gửi",
+        "hold_provinces": ["Bắc Ninh", "Bắc Giang"],
+        "_hold_note": "Sỹ Anh chốt 23/12/2026: để Sale gọi trước khi gửi với số từng hoàn (trong learn_days ngày) và đơn hai tỉnh này — tháng 12 ba mã hạt giống giao 6/21 ở đây, tỉnh khác 212/280. Tỉnh giao lại tốt thì gỡ khỏi danh sách.",
         "assigning_seller_id": "42d43ca5-3d9a-4ed6-be96-1d3246e43fb6",
         "_assigning_seller_note": "Sỹ Anh chốt 17/12/2026: đơn máy xác nhận gán Sale Thương Thương (mã tài khoản POS)."
       }

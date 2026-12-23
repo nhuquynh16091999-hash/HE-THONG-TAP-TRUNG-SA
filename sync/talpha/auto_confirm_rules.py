@@ -14,6 +14,8 @@ from datetime import datetime, timedelta
 from sync.core.vn_address import Match, VnGeo, plain, vn_phone
 
 NEW, CONFIRMED, WAITING, CANCELED, REMOVED = 0, 1, 11, 6, 7
+RETURNED = (4, 5)                                                                       # POS: đang hoàn, đã hoàn
+CALL_FIRST = "gọi khách trước khi gửi"
 NOTE_FIELD = re.compile(r"^\s*(address|[a-z_]+_\d+|link|Order ID)\s*:\s*(.*?)[,\s]*$", re.M)
 EXTRA_REQUEST = re.compile(r"\b(mua|dat|lay|them)\s+(\w+\s+){0,3}goi\b|\b\d+\s*goi\b")
 
@@ -76,6 +78,38 @@ def held_variations(orders: list[dict], min_held: int) -> set:
     return {v for v, k in n.items() if k >= min_held}
 
 
+def failed_delivery(o: dict) -> bool:
+    """Đơn khách không nhận: POS ghi đang hoàn / đã hoàn, hoặc hãng đã báo chuyển hoàn mà POS chưa kịp đổi trạng thái."""
+    if o["status"] in (CANCELED, REMOVED):
+        return False
+    events = (o.get("partner") or {}).get("extend_update") or []
+    return o["status"] in RETURNED or any("chuyen hoan" in plain((e or {}).get("status") or "") for e in events)
+
+
+def call_first(o: dict, phone: str, orders: list[dict], geo: VnGeo, m: Match, raw: str, cfg: dict) -> str:
+    """Lý do Sale phải gọi khách trước khi gửi, "" nếu không cần. Địa chỉ không đọc ra xã thì tìm tên tỉnh trong chữ khách gõ."""
+    if cfg.get("hold_returned_phone"):
+        for x in orders:
+            if x["id"] != o["id"] and vn_phone(x.get("bill_phone_number")) == phone and failed_delivery(x):
+                return f"khách từng không nhận hàng (đơn {x['id']})"
+    where = plain(geo.provinces[m.commune["province_id"]]["name"]) if m.ok else plain(raw)
+    for p in cfg.get("hold_provinces") or []:
+        if re.search(rf"\b{re.escape(plain(p))}\b", where):
+            return f"tỉnh hay hoàn ({p})"
+    return ""
+
+
+def tagged_wrong(before: dict, after: dict, tag_id: int) -> list[str]:
+    """Đọc lại đơn sau khi gắn thẻ: thẻ có vào không, và có trường nào khác bị đổi theo không."""
+    bad = [k for k in ("status", "cod", "shipping_fee") if int(after.get(k) or 0) != int(before.get(k) or 0)]
+    if [_item(i) for i in after.get("items") or []] != [_item(i) for i in before.get("items") or []]:
+        bad.append("items")
+    a, b = after.get("shipping_address") or {}, before.get("shipping_address") or {}
+    bad += [f"shipping_address.{k}" for k in ("address", "province_id", "commune_id") if a.get(k) != b.get(k)]
+    want = {t["id"] for t in before.get("tags") or []} | {tag_id}
+    return bad + ([] if want <= {t["id"] for t in after.get("tags") or []} else ["tags"])
+
+
 def _time(s: str) -> datetime:
     return datetime.fromisoformat(s[:19])
 
@@ -119,6 +153,12 @@ def decide(o: dict, orders: list[dict], geo: VnGeo, combos: dict, held: set, cfg
         return leave("đơn cũ, Sale đã bỏ lại")
     if not phone:
         return leave("SĐT không hợp lệ")
+    raw = (address.get("address") or fields.get("address") or "").strip()
+    m = geo.resolve(raw)
+    # Đứng trước các lý do còn lại: đơn nào cần gọi thì phải mang đúng lý do này mới được gắn thẻ cho Sale thấy.
+    call = call_first(o, phone, orders, geo, m, raw, cfg)
+    if call:
+        return leave(f"{CALL_FIRST}: {call}", m)
     if o.get("duplicated_phone") or (o.get("customer") or {}).get("is_block"):
         return leave("POS báo trùng SĐT / khách bị chặn")
     since = _time(o["inserted_at"]) - timedelta(days=cfg["duplicate_days"])
@@ -128,7 +168,6 @@ def decide(o: dict, orders: list[dict], geo: VnGeo, combos: dict, held: set, cfg
             return leave(f"khách đã có đơn {x['id']} gần đây")
     if any(v for k, v in fields.items() if k.startswith(("textarea", "text_")) and len(v) > 1):
         return leave("khách có lời nhắn riêng")
-    raw = (address.get("address") or fields.get("address") or "").strip()
     if EXTRA_REQUEST.search(plain(raw)) or re.search(r"\d{9,}", re.sub(r"[ .]", "", raw)):
         return leave("ô địa chỉ có kèm yêu cầu khác / SĐT khác")
     combo = combos.get(combo_key(fields))
@@ -137,7 +176,6 @@ def decide(o: dict, orders: list[dict], geo: VnGeo, combos: dict, held: set, cfg
     variation, product, name, quantity, price = combo["item"]
     if variation in held:
         return leave(f"Sale đang giữ hàng: {name}")
-    m = geo.resolve(raw)
     if not m.ok:
         return leave("địa chỉ: " + m.reason, m)
     body = {
