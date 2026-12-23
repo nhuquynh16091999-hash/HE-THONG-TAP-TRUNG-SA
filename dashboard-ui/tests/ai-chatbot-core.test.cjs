@@ -143,6 +143,9 @@ t("last_sent_by: phía page / khách / không biết", () => {
     assert.strictEqual(P.lastSentByPage({ last_sent_by: { id: "P1", admin_name: "Lan" } }, "P1"), true);
     assert.strictEqual(P.lastSentByPage({ last_sent_by: { id: "u9" } }, "P1"), false);
     assert.strictEqual(P.lastSentByPage({}, "P1"), null);
+    // Meta tự gửi (câu trả lời tự động của QC — không người gửi): không coi là page đã trả lời (khách Julie, 23/12/2026).
+    assert.strictEqual(P.lastSentByPage({ last_sent_by: { id: "P1", name: "Marikit Gold Taiwan" } }, "P1"), null);
+    assert.strictEqual(P.lastSentByPage({ last_sent_by: { id: "P1", name: "Page", admin_name: "Public API", uid: "x" } }, "P1"), true);
 });
 t("webhook: chỉ lấy địa chỉ, bỏ bình luận, chặn id lạ", () => {
     const h = P.parseWebhookHints({ page_id: "P1", event_type: "messaging", data: { conversation: { id: "P1_9", type: "INBOX" }, message: { id: "m1", from: { id: "u9" } } } });

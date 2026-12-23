@@ -154,14 +154,18 @@ export function pancakeCustomerId(raw: Raw): string | null {
 }
 
 /** Lượt gửi cuối của hội thoại là phía page? (`last_sent_by` OFFICIAL). null = không biết. Poller dùng để khỏi đọc tin
- *  của hội thoại page vừa trả lời. */
+ *  của hội thoại page vừa trả lời.
+ *  Tin phía page KHÔNG có người gửi (không admin_name / admin_id / uid) là tin Meta tự gửi — câu chào mẫu QC, câu trả lời tự động cho câu
+ *  hỏi có sẵn của QC — `classifySender` gọi là "system", không phải câu trả lời → "không biết", poller vẫn xét (23/12/2026: khách Julie
+ *  bấm "How much po? 🙏", Meta tự đáp "Sending you today's promo price and real photos now" sau 2 giây → poller tưởng page đã trả lời,
+ *  AI không chào hàng). */
 export function lastSentByPage(raw: Raw, pageId: string): boolean | null {
     const l = isObj(raw.last_sent_by) ? raw.last_sent_by : null;
     if (!l) return null;
     if (l.admin_name || l.admin_id || l.uid || l.is_automated === true) return true;
     const id = str(l.id);
     if (!id) return null;
-    return id === pageId;
+    return id === pageId ? null : false;
 }
 
 export type WebhookHint = { pageId: string; conversationId: string; messageId: string | null; fromCustomer: boolean | null; eventType: string };

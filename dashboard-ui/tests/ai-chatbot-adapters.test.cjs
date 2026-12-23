@@ -167,8 +167,9 @@ t("Pancake: poller bỏ hội thoại page vừa trả lời, bỏ bình luận"
         { id: "B", type: "INBOX", last_sent_by: { id: "P1", admin_name: "Lan" } },
         { id: "C", type: "COMMENT" },
         { id: "D" },
+        { id: "E", type: "INBOX", last_sent_by: { id: "P1", name: "Page" } },   // Meta tự đáp câu hỏi có sẵn của QC
     ];
-    assert.deepStrictEqual(PC.conversationsNeedingCheck(rows, "P1").map((x) => x.id), ["A", "D"]);
+    assert.deepStrictEqual(PC.conversationsNeedingCheck(rows, "P1").map((x) => x.id), ["A", "D", "E"]);
 });
 t("Pancake: lượt quét không xếp lại hội thoại chưa đổi (231 job / 27 phút cho một hội thoại đã chuyển Sale); đổi updated_at hoặc quá 10 phút → xếp", () => {
     const seen = new Map();

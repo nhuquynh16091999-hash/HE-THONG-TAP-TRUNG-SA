@@ -1,5 +1,14 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 23/12/2026 — Câu trả lời tự động của quảng cáo không chặn AI chào hàng
+
+* Tuân: "Julie Key Capacao sao rep như thế nhỉ, k chào hàng gì thế" (page Marikit Gold Taiwan). Khách bấm câu hỏi có sẵn của QC "How much po? 🙏",
+  Meta tự đáp câu cài trong mẫu tin nhắn của QC ("Thank you, dear! 💛 Sending you today's promo price and real photos now 😊") sau 2 giây. Tin đó
+  không có người gửi (`last_sent_by` chỉ có id page) → poller tưởng page đã trả lời, không đưa hội thoại vào hàng chờ → khách chỉ nhận lời hứa,
+  không có giá / ảnh (Enen cùng QC chỉ được chào khi gõ thêm "How much"). Bước xét lượt vốn đã coi tin này là "system"; chỉ poller lệch.
+  `lastSentByPage`: page không người gửi → "không biết" (poller xét, Chăm khách không coi là page nhắn cuối). Rủi ro còn đó như trước: Sale trả lời
+  bằng Meta Business Suite (không qua Pancake) cũng không có người gửi → AI coi là tin hệ thống.
+
 ## 22/12/2026 — Điền đơn POS tạo từ chat (migration 0025)
 
 * Tuân: "khi có sđt thì pos tự tạo đơn mới luôn nhưng chưa đủ thông tin, AI có thể update đủ thông tin k (không cần sản phẩm nhé)" → "làm
