@@ -60,7 +60,7 @@ function setup(o = {}) {
     let now = o.now ?? T("2026-12-22T11:20:00Z");
     const settings = S.normalizeSettings({
         enabled: true, order_countries: { AE: { country_code: "971", phone_regex: "^05\\d{8}$", required: ["province", "city", "street"], timezone: "Asia/Dubai",
-            labels: { "address.province": "emirate", "address.city": "area / community", "address.street": "street and building / villa" } } },
+            labels: { "address.province": "emirate", "address.city": "area / community", "address.street": "street and building / villa" }, ...(o.rule || {}) } },
         pos_fill: { country_names: { AE: "United Arab Emirates" }, ...(o.posFill || {}) },
     }).settings;
     const orders = new Map((o.orders || [ORDER()]).map((x) => [String(x.id), JSON.parse(JSON.stringify(x))]));
@@ -98,7 +98,7 @@ function setup(o = {}) {
     const pageRow = { pageId: PAGE, name: "Birthstone Story UAE", market: "AE", enabled: true, settings: { pos_fill: { enabled: o.enabled ?? true, mode: o.mode || "live" } } };
     const deps = {
         settings: async () => settings, pages: async () => [pageRow], pos, chat, ai: () => ai, store,
-        marketerOfAd: async (ad) => (ad === "52518178568601" ? "Tuan" : null), keyOfPosName: keyOf, now: () => now, log: () => {},
+        marketerOfAd: async (ad) => (ad === "52518178568601" ? "Tuan" : null), keyOfPosName: keyOf, laterOf: o.laterOf, now: () => now, log: () => {},
     };
     return { pos, chat, ai, rows, store, deps, orders, pageRow, scan: () => FR.runPosFillScan(deps), row: (id = "770") => rows.get(`AE|${id}`), setNow: (t) => { now = t; } };
 }
@@ -230,6 +230,43 @@ t("chế độ thử: chỉ ghi nhật ký điều sẽ ghi, KHÔNG sửa đơn;
     await s.scan();
     assert.deepStrictEqual([s.pos.puts.length, s.row().status], [1, "filled"]);
 });
+t("Arabis (#774): khách chỉ ghi \"Mudon Al Ramin 6/villa 288\" → nước bật infer_province thì lấy emirate AI suy (Dubai), nhật ký ghi rõ; không bật thì chờ", async () => {
+    const msgs = [
+        { id: "c1", kind: "customer", at: T("2026-12-24T07:26:00Z"), text: "0501234546\nThis my WhatsApp number plss" },
+        { id: "s1", kind: "ai", at: T("2026-12-24T07:26:30Z"), text: "Now just send me your delivery address: Emirate / City, Area, and Building / Villa 🏠" },
+        { id: "c2", kind: "customer", at: T("2026-12-24T07:27:39Z"), text: "Mudon Al Ramin 6/villa 288" },
+    ];
+    const order = ORDER({ id: 774, inserted_at: "2026-12-24T07:27:50.000000", updated_at: "2026-12-24T07:27:50.100000", bill_full_name: "Arabis", ad_id: null,
+        shipping_address: { full_name: "Arabis", phone_number: "0501234546", address: "", province_id: null, district_id: null, commune_id: null } });
+    const guessEx = ex({ name: null, address: { province: null, province_en: null, city: "Mudon Al Ramin 6", street: "villa 288" }, province_guess: "Dubai" });
+    const now = T("2026-12-24T07:40:00Z");
+
+    const off = setup({ orders: [order], messages: msgs, extract: guessEx, now });
+    await off.scan();
+    assert.deepStrictEqual([off.row("774").status, off.pos.puts.length], ["waiting", 0], "nước không bật → không suy");
+    assert.match(off.row("774").detail, /thiếu emirate/);
+    assert.ok(!/province_guess/.test(off.ai.calls[0].system), "không bật thì lời nhắc không xin tỉnh suy");
+
+    const on = setup({ orders: [order], messages: msgs, extract: guessEx, now, rule: { infer_province: true } });
+    await on.scan();
+    assert.match(on.ai.calls[0].system, /province_guess: ONLY when the customer did NOT write/);
+    const b = on.pos.puts[0].body;
+    assert.strictEqual(on.row("774").status, "filled");
+    assert.strictEqual(b.shipping_address.address, "villa 288, Mudon Al Ramin 6, Dubai, United Arab Emirates");
+    assert.strictEqual(b.shipping_address.province_id, "971_3");
+    assert.match(on.row("774").detail, /emirate máy suy từ khu: Dubai \(khách không ghi\) — Sale soát lại/);
+
+    // Khách đã ghi emirate → bỏ tỉnh AI suy (kể cả suy khác).
+    const own = setup({ orders: [order], messages: msgs, now, rule: { infer_province: true },
+        extract: ex({ address: { province: "Sharjah", city: "Al Rifa", street: "Villa 310" }, province_guess: "Dubai" }) });
+    await own.scan();
+    assert.deepStrictEqual([own.pos.puts[0].body.shipping_address.province_id, own.row("774").detail], ["971_6", null]);
+    // AI không chắc (khu có ở hai emirate) → chờ như cũ.
+    const unsure = setup({ orders: [order], messages: msgs, now, rule: { infer_province: true },
+        extract: ex({ address: { province: null, city: "Al Nahda", street: "Flat 2" }, province_guess: null }) });
+    await unsure.scan();
+    assert.match(unsure.row("774").detail, /thiếu emirate/);
+});
 t("Hajjah Nurise (#768): khách chưa gửi đủ / AI còn nghi → chờ, không ghi; chưa có tin mới thì không gọi AI lại; khách gửi thêm → ghi", async () => {
     const s = setup({ extract: ex({ name: "Nurr", address: { province: "Sharjah", city: "Arripa", street: null }, address_issues: [] }) });
     let r = await s.scan();
@@ -302,6 +339,74 @@ t("tên khách gõ khác tên Facebook (Angela / #769) → ghi người nhận; 
     const b = s.pos.puts[0].body;
     assert.deepStrictEqual([b.shipping_address.full_name, b.shipping_address.commune_id, "pke_mkter" in b], ["Angela Erna Jamlani", "971_401051", false]);
     assert.strictEqual(s.row("769").recipient, "Angela Erna Jamlani");
+});
+
+// 23/12/2026 — Tuân: "lúc lên đơn nếu có yc giao cuối tuần thì note đơn luôn".
+const WK = (text) => [
+    { id: "c1", kind: "customer", at: T("2026-12-22T11:01:00Z"), text: "1 Set po" },
+    { id: "s1", kind: "human", at: T("2026-12-22T11:02:00Z"), text: "We deliver on weekends too" },
+    { id: "c2", kind: "customer", at: T("2026-12-22T11:04:00Z"), text: `Ann-ann Pacaldo\n0501234546\nAl Ain,Manazef\nVilla 33,St.29\n${text}` },
+];
+t("khách muốn nhận cuối tuần → lời khách đứng đầu ghi chú đơn, địa chỉ vẫn còn, SĐT không lọt vào", async () => {
+    const s = setup({ messages: WK("can deliver on Sunday po? I am off") });
+    await s.scan();
+    const { note } = s.pos.puts[0].body;
+    assert.match(note, /^⚠ WEEKEND DELIVERY .*"can deliver on Sunday po\?"\n/);
+    assert.match(note, /Manazef/);
+    assert.ok(!note.includes("0501234546"));
+    assert.deepStrictEqual([s.row().status, s.row().detail], ["filled", "đã ghi chú giao cuối tuần"]);
+});
+t("khách không nhắc cuối tuần (chỉ shop nhắc) → ghi chú như cũ, chỉ có địa chỉ", async () => {
+    const s = setup({ messages: WK("thank you") });
+    await s.scan();
+    assert.ok(!/WEEKEND/.test(s.pos.puts[0].body.note));
+    assert.strictEqual(s.row().detail, null);
+});
+t("đơn đã có ghi chú của Sale → giữ nguyên chữ Sale, nối thêm yêu cầu cuối tuần", async () => {
+    const s = setup({ orders: [ORDER({ note: "Khách quen, gọi trước" })], messages: WK("deliver saturday please") });
+    await s.scan();
+    const { note } = s.pos.puts[0].body;
+    assert.ok(note.startsWith("⚠ WEEKEND DELIVERY") && note.endsWith("\nKhách quen, gọi trước"));
+});
+t("POS không lưu ghi chú cuối tuần → báo lỗi cho Sale, không coi là xong", async () => {
+    const s = setup({ messages: WK("weekend delivery please") });
+    s.pos.saveAs = (b) => ({ ...b, note: "" });
+    await s.scan();
+    assert.strictEqual(s.row().status, "failed");
+    assert.match(s.row().detail, /ghi chú giao cuối tuần/);
+});
+t("nhận đúng câu cuối tuần: Anh / Tagalog / Trung; 'next linggo' (tuần sau) không tính; lấy câu mới nhất", () => {
+    const w = (...x) => F.weekendNote(x.map((text) => ({ kind: "customer", text })));
+    for (const x of ["pwede sa Sabado?", "weekend lang po ako", "可以週末送嗎", "don't deliver on Sunday"]) assert.ok(w(x), x);
+    for (const x of ["next linggo pa sahod", "sat down", "How many days?"]) assert.strictEqual(w(x), null, x);
+    assert.match(w("Saturday please", "sorry, Sunday is better"), /Sunday is better/);
+});
+
+// 23/12/2026 — Tuân: khách hẹn mua sau vẫn xin đủ thông tin, tới ngày không trả lời thì vẫn đi đơn → ngày hẹn phải nằm trong ghi chú.
+t("khách hẹn ngày nhận → ngày hẹn đứng đầu ghi chú đơn, kèm cuối tuần nếu có, địa chỉ vẫn còn", async () => {
+    const asked = [];
+    const s = setup({ messages: WK("Saturday please"), laterOf: async (...a) => { asked.push(a); return { orderDate: "2027-01-05", wanted: "after salary" }; } });
+    await s.scan();
+    const L = s.pos.puts[0].body.note.split("\n");
+    assert.match(L[0], /^⚠ HẸN NHẬN 05\/01\/2027 — đừng gửi sớm/);
+    assert.match(L[1], /WEEKEND DELIVERY/);
+    assert.match(L[2], /Manazef/);
+    assert.deepStrictEqual(asked, [[PAGE, CONV]]);
+    assert.strictEqual(s.row().detail, "đã ghi chú ngày hẹn + giao cuối tuần");
+});
+t("không đọc được ngày hẹn → chờ, không điền đơn thiếu ngày; đọc được thì điền", async () => {
+    let down = true;
+    const s = setup({ laterOf: async () => { if (down) throw new Error("db"); return { orderDate: "2027-01-05", wanted: null }; } });
+    await s.scan();
+    assert.deepStrictEqual([s.pos.puts.length, s.row().status], [0, "waiting"]);
+    down = false; s.setNow(T("2026-12-22T12:20:00Z"));
+    await s.scan();
+    assert.match(s.pos.puts[0].body.note, /HẸN NHẬN 05\/01\/2027/);
+});
+t("ghi chú hẹn: ngày đã qua / hôm nay bỏ; chưa rõ ngày thì chép lời khách; không hẹn thì không ghi", () => {
+    const n = (orderDate, wanted = null) => F.laterNote({ orderDate, wanted }, "2026-12-23");
+    assert.deepStrictEqual([n("2026-12-20", "x"), n("2026-12-23"), n(null), F.laterNote(null, "2026-12-23")], [null, null, null, null]);
+    assert.match(n(null, "after my salary"), /chưa rõ ngày.*"after my salary"/);
 });
 
 (async () => {

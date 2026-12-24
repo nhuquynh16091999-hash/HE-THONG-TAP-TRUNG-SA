@@ -9,7 +9,7 @@
 // Thiếu phần bắt buộc / AI còn nghi / không khớp tỉnh → để nguyên cho Sale, vòng sau xét lại khi khách nhắn thêm.
 // ═══════════════════════════════════════════════════════════════════
 import type { OrderAddress, CountryRule } from "./order-rules";
-import { normalizeText } from "./text";
+import { normalizeText, redactPii, truncate } from "./text";
 
 type Raw = Record<string, any>;
 const HOUR = 3_600_000;
@@ -97,7 +97,20 @@ export function fillSkip(o: FillOrder, pageId: string, now: number, maxAgeHours:
 
 /** Phần bắt buộc của nước còn thiếu (theo `order_countries[*].required`, bỏ mã bưu chính — nước tra được thì máy tra). */
 export function missingParts(a: OrderAddress | null, rule: CountryRule): string[] {
-    return rule.required.filter((k) => k !== "post_code" && !String(a?.[k] || "").trim());
+    const has = (x: unknown) => !!String(x || "").trim();
+    // Tỉnh: chữ khách ghi, hoặc tên tiếng Anh (tỉnh máy suy — withProvinceGuess).
+    return rule.required.filter((k) => k !== "post_code" && !has(a?.[k]) && !(k === "province" && has(a?.province_en)));
+}
+
+/**
+ * Khách KHÔNG ghi tỉnh mà AI suy được tỉnh từ khu (nước bật `order_countries[*].infer_province` — 24/12/2026, đơn #774 "Mudon Al Ramin 6/villa
+ * 288" → Dubai) → địa chỉ thêm `province_en` = tỉnh suy để tra mã vùng POS + dựng dòng địa chỉ; `province` vẫn trống (đó là chữ khách).
+ * Trả tỉnh đã suy để nhật ký ghi cho Sale soát. Khách đã ghi tỉnh / nước không bật / AI không chắc → giữ nguyên, `guessed` null.
+ */
+export function withProvinceGuess(a: OrderAddress | null, guess: string | null | undefined, rule: CountryRule): { address: OrderAddress | null; guessed: string | null } {
+    const g = String(guess || "").trim();
+    if (!rule.infer_province || !g || !a || String(a.province || "").trim() || String(a.province_en || "").trim()) return { address: a, guessed: null };
+    return { address: { ...a, province_en: g }, guessed: g };
 }
 
 /**
@@ -194,7 +207,32 @@ export async function resolveFillGeo(a: OrderAddress, countryCode: string, geo: 
 
 // ─── Ghi đơn ───────────────────────────────────────────────────────
 
-export type FillPlan = { address: string; geo: FillGeo; recipient: string | null; countryCode: string };
+/**
+ * Khách muốn nhận cuối tuần (Tuân 23/12/2026: "lúc lên đơn nếu có yc giao cuối tuần thì note đơn luôn"). Lấy câu MỚI NHẤT của khách có nhắc
+ * cuối tuần / thứ 7 / Chủ nhật, chép nguyên lời (che SĐT) — khách nói "đừng giao Chủ nhật" thì Sale đọc là hiểu. Không nhắc → null.
+ * "linggo" đứng một mình không tính: tiếng Tagalog còn nghĩa là "tuần".
+ */
+const WEEKEND_RE = /\b(?:weekends?|week-ends?|saturdays?|sundays?|sabado|araw ng linggo|akhir pekan|hari (?:sabtu|minggu))\b|週末|周末|(?:週|周|星期|禮拜)[六日天]|cuối tuần|chủ nhật|thứ (?:7|bảy)/i;
+export function weekendNote(messages: { kind: string; text?: string | null }[]): string | null {
+    const m = [...messages].reverse().find((x) => x.kind === "customer" && !!x.text && WEEKEND_RE.test(x.text));
+    if (!m) return null;
+    // Khách hay gộp cả địa chỉ vào một tin: chỉ lấy dòng / câu có nhắc ngày.
+    const line = String(m.text).split(/\n|(?<=[.!?])\s+/).find((x) => WEEKEND_RE.test(x)) || String(m.text);
+    return `⚠ WEEKEND DELIVERY / giao cuối tuần — khách nhắn: "${truncate(redactPii(line.replace(/\s+/g, " ").trim()), 120)}"`;
+}
+
+/**
+ * Khách hẹn mua sau (Tuân 23/12/2026: xin đủ thông tin, tới ngày khách bận không trả lời thì vẫn đi đơn) → ngày hẹn vào ghi chú đơn, để Sale
+ * không gửi sớm. Ngày đã qua / không có gì → null.
+ */
+export type LaterWish = { orderDate: string | null; wanted: string | null };
+export function laterNote(l: LaterWish | null | undefined, today: string): string | null {
+    if (l?.orderDate) return l.orderDate > today ? `⚠ HẸN NHẬN ${l.orderDate.split("-").reverse().join("/")} — đừng gửi sớm; tới ngày khách không trả lời vẫn đi đơn` : null;
+    const w = redactPii(String(l?.wanted || "").replace(/\s+/g, " ").trim());
+    return w ? `⚠ KHÁCH HẸN MUA SAU, chưa rõ ngày — khách nói: "${truncate(w, 80)}"` : null;
+}
+
+export type FillPlan = { address: string; geo: FillGeo; recipient: string | null; countryCode: string; wish?: string | null };
 
 /** Thân PUT: CHỈ người nhận + địa chỉ + mã vùng (giữ nguyên mọi trường khác của địa chỉ giao), ghi chú = dòng địa chỉ khi đơn chưa có ghi chú. */
 export function fillBody(o: FillOrder, p: FillPlan): Raw {
@@ -204,7 +242,9 @@ export function fillBody(o: FillOrder, p: FillPlan): Raw {
             ...o.shipping, ...(p.recipient ? { full_name: p.recipient } : {}), address: p.address, country_code: cc,
             province_id: p.geo.province.id, district_id: p.geo.district?.id ?? null, commune_id: p.geo.commune?.id ?? null,
         },
-        ...(o.note ? {} : { note: p.address }),
+        // Yêu cầu cuối tuần đứng đầu ghi chú; đơn đã có ghi chú của Sale thì giữ nguyên chữ Sale, chỉ nối thêm yêu cầu.
+        ...(!o.note ? { note: [p.wish, p.address].filter(Boolean).join("\n") }
+            : p.wish && !o.note.includes(p.wish) ? { note: `${p.wish}\n${o.note}` } : {}),
     };
 }
 

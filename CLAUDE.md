@@ -250,11 +250,16 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   tỷ lệ chốt 0–100; nút xoá xoá hẳn dòng (nhớ lúc xoá ở `ai_bot_conversation_state.nurture_dismissed_at`); đủ điểm thì 3 tin theo giờ
   của khách (chào buổi tối tầm ăn tối xong · chúc buổi sáng + chào hàng · sáng hôm sau nữa) — `nurture.ts` thuần + `nurture-run.ts`, bảng `ai_nurture`, luật
   `ai_chatbot.nurture`. Chỉ trong khung 24 giờ của Facebook (khách từ quảng cáo tới 7 ngày); bật Tắt / Thử / Gửi thật theo page. Đọc Pancake có trần
-  mỗi vòng (`max_reads_per_scan`) — đọc dồn là 429, mà job trả lời khách dùng chung giới hạn.
+  mỗi page mỗi vòng (`max_reads_per_scan`) — đọc dồn là 429, mà job trả lời khách dùng chung giới hạn.
+  **Tin nhắc chờ thông tin** (24/12/2026, Tuân): page vừa xin khách thông tin đặt hàng / hỏi chốt mà khách im (AI chấm `waiting`, từ
+  `chase_min_score` 40 điểm, kể cả khách mới nhắn một lượt "1 set po") → nhắn 15 phút · 2 giờ · 8 giờ sau tin cuối của page (`chase_minutes`), chỉ
+  08:00–23:00 giờ khách (`chase_hours`); mốc đã qua thì gửi bù MỘT tin; chỉ lần im trong 24 giờ. Dưới `min_score` / khách một lượt: chỉ tin nhắc.
   **Điền đơn POS tạo từ chat** (22/12/2026, migration 0025, Cài đặt theo page → Tắt / Thử / Ghi thật): khách gõ SĐT → POS tự tạo đơn "Mới" chỉ tên + SĐT;
   vòng quét đọc hội thoại, AI tách địa chỉ, ghi vào đơn địa chỉ + tỉnh / quận / khu + ghi chú + người nhận + Marketer (`pke_mkter` — trường
   `marketer` POS bỏ qua). Nơi THỨ HAI tự sửa đơn có sẵn trên POS (sau `auto_confirm.py`), phạm vi hẹp: chỉ đơn chat còn "Mới", chưa có hàng / địa
   chỉ; KHÔNG đụng sản phẩm, tiền, trạng thái; đọc lại đơn trước + sau khi ghi. `pos-fill.ts` thuần + `pos-fill-run.ts`, bảng `ai_pos_fills`, luật `ai_chatbot.pos_fill`.
+  Nước bật `order_countries[*].infer_province` (UAE, 24/12/2026): khách không ghi emirate mà khu chỉ thuộc MỘT emirate ("Mudon" → Dubai) thì
+  bước điền đơn dùng emirate AI suy, nhật ký ghi "máy suy … Sale soát lại"; khu trùng tên nhiều nơi thì vẫn chờ. AI lên đơn / hỏi khách không đổi.
   **Mã bưu chính tự tra** (29/11/2026, migration 0014): nước khai `order_countries[*].postal_lookup` (JP) thì khách không phải gõ mã —
   `postal.ts` (thuần) khớp địa chỉ với bảng `postal_codes` (file chính thức Japan Post, dashboard tự tải + làm mới theo
   `ai_chatbot.postal_sources`; bưu điện đổi đường dẫn thì sửa ở đó), gõ sai nhẹ tên khu thì đề xuất và hỏi một lần.

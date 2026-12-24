@@ -4,7 +4,7 @@
 // buổi sáng sẽ chúc vui vẻ kèm chào hàng để lấy thiện cảm với khách, biết đâu họ lại trả lời lại"). AI chấm mọi hội thoại đã yên của page
 // đã chọn; khách đủ điểm nhận 3 tin (tối · sáng · sáng hôm sau nữa) — lib/ai-chatbot/nurture-run.ts. Nguồn: /api/talpha/ai-chatbot/nurture.
 import { useMemo, useState } from "react";
-import { ExternalLink, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
+import { ExternalLink, Pause, Play, RefreshCw, Send, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ActionButton, api, btnCls, Card, Empty, ErrorBox, fmtTime, inputCls, Loading, Pill, useApi, useFlash } from "./shared";
 
@@ -18,7 +18,7 @@ type Row = {
 type PageInfo = { page_id: string; name: string; market: string | null; ai_enabled: boolean; nurture_enabled: boolean; nurture_mode: "shadow" | "live"; page_live: boolean };
 type Resp = {
     rows: Row[]; pages: PageInfo[]; can_manage: boolean; pancake_url_template: string | null;
-    settings: { min_score: number; night_at: string; morning_at: string; quiet_minutes: number; max_per_week: number; min_customer_turns: number; ai_enabled: boolean };
+    settings: { min_score: number; night_at: string; morning_at: string; quiet_minutes: number; max_per_week: number; min_customer_turns: number; chase_minutes?: number[]; chase_min_score?: number; ai_enabled: boolean };
 };
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").toLowerCase();
@@ -31,6 +31,8 @@ export default function AiNurtureTab() {
     const [q, setQ] = useState("");
     const [all, setAll] = useState(false);
     const flash = useFlash();
+    // "Gửi ngay": khách đang soạn + chữ sẽ gửi (Sale sửa được).
+    const [draft, setDraft] = useState<{ key: string; text: string; note: string | null; busy: boolean } | null>(null);
 
     const rows = useMemo(() => {
         const list = (data?.rows || []).filter((r) => all || r.worth);
@@ -68,6 +70,28 @@ export default function AiNurtureTab() {
             await reload();
         } catch (e) { flash.err(e); }
     };
+    const keyOf = (r: Row) => `${r.page_id}/${r.conversation_id}`;
+    const compose = async (r: Row) => {
+        const key = keyOf(r);
+        setDraft((d) => ({ key, text: d?.key === key ? d.text : "", note: null, busy: true }));
+        // Trong lúc chờ, Sale có thể đã đóng / mở khách khác → chỉ ghi vào đúng ô đang mở.
+        const put = (v: { text?: string; note: string | null }) => setDraft((d) => (d?.key === key ? { ...d, ...v, busy: false } : d));
+        try {
+            const x = await api<{ text: string; note: string | null }>("/api/talpha/ai-chatbot/nurture", { json: { action: "draft", page_id: r.page_id, conversation_id: r.conversation_id } });
+            put({ text: x.text, note: x.note });
+        } catch (e) { put({ note: e instanceof Error ? e.message : String(e) }); }
+    };
+    const sendNow = async (r: Row) => {
+        if (!draft?.text.trim()) return;
+        const key = keyOf(r);
+        setDraft({ ...draft, busy: true });
+        try {
+            await api("/api/talpha/ai-chatbot/nurture", { json: { action: "send", page_id: r.page_id, conversation_id: r.conversation_id, text: draft.text } });
+            setDraft((d) => (d?.key === key ? null : d));
+            flash.ok(`Đã gửi cho ${r.customer_name || "khách"}`);
+            await reload();
+        } catch (e) { setDraft((d) => (d?.key === key ? { ...d, note: e instanceof Error ? e.message : String(e), busy: false } : d)); }
+    };
     const scan = async () => {
         try {
             const r = await api<{ result: { pages: number; scored: number; sent: number; shadow: number; errors: string[] } }>("/api/talpha/ai-chatbot/nurture", { json: { action: "scan" } });
@@ -82,10 +106,11 @@ export default function AiNurtureTab() {
     return (
         <div className="space-y-4">
             {flash.node}
-            <Card title="Chăm khách theo page" actions={data.can_manage ? <ActionButton onClick={scan} title="Chấm + gửi ngay một vòng, không chờ lịch 10 phút">Quét ngay</ActionButton> : undefined}>
+            <Card title="Chăm khách theo page" actions={data.can_manage ? <ActionButton onClick={scan} title="Chấm + gửi ngay một vòng, không chờ lịch quét">Quét ngay</ActionButton> : undefined}>
                 <p className="mb-3 text-xs text-muted-foreground">
-                    Hội thoại yên {st.quiet_minutes} phút, tin cuối là của page, khách đã nhắn từ {st.min_customer_turns} lượt (hỏi một lần rồi im thì bỏ qua, không liệt kê) → AI chấm khả năng chốt đơn (0–100). Khách từ {st.min_score} điểm, đang quan tâm hoặc đang
+                    Hội thoại yên {Math.min(st.quiet_minutes, ...(st.chase_minutes || []))} phút, tin cuối là của page, khách đã nhắn từ {st.min_customer_turns} lượt (hỏi một lần rồi im thì bỏ qua, không liệt kê) → AI chấm khả năng chốt đơn (0–100). Khách từ {st.min_score} điểm, đang quan tâm hoặc đang
                     chốt dở nhận 3 tin theo <b>giờ của khách</b>: {st.night_at} chào buổi tối (tầm ăn tối xong) · {st.morning_at} chúc buổi sáng + chào hàng · sáng hôm sau nữa nhắc lần cuối.
+                    {!!st.chase_minutes?.length && <> Page đang chờ khách gửi thông tin đặt hàng (tên, SĐT, địa chỉ, xác nhận…) thì trước đó nhắn thêm <b>tin nhắc chờ thông tin</b> sau {st.chase_minutes.map((m) => (m % 60 ? `${m} phút` : `${m / 60} giờ`)).join(" và ")} kể từ tin cuối của page (từ {st.chase_min_score ?? st.min_score} điểm — dưới {st.min_score} điểm thì chỉ có tin nhắc).</>}
                     Facebook chỉ cho nhắn trong 24 giờ sau tin cuối của khách — quá 24 giờ chỉ thử với khách đến từ quảng cáo, bị từ chối thì dừng. Khách trả lời, đã lên đơn,
                     Sale tạm dừng AI → không gửi; tối đa {st.max_per_week} tin chăm / khách / 7 ngày.
                 </p>
@@ -171,6 +196,18 @@ export default function AiNurtureTab() {
                                             </td>
                                             <td className="py-2 pr-3 max-w-[380px] text-xs">
                                                 <div className="space-y-1.5">
+                                                    {draft?.key === keyOf(r) && (
+                                                        <div className="space-y-1 rounded border border-border p-2">
+                                                            <textarea className={`${inputCls} h-24 w-full`} maxLength={1000} value={draft.text} disabled={draft.busy}
+                                                                placeholder={draft.busy ? "Đang soạn…" : "Gõ tin gửi khách"} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
+                                                            {draft.note && <div className="text-amber-600">{draft.note}</div>}
+                                                            <div className="flex flex-wrap gap-1">
+                                                                <ActionButton primary disabled={draft.busy || !draft.text.trim()} onClick={() => sendNow(r)}>Gửi cho khách</ActionButton>
+                                                                <ActionButton disabled={draft.busy} onClick={() => compose(r)}>Soạn câu khác</ActionButton>
+                                                                <button type="button" className={btnCls} onClick={() => setDraft(null)}>Đóng</button>
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                     {r.steps.map((s, i) => (
                                                         <div key={i}>
                                                             <div className="flex flex-wrap items-center gap-1">
@@ -193,6 +230,11 @@ export default function AiNurtureTab() {
                                                 {r.market && <div className="text-xs text-muted-foreground">{r.market}</div>}
                                             </td>
                                             <td className="py-2 text-right">
+                                                {r.stage !== "ordered" && (
+                                                    <button type="button" className={cn(btnCls, "mr-1")} disabled={draft?.busy} onClick={() => compose(r)} title="Soạn một tin gửi ngay bây giờ — xem, sửa rồi mới gửi">
+                                                        <Send className="h-3.5 w-3.5" /> Gửi ngay
+                                                    </button>
+                                                )}
                                                 <button type="button" className={btnCls} onClick={() => toggle(r)} title={r.manual_stop ? "Cho chăm lại" : "Dừng chăm khách này"}>
                                                     {r.manual_stop ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
                                                 </button>

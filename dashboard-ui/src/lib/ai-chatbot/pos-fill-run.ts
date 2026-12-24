@@ -17,7 +17,7 @@ import { newDraft } from "./order-rules";
 import { truncate } from "./text";
 import {
     addressDoubts, addressLine, fillBody, fillMismatches, fillSkip, geoLabel, missingParts, newRecipient, pickMarketer, recentMarketers, resolveFillGeo,
-    posUsers, toFillOrder, type GeoLoader, type PosUser,
+    posUsers, toFillOrder, laterNote, weekendNote, withProvinceGuess, type LaterWish, type GeoLoader, type PosUser,
 } from "./pos-fill";
 
 type Raw = Record<string, any>;
@@ -56,6 +56,8 @@ export type PosFillDeps = {
     marketerOfAd?: (adId: string) => Promise<string | null>;
     /** Tên người dùng POS → khoá marketer (talpha_rules.json → pos_marketer_rules / marketers). */
     keyOfPosName?: (name: string) => string | null;
+    /** Ngày khách hẹn nhận (tab Khách hẹn). Không có = không ghi chú ngày hẹn. */
+    laterOf?: (pageId: string, conversationId: string) => Promise<LaterWish | null>;
     now: () => number;
     log?: (m: string) => void;
 };
@@ -150,6 +152,7 @@ async function handleOrder(deps: PosFillDeps, S: AiSettings, page: Pick<PageConf
     const p = buildExtractPrompt({
         pageName: page.name, market, catalog: [], draft: newDraft(page.pageId, o.conversationId!, market), fresh: true,
         history: orderLines(msgs.slice(0, -8), rule, 30), turn: orderLines(msgs.slice(-8), rule, 8), addressHelp: rule.address_help,
+        inferProvince: !!rule.infer_province,
     });
     const ai = deps.ai(page.pageId);
     let ex = null;
@@ -164,13 +167,23 @@ async function handleOrder(deps: PosFillDeps, S: AiSettings, page: Pick<PageConf
         await deps.store.save({ ...base, status: "skipped", detail: "khách không đặt nữa — để Sale", seenMessageId: lastCustomer.id, tries: base.tries + 1, checkedAt: now });
         return;
     }
-    const missing = missingParts(ex.address, rule);
+    // Khách không ghi tỉnh mà khu chỉ thuộc một tỉnh (nước bật infer_province) → dùng tỉnh AI suy, nhật ký ghi rõ để Sale soát.
+    const { address: addr, guessed } = withProvinceGuess(ex.address, ex.province_guess, rule);
+    const missing = missingParts(addr, rule);
     if (missing.length) return wait(`khách chưa gửi đủ địa chỉ: thiếu ${missing.map((k) => rule.labels?.[`address.${k}`] || k).join(", ")}`, lastCustomer.id);
     const doubts = addressDoubts(ex.address_issues);
     if (doubts.length) return wait(`AI còn nghi địa chỉ: ${truncate(doubts.join("; "), 200)}`, lastCustomer.id);
-    const geo = await resolveFillGeo(ex.address!, rule.country_code, deps.pos.geo);
-    if (!geo) return wait(`không khớp tỉnh / tiểu vương quốc "${ex.address?.province || ""}" với danh mục POS`, lastCustomer.id);
-    const address = addressLine(ex.address!, geo.province.name, F.country_names[market] || null);
+    const geo = await resolveFillGeo(addr!, rule.country_code, deps.pos.geo);
+    if (!geo) return wait(`không khớp tỉnh / tiểu vương quốc "${addr?.province || addr?.province_en || ""}" với danh mục POS`, lastCustomer.id);
+    const address = addressLine(addr!, geo.province.name, F.country_names[market] || null);
+    const guessNote = guessed ? `${rule.labels?.["address.province"] || "tỉnh"} máy suy từ khu: ${geo.province.name} (khách không ghi) — Sale soát lại` : null;
+    // Không đọc được ngày hẹn thì chờ lượt sau: điền đơn thiếu ngày là Sale gửi sớm.
+    let later: LaterWish | null = null;
+    try { later = (await deps.laterOf?.(page.pageId, o.conversationId!)) || null; } catch (e) { return wait(`không đọc được ngày khách hẹn: ${truncate(errText(e), 120)}`, null); }
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: rule.timezone || "UTC" }).format(now);
+    const late = laterNote(later, today), weekend = weekendNote(msgs);
+    const wish = [late, weekend].filter(Boolean).join("\n") || null;
+    const wishLabel = [late && "ngày hẹn", weekend && "giao cuối tuần"].filter(Boolean).join(" + ");
     const recipient = newRecipient(ex.name, String(o.shipping.full_name || o.billName || ""));
 
     // ── Marketer theo camp của quảng cáo khách bấm (chỉ khi đơn chưa có) ──
@@ -187,7 +200,8 @@ async function handleOrder(deps: PosFillDeps, S: AiSettings, page: Pick<PageConf
 
     if (!live) {
         res.shadow++;
-        await deps.store.save({ ...base, ...found, status: "shadow", detail: "chế độ thử — chưa ghi vào POS", tries: base.tries + 1, checkedAt: now });
+        await deps.store.save({ ...base, ...found, status: "shadow",
+            detail: [`chế độ thử — chưa ghi vào POS${wish ? ` (sẽ ghi chú ${wishLabel})` : ""}`, guessNote].filter(Boolean).join(" · "), tries: base.tries + 1, checkedAt: now });
         return;
     }
     // ── Ghi thật: đơn phải còn y như lúc liệt kê ──
@@ -197,16 +211,18 @@ async function handleOrder(deps: PosFillDeps, S: AiSettings, page: Pick<PageConf
         await deps.store.save({ ...base, ...found, status: "skipped", detail: still || "đơn vừa đổi trên POS (Sale đang làm) — không ghi", checkedAt: now });
         return;
     }
-    const body: Raw = { ...fillBody(fresh, { address, geo, recipient, countryCode: rule.country_code }), ...(marketer ? { pke_mkter: marketer.id } : {}) };
+    const body: Raw = { ...fillBody(fresh, { address, geo, recipient, countryCode: rule.country_code, wish }), ...(marketer ? { pke_mkter: marketer.id } : {}) };
     const put = await deps.pos.updateOrder(market, o.id, body).catch((e) => ({ ok: false, error: errText(e) }));
     const saved = await deps.pos.getOrder(market, o.id).catch(() => null);
     const bad = saved ? fillMismatches(body, saved) : ["không đọc lại được đơn"];
     if (saved && marketer && String(saved.pke_mkter || "") !== marketer.id) bad.push("marketer");
+    if (saved && wish && !String(saved.note || "").includes(wish)) bad.push(`ghi chú ${wishLabel}`);
     if (!put.ok || bad.length) {
         await deps.store.save({ ...base, ...found, status: "failed",
             detail: truncate(`${put.ok ? "" : `POS từ chối: ${put.error || ""} · `}${bad.length ? `POS lưu lệch: ${bad.join(", ")}` : ""}`, 300), tries: base.tries + 1, checkedAt: now });
         return;
     }
     res.filled++;
-    await deps.store.save({ ...base, ...found, status: "filled", detail: null, tries: base.tries + 1, checkedAt: now });
+    await deps.store.save({ ...base, ...found, status: "filled",
+        detail: [wish ? `đã ghi chú ${wishLabel}` : null, guessNote].filter(Boolean).join(" · ") || null, tries: base.tries + 1, checkedAt: now });
 }

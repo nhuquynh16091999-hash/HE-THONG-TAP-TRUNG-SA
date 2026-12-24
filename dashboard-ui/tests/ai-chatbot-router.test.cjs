@@ -2108,7 +2108,7 @@ t("SP 22. page không bán ở Việt Nam: câu AI viết lẫn tiếng Việt �
     const rv = await v.run();
     assert.strictEqual(rv.decision, "answered", JSON.stringify(rv.trace));
 });
-t("SP 23. khách chỉ thả sticker sau câu hỏi của page → AI đáp một câu ngắn (không gọi AI phân loại, không chuyển Sale); ảnh / page không chat theo sản phẩm → vẫn Sale", async () => {
+t("SP 23. khách chỉ thả sticker sau câu hỏi của page → AI đáp một câu ngắn (không gọi AI phân loại, không chuyển Sale); ảnh → hỏi lại bằng chữ; page không chat theo sản phẩm → vẫn Sale", async () => {
     const msgs = (att) => [
         { id: "c1", kind: "customer", at: NOW0 - 3 * 3600e3, text: "Real necklace" },
         { id: "p1", kind: "human", at: NOW0 - 3 * 3600e3 + 60e3, text: "Yes dear, it's 18K Saudi Gold 💛 Which birth month would you like?" },
@@ -2123,9 +2123,21 @@ t("SP 23. khách chỉ thả sticker sau câu hỏi của page → AI đáp mộ
     const call = JSON.stringify(s.ai.calls[0]);
     assert.ok(call.includes("[sticker]") && call.includes("only replied with a sticker"));
     assert.ok(s.ai.calls[0].system.includes("Write in English"));
-    // khách gửi ẢNH → vẫn là việc của Sale
-    const ph = setup({ messages: msgs(["photo"]), rules: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings: { tags_enabled: false } });
-    assert.strictEqual((await ph.run()).reason, "non_text");
+    // khách gửi ẢNH / ghi âm (Tuân 23/12/2026: "khách gửi ảnh mà bot dừng rồi") → AI hỏi lại bằng chữ, không tạm dừng, vẫn đánh dấu chưa đọc cho Sale
+    for (const [att, word] of [["photo", "CANNOT see"], ["audio", "CANNOT hear"]]) {
+        const ph = setup({ messages: msgs([att]), rules: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings: { tags_enabled: false, handoff_mark_unread: true, market_language: { AE: "en" } } });
+        ph.ai.queue.generate.push({ answer: "Thanks, dear 💛 Which month is it? I'll reserve it for you 😊", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [] });
+        const x = await ph.run();
+        assert.deepStrictEqual([x.decision, ph.chat.sends.length, ph.ai.calls.length], ["answered", 1, 1], JSON.stringify(x.trace));
+        assert.ok(ph.ai.calls[0].system.includes(word));
+        assert.strictEqual(ph.chat.unread.length, 1, "Sale vẫn phải xem ảnh");
+        assert.ok(!(await ph.store.getConversationState("P1", x.conversationId || ph.store.runs[0].conversationId))?.pausedUntil, "không tạm dừng");
+    }
+    // Gửi tiếp ảnh nữa mà vẫn không có chữ → không hỏi mãi, để Sale
+    const two = setup({ messages: [...msgs(["photo"]), { id: "p9", kind: "ai_self", at: NOW0 - 50e3, text: "Which month is it, dear?" },
+        { id: "m9", kind: "customer", at: NOW0 - 40e3, text: "", hasAttachment: true, attachmentTypes: ["photo"] }], rules: [], page: { market: "AE" },
+        focus: focusPort(FOCUS()), settings: { tags_enabled: false } });
+    assert.strictEqual((await two.run()).reason, "non_text");
     // page không chat theo sản phẩm → như cũ
     const nf = setup({ messages: msgs(["sticker"]), rules: [] });
     assert.strictEqual((await nf.run()).reason, "non_text");

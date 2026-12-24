@@ -3,7 +3,7 @@
 // (nurture-pg.ts ráp cổng thật). File THUẦN về phụ thuộc như router.ts: chỉ nói chuyện qua cổng (Pancake, AI, kho) — test dùng bản giả.
 //
 // Mỗi page đã chọn + đang chạy + bật Chăm khách: hội thoại cập nhật trong `lookback_days` ngày, tin cuối là của page, đã yên
-// `quiet_minutes` phút →
+// `quiet_minutes` phút (bật tin nhắc chờ thông tin thì từ `chase_minutes[0]` phút — firstQuietMs) →
 //   1. "Mốc" = tin cuối không phải tin chăm. Mốc mới (khách / Sale vừa nhắn rồi im) → AI chấm 0–100 + giai đoạn, lập lịch 3 tin.
 //   2. Tới mốc gửi → soát (khung 24 giờ / quảng cáo 7 ngày, Sale tạm dừng, tag tắt AI, đã lên đơn, trần tuần) → AI soạn → soát lời
 //      lẽ như câu trả lời thường → chế độ thử: chỉ ghi câu; gửi thật: khoá hội thoại, đọc lại (khách / Sale vừa nhắn → thôi), outbox, gửi.
@@ -18,13 +18,18 @@ import { pauseTagHit } from "./pos-detect";
 import { checkAnswer, rewriteNote } from "./generator";
 import { localTimeLabel } from "./order-rules";
 import { compactText, lastSentByPage, parsePancakeTime } from "./pancake-parse";
-import { truncate } from "./text";
+import { detectLanguage, truncate } from "./text";
 import {
-    buildNurturePrompt, buildScorePrompt, chatLines, firstName, isWindowError, messagingWindow, parseNurtureMessage, parseScore, planSteps,
-    sendAt, worthNurturing, type NurtureKind, type NurtureScore, type NurtureSettings, type PlanStep, type Stage, customerTurns, orderConfirmedBy, orderedTagHit,
+    buildNurturePrompt, buildScorePrompt, chatLines, firstName, isWindowError, messagingWindow, parseNurtureMessage, parseScore, planWithChase,
+    sendAt, ANY_TIME_KINDS, DAYPART_RE, inChaseHours, worthChasing, worthNurturing, type NurtureKind, type NurtureScore, type NurtureSettings, type PlanStep, type Stage, customerTurns, orderConfirmedBy, stopRequested, orderedTagHit,
     rowTagNames } from "./nurture";
 
 const DAY = 86_400_000;
+/**
+ * Tin nhắc chờ thông tin chỉ cho lần im MỚI (tin cuối của page trong chừng này): luật "qua rồi thì chạy lại luôn" không nhắn khách quảng cáo
+ * đã im 5–6 ngày "shop vẫn đang chờ thông tin của bạn".
+ */
+const CHASE_MAX_AGE_MS = DAY;
 /** Nguồn số hiệu của hồ sơ món trong lần soát câu (checkAnswer cần một nguồn). */
 const SOURCE_ID = 1;
 /** Múi giờ khi nước không khai `order_countries[*].timezone`. */
@@ -95,10 +100,12 @@ export async function runNurtureScan(deps: NurtureDeps): Promise<ScanResult> {
     const res: ScanResult = { pages: 0, checked: 0, scored: 0, sent: 0, shadow: 0, errors: [] };
     const S0 = await deps.settings();
     if (!S0.enabled) return res;
-    const budget = { scores: S0.nurture.max_scores_per_scan, reads: S0.nurture.max_reads_per_scan };
     for (const page of await deps.pages()) {
         const S = applyPageSettings(S0, page.settings);
         if (!page.enabled || !S.nurture.enabled) continue;
+        // Trần chấm / đọc tính THEO PAGE (24/12/2026): trần chung cả vòng thì page đứng trước dùng hết (Birthstone chấm 19 khách một lượt khi
+        // mới bật tin nhắc) và page sau (Marikit Gold Taiwan — Oliver, Wiwik, Devie) không tới lượt.
+        const budget = { scores: S0.nurture.max_scores_per_scan, reads: S0.nurture.max_reads_per_scan };
         res.pages++;
         const now = deps.now();
         let rows: ConvRow[];
@@ -147,6 +154,11 @@ export async function runNurtureScan(deps: NurtureDeps): Promise<ScanResult> {
     return res;
 }
 
+/** Hội thoại yên chừng này thì xét (chấm): `quiet_minutes`, hoặc sớm hơn nếu tin nhắc chờ thông tin đầu tiên tới trước. */
+export function firstQuietMs(N: Pick<NurtureSettings, "quiet_minutes" | "chase_minutes">): number {
+    return Math.min(N.quiet_minutes, ...N.chase_minutes) * MIN;
+}
+
 /** Mốc kế tiếp chưa xử lý của lần im hiện tại, đã tới giờ gửi (kể cả đã lỡ khung — để ghi "lỡ mốc"). */
 export function dueStep(row: NurtureRow, now: number, N: NurtureSettings): PlanStep | null {
     if (row.status !== "active" || row.manualStop || row.anchorAt === null) return null;
@@ -176,7 +188,7 @@ async function handleConversation(deps: NurtureDeps, S: AiSettings, page: PageCo
     const N = S.nurture;
     const now = deps.now();
     const conversationId = String(r.id);
-    const quiet = N.quiet_minutes * MIN;
+    const gate = firstQuietMs(N);
     // Thẻ "đã lên đơn" đọc thẳng từ danh sách (không tốn lượt đọc): khách đã chốt → không chấm; dòng đang có thì dừng hẳn. Xét trước mọi
     // điều kiện khác — Sale gắn thẻ không đổi giờ cập nhật hội thoại, đợi "có tin mới" thì không bao giờ tới.
     const doneTag = orderedTagHit(rowTagNames(r), N.ordered_tags);
@@ -188,7 +200,7 @@ async function handleConversation(deps: NurtureDeps, S: AiSettings, page: PageCo
     // Khách nhắn mà chưa ai trả lời → việc của AI trả lời / Sale. Hội thoại đang chat dở → chờ.
     if (lastSentByPage(r, page.pageId) !== true) return;
     const updatedAt = parsePancakeTime(r.updated_at);
-    if (updatedAt && now - updatedAt < quiet) return;
+    if (updatedAt && now - updatedAt < gate) return;
     const prev = await deps.nurture.get(page.pageId, conversationId);
     // Dòng cũ chưa đếm lượt khách (trước 22/12/2026) thì đọc lại một lần để đếm.
     if (prev && updatedAt && prev.convUpdatedAt === updatedAt && prev.customerTurns !== null && !dueStep(prev, now, N)) return;
@@ -228,16 +240,24 @@ async function handleConversation(deps: NurtureDeps, S: AiSettings, page: PageCo
         if (prev) await deps.nurture.save({ ...prev, convUpdatedAt: updatedAt, customerTurns: customerTurns(real), ...orderedStop(confirmed) });
         return nothing();
     }
+    if (stopRequested(real)) {
+        if (prev) await deps.nurture.save({ ...prev, convUpdatedAt: updatedAt, customerTurns: customerTurns(real), status: "stopped", plan: [], stopReason: "Khách bảo đừng nhắn nữa" });
+        return nothing();
+    }
     // Khách mới hỏi một lần (bấm quảng cáo hỏi giá rồi im) → không chấm, không vào danh sách. Dòng đã có thì ẩn + thôi chăm.
+    // Trừ khi còn được TIN NHẮC (24/12/2026 — Devie Oblena chỉ nhắn "1 set po", page xin tên + SĐT rồi khách im; Tuân: "tương tự Devie Oblena
+    // cũng thế"): vẫn chấm, chỉ lập tin nhắc — không chào tối / sáng; không đủ điều kiện nhắc thì vẫn ẩn như cũ.
     const turns = customerTurns(real);
-    if (turns < N.min_customer_turns) {
+    const chaseable = N.chase_minutes.length > 0 && now - anchor.at <= CHASE_MAX_AGE_MS;
+    const fewTurns = turns < N.min_customer_turns;
+    if (fewTurns && !(chaseable && turns >= 1)) {
         if (prev) {
             const stop = prev.status === "active";
             await deps.nurture.save({ ...prev, convUpdatedAt: updatedAt, customerTurns: turns, plan: stop ? [] : prev.plan, status: stop ? "watching" : prev.status });
         }
         return nothing();
     }
-    if (now - anchor.at < quiet) return;
+    if (now - anchor.at < gate) return;
 
     // Món của hội thoại (camp khách bấm → món, không có thì món mặc định của page): tên cho AI chấm, hồ sơ cho tin chào hàng.
     let focus: ProductFocus | null = null;
@@ -254,7 +274,10 @@ async function handleConversation(deps: NurtureDeps, S: AiSettings, page: PageCo
         budget.scores--;
         const score = await scoreConversation(deps, page, snap.messages, focus, tz, now);
         res.scored++;
-        const ok = !!score && worthNurturing(score, N.min_score);
+        const ok = !fewTurns && !!score && worthNurturing(score, N.min_score);
+        const chase = chaseable && !!score && worthChasing(score, N.chase_min_score);
+        // Đủ điểm chăm → tin nhắc (nếu page đang chờ) + tin theo buổi; chỉ đủ điểm nhắc → chỉ tin nhắc.
+        const plan = ok ? planWithChase(anchor.at, now, tz, N, chase) : chase ? planWithChase(anchor.at, now, tz, N, true).filter((x) => x.kind === "chase") : [];
         const manualStop = prev?.manualStop ?? false;
         row = {
             pageId: page.pageId, conversationId, market, pageName: page.name, customerName: snap.conversation.customerName || null,
@@ -262,19 +285,31 @@ async function handleConversation(deps: NurtureDeps, S: AiSettings, page: PageCo
             score: score?.score ?? null, stage: score?.stage ?? null, reason: score ? score.reason : "AI chưa chấm được (trả lời sai khuôn)",
             missing: score?.missing || null, language: score?.language || null, product: focus?.name || null, scoredAt: now,
             // Lịch tính từ lúc hội thoại yên — hội thoại im từ trước khi bật chăm (hay máy tắt) thì từ BÂY GIỜ: các mốc tới, không phải mốc đã qua.
-            plan: ok ? planSteps(Math.max(anchor.at + quiet, now), tz, N) : [], steps: [],
-            status: manualStop ? "stopped" : ok ? "active" : "watching", stopReason: manualStop ? prev?.stopReason ?? null : null, manualStop,
+            // Page đang chờ khách gửi thông tin → tin nhắc chờ thông tin đứng trước (giờ tính từ tin cuối của page; mốc đã qua thì gửi bù ngay).
+            plan, steps: [],
+            status: manualStop ? "stopped" : plan.length ? "active" : "watching", stopReason: manualStop ? prev?.stopReason ?? null : null, manualStop,
         };
     } else {
         row = { ...prev, convUpdatedAt: updatedAt, customerTurns: turns, customerName: snap.conversation.customerName || prev.customerName, pageName: page.name };
     }
 
-    // Mốc đã lỡ khung giờ (máy tắt, vòng quét chậm) → ghi "lỡ mốc", xét mốc sau ngay trong vòng này.
+    // Mốc đã lỡ khung giờ (máy tắt, vòng quét chậm) → ghi "lỡ mốc", xét mốc sau ngay trong vòng này. Tin NHẮC chờ thông tin thì gửi bù (Tuân
+    // 24/12/2026: "qua rồi thì chạy lại luôn") — chỉ bỏ khi tin nhắc kế tiếp cũng đã tới giờ (gộp làm một, không nhắn hai tin liền).
     let step = dueStep(row, now, N);
     while (step && now > step.at + N.window_minutes * MIN) {
-        row.steps.push({ step: step.step, kind: step.kind, at: now, status: "skipped", detail: "lỡ mốc (quá khung giờ gửi)" });
+        const cur: PlanStep = step;
+        const after = row.plan.find((p) => p.step > cur.step && !row.steps.some((x) => x.step === p.step));
+        if (cur.kind === "chase" && !(after?.kind === "chase" && now >= after.at)) {
+            if (!inChaseHours(now, tz, N)) step = null;                // gửi bù nhưng không lúc khách đang ngủ — chờ tới sáng
+            break;
+        }
+        row.steps.push({ step: cur.step, kind: cur.kind, at: now, status: "skipped", detail: cur.kind === "chase" ? "gộp vào tin nhắc sau" : "lỡ mốc (quá khung giờ gửi)" });
         step = dueStep(row, now, N);
     }
+    // Tin theo buổi không gửi sát tin tự động vừa gửi (tin nhắc gửi bù muộn): chờ yên quiet_minutes; quá khung thì vòng sau ghi "lỡ mốc".
+    // Tin Sale gửi tay có luật riêng (MANUAL_GAP_MS trong runStep).
+    const lastSent = Math.max(0, ...row.steps.filter((x) => x.status === "sent" && x.kind !== "now").map((x) => x.at));
+    if (step && step.kind !== "chase" && lastSent && now - lastSent < N.quiet_minutes * MIN) step = null;
     if (step) await runStep(deps, S, page, row, step, { snap, focus, tz, read, res });
     if (row.status === "active" && row.plan.length && row.plan.every((p) => row.steps.some((s) => s.step === p.step))) row.status = "done";
     await deps.nurture.save(row);
@@ -298,6 +333,47 @@ async function askJson<T>(ai: AiPort, purpose: "classify" | "generate", system: 
     return null;
 }
 
+/** AI soạn một tin chăm + soát (số bịa, link lạ, lộ AI…). `problems` rỗng = dùng được. */
+async function composeMessage(deps: NurtureDeps, S: AiSettings, page: PageConfig, row: NurtureRow, kind: NurtureKind,
+    ctx: { snap: ConversationSnapshot; focus: ProductFocus | null; tz: string; language?: string | null }): Promise<{ text: string | null; problems: string[] }> {
+    const N = S.nurture;
+    const vietnameseOk = String(S.market_language[row.market || ""] || "").startsWith("vi");
+    // Ngôn ngữ page đang dùng với khách (bot ghi ở trạng thái hội thoại), không phải ngôn ngữ khách gõ — khách Phi gõ Taglish thì page vẫn
+    // nhắn tiếng Anh (Tuân: "ngôn ngữ trước là tiếng anh thì rep tiếng anh luôn"). Chưa có thì theo nước.
+    const language = (() => {
+        // Bot chưa từng trả lời hội thoại này (Sale nhắn tay) → thứ tiếng tin gần nhất của shop, rồi mới tới tiếng quen của nước (23/12/2026: khách
+        // Đài Loan chat tiếng Anh bị soạn tiếng Trung). Taglish của Sale → tiếng Anh.
+        const shop = [...ctx.snap.messages].reverse().find((m) => m.kind !== "customer" && m.kind !== "system" && (m.text || "").trim().length > 15)?.text;
+        const d = shop ? detectLanguage(shop) : "unknown";
+        const l = ctx.language || (d === "tl" ? "en" : d !== "unknown" ? d : "") || S.market_language[row.market || ""] || "en";
+        return l === "vi" && !vietnameseOk ? "en" : l;
+    })();
+    const knowledge = ctx.focus?.approved ? `[#${SOURCE_ID}] ${ctx.focus.name} (hồ sơ sản phẩm)\n${ctx.focus.knowledge}` : "";
+    const p = buildNurturePrompt({
+        pageName: page.name, persona: S.persona, kind, language, maxChars: N.max_chars, knowledge, lines: chatLines(ctx.snap.messages, ctx.tz),
+        customerName: firstName(row.customerName), missing: row.missing || "", localNow: ANY_TIME_KINDS.has(kind) ? "" : localTimeLabel(deps.now(), ctx.tz), addressForm: S.voice.address, emoji: S.voice.emoji,
+    });
+    const ai = deps.ai(page.pageId);
+    const shopText = ctx.snap.messages.filter((m) => m.kind !== "customer").map((m) => m.text).join("\n");
+    const customerText = ctx.snap.messages.filter((m) => m.kind === "customer").map((m) => m.text).join("\n");
+    const check = (text: string) => {
+        const g: GeneratedAnswer = { answer: text, parts: [text], language, usedSourceIds: [SOURCE_ID], confidence: 1, unanswered: [], imageIds: [] };
+        const c = checkAnswer(g, { retrievedIds: [SOURCE_ID], sourceText: `${knowledge}\n${shopText}`, customerText, expectedLanguage: language,
+            maxChars: N.max_chars, revealPhrases: S.reveal_phrases, allowSmallTalk: true, vietnameseAllowed: vietnameseOk });
+        // Lệch ngôn ngữ không chặn (như câu trả lời thường) — các lỗi khác (số bịa, link lạ, lộ AI, tiếng Việt) chặn.
+        return [...c.problems.filter((x) => x !== "language_mismatch"), ...(ANY_TIME_KINDS.has(kind) && DAYPART_RE.test(text) ? ["time_greeting"] : [])];
+    };
+    let text = await askJson(ai, "generate", p.system, p.user, 400, 0.6, parseNurtureMessage);
+    let problems = text ? check(text) : ["empty_answer"];
+    if (text && problems.length) {
+        const note = [rewriteNote(problems.filter((x) => x !== "time_greeting"), language, N.max_chars),
+            problems.includes("time_greeting") ? "Your previous message used a time-of-day greeting. Write it again with a plain hello and no mention of morning, afternoon, evening or night." : ""].filter(Boolean).join("\n");
+        const again = note ? await askJson(ai, "generate", `${p.system}\n${note}`, p.user, 400, 0.6, parseNurtureMessage) : null;
+        if (again) { text = again; problems = check(again); }
+    }
+    return { text, problems };
+}
+
 async function runStep(deps: NurtureDeps, S: AiSettings, page: PageConfig, row: NurtureRow, step: PlanStep,
     ctx: { snap: ConversationSnapshot; focus: ProductFocus | null; tz: string; read: () => Promise<ConversationSnapshot>; res: ScanResult }) {
     const N = S.nurture;
@@ -305,6 +381,9 @@ async function runStep(deps: NurtureDeps, S: AiSettings, page: PageConfig, row: 
     const log = (status: StepStatus, extra: { text?: string; detail?: string } = {}) => { row.steps.push({ step: step.step, kind: step.kind, at: now, status, ...extra }); };
     const { pageId, conversationId } = row;
 
+    // Sale vừa bấm "Gửi ngay" → bỏ mốc tự động kế bên, khách không nhận hai tin liền.
+    const manual = [...row.steps].reverse().find((x) => x.kind === "now" && x.status === "sent");
+    if (manual && now - manual.at < MANUAL_GAP_MS) return log("skipped", { detail: "Sale vừa gửi tay — bỏ mốc này" });
     const window = messagingWindow(now, row.lastCustomerAt ?? 0, row.fromAd);
     if (!window) return log("skipped", { detail: row.fromAd ? "quá 7 ngày từ tin cuối của khách" : "quá 24 giờ từ tin cuối của khách (khách không đến từ quảng cáo) — Sale nhắn tay / gọi" });
     const state = await deps.store.getConversationState(pageId, conversationId);
@@ -320,36 +399,7 @@ async function runStep(deps: NurtureDeps, S: AiSettings, page: PageConfig, row: 
     const week = await deps.nurture.sentSince(pageId, conversationId, now - 7 * DAY);
     if (week >= N.max_per_week) return log("skipped", { detail: `đã đủ ${N.max_per_week} tin chăm trong 7 ngày` });
 
-    // ── Soạn tin ──
-    const vietnameseOk = String(S.market_language[row.market || ""] || "").startsWith("vi");
-    // Ngôn ngữ page đang dùng với khách (bot ghi ở trạng thái hội thoại), không phải ngôn ngữ khách gõ — khách Phi gõ Taglish thì page vẫn
-    // nhắn tiếng Anh (Tuân: "ngôn ngữ trước là tiếng anh thì rep tiếng anh luôn"). Chưa có thì theo nước.
-    const language = (() => {
-        const l = state?.language || S.market_language[row.market || ""] || "en";
-        return l === "vi" && !vietnameseOk ? "en" : l;
-    })();
-    const knowledge = ctx.focus?.approved ? `[#${SOURCE_ID}] ${ctx.focus.name} (hồ sơ sản phẩm)\n${ctx.focus.knowledge}` : "";
-    const p = buildNurturePrompt({
-        pageName: page.name, persona: S.persona, kind: step.kind, language, maxChars: N.max_chars, knowledge, lines: chatLines(ctx.snap.messages, ctx.tz),
-        customerName: firstName(row.customerName), missing: row.missing || "", localNow: localTimeLabel(now, ctx.tz), addressForm: S.voice.address, emoji: S.voice.emoji,
-    });
-    const ai = deps.ai(pageId);
-    const shopText = ctx.snap.messages.filter((m) => m.kind !== "customer").map((m) => m.text).join("\n");
-    const customerText = ctx.snap.messages.filter((m) => m.kind === "customer").map((m) => m.text).join("\n");
-    const check = (text: string) => {
-        const g: GeneratedAnswer = { answer: text, parts: [text], language, usedSourceIds: [SOURCE_ID], confidence: 1, unanswered: [], imageIds: [] };
-        const c = checkAnswer(g, { retrievedIds: [SOURCE_ID], sourceText: `${knowledge}\n${shopText}`, customerText, expectedLanguage: language,
-            maxChars: N.max_chars, revealPhrases: S.reveal_phrases, allowSmallTalk: true, vietnameseAllowed: vietnameseOk });
-        // Lệch ngôn ngữ không chặn (như câu trả lời thường) — các lỗi khác (số bịa, link lạ, lộ AI, tiếng Việt) chặn.
-        return c.problems.filter((x) => x !== "language_mismatch");
-    };
-    let text = await askJson(ai, "generate", p.system, p.user, 400, 0.6, parseNurtureMessage);
-    let problems = text ? check(text) : ["empty_answer"];
-    if (text && problems.length) {
-        const note = rewriteNote(problems, language, N.max_chars);
-        const again = note ? await askJson(ai, "generate", `${p.system}\n${note}`, p.user, 400, 0.6, parseNurtureMessage) : null;
-        if (again) { text = again; problems = check(again); }
-    }
+    const { text, problems } = await composeMessage(deps, S, page, row, step.kind, { snap: ctx.snap, focus: ctx.focus, tz: ctx.tz, language: state?.language });
     if (!text || problems.length) return log("skipped", { text: text || undefined, detail: `câu AI soạn chưa đạt: ${problems.join(", ")}` });
 
     // ── Chế độ thử: chỉ ghi câu ──
@@ -380,6 +430,85 @@ async function runStep(deps: NurtureDeps, S: AiSettings, page: PageConfig, row: 
     } finally {
         await release();
     }
+}
+
+// ─── Gửi tay ("Gửi ngay" ở tab Chăm khách, 23/12/2026) ───────────────
+/** Vừa gửi tay thì mốc tự động trong chừng này không gửi nữa. */
+const MANUAL_GAP_MS = 6 * 3600_000;
+export const MANUAL_MAX_CHARS = 1000;
+export type ManualResult = { ok: true; text: string; note?: string } | { ok: false; error: string };
+
+/** Đọc TƯƠI + soát xem khách này có nhắn được lúc này không. Trả chữ (lý do) khi không. */
+async function manualContext(deps: NurtureDeps, pageId: string, conversationId: string) {
+    const S0 = await deps.settings();
+    const page = (await deps.pages()).find((p) => p.pageId === pageId);
+    if (!page || !page.enabled) return "Page đang tắt AI";
+    const S = applyPageSettings(S0, page.settings);
+    const N = S.nurture;
+    const row = await deps.nurture.get(pageId, conversationId);
+    if (!row) return "Không có khách này trong danh sách";
+    const now = deps.now();
+    const snap = await readSnapshot({ chat: deps.chat, store: deps.store } as unknown as RouterDeps, pageId, conversationId, true, now - (N.lookback_days + 1) * DAY,
+        row.convUpdatedAt ?? row.anchorAt ?? undefined);
+    if (!snap.conversation) return "Không đọc được hội thoại từ Pancake — thử lại";
+    const real = realMessages(snap, await deps.nurture.ownNurture(pageId, conversationId));
+    const last = real[real.length - 1];
+    const lastCustomer = [...real].reverse().find((m) => m.kind === "customer");
+    if (!last || !lastCustomer) return "Không thấy tin của khách trong hội thoại";
+    if (last.kind === "customer") return "Khách vừa nhắn, đang chờ trả lời — mở hội thoại trả lời khách";
+    const tag = orderedTagHit(snap.conversation.tags || [], N.ordered_tags) || pauseTagHit(snap.conversation.tags || [], S.pause_tags);
+    if (tag) return `Hội thoại có thẻ "${tag}" — không nhắn`;
+    if (orderConfirmedBy(real, N.ordered_phrases) || (await deps.store.lastSettledOrder(pageId, conversationId, now - 7 * DAY))?.status === "created") return "Khách đã chốt đơn — không nhắn chăm nữa";
+    if (stopRequested(real)) return "Khách đã bảo đừng nhắn nữa";
+    const window = messagingWindow(now, lastCustomer.at, !!snap.conversation.adId || row.fromAd);
+    if (!window) return "Đã quá khung Facebook cho nhắn (24 giờ, khách từ quảng cáo 7 ngày)";
+    if (await deps.nurture.sentSince(pageId, conversationId, now - 7 * DAY) >= N.max_per_week) return `Khách đã nhận đủ ${N.max_per_week} tin chăm trong 7 ngày`;
+    return { S, page, row, snap, window, lastId: last.id };
+}
+
+/** Soạn câu cho Sale xem — KHÔNG gửi, không ghi gì. */
+export async function draftManual(deps: NurtureDeps, pageId: string, conversationId: string): Promise<ManualResult> {
+    const c = await manualContext(deps, pageId, conversationId);
+    if (typeof c === "string") return { ok: false, error: c };
+    const focus = deps.focus ? await deps.focus.resolve({ pageId, pageMarket: c.page.market, adId: c.snap.conversation?.adId || null, defaultKey: c.S.product.key }).catch(() => null) : null;
+    const market = focus?.country || c.page.market || null;
+    const tz = (market && c.S.order_countries[market]?.timezone) || FALLBACK_TZ;
+    const state = await deps.store.getConversationState(pageId, conversationId);
+    const { text, problems } = await composeMessage(deps, c.S, c.page, c.row, "now", { snap: c.snap, focus, tz, language: state?.language });
+    if (!text || problems.length) return { ok: false, error: "AI soạn chưa đạt — bấm Soạn câu khác, hoặc tự gõ" };
+    return { ok: true, text, note: c.window === "ad" ? "Khách đã im quá 24 giờ (đến từ quảng cáo) — Facebook có thể từ chối" : undefined };
+}
+
+/** Sale bấm gửi: đúng chữ Sale đã xem / sửa. Soát lại hết ngay trước khi gửi; cùng một chữ không gửi hai lần cho một lần im. */
+export async function sendManual(deps: NurtureDeps, pageId: string, conversationId: string, rawText: string, by: string): Promise<ManualResult> {
+    const text = rawText.trim();
+    if (!text || text.length > MANUAL_MAX_CHARS) return { ok: false, error: `Tin phải có chữ, tối đa ${MANUAL_MAX_CHARS} ký tự` };
+    const release = await deps.nurture.lock(pageId, conversationId);
+    if (!release) return { ok: false, error: "Bot đang xử lý hội thoại này — chờ vài giây rồi bấm lại" };
+    try {
+        const c = await manualContext(deps, pageId, conversationId);
+        if (typeof c === "string") return { ok: false, error: c };
+        // Chế độ "Thử" của Chăm khách chỉ chặn tin TỰ ĐỘNG; ở đây người bấm gửi. Page chưa gửi thật thì vẫn chặn.
+        if (!canSendLive(c.S, conversationId) || !c.page.canSend) return { ok: false, error: "Page chưa bật gửi thật / chưa có token page" };
+        const key = `${c.lastId}#nurture-now-${textKey(text)}`;
+        if (!(await deps.store.reserveOutbox(pageId, conversationId, key, text))) return { ok: false, error: "Tin này đã bấm gửi rồi — sửa chữ nếu muốn gửi tin khác" };
+        const sent = await deps.chat.sendText(pageId, conversationId, text);
+        await deps.store.finishOutbox(pageId, conversationId, key, sent.ok ? "sent" : sent.ambiguous ? "unknown" : "failed", sent.messageId || null, sent.error || null);
+        const row = (await deps.nurture.get(pageId, conversationId)) || c.row;
+        row.steps.push({ step: 0, kind: "now", at: deps.now(), status: sent.ok ? "sent" : "failed", text, detail: sent.ok ? `gửi tay: ${by}` : truncate(sent.error || "gửi lỗi", 300) });
+        await deps.nurture.save(row);
+        if (sent.ok) return { ok: true, text };
+        return { ok: false, error: isWindowError(sent.error) ? "Facebook không cho nhắn — ngoài khung nhắn tin" : sent.ambiguous ? "Không rõ đã gửi chưa — mở hội thoại xem trước khi gửi lại" : `Gửi lỗi: ${truncate(sent.error || "", 200)}` };
+    } finally {
+        await release();
+    }
+}
+
+/** Khoá ngắn theo chữ (FNV-1a) — bấm đúp / bấm lại cùng chữ thì outbox chặn. */
+function textKey(t: string): string {
+    let h = 0x811c9dc5;
+    for (const ch of compactText(t)) h = Math.imul(h ^ ch.codePointAt(0)!, 0x01000193) >>> 0;
+    return h.toString(36);
 }
 
 /** Sale bấm "Dừng chăm" / "Chăm lại" (route). */

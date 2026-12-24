@@ -824,6 +824,13 @@ t("kịch bản bán hàng (21/12/2026, hội thoại Florencia): luật SALES, 
     // khách Nurise ghi "Sarjah … Villa 310" mà AI vẫn xin lại Emirate / City (21/12/2026) → chỉ hỏi phần còn thiếu, sai chính tả vẫn tính
     assert.ok(rules.includes("ask ONLY for what is still missing") && rules.includes("\"Sarjah\" = Sharjah") && rules.includes("[sđt] = a phone number"));
     assert.ok(rules.includes("wants to buy LATER") && rules.includes("ALL of these that are still missing") && rules.includes("full delivery address") && rules.includes("not even at the end of the message") && rules.includes("callback_date"));
+    // Tuân 23/12/2026: khách hẹn vẫn xin đủ (thiếu địa chỉ được hỏi thêm một lần); tới ngày không trả lời vẫn đi đơn → không hứa "chờ xác nhận".
+    assert.ok(rules.includes("ask once more for only the missing parts") && rules.includes("they do not need to confirm again") && !rules.includes("contact them on that date to confirm"));
+    // Giọng + chuyện đá (Tuân 23/12/2026): đáp lời khách trước, không nhắc lại giá / COD, kể ý nghĩa một lần.
+    assert.ok(rules.includes("First react to what the customer just told you") && rules.includes("share it ONCE in the whole chat") && !rules.includes("ALREADY told the meaning"));
+    const pr = (history) => G.buildGeneratorPrompt({ pageName: "S", persona: "", language: "en", maxChars: 600, knowledge: "k", history, turn: ["x"], questions: [{ text: "x", intent: "general" }] }).system;
+    assert.ok(pr(["Shop: May is Emerald 💚 traditionally the stone of hope and new beginnings."]).includes("ALREADY told the meaning"));
+    assert.ok(!pr(["Shop: What month were you born? I'll show you your stone 😊"]).includes("ALREADY told the meaning"));
     assert.ok(rules.includes("warm wish") && !rules.includes("sticker"));
     assert.ok(G.salesRules(true).join(" ").includes("only replied with a sticker"));
     // Enen (23/12/2026) hỏi lắc tay / nhẫn ở page bán bộ dây chuyền + bông tai: chat theo hồ sơ một món → "shop chỉ có món này" + mời mua, không hứa kiểm tra.

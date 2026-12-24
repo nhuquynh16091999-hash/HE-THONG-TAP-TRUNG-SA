@@ -1,5 +1,39 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 24/12/2026 — Chăm khách: tin nhắc chờ thông tin (15 phút · 2 giờ · 8 giờ)
+
+* Tuân: "khách kiểu như Oliver Asporias (Marikit Gold Taiwan) tức là họ có ý định muốn mua rồi thì nếu nhắn tin lần 1 k rep thì 15p sau nhắn
+  1 tin nữa, và 2 tiếng sau nhắn tiếp 1 tin nữa, kiểu nhắn tôi vẫn đang đợi thông tin từ bạn" · "qua rồi thì chạy lại luôn" · "Wiwik Purwiani
+  khách này cũng cần nhắn lại mà nhỉ" · "tương tự Devie Oblena cũng thế" · "thêm 8h sau nữa nhé". Trước đó Oliver (chọn 1 set, AI xin tên +
+  SĐT lúc 11:40) chỉ có lịch chào tối 20:00; Wiwik chấm 45 < 60 nên chỉ "theo dõi"; Devie nhắn đúng một lượt "1 set po" nên không được chấm.
+* Chấm điểm thêm ô `waiting`: tin cuối của page đang xin khách thông tin đặt hàng / hỏi chốt mà khách chưa đáp. `waiting` + đang quan tâm /
+  chốt dở + từ `nurture.chase_min_score` (40) điểm → tin loại `chase` mỗi số của `nurture.chase_minutes` ([15, 120, 480] phút sau tin cuối của
+  page). Không chào theo buổi (như "Gửi ngay"), AI thấy tin nhắc trước để viết khác. Từ `min_score` (60) thì sau tin nhắc cuối yên
+  `quiet_minutes` mới tới các tin chào tối / sáng như cũ; dưới 60 hoặc khách mới nhắn một lượt thì chỉ có tin nhắc. Danh sách hiện cả khách
+  một lượt có lịch nhắc.
+* Hội thoại được xét từ khi yên `min(quiet_minutes, chase_minutes[0])` (15 phút thay 90); quét 5 phút / lần (trước 10).
+* Lập lịch muộn / máy tắt: các tin nhắc đã qua gộp làm MỘT tin gửi ngay, tin nhắc sau giữ khoảng cách cũ; tin theo buổi không gửi sát tin
+  tự động vừa gửi (chờ yên `quiet_minutes`). Chỉ lần im trong 24 giờ (`CHASE_MAX_AGE_MS`) — không nhắn khách quảng cáo im 5–6 ngày.
+* `nurture.chase_hours` ["08:00", "23:00"]: tin nhắc rơi ngoài khung (giờ của khách) dời sang 08:00 sáng hôm sau, hai tin dời trùng giữ một;
+  gửi bù cũng không gửi ngoài khung.
+* `max_per_week` 4 → 6 (3 tin nhắc + 3 tin theo buổi). Trần chấm / đọc mỗi vòng giờ tính THEO PAGE — trần chung để Birthstone dùng hết 20 lần
+  chấm khi mới bật, Marikit Gold Taiwan không tới lượt.
+* Chạy thật trên máy Mac 24/12 15:25–15:47: Nylanuj Elbon, Vangie Aure (Birthstone UAE), Oliver Asporias, Wiwik Purwiani, Devie Oblena
+  (Marikit Gold Taiwan) nhận tin nhắc. Oliver + Wiwik đặt lại dòng (`anchor_message_id`, `conv_updated_at` = null) để chấm lại theo luật mới.
+
+## 24/12/2026 — Điền đơn POS: khách không ghi emirate mà khu chỉ thuộc một emirate thì máy tự suy
+
+* Tuân: "sao có đơn mới ở page Birthstone mà chưa update thông tin vào đơn" → "ok, fix chỗ lên đơn đi". Đơn #774: khách chỉ gõ "Mudon Al Ramin
+  6/villa 288" (không ghi Dubai). AI tách địa chỉ chỉ chép chữ khách nên emirate trống → "chờ: thiếu emirate"; AI chat lại hiểu ngầm Mudon
+  ở Dubai, đáp "I've noted your address… We'll confirm" → khách không nhắn thêm, đơn nằm chờ tới quá hạn.
+* Cờ mới `order_countries[*].infer_province` (bật AE + AEL): CHỈ bước điền đơn xin AI thêm ô `province_guess` — tỉnh khi khách KHÔNG ghi mà
+  khu chỉ nằm trong MỘT tỉnh; khu có ở hai nơi (Al Nahda: Dubai + Sharjah) / không chắc → null, vẫn chờ. Tỉnh suy vào `province_en` (tra mã
+  vùng POS + dòng địa chỉ), `province` vẫn trống; khách đã ghi tỉnh thì bỏ tỉnh suy. Nhật ký điền đơn ghi "emirate máy suy từ khu: Dubai
+  (khách không ghi) — Sale soát lại" (không ghi vào ghi chú POS). AI lên đơn / câu hỏi khách không đổi. `withProvinceGuess` (pos-fill.ts),
+  `buildExtractPrompt({ inferProvince })`; phép thử "Arabis (#774)".
+* Đã chạy lại #774 trên máy Mac: "villa 288, Al Ramin 6, Mudon, Dubai, United Arab Emirates", Dubai / Dubai / Mudon, Marketer Tuân Lưu Minh.
+* Còn hở: AI chat hứa "I'll note size 9" (cỡ nhẫn) nhưng không có gì ghi điều đó vào đơn.
+
 ## 23/12/2026 — Câu trả lời tự động của quảng cáo không chặn AI chào hàng
 
 * Tuân: "Julie Key Capacao sao rep như thế nhỉ, k chào hàng gì thế" (page Marikit Gold Taiwan). Khách bấm câu hỏi có sẵn của QC "How much po? 🙏",

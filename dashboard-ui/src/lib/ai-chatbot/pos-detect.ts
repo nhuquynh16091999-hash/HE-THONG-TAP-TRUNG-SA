@@ -87,6 +87,17 @@ const STICKER_TYPES = new Set(["sticker", "like"]);
 export function isStickerMessage(m: ChatMessage): boolean {
     return !m.text && !!m.attachmentTypes?.length && m.attachmentTypes.every((x) => STICKER_TYPES.has(x));
 }
+/**
+ * Lượt khách chỉ gửi ảnh / ghi âm, không có chữ (23/12/2026 — Tuân: khách gửi ảnh mẫu mà bot dừng). AI không xem được: hỏi lại bằng chữ thay vì im.
+ * null = không phải, hoặc tin khách NGAY TRƯỚC cũng là ảnh không chữ (đã hỏi một lần rồi — để Sale xem, không hỏi mãi).
+ */
+export function mediaOnlyTurn(t: TurnAnalysis): "photo" | "voice" | null {
+    const cs = t.turnMessages.filter((m) => m.kind === "customer");
+    if (!cs.length || cs.some((m) => m.text) || !cs.some((m) => m.hasAttachment) || isStickerOnlyTurn(t)) return null;
+    const prev = [...t.priorMessages].reverse().find((m) => m.kind === "customer");
+    if (prev && !prev.text && prev.hasAttachment && !isStickerMessage(prev)) return null;
+    return cs.some((m) => m.attachmentTypes?.some((x) => /audio|voice/i.test(x))) ? "voice" : "photo";
+}
 /** Lượt khách CHỈ gồm sticker / like. */
 export function isStickerOnlyTurn(t: TurnAnalysis): boolean {
     const cs = t.turnMessages.filter((m) => m.kind === "customer");

@@ -16,7 +16,7 @@ import {
 } from "./types";
 import { canSendLive, type AiSettings } from "./settings";
 import { applyPageSettings, forbiddenTopicHit, withinActiveHours } from "./page-settings";
-import { analyzeTurn, intentsCoveredByPos, isStickerOnlyTurn, matchPreRules, pageSideAfterTurn, SENDER_LABEL, turnText, type TurnAnalysis } from "./pos-detect";
+import { analyzeTurn, intentsCoveredByPos, isStickerOnlyTurn, matchPreRules, mediaOnlyTurn, pageSideAfterTurn, SENDER_LABEL, turnText, type TurnAnalysis } from "./pos-detect";
 import { localTimeLabel, validCallbackDate } from "./order-rules";
 import { runOrderStep } from "./order-step";
 import { runImageReply, runOffTopicReply } from "./image-step";
@@ -94,6 +94,7 @@ function withoutTags(c: ChatPort): ChatPort {
 }
 
 /** Câu "hỏi" thay cho lượt khách chỉ thả sticker / like — AI đáp ngắn giữ nhịp (luật SALES của generator). */
+export const MEDIA_QUESTION = "The customer sent a photo / voice message without any text.";
 export const STICKER_QUESTION = "The customer replied with a sticker / like to the shop's last message.";
 /** Câu "hỏi" thay cho lượt khách chỉ cảm ơn / chào giữa cuộc chat (router-support.ts → thanksNudgeOk). */
 export const THANKS_QUESTION = "The customer only said thanks / a greeting after the shop's last message — thank them back and ask for the next order step (see SALES).";
@@ -152,6 +153,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     // Khách chỉ thả sticker / like (21/12/2026, Florencia: thả sticker sau câu hỏi của page → bị chuyển Sale, không ai đáp): chat theo sản
     // phẩm thì AI đáp một câu ngắn giữ nhịp, không gọi AI phân loại.
     const stickerOnly = isStickerOnlyTurn(turn);
+    const media = mediaOnlyTurn(turn);
     // Chữ khách đưa cho AI (phân loại, đoán ngôn ngữ, câu hỏi) là bản đã che SĐT / email. Nhật ký AI + Telegram báo Sale (nội bộ, chỉ
     // người có quyền xem) giữ chữ THẬT — Sale cần thấy số khách gửi (30/11/2026, user: "sao chỉ hiện [sđt] chứ không hiện số").
     const safeText = redactPii(text);
@@ -370,7 +372,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     const pre = matchPreRules(rules, text, turn.isFirstTurn);
     if (pre) { step("pos_rule", true, pre.label); return finish("skipped", `pos_rule:${pre.rule.id}`); }
     step("pos_rule", true, "không luật nào khớp");
-    if (!text && !(stickerOnly && focus?.approved)) return escalate("non_text");
+    if (!text && !((stickerOnly || media) && focus?.approved)) return escalate("non_text");
     // Khách hỏi "bạn là bot à?" → Sale vào (AI không nhận là người, cũng không tự khai là máy — 20/12/2026).
     const botQ = keywordHit(text, S.bot_question_keywords);
     if (botQ) { step("bot_question", true, botQ); return escalate("asked_if_bot"); }
@@ -386,6 +388,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     const answerTurn = async (): Promise<RouterOutcome> => {
         // Lượt đầu chỉ là sticker: tin chào đã đủ.
         if (greeted && stickerOnly) return finish("skipped", "greeting_only");
+        if (greeted && media) { await markUnreadForSale(deps, S, base, trace); return finish("skipped", "greeting_only"); }
         // Chủ đề page không cho AI trả lời (giá sỉ, đối thủ, cam kết chữa bệnh…) → chuyển Sale, không tốn lượt AI.
         const forbidden = forbiddenTopicHit(text, S.forbidden_topics);
         if (forbidden) { step("forbidden_topic", true, forbidden); return escalate(`forbidden_topic:${forbidden}`); }
@@ -428,10 +431,10 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             ms.map((m) => (m.kind === "customer" && m.text ? { ...m, text: annotateShorthand(m.text, S.chat_shorthand) } : m));
         const history = historyLines(withShorthand(turn.priorMessages), S.context_messages, S.context_chars);
         const turnTextLines = turnLines(withShorthand(turn.turnMessages));
-        if (stickerOnly) {
-            classification = { language: "", primaryIntent: "general", questions: [{ text: STICKER_QUESTION, intent: "general" }], productMentions: [], searchQueries: [],
+        if (stickerOnly || media) {
+            classification = { language: "", primaryIntent: "general", questions: [{ text: media ? MEDIA_QUESTION : STICKER_QUESTION, intent: "general" }], productMentions: [], searchQueries: [],
                 isFollowUp: true, topicChanged: false, needsHuman: false, injectionSuspected: false, confidence: 1, source: "rule" };
-            step("classify", true, "khách thả sticker / like — đáp ngắn, không gọi AI phân loại");
+            step("classify", true, media ? "khách chỉ gửi ảnh / ghi âm — hỏi lại bằng chữ, Sale xem ảnh" : "khách thả sticker / like — đáp ngắn, không gọi AI phân loại");
         } else try {
             const p = buildClassifierPrompt({ pageName: page.name, history, turn: turnTextLines, recentProducts: recentProductTitles, shopLanguage });
             const r = await callJson(deps, usage, "classify", p.system, p.user, S.classifier_max_tokens, 0, (t) => parseClassification(t, safeText));
@@ -442,7 +445,13 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             step("classify", false, errText(e));
         }
         if (!classification) classification = fallbackClassify(safeText);
-        const convLanguage = conversationLanguage(turn.priorMessages.filter((m) => m.kind === "customer").map((m) => m.text), state?.language);
+        let convLanguage = conversationLanguage(turn.priorMessages.filter((m) => m.kind === "customer").map((m) => m.text), state?.language);
+        // Ảnh / sticker không có chữ, khách trước đó mới chỉ "hi": nói tiếp thứ tiếng shop vừa nhắn, không đổi sang tiếng quen của nước (Đài Loan → Trung).
+        if (!convLanguage && (stickerOnly || media)) {
+            const shopText = [...turn.priorMessages].reverse().find((m) => m.kind !== "customer" && m.kind !== "system" && m.text)?.text;
+            const d = shopText ? detectLanguage(shopText) : "unknown";
+            if (d !== "unknown") convLanguage = d;
+        }
         const language = resolveTurnLanguage(classification.language, safeText, shopLanguage, S.kanji_language[page.market || ""], convLanguage, vietnameseOk());
         if (language !== classification.language) {
             step("language", true, `${classification.language || "?"} → ${language} (khách đang dùng: ${convLanguage || "chưa rõ"} · ngôn ngữ quen của page: ${shopLanguage || "chưa rõ"})`);
@@ -477,7 +486,8 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         const orderInfo = questions.some(orderAsk) && safeText.includes("[sđt]");
         const handoff = questions.find((q) => HANDOFF_INTENTS.has(q.intent) && !orderAsk(q));
         // Bộ phân loại bật needs_human cho mọi câu "muốn đặt hàng" — lượt CHỈ gồm câu chọn số lượng (orderAsk) thì không tính.
-        const needsHuman = classification.needsHuman && !questions.every(orderAsk);
+        // Khách vừa đặt vừa hỏi giá / ship ("I want to order 1 set how much") cũng là lượt mua: khiếu nại / đòi gặp người đã nằm ở `handoff`.
+        const needsHuman = classification.needsHuman && !questions.some(orderAsk);
         if (needsHuman || handoff) return escalate(`intent:${handoff?.intent || "needs_human"}`, { questions });
         // Câu ngoài luồng (giải toán, thời sự…): CHỈ toàn câu ngoài luồng → từ chối khéo (image-step.ts → runOffTopicReply), không chuyển Sale;
         // lẫn với câu hỏi thật → chỉ trả lời câu thật (luật 7 của lời nhắc: không trả lời câu ngoài luồng, không tính là "chưa trả lời được").
@@ -562,7 +572,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
                 voice: S.voice, greet: !greeted && !state?.lastAiReplyAt && !turn.priorMessages.some((m) => m.kind === "ai_self"),
                 images: offeredImages, maxImages: S.images.max_per_turn, feedbackImages: S.images.feedback,
                 alreadySent: greeted?.text || undefined,
-                localNow: localTimeLabel(now, customerTimeZone()) || undefined, sticker: stickerOnly, thanks, singleProduct: !!focus?.approved,
+                localNow: localTimeLabel(now, customerTimeZone()) || undefined, sticker: stickerOnly, media, thanks, singleProduct: !!focus?.approved,
             });
             genPrompt = p;
             gen = await callJson(deps, usage, "generate", p.system, p.user, S.max_tokens, S.temperature, parseGenerated);
@@ -680,8 +690,10 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             sentImageIds = await sendTurnImages(deps, pageId, conversationId, turnId, imageIds, trace, `${greeted ? `${turnId}#a` : turnId}#img`);
         };
         if (photoAfter === 1) await sendImages();
+        let sentParts = 1;
         for (let i = 1; i < parts.length; i++) {
             if (!(await sendExtra({ deps, pageId, conversationId }, `${key}#m${i}`, parts[i], trace, `tin ${i + 1}/${parts.length}`))) break;
+            sentParts = i + 1;
             if (photoAfter === i + 1) await sendImages();
         }
         await sendImages();
@@ -712,8 +724,15 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             await notifySale(deps, S2, page, snap2, turn2, base, callback ? "answered_order_later" : "answered_order_info", callbackText, trace);
             await markUnreadForSale(deps, S2, base, trace);
         }
+        // Khách gửi ảnh: AI đã hỏi lại, nhưng chỉ người xem được ảnh → hội thoại nổi lên cho Sale.
+        if (media && !partial && !callback && !orderInfo) await markUnreadForSale(deps, S2, base, trace);
+        // Tin sau gửi lỗi: nhật ký chỉ ghi phần khách ĐÃ nhận, hội thoại nổi lên cho Sale (câu còn lại khách chưa được trả lời).
+        if (sentParts < parts.length) {
+            step("delivery", false, `khách mới nhận ${sentParts}/${parts.length} tin`);
+            if (!partial && !callback && !orderInfo && !media) await markUnreadForSale(deps, S2, base, trace);
+        }
         return finish("answered", partial ? "answered_partial" : callback ? "answered_order_later" : orderInfo ? "answered_order_info" : "answered", {
-            answer: logged, confidence: conf.score, sentMessageId: sent.messageId || null, imageIds: sentImageIds,
+            answer: sentParts < parts.length ? parts.slice(0, sentParts).join(MESSAGE_BREAK) : logged, confidence: conf.score, sentMessageId: sent.messageId || null, imageIds: sentImageIds,
             tagStatus: tag.skipped ? "skipped: page chưa tạo tag" : tag.ok ? "ok" : `failed: ${truncate(tag.error || "", 120)}`,
         });
     };

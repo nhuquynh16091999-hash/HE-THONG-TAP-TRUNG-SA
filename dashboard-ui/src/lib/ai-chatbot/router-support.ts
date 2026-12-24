@@ -51,7 +51,9 @@ export async function readSnapshot(deps: RouterDeps, pageId: string, conversatio
 }
 
 /** Lý do chuyển Sale do câu của CHÍNH AI hỏng (không phải khách đòi người) — dừng ngắn (doEscalate), tin khách sau đó chờ hết dừng rồi xét. */
-export const SELF_FAILURE: ReadonlySet<string> = new Set(["answer_rejected", "low_confidence", "no_knowledge", "no_knowledge_partial", "ai_error", "generation_invalid"]);
+export const SELF_FAILURE: ReadonlySet<string> = new Set(["answer_rejected", "low_confidence", "no_knowledge", "no_knowledge_partial", "ai_error", "generation_invalid",
+    // Khách gửi ảnh / ghi âm: AI không đọc được nhưng câu chữ ngay sau đó ("I would like 1 set") thì trả lời được — chỉ dừng ngắn.
+    "non_text"]);
 
 /** Sale đang xử lý / AI tạm dừng → mã lý do; không gì → null. */
 export async function saleGuards(deps: RouterDeps, S: AiSettings, pageId: string, conversationId: string,

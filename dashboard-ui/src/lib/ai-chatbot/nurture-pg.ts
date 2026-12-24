@@ -7,7 +7,7 @@ import { query } from "@/lib/db";
 import { aiPort, cachedSettings, loadSettings, runtime } from "./runtime";
 import { createPgFocus } from "./focus-pg";
 import { createNurtureStore } from "./store-nurture";
-import { runNurtureScan, type ScanResult } from "./nurture-run";
+import { draftManual, runNurtureScan, sendManual, type NurtureDeps, type ScanResult } from "./nurture-run";
 
 /** Hạn khoá hội thoại khi gửi tin chăm (cùng bảng khoá với job trả lời). */
 const LEASE_SECONDS = 120;
@@ -17,17 +17,15 @@ let running: Promise<ScanResult> | null = null;
 const memo = new Map<string, number>();
 const MEMO_MAX = 20_000;
 
-/** Một vòng quét Chăm khách. Đang có vòng chạy thì trả vòng đó (không chạy chồng). */
-export function nurtureScanNow(): Promise<ScanResult> {
-    if (running) return running;
+/** Cổng thật của Chăm khách — dùng chung cho vòng quét và nút "Gửi ngay". */
+function liveDeps(): NurtureDeps {
     const rt = runtime();
-    if (memo.size > MEMO_MAX) memo.clear();
     const nurture = createNurtureStore(query, async (pageId, conversationId) => {
         const token = `nurture:${os.hostname()}:${process.pid}:${Math.random().toString(36).slice(2, 8)}`;
         if (!(await rt.pg.queue.acquireLock(pageId, conversationId, token, LEASE_SECONDS))) return null;
         return async () => { await rt.pg.queue.releaseLock(pageId, conversationId, token).catch(() => {}); };
     });
-    running = runNurtureScan({
+    return {
         store: rt.pg.store, nurture, chat: rt.pancake,
         ai: (pageId) => aiPort(() => cachedSettings(), { pageId, purposeOverride: "nurture" }),
         focus: createPgFocus(),
@@ -38,6 +36,18 @@ export function nurtureScanNow(): Promise<ScanResult> {
         })),
         log: (m) => console.log(m),
         memo,
-    }).finally(() => { running = null; });
+    };
+}
+
+/** "Gửi ngay": soạn câu cho Sale xem (không gửi). */
+export const nurtureDraft = (pageId: string, conversationId: string) => draftManual(liveDeps(), pageId, conversationId);
+/** "Gửi ngay": Sale đã xem và bấm gửi. */
+export const nurtureSend = (pageId: string, conversationId: string, text: string, by: string) => sendManual(liveDeps(), pageId, conversationId, text, by);
+
+/** Một vòng quét Chăm khách. Đang có vòng chạy thì trả vòng đó (không chạy chồng). */
+export function nurtureScanNow(): Promise<ScanResult> {
+    if (running) return running;
+    if (memo.size > MEMO_MAX) memo.clear();
+    running = runNurtureScan(liveDeps()).finally(() => { running = null; });
     return running;
 }

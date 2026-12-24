@@ -79,6 +79,11 @@ export type CountryRule = {
     postal_regex?: string; required: AddressPart[]; geo?: boolean;
     /** Mã bưu chính TRA được từ địa chỉ (bảng postal_codes, postal.ts) — khách không phải gõ mã. Chưa nạp dữ liệu thì vẫn hỏi như cũ. */
     postal_lookup?: boolean;
+    /**
+     * Điền đơn POS (pos-fill-run.ts) được SUY tỉnh khi khách không ghi mà khu chỉ thuộc MỘT tỉnh (24/12/2026, Tuân duyệt: khách UAE hay
+     * chỉ ghi "Mudon Al Ramin 6/villa 288" (đơn #774) — Mudon chỉ có ở Dubai). Chỉ bước điền đơn dùng; AI lên đơn / hỏi khách không đổi.
+     */
+    infer_province?: boolean;
     /** Số chữ số lẻ của tiền nước đó (Nhật / Đài / Việt Nam: 0; Singapore / UAE: 2) — tiền lẻ hơn mức này không gửi POS được. */
     money_decimals?: number;
     /** Cách chia địa chỉ nước đó thành từng phần (cho AI đọc đơn) + tên từng phần khi hỏi khách ("prefecture", "emirate"…). */
@@ -189,6 +194,8 @@ export type OrderExtraction = {
     wanted: string | null;
     name: string | null;
     address: OrderAddress | null;
+    /** Tỉnh AI suy từ khu khi khách KHÔNG ghi tỉnh (tiếng Anh) — chỉ có khi lời nhắc xin (`inferProvince`). null = không chắc / khách đã ghi. */
+    province_guess?: string | null;
     address_issues: string[];
     confirm: "yes" | "no" | "none";
     cancel: boolean;

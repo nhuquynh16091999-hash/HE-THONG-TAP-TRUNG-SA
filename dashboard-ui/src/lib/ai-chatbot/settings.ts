@@ -251,6 +251,7 @@ function parseCountries(v: unknown): Record<string, CountryRule> {
                 .filter((x): x is CountryRule["required"][number] => ["post_code", "province", "city", "district", "ward", "street", "building"].includes(x)),
             geo: r.geo === true,
             postal_lookup: r.postal_lookup === true,
+            infer_province: r.infer_province === true,
             timezone: typeof r.timezone === "string" && /^[A-Za-z_]+\/[A-Za-z_\/+-]+$/.test(r.timezone) ? r.timezone : undefined,
             money_decimals: Number.isInteger(r.money_decimals) && Number(r.money_decimals) >= 0 && Number(r.money_decimals) <= 3 ? Number(r.money_decimals) : 2,
             address_help: typeof r.address_help === "string" ? r.address_help.slice(0, 600) : undefined,

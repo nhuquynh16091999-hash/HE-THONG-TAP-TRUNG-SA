@@ -18,6 +18,8 @@ export const dynamic = "force-dynamic";
 //   POST { action: "delete", page_id, conversation_id } → xoá HẲN khách khỏi danh sách (ai thấy page đó)
 //   POST {action: "page", page_id, enabled, mode} → bật / tắt chăm ở page + chế độ (shadow = chỉ soạn · live = gửi thật) — CHỈ giám đốc
 //   POST {action: "stop" | "resume", page_id, conversation_id} → Sale dừng / chăm lại một khách
+//   POST {action: "draft", page_id, conversation_id} → AI soạn một tin gửi ngay (không chào theo buổi) cho Sale xem, KHÔNG gửi
+//   POST {action: "send", page_id, conversation_id, text} → gửi đúng chữ Sale đã xem (ai thấy page đó)
 //   POST {action: "scan"}                       → quét ngay một vòng (giám đốc) — không chờ lịch 10 phút
 const PAGE_ID = /^[\w.:-]{1,80}$/;
 const CONV_ID = /^[\w.:-]{1,120}$/;
@@ -30,7 +32,7 @@ export async function GET(req: NextRequest) {
     try {
         const S = await loadSettings();
         const rows = await query(`SELECT * FROM ai_nurture WHERE ${SCOPE} AND updated_at > now() - interval '8 days'
-            AND customer_turns >= @minTurns
+            AND (customer_turns >= @minTurns OR jsonb_array_length(plan) > 0)
             ORDER BY score DESC NULLS LAST, updated_at DESC LIMIT 800`, { full: s.full, codes: s.codes, minTurns: S.nurture.min_customer_turns });
         const pages = (await runtime().pg.queue.selectedPages()).filter((p) => s.full || (!!p.market && s.codes.includes(p.market))).map((p) => {
             const PS = applyPageSettings(S, p.settings);
@@ -45,7 +47,7 @@ export async function GET(req: NextRequest) {
             return {
                 page_id: n.pageId, conversation_id: n.conversationId, market: n.market, page_name: n.pageName, customer_name: n.customerName,
                 score: n.score, stage: n.stage, stage_label: n.stage ? STAGE_LABELS[n.stage as Stage] || n.stage : null, reason: n.reason, missing: n.missing,
-                product: n.product, language: n.language, from_ad: n.fromAd, worth: n.score !== null && !!n.stage && worthNurturing({ score: n.score, stage: n.stage }, S.nurture.min_score),
+                product: n.product, language: n.language, from_ad: n.fromAd, worth: (n.score !== null && !!n.stage && worthNurturing({ score: n.score, stage: n.stage }, S.nurture.min_score)) || n.plan.length > 0,
                 last_customer_at: n.lastCustomerAt ? new Date(n.lastCustomerAt).toISOString() : null,
                 status: n.manualStop ? "stopped" : n.status, stop_reason: n.stopReason, manual_stop: n.manualStop,
                 steps: n.steps.map((x) => ({ ...x, label: KIND_LABELS[x.kind], at: new Date(x.at).toISOString() })),
@@ -56,7 +58,7 @@ export async function GET(req: NextRequest) {
         return ok({
             rows: out, pages, can_manage: s.full && a.kind === "user", pancake_url_template: S.pancake_url_template || null,
             settings: { min_score: S.nurture.min_score, night_at: S.nurture.night_at, morning_at: S.nurture.morning_at, quiet_minutes: S.nurture.quiet_minutes,
-                max_per_week: S.nurture.max_per_week, min_customer_turns: S.nurture.min_customer_turns, ai_enabled: S.enabled },
+                max_per_week: S.nurture.max_per_week, min_customer_turns: S.nurture.min_customer_turns, chase_minutes: S.nurture.chase_minutes, chase_min_score: S.nurture.chase_min_score, ai_enabled: S.enabled },
         });
     } catch (e) {
         if (/relation .*ai_nurture.* does not exist/i.test(String(e))) return bad("Chưa chạy migration 0023_ai_nurture.sql", 503);
@@ -103,6 +105,15 @@ export async function POST(req: NextRequest) {
             { pageId, conversationId, stop: row.manualStop, status: row.status, reason: row.stopReason });
             console.log(`[ai-chatbot] ${s.actor} ${action === "stop" ? "dừng" : "chăm lại"} khách ${pageId}/${conversationId}`);
             return ok({ ok: true, status: row.status });
+        }
+        if (action === "draft" || action === "send") {
+            const pageId = String(b?.page_id || ""), conversationId = String(b?.conversation_id || "");
+            if (!PAGE_ID.test(pageId) || !CONV_ID.test(conversationId)) return bad("Hội thoại không hợp lệ");
+            if (!(await canSeePage(s, pageId))) return bad("Page không thuộc nước của bạn", 403);
+            const { nurtureDraft, nurtureSend } = await import("@/lib/ai-chatbot/nurture-pg");
+            const r = action === "draft" ? await nurtureDraft(pageId, conversationId) : await nurtureSend(pageId, conversationId, String(b?.text || ""), s.actor);
+            if (action === "send") console.log(`[ai-chatbot] ${s.actor} gửi tay tin chăm ${pageId}/${conversationId}: ${r.ok ? "đã gửi" : "không gửi"}`);
+            return "error" in r ? bad(r.error, 409) : ok({ ok: true, text: r.text, note: r.note || null });
         }
         if (action === "delete") {
             // Tuân 22/12/2026: "có thêm nút xoá nhé, xoá thì xoá sạch khỏi db luôn".

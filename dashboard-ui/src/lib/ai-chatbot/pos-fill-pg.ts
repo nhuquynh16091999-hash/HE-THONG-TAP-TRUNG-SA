@@ -6,6 +6,7 @@
 //   • GET / PUT /shops/{SHOP}/orders/{id}           đọc lại · ghi người nhận + địa chỉ + mã vùng + ghi chú + marketer (`pke_mkter` — đo 22/12/2026:
 //     POS bỏ qua `marketer` / `marketer_id`, chỉ nhận `pke_mkter`)
 // ═══════════════════════════════════════════════════════════════════
+import type { LaterWish } from "./pos-fill";
 import { query } from "@/lib/db";
 import { getCredential } from "@/lib/talpha/credentials";
 import { ACTIVE_MARKETS, normPosMarketer, RULES, SHOP_POS } from "@/lib/talpha/rules";
@@ -71,6 +72,14 @@ async function marketerOfAd(adId: string): Promise<string | null> {
     return r?.campaign_name ? campOwner(r.campaign_name).marketer : null;
 }
 
+/** Ngày khách hẹn nhận (bảng ai_reservations). Dòng chỉ có lời hẹn, không có ngày: chỉ lấy khi còn mới (3 ngày) — lời cũ có thể đã hết đúng. */
+async function laterOf(pageId: string, conversationId: string): Promise<LaterWish | null> {
+    const [r] = await query<{ order_date: string | null; wanted: string | null }>(
+        `SELECT order_date::text AS order_date, CASE WHEN updated_at > now() - interval '3 days' THEN wanted END AS wanted
+         FROM ai_reservations WHERE page_id = @pageId AND conversation_id = @conversationId`, { pageId, conversationId });
+    return r ? { orderDate: r.order_date, wanted: r.wanted } : null;
+}
+
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
 /**
  * Tên người dùng POS → khoá marketer: luật tên POS của báo cáo (pos_marketer_rules) trước; không khớp thì so TỪ với tên / bí danh khai ở
@@ -99,7 +108,7 @@ export function posFillScanNow(): Promise<FillScanResult> {
         chat: rt.pancake,
         ai: (pageId) => aiPort(() => cachedSettings(), { pageId, purposeOverride: "pos_fill" }),
         store: createPosFillStore(query),
-        marketerOfAd, keyOfPosName,
+        marketerOfAd, keyOfPosName, laterOf,
         now: () => Date.now(),
         log: (m) => console.log(m),
     }).finally(() => { running = null; });

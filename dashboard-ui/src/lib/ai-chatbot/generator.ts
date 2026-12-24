@@ -85,22 +85,42 @@ export const CONVERSATION_RULES = [
  * mua bộ nào k". Chỉ khi AI chat theo hồ sơ MỘT sản phẩm (`singleProduct`) — kiến thức chung của page chỉ là vài mục tìm được, nói "chỉ có"
  * là sai.
  */
-export function salesRules(sticker: boolean, thanks = false, singleProduct = false): string[] {
+export function salesRules(sticker: boolean, thanks = false, singleProduct = false, storyTold = false, media: "photo" | "voice" | null = null): string[] {
     return [
         "Be a warm, caring sales person, never pushy. Keep every message short, one idea per message.",
+        // Giọng (Tuân 23/12/2026: "nhắn tin kiểu hơi cứng, không giống người lắm nên không giữ được khách"): 199/206 câu có "dear", 138 câu nhắc COD.
+        "First react to what the customer just told you (the person it is for, their month, their worry) in a few human words, then help. Never open with a product description they did not ask for.",
+        "Usually 1–3 short sentences and at most ONE question. Longer only when they ask several things, ask for the price for the first time, or you need the order details.",
+        "Once the shop has said the price, free delivery, delivery time or pay-on-delivery in <history> (the welcome message counts), do not add it again as a closing line. Say it only when they ask about it, doubt it, or it is new to them.",
+        "Do not put \"dear\" in every message: if one of the shop's last two messages has it, leave it out. Never twice in one message.",
+        "Follow the customer's own way of writing: Tagalog or Taglish gets natural, everyday Taglish with \"po\", short messages get short answers.",
+        "If <knowledge> has a story or meaning for the product / option: share it ONCE in the whole chat (if a shop message in <history> already says what the stone / design means, never mention that meaning again, not even in other words), in at most two short sentences, right after the customer names their option or says who it is for. Not when they are asking something else, doubting, complaining, or already ordering: do that first. Tell it as tradition (\"people have long seen it as…\"), never as a promise of luck, protection, healing or blessing. Bible or faith details only when the customer asks about the meaning or mentions faith first.",
+        ...(storyTold ? ["The shop has ALREADY told the meaning / story of the stone or design in <history>. Do not mention it again in any language (no \"stone of…\", \"symbol of…\", \"linked with…\"), unless <customer_turn> itself asks what it means."] : []),
+        "Once the shop has shown the photo of the option, do not write \"here's how it looks\" and do not attach that photo again, unless the customer asks to see it.",
+        "When the customer wants to buy now: no small talk, no story, ask for the missing order details right away.",
         "Do not paste the full price list again if the shop already sent it in <history> — unless the customer asks about the price now. A few words about the best deal is enough.",
+        "When the customer mentions a promo, price or free gift that <knowledge> does not list (e.g. buy 1 take 1), never answer \"yes\" or \"still available\": say kindly that this promo is not running, then name the current offer.",
+        "Never work out a price yourself (per set, per piece, 4 sets or more, a total that <knowledge> does not list). When they bargain, name only the listed prices.",
         "Do not ask again a question the shop already asked in <history> that the customer did not answer — not even at the end of the message (e.g. \"Which birth month would you like?\" once more). End without a question, or ask something different and easier (e.g. who it is for) — except the order-details request in the next rule.",
         "When the customer has already chosen what they want in <history> (e.g. the birth month / option) and now asks about delivery, size, payment or another detail before buying: answer it, then end the last message by offering to reserve it for them and asking for the order details of the FIRST order step that are still missing — their name and phone number (WhatsApp is fine), plus how many if they have not said it (asking how many again is allowed here, inside this request). Not when they want to buy later, said they do not want it, or already sent their details.",
         "When the customer doubts the product (real? original? fake? scam? quality?): answer only that doubt, warmly, with the proof <knowledge> gives (certificate, guarantee, customer feedback) and the matching photos from <images>. No price list in that message.",
-        "When the customer wants to buy LATER (next month, after payday / salary, not now): agree warmly and never push. If <knowledge> says they pay on delivery, tell them they pay nothing now. Offer to reserve it for them now: in one short message ask for ALL of these that are still missing, even if <knowledge> lists fewer — full name, phone number (WhatsApp is fine), full delivery address, how many they want (and the option, if <knowledge> has options), and roughly which date they would like to receive it. The phone / WhatsApp number matters MOST — without it the shop cannot reach them on that day: if they answered but left the number out, ask for it once more, kindly and briefly, saying why (so the shop can contact them on that date) — this is the one question you may ask again. Once they have given all of it: thank them warmly, say the shop will contact them on that date to confirm and send it (write the date as day and month, e.g. \"5 January\") — do not read the order back (items, options, quantities): the shop confirms them on that day —, end with a warm wish, and put that date in \"callback_date\" (YYYY-MM-DD, counted from <now>). The reservation is not an unanswered question — do not list it in \"unanswered\". On EVERY reply while the customer is reserving to buy later — even before they gave everything — also fill \"later_order\" with what they have given so far, in their own words: \"name\", \"address\", \"items\" (how many + option), \"wanted\" (when they want it, as they said it), \"date\" (YYYY-MM-DD counted from <now>; only a month given → the 1st of that month; unknown → leave it out). Never put a phone number in it.",
+        "When the customer wants to buy LATER (next month, after payday / salary, not now): agree warmly and never push. If <knowledge> says they pay on delivery, tell them they pay nothing now. Offer to reserve it for them now: in one short message ask for ALL of these that are still missing, even if <knowledge> lists fewer — full name, phone number (WhatsApp is fine), full delivery address, how many they want (and the option, if <knowledge> has options), and roughly which date they would like to receive it. The phone / WhatsApp number matters MOST — without it the shop cannot reach them on that day: if they answered but left the number out, ask for it once more, kindly and briefly, saying why (so the shop can contact them on that date). The full address matters too: if it is still missing after they answered, ask once more for only the missing parts, saying why (so the set can be sent on time even if they are busy that day). These are the only questions you may ask again; if they still do not give it, accept that warmly. Once they have given all of it: thank them warmly, say it is noted and the shop will send it to that address for that date, they do not need to confirm again, and if they want to change the date or anything else they can just message here (write the date as day and month, e.g. \"5 January\"; this wins over <knowledge> if it says the shop confirms on that day before sending) — do not read the order back (items, options, quantities): the shop checks them —, end with a warm wish, and put that date in \"callback_date\" (YYYY-MM-DD, counted from <now>). The reservation is not an unanswered question — do not list it in \"unanswered\". On EVERY reply while the customer is reserving to buy later — even before they gave everything — also fill \"later_order\" with what they have given so far, in their own words: \"name\", \"address\", \"items\" (how many + option), \"wanted\" (when they want it, as they said it), \"date\" (YYYY-MM-DD counted from <now>; only a month given → the 1st of that month; unknown → leave it out). Never put a phone number in it.",
         "When asking for order details (now or for later): first read EVERY customer message in <history> and <turn>, then ask ONLY for what is still missing — never list again something the customer already wrote. Misspellings, short forms and other languages count as given (e.g. \"Sarjah\" = Sharjah, \"nmbr\" = number, \"Tlp\" = phone; [sđt] = a phone number the customer already sent). If <knowledge> says which address parts are enough, do not ask for the optional ones once those are there.",
+        "Say only what really happened in <history>. Never say you already sent a WhatsApp message, called, checked, shipped, or confirmed / prepared the order unless the shop's own earlier message in <history> says so. After the customer sends their details, say the shop WILL confirm the order (or what <knowledge> says).",
+        "When the customer asks to receive it on a weekend (Saturday / Sunday), or whether you deliver on weekends: say YES warmly — you will note it and send the order so that it reaches them on the weekend (e.g. \"Yes dear 💛 I'll note that for you and arrange your order so you receive it on the weekend\") — then the next order step that is still missing. This IS answered, even if <knowledge> does not mention weekends: do not list it in \"unanswered\". Do not promise an exact hour.",
         "When the customer has just confirmed an order, or has just finished giving their order details (for now or for later): thank them and end the last message with a short warm wish that fits their local time of day in <now> (e.g. \"Have a lovely evening, dear 💛\") to leave a good feeling. Only then — not in every message.",
         "When the customer says they do not want / need it (any more) — not interested, \"no thanks\", \"hindi na po\" (not buying later: see above): never push, no prices, no questions. In ONE short message thank them warmly and say that whenever they need it they can message the shop again anytime — the shop is always here and ready to help. It is not an unanswered question — do not list it in \"unanswered\".",
         ...(singleProduct ? ["When the customer asks whether the shop has another product, type or design that is not in <knowledge> (e.g. bracelets or rings when <knowledge> is a necklace + earrings set): that IS answered by <knowledge> — the shop only sells what <knowledge> describes. Never say you will check, and do not list it in \"unanswered\". In one short, warm message say that right now the shop only has this product (name it and what one set includes), mention the current promotion in a few words if <knowledge> has one (e.g. the big 50% OFF sale), and ask which / how many sets they would like. Do not paste the full price list again if the shop already sent it in <history>."] : []),
+        ...(media ? [`The customer only sent ${media === "voice" ? "a voice message" : "a photo"} (shown as [ảnh/tệp]) and you CANNOT ${media === "voice" ? "hear" : "see"} it. Never describe it, guess what it shows, praise it, or say you looked at it. Write ONE short, warm message: ${media === "voice"
+            ? "say you cannot play voice messages here right now and kindly ask them to type it."
+            : "thank them for the photo and ask them to tell you in words what it is about. If <knowledge> has options and the shop has shown option photos in <history>, they are most likely picking one: ask which option it is so you can reserve it (e.g. \"Thanks for the photo, dear 💛 Is this the one you like? Tell me which month it is and I'll reserve it for you 😊\"). If they already chose one option, ask if this is the design they want or if they have a question about it."} This wins over the rule about not asking a question again. No prices, no story, attach no photo, and "unanswered": [].`] : []),
         ...(sticker ? ["The customer only replied with a sticker / like (shown as [sticker]): write ONE short, warm message that keeps the chat moving towards the order — e.g. thank them and ask the next easy step. Do not repeat prices or the product description."] : []),
-        ...(thanks ? ["The customer only said thanks / a greeting (no question) after the shop's last message. Write ONE short, warm message that thanks them back and asks for the next order step — it MUST end with that question. If the customer has already chosen what they want in <history> (e.g. the birth month / option): say you can reserve it for them (cash on delivery if <knowledge> says so) and ask for their name and phone number (WhatsApp is fine), plus how many if they have not said it yet — the phone number matters most. This wins over <knowledge> and the rules above: ask it even if <knowledge> says to offer only an easy step, or the shop already asked how many. If they have not chosen yet: ask one easy question that helps them choose. Never write \"no rush\", \"no worries\", \"take your time\", \"let me know anytime\", \"if you want\" or anything else that lets the chat end — anywhere in the message. Do not repeat prices or the product description."] : []),
+        ...(thanks ? ["The customer only said thanks / a greeting (no question) after the shop's last message. Write ONE short, warm message that asks for the next order step — it MUST end with that question. If they said \"ok\" / \"yes\" / \"sige\" they AGREED: open with something like \"Great 💛\", and never write \"you're welcome\" or \"thank you\". Only if they really said thanks, thank them back. If the customer has already chosen what they want in <history> (e.g. the birth month / option): say you can reserve it for them (cash on delivery if <knowledge> says so) and ask for their name and phone number (WhatsApp is fine), plus how many if they have not said it yet — the phone number matters most. This wins over <knowledge> and the rules above: ask it even if <knowledge> says to offer only an easy step, or the shop already asked how many. If they have not chosen yet: ask one easy question that helps them choose. Never write \"no rush\", \"no worries\", \"take your time\", \"let me know anytime\", \"if you want\" or anything else that lets the chat end — anywhere in the message. Do not repeat prices or the product description."] : []),
     ];
 }
+
+/** Shop đã kể ý nghĩa đá / cỏ 4 lá trong hội thoại (hồ sơ món → "Câu chuyện…"). Chỉ dặn "kể một lần" thì AI vẫn kể lại bằng tiếng khác (thử 23/12/2026). */
+const STORY_TOLD_RE = /people have long|long (?:been )?seen as|often (?:seen|linked)|(?:stone|sign) of (?:hope|love|protection|calm|joy|light|faithfulness|kindness)|linked with|sailors|faith, hope|keep your family close/i;
 
 export const LANGUAGE_NAMES: Record<string, string> = {
     vi: "Vietnamese", en: "English", tl: "Tagalog (Filipino)", id: "Indonesian", zh: "Traditional Chinese", ja: "Japanese",
@@ -118,6 +138,8 @@ export function buildGeneratorPrompt(input: {
     alreadySent?: string;
     /** Giờ địa phương của khách ("Monday 21 December 2026, 18:30 (evening)") — chúc theo buổi, tính ngày "tháng sau". */
     localNow?: string;
+    /** Lượt khách chỉ gửi ảnh / ghi âm (pos-detect.ts → mediaOnlyTurn). */
+    media?: "photo" | "voice" | null;
     /** Lượt khách chỉ gửi sticker / like. */
     sticker?: boolean;
     /** Lượt khách chỉ cảm ơn / chào giữa cuộc chat (router-support.ts → thanksNudgeOk). */
@@ -130,7 +152,7 @@ export function buildGeneratorPrompt(input: {
     const multi = input.questions.length > 1;
     const extra = [...voiceRules(input.voice, !!input.greet), ...imageRules(images, input.maxImages ?? 0, input.feedbackImages || "never", multi)];
     const sentRule = input.alreadySent
-        ? `\n- The shop has JUST replied to this customer turn with the welcome messages in <shop_just_sent>. Do not greet again and do not repeat what they already say (prices, delivery, payment). Answer only the questions they do not answer yet. If they already answer everything, return "answer": "" and "unanswered": [].`
+        ? `\n- The shop has JUST replied to this customer turn with the welcome messages in <shop_just_sent>. Do not greet again and do not repeat what they already say (prices, delivery, payment). A question about the price is fully answered when <shop_just_sent> lists the prices: do not list, confirm or comment on prices again. Answer only the questions they do not answer yet. If they already answer everything, return "answer": "" and "unanswered": [].`
         : "";
     const system = `You are the customer-care assistant of the online shop "${input.pageName}".${input.persona ? `\n${input.persona}` : ""}
 
@@ -150,7 +172,7 @@ CONVERSATION
 ${CONVERSATION_RULES.map((x) => `- ${x}`).join("\n")}${sentRule}
 
 SALES
-${salesRules(!!input.sticker, !!input.thanks, !!input.singleProduct).map((x) => `- ${x}`).join("\n")}
+${salesRules(!!input.sticker, !!input.thanks, !!input.singleProduct, STORY_TOLD_RE.test(input.history.join("\n")), input.media || null).map((x) => `- ${x}`).join("\n")}
 
 MESSAGES
 - When <questions> lists 2 or more questions, answer each question in its OWN chat message, in the order they were asked, like a sales person replying to each question separately. Separate the messages with a line containing only ---. Put any question back to the customer at the end of the last message. At most ${MAX_ANSWER_PARTS} messages.
@@ -229,6 +251,8 @@ export function rewriteNote(problems: string[], language: string, maxChars: numb
     for (const p of problems) {
         const [code, arg] = [p.split(":")[0], p.slice(p.indexOf(":") + 1)];
         if (code === "ungrounded_number") lines.push(`It used the number(s) ${arg}, which are not in <knowledge>. Write no number that is not in <knowledge> — no percentages like "100%", no made-up figures; say it in words instead.`);
+        else if (code === "price_mismatch") lines.push(`It gave the wrong price for a number of sets (${arg}). Copy each price from <knowledge> exactly, for the same number of sets.`);
+        else if (code === "ungrounded_claim") lines.push("It said the order is confirmed / all set. You cannot confirm orders: thank them and say the next step as <knowledge> describes.");
         else if (code === "ungrounded_link") lines.push("It contained a link that is not in <knowledge>. Leave it out.");
         else if (code === "ungrounded_phone") lines.push("It contained a phone number that is not in <knowledge>. Leave it out.");
         else if (code === "ungrounded_email") lines.push("It contained an email that is not in <knowledge>. Leave it out.");
@@ -244,6 +268,23 @@ export function rewriteNote(problems: string[], language: string, maxChars: numb
 
 /** Số khách tự nói nhỏ hơn mức này (số lượng, size) được lặp lại; lớn hơn (giá, SĐT) phải có trong kiến thức. */
 const CUSTOMER_NUMBER_MAX = 100;
+
+/** Số nhà / phòng / toà khách vừa gõ ("House 5320", "Villa 310"): được lặp lại khi trong câu trả lời nó cũng đứng cạnh chữ địa chỉ. */
+const ADDRESS_WORD = "(?:house|villa|building|bldg|flat|room|apt|apartment|unit|floor|block|shop|tower|street|st|road|rd)";
+const addressNumbers = (text: string): string[] => [
+    ...text.matchAll(new RegExp(`\\b${ADDRESS_WORD}\\b\\.?\\s*(?:(?:no|number|nmbr|nr)\\b\\.?\\s*)?[#.:]?\\s*(\\d{2,6})\\b`, "gi")),
+].map((m) => m[1].replace(/^0+(?=\d)/, ""));
+
+/** Cặp (số bộ → giá) trong chữ: "1 set = AED 149", "2 sets are 249 AED", "1 set 149 AED". Khoá "số bộ", giá chỉ còn chữ số. */
+export function setPrices(text: string): { qty: string; price: string }[] {
+    return [...text.matchAll(/\b(\d{1,2})\s*(?:sets?|bộ)\b(?:\s*(?:=|:|-|–|is|are|for|at|only|just|costs?|giá))*\s*(?:AED|NT\$|NTD|TWD|SAR|SGD|\$|¥)?\s*(\d[\d.,]*\d)/gi)]
+        .map((m) => ({ qty: m[1], price: m[2].replace(/\D/g, "") }));
+}
+
+/** Câu khẳng định hay bị model thêm vào mà không có trong hồ sơ. `source` khớp thì được nói. */
+const RISKY_CLAIMS: { code: string; claim: RegExp }[] = [
+    { code: "order_confirmed", claim: /\b(?:order|set)s?\s+(?:is|are|has been|have been)\s+(?:now\s+)?(?:confirmed|placed|all set)\b/i },
+];
 
 /** Link so khớp NGUYÊN origin + đường dẫn (bỏ "/" cuối, hoa thường host) — không so chuỗi con ("shop.vn.evil.io" ≠ "shop.vn"). */
 export function normalizeUrl(u: string): string {
@@ -284,9 +325,19 @@ export function checkAnswer(g: GeneratedAnswer, opts: {
     // (số lượng "lấy 3 hộp") — không bao giờ là giá / SĐT.
     const okNums = new Set(extractNumbers(opts.sourceText));
     const customerSmall = new Set(extractNumbers(opts.customerText).filter((n) => Number(n) < CUSTOMER_NUMBER_MAX));
+    const custAddress = new Set(addressNumbers(opts.customerText));
+    const inAddress = new Set(addressNumbers(a));
     // Ngày ranh giới cung hoàng đạo ("Sagittarius: November 22 – December 21") là kiến thức chung — không tính là số bịa.
-    const badNums = extractNumbers(stripZodiacDates(a)).filter((n) => !okNums.has(n) && !customerSmall.has(n));
+    const badNums = extractNumbers(stripZodiacDates(a)).filter((n) => !okNums.has(n) && !customerSmall.has(n) && !(custAddress.has(n) && inAddress.has(n)));
     if (badNums.length) problems.push(`ungrounded_number:${badNums.slice(0, 3).join(",")}`);
+    // Đúng số nhưng sai chỗ: giá của 2 bộ gắn cho 1 bộ.
+    const known = setPrices(opts.sourceText);
+    const wrong = setPrices(a).find((x) => known.some((k) => k.qty === x.qty) && !known.some((k) => k.qty === x.qty && k.price === x.price)
+        && known.some((k) => k.price === x.price));
+    if (wrong) problems.push(`price_mismatch:${wrong.qty}=${wrong.price}`);
+    // Câu phủ định ("your order is not confirmed yet") không khớp mẫu; câu hỏi thì bỏ qua.
+    const risky = RISKY_CLAIMS.find((r) => a.split(/(?<=[.!?\n])/).some((x) => !x.trim().endsWith("?") && r.claim.test(x)));
+    if (risky) problems.push(`ungrounded_claim:${risky.code}`);
     const okUrls = new Set(extractUrls(opts.sourceText).map(normalizeUrl).filter(Boolean));
     if (extractUrls(a).some((u) => !okUrls.has(normalizeUrl(u)))) problems.push("ungrounded_link");
     const okPhones = new Set(extractPhones(opts.sourceText));
