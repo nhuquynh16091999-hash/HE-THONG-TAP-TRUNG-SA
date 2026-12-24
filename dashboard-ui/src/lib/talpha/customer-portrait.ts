@@ -543,12 +543,15 @@ export type Portrait = {
     noi_nhan: Bucket[];
     san_pham: Bucket[];
     muc_gia: Bucket[];
-    /** Giờ, thứ của đơn landing page (giờ khách bấm gửi) — tách giúp việc / còn lại không làm ở đây, chỉ chia theo nhóm lớn nhất. */
+    /**
+     * Giờ, thứ của MỌI đơn POS, tách theo kênh (23/12/2026 — riêng landing page thì nhiều nước quá ít đơn). Đơn landing page là
+     * lúc khách bấm gửi; đơn inbox là lúc sale tạo đơn trên POS, không phải lúc khách nhắn.
+     */
+    gio: { key: string; label: string; inbox: number; ldp: number }[];
+    thu: { key: string; label: string; inbox: number; ldp: number }[];
+    /** Giờ của riêng đơn landing page, chia theo nhóm khách lớn nhất / còn lại. */
     gio_ldp: { key: string; label: string; nhom_chinh: number; con_lai: number }[];
-    thu_ldp: { key: string; label: string; don: number }[];
     nhom_chinh: { key: string; label: string } | null;
-    /** Giờ sale lên đơn inbox — chỉ để tham khảo nhịp chốt đơn của sale. */
-    gio_inbox: { key: string; label: string; don: number }[];
     mua_lai: Repeat;
     /** Mỗi đơn đã đoán: dùng ở chỗ khác thì đừng tính lại. Không chứa tên, SĐT. */
 };
@@ -601,16 +604,18 @@ export function buildPortrait(market: string, orders: PortraitOrder[], history?:
     const nhomRows = nhom.rows();
     const top = nhomRows.find((r) => r.key !== "?") || null;
     const gioLdp = HOUR_BANDS.map((b) => ({ key: b.key, label: b.label, nhom_chinh: 0, con_lai: 0 }));
-    const thuLdp = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((k) => ({ key: k, label: k, don: 0 }));
-    const gioInbox = HOUR_BANDS.map((b) => ({ key: b.key, label: b.label, don: 0 }));
+    const gio = HOUR_BANDS.map((b) => ({ key: b.key, label: b.label, inbox: 0, ldp: 0 }));
+    const thu = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((k) => ({ key: k, label: k, inbox: 0, ldp: 0 }));
     orders.forEach((o, i) => {
         const c = localClock(o.inserted_at, market);
         if (!c) return;
+        const band = bandOf(c.hour);
+        gio.find((b) => b.key === band)![o.kenh]++;
+        thu.find((d) => d.key === c.wd)![o.kenh]++;
         if (o.kenh === "ldp") {
-            const row = gioLdp.find((b) => b.key === bandOf(c.hour))!;
+            const row = gioLdp.find((b) => b.key === band)!;
             if (top && guesses[i].nhom === top.key) row.nhom_chinh++; else row.con_lai++;
-            thuLdp.find((d) => d.key === c.wd)!.don++;
-        } else gioInbox.find((b) => b.key === bandOf(c.hour))!.don++;
+        }
     });
 
     // Khách quay lại: gom mọi đơn theo khách, xếp theo ngày; đơn cách lần mua trước dưới TRUNG_NGAY ngày gộp vào lần đó.
@@ -664,7 +669,7 @@ export function buildPortrait(market: string, orders: PortraitOrder[], history?:
         noi_nhan: nn.rows(),
         san_pham: sp.rows().slice(0, 10),
         muc_gia: giaTop,
-        gio_ldp: gioLdp, thu_ldp: thuLdp, gio_inbox: gioInbox,
+        gio, thu, gio_ldp: gioLdp,
         nhom_chinh: top && { key: top.key, label: top.label },
         mua_lai: {
             khach_lap: lap, khach: byCustomer.size, don_cua_khach_lap: donLap,

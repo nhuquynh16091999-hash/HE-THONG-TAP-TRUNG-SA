@@ -108,6 +108,11 @@ t("gom số: tỷ lệ giao không tính đơn đang đi; khách quay lại theo
     assert.strictEqual(p.mua_lai.mon_khac, 1);
     assert.strictEqual(p.nhom[0].key, "PH");
     assert.strictEqual(p.gio_ldp.find((b) => b.key === "21-24").nhom_chinh, 2);   // 14:00 UTC = 22h Sing
+    // Giờ, thứ chung đếm MỌI đơn POS (inbox + landing page), không riêng landing page.
+    const night = p.gio.find((b) => b.key === "21-24");
+    assert.deepStrictEqual([night.inbox, night.ldp], [1, 2]);
+    assert.strictEqual(p.thu.reduce((s, r) => s + r.inbox + r.ldp, 0), p.tong.don);
+    assert.deepStrictEqual(p.thu.filter((r) => r.inbox).map((r) => r.key), ["T4"]);   // 02/12/2026 là thứ Tư
     assert.strictEqual(outcomeFromPos("DON_HOAN"), "hoan");
 });
 t("Meta: chia tuổi theo lượt mua khi camp landing page nhiều hơn tin nhắn", () => {

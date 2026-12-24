@@ -100,23 +100,28 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     );
 }
 
-/** Một dòng thanh ngang: nhãn · thanh · chữ bên phải. `b` = thanh thứ hai (so sánh hai cột). */
-function Bars({ rows, empty = "Chưa có số" }: {
+/** Một dòng thanh ngang: nhãn · thanh · chữ bên phải. `b` = thanh thứ hai (so sánh hai cột); `stack` = nối `b` vào sau `a` thành một thanh. */
+function Bars({ rows, empty = "Chưa có số", stack = false }: {
     rows: { key: string; label: string; a: number; b?: number; right: ReactNode; dim?: boolean }[];
     empty?: string;
+    stack?: boolean;
 }) {
     if (!rows.length) return <p className="text-xs text-muted-foreground">{empty}</p>;
-    const max = Math.max(1e-9, ...rows.flatMap((r) => [r.a, r.b ?? 0]));
+    const max = Math.max(1e-9, ...rows.flatMap((r) => (stack ? [r.a + (r.b ?? 0)] : [r.a, r.b ?? 0])));
     const two = rows.some((r) => r.b !== undefined);
     return (
-        <div className="space-y-1.5">
+        // Mọi dòng chung một lưới (subgrid): cột chữ bên phải rộng bằng nhau thì độ dài thanh mới so được giữa các dòng.
+        <div className="grid grid-cols-[minmax(90px,38%)_1fr_auto] gap-x-2 gap-y-1.5">
             {rows.map((r) => (
-                <div key={r.key} className={cn("grid grid-cols-[minmax(90px,38%)_1fr_auto] items-center gap-2 text-xs", r.dim && "opacity-60")}>
+                <div key={r.key} className={cn("col-span-3 grid grid-cols-subgrid items-center text-xs", r.dim && "opacity-60")}>
                     <span className="truncate text-foreground" title={r.label}>{r.label}</span>
-                    <span className="flex flex-col gap-0.5">
+                    {stack ? <span className="flex h-2 overflow-hidden rounded-sm">
+                        <span style={{ width: `${(r.a / max) * 100}%`, backgroundColor: C1 }} />
+                        <span style={{ width: `${((r.b ?? 0) / max) * 100}%`, backgroundColor: C2 }} />
+                    </span> : <span className="flex flex-col gap-0.5">
                         <span className="h-2 rounded-sm" style={{ width: `${Math.max(1.5, (r.a / max) * 100)}%`, backgroundColor: C1, opacity: r.a ? 1 : 0.25 }} />
                         {two && <span className="h-2 rounded-sm" style={{ width: `${Math.max(1.5, ((r.b ?? 0) / max) * 100)}%`, backgroundColor: C2, opacity: r.b ? 1 : 0.25 }} />}
-                    </span>
+                    </span>}
                     <span className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{r.right}</span>
                 </div>
             ))}
@@ -147,6 +152,22 @@ function rateRows(rows: Bucket[]) {
         key: r.key, label: r.label, a: r.ti_le_giao || 0, dim: r.co_ket_qua < MIN_DONE || r.key === "?",
         right: <><b className="text-foreground">{pct(r.ti_le_giao)}</b> · {r.giao}/{r.co_ket_qua} kiện</>,
     }));
+}
+
+const POS_TIME_NOTE = "Đơn inbox tính lúc sale tạo đơn trên POS, không phải lúc khách nhắn.";
+const sumChannels = (r: { inbox: number; ldp: number }) => r.inbox + r.ldp;
+/** Mọi đơn POS: thanh chồng inbox + landing page, chữ = tổng · %. */
+function ChannelBars({ rows }: { rows: { key: string; label: string; inbox: number; ldp: number }[] }) {
+    const total = rows.reduce((s, r) => s + sumChannels(r), 0);
+    return (
+        <>
+            <Legend a="Inbox" b="Landing page" />
+            <Bars stack rows={rows.map((r) => ({
+                key: r.key, label: r.label, a: r.inbox, b: r.ldp,
+                right: <span title={`${r.inbox} inbox, ${r.ldp} landing page`}><b className="text-foreground">{formatNumber(sumChannels(r))}</b> · {pct(share(sumChannels(r), total))}</span>,
+            }))} />
+        </>
+    );
 }
 
 // ── Trang ───────────────────────────────────────────────────────────
@@ -220,20 +241,21 @@ function PortraitView({ d, meta, metaError }: { d: Data; meta?: Meta; metaError?
             </Section>
 
             <Section title="5. Khi nào ra đơn">
-                <Card title="Giờ khách đặt trên landing page" note={t.don_ldp
-                    ? `Giờ ${d.market.display}, lúc khách bấm gửi đơn. ${t.don_ldp < 20 ? "Còn ít đơn, xem như dấu hiệu." : ""}`
-                    : "Kỳ này không có đơn landing page. Đơn inbox mang giờ sale lên đơn, không phải giờ khách nhắn."}>
-                    {t.don_ldp > 0 && <>
+                <Card title="Giờ lên đơn (tất cả đơn POS)" note={`Giờ ${d.market.display}, gộp inbox và landing page. ${POS_TIME_NOTE}`}>
+                    <ChannelBars rows={d.gio} />
+                </Card>
+                <Card title="Thứ trong tuần (tất cả đơn POS)" note="Gộp inbox và landing page. Khoảng ngày ngắn thì có thứ được tính nhiều lần hơn thứ khác.">
+                    <ChannelBars rows={d.thu} />
+                </Card>
+                {t.don_ldp > 0 && <>
+                    <Card title="Riêng landing page: giờ khách đặt" note={`Giờ ${d.market.display}, lúc khách bấm gửi đơn. ${formatNumber(t.don_ldp)} đơn. ${t.don_ldp < 20 ? "Còn ít đơn, xem như dấu hiệu." : ""}`}>
                         <Legend a={d.nhom_chinh ? d.nhom_chinh.label : "Nhóm chính"} b="Khách còn lại" />
                         <Bars rows={d.gio_ldp.map((r) => ({ key: r.key, label: r.label, a: r.nhom_chinh, b: r.con_lai, right: <>{r.nhom_chinh} / {r.con_lai}</> }))} />
-                    </>}
-                </Card>
-                <Card title={t.don_ldp ? "Thứ trong tuần (landing page)" : "Giờ sale lên đơn inbox"}
-                    note={t.don_ldp ? "Đếm theo ngày khách đặt. Khoảng ngày ngắn thì có thứ được tính nhiều lần hơn thứ khác." : "Chỉ để xem nhịp chốt đơn của sale."}>
-                    {t.don_ldp
-                        ? <Bars rows={d.thu_ldp.map((r) => ({ key: r.key, label: r.label, a: r.don, right: <b className="text-foreground">{r.don}</b> }))} />
-                        : <Bars rows={d.gio_inbox.map((r) => ({ key: r.key, label: r.label, a: r.don, right: <b className="text-foreground">{r.don}</b> }))} />}
-                </Card>
+                    </Card>
+                    <Card title="Riêng landing page: thứ trong tuần" note="Đếm theo ngày khách đặt.">
+                        <Bars rows={d.thu.map((r) => ({ key: r.key, label: r.label, a: r.ldp, right: <b className="text-foreground">{r.ldp}</b> }))} />
+                    </Card>
+                </>}
             </Section>
 
             <Section title="6. Giao hàng: ai dễ hoàn">
@@ -344,10 +366,15 @@ function Summary({ d, meta }: { d: Data; meta?: Meta }) {
     if (kv) lines.push(<>Khu vực nhiều đơn nhất: <b>{kv.label}</b> ({pct(share(kv.don, t.don))}).</>);
     const nn = d.noi_nhan.find((r) => r.key !== "?");
     if (nn) lines.push(<>Nơi nhận hàng hay gặp: <b>{nn.label}</b> ({pct(share(nn.don, t.don))}).</>);
+    if (t.don >= 10) {
+        const peak = [...d.gio].sort((a, b) => sumChannels(b) - sumChannels(a))[0];
+        const day = [...d.thu].sort((a, b) => sumChannels(b) - sumChannels(a))[0];
+        lines.push(<>Đơn POS lên nhiều nhất lúc <b>{peak.label}</b> và ngày <b>{day.label}</b> (gộp inbox và landing page; đơn inbox tính lúc sale tạo đơn).</>);
+    }
     if (t.don_ldp >= 10) {
-        const peak = [...d.gio_ldp].sort((a, b) => (b.nhom_chinh + b.con_lai) - (a.nhom_chinh + a.con_lai))[0];
-        const day = [...d.thu_ldp].sort((a, b) => b.don - a.don)[0];
-        lines.push(<>Đơn landing page dồn nhiều nhất lúc <b>{peak.label}</b> và ngày <b>{day.label}</b>: trực sale, bắn tin nhắc vào khung này.</>);
+        const peak = [...d.gio].sort((a, b) => b.ldp - a.ldp)[0];
+        const day = [...d.thu].sort((a, b) => b.ldp - a.ldp)[0];
+        lines.push(<>Riêng landing page, khách tự đặt nhiều nhất lúc <b>{peak.label}</b> và ngày <b>{day.label}</b>: trực sale, bắn tin nhắc vào khung này.</>);
     }
     const rated = [...d.nhom, ...d.khu_vuc, ...d.noi_nhan].filter((r) => r.key !== "?" && r.co_ket_qua >= MIN_DONE && r.ti_le_giao !== null);
     if (rated.length >= 2 && t.ti_le_giao !== null) {
