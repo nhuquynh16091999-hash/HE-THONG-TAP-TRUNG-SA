@@ -52,9 +52,13 @@ def call(method: str, path: str, key: str = "", **kw) -> dict:
         try:
             r = requests.request(method, f"{POS_API}{path}", params=params, timeout=60, **kw)
             body = r.json()
-            if r.ok and body.get("success") is not False:
+            is_dict = isinstance(body, dict)               # POS lúc trục trặc trả thẳng một chuỗi JSON, không phải {…}
+            if r.ok and is_dict and body.get("success") is not False:
                 return body
-            error = f"HTTP {r.status_code} {str(body.get('message') or '')[:150]}"
+            message = str((body.get("message") if is_dict else body) or "")
+            if key:
+                message = message.replace(key, "***")
+            error = f"HTTP {r.status_code} {message[:150]}"
         except (requests.RequestException, ValueError) as e:
             error = type(e).__name__
         if attempt + 1 < tries:

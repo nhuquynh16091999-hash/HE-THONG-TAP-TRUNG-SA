@@ -265,3 +265,44 @@ def test_read_back():
     body = run(order(9))[0]
     assert mismatches(body, {**body}) == []
     assert "status" in mismatches(body, {**body, "status": 0})
+
+
+class FakeReply:
+    def __init__(self, status, body):
+        self.status_code, self.ok, self._body = status, status < 400, body
+
+    def json(self):
+        return self._body
+
+
+def fake_pos(monkeypatch, *replies):
+    """POS trả lần lượt từng câu; trả về danh sách lời gọi đã nhận."""
+    left, calls = list(replies), []
+
+    def request(method, url, **kw):
+        calls.append(method)
+        return left.pop(0)
+    monkeypatch.setattr(auto_confirm.requests, "request", request)
+    monkeypatch.setattr(auto_confirm.time, "sleep", lambda s: None)
+    return calls
+
+
+@pytest.mark.parametrize("status, body", [(500, "Internal error api_key=K1"), (502, ["x"]), (500, None), (200, "ok")])
+def test_pos_reply_that_is_not_an_object_is_a_pos_error(monkeypatch, status, body):
+    """24/12/2026: POS báo lỗi bằng một chuỗi → 'str' object has no attribute 'get', cả lượt sập."""
+    calls = fake_pos(monkeypatch, *[FakeReply(status, body)] * 4)
+    with pytest.raises(auto_confirm.PosError) as e:
+        auto_confirm.call("GET", "/x", "K1")
+    assert len(calls) == 4 and f"HTTP {status}" in str(e.value) and "K1" not in str(e.value)
+
+
+def test_read_recovers_after_a_text_error(monkeypatch):
+    fake_pos(monkeypatch, FakeReply(500, "Internal error"), FakeReply(200, {"data": [1]}))
+    assert auto_confirm.call("GET", "/x", "K1") == {"data": [1]}
+
+
+def test_text_error_on_write_still_reads_the_order_back(monkeypatch):
+    live = order(9, updated_at="a")
+    calls = fake_pos(monkeypatch, FakeReply(200, {"data": live}), FakeReply(500, "Internal error"), FakeReply(200, {"data": dict(live)}))
+    assert auto_confirm.confirm("1", "K1", live, {"status": 1}).startswith("từ chối")
+    assert calls == ["GET", "PUT", "GET"]
