@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
         return ok({
             rows: out, pages, can_manage: s.full && a.kind === "user", pancake_url_template: S.pancake_url_template || null,
             settings: { min_score: S.nurture.min_score, night_at: S.nurture.night_at, morning_at: S.nurture.morning_at, quiet_minutes: S.nurture.quiet_minutes,
-                max_per_week: S.nurture.max_per_week, min_customer_turns: S.nurture.min_customer_turns, chase_minutes: S.nurture.chase_minutes, chase_min_score: S.nurture.chase_min_score, ai_enabled: S.enabled },
+                max_per_week: S.nurture.max_per_week, min_customer_turns: S.nurture.min_customer_turns, chase_minutes: S.nurture.chase_minutes, chase_after_customer_minutes: S.nurture.chase_after_customer_minutes, chase_min_score: S.nurture.chase_min_score, ai_enabled: S.enabled },
         });
     } catch (e) {
         if (/relation .*ai_nurture.* does not exist/i.test(String(e))) return bad("Chưa chạy migration 0023_ai_nurture.sql", 503);

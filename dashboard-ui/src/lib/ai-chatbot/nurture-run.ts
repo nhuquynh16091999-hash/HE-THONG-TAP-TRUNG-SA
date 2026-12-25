@@ -21,7 +21,7 @@ import { compactText, lastSentByPage, parsePancakeTime } from "./pancake-parse";
 import { detectLanguage, truncate } from "./text";
 import {
     buildNurturePrompt, buildScorePrompt, chatLines, firstName, isWindowError, messagingWindow, parseNurtureMessage, parseScore, planWithChase,
-    sendAt, ANY_TIME_KINDS, DAYPART_RE, inChaseHours, worthChasing, worthNurturing, type NurtureKind, type NurtureScore, type NurtureSettings, type PlanStep, type Stage, customerTurns, orderConfirmedBy, stopRequested, orderedTagHit,
+    sendAt, ANY_TIME_KINDS, DAYPART_RE, inChaseHours, tooSimilar, WINDOW_24H_MS, worthChasing, worthNurturing, type NurtureKind, type NurtureScore, type NurtureSettings, type PlanStep, type Stage, customerTurns, orderConfirmedBy, stopRequested, orderedTagHit,
     rowTagNames } from "./nurture";
 
 const DAY = 86_400_000;
@@ -277,7 +277,8 @@ async function handleConversation(deps: NurtureDeps, S: AiSettings, page: PageCo
         const ok = !fewTurns && !!score && worthNurturing(score, N.min_score);
         const chase = chaseable && !!score && worthChasing(score, N.chase_min_score);
         // Đủ điểm chăm → tin nhắc (nếu page đang chờ) + tin theo buổi; chỉ đủ điểm nhắc → chỉ tin nhắc.
-        const plan = ok ? planWithChase(anchor.at, now, tz, N, chase) : chase ? planWithChase(anchor.at, now, tz, N, true).filter((x) => x.kind === "chase") : [];
+        const plan = ok ? planWithChase(anchor.at, now, tz, N, chase, lastCustomer.at)
+            : chase ? planWithChase(anchor.at, now, tz, N, true, lastCustomer.at).filter((x) => x.kind === "chase") : [];
         const manualStop = prev?.manualStop ?? false;
         row = {
             pageId: page.pageId, conversationId, market, pageName: page.name, customerName: snap.conversation.customerName || null,
@@ -298,7 +299,7 @@ async function handleConversation(deps: NurtureDeps, S: AiSettings, page: PageCo
     let step = dueStep(row, now, N);
     while (step && now > step.at + N.window_minutes * MIN) {
         const cur: PlanStep = step;
-        const after = row.plan.find((p) => p.step > cur.step && !row.steps.some((x) => x.step === p.step));
+        const after = row.plan.find((p) => p.step > cur.step && p.kind === "chase" && !row.steps.some((x) => x.step === p.step));
         if (cur.kind === "chase" && !(after?.kind === "chase" && now >= after.at)) {
             if (!inChaseHours(now, tz, N)) step = null;                // gửi bù nhưng không lúc khách đang ngủ — chờ tới sáng
             break;
@@ -306,10 +307,13 @@ async function handleConversation(deps: NurtureDeps, S: AiSettings, page: PageCo
         row.steps.push({ step: cur.step, kind: cur.kind, at: now, status: "skipped", detail: cur.kind === "chase" ? "gộp vào tin nhắc sau" : "lỡ mốc (quá khung giờ gửi)" });
         step = dueStep(row, now, N);
     }
-    // Tin theo buổi không gửi sát tin tự động vừa gửi (tin nhắc gửi bù muộn): chờ yên quiet_minutes; quá khung thì vòng sau ghi "lỡ mốc".
-    // Tin Sale gửi tay có luật riêng (MANUAL_GAP_MS trong runStep).
+    // Tin nhắc và tin theo buổi là hai luồng riêng (Tuân 25/12/2026) — chỉ không gửi hai tin tự động sát nhau: tin sau chờ min_gap_minutes
+    // (tin theo buổi quá khung trong lúc chờ thì vòng sau ghi "lỡ mốc"). Tin Sale gửi tay có luật riêng (MANUAL_GAP_MS trong runStep).
     const lastSent = Math.max(0, ...row.steps.filter((x) => x.status === "sent" && x.kind !== "now").map((x) => x.at));
-    if (step && step.kind !== "chase" && lastSent && now - lastSent < N.quiet_minutes * MIN) step = null;
+    // Tin nhắc mà khung 24 giờ của Facebook sắp đóng (mốc 23h45 sau tin cuối của khách) thì không chờ — chờ là mất tin.
+    const closing = step?.kind === "chase" && row.lastCustomerAt !== null && now - row.lastCustomerAt <= WINDOW_24H_MS
+        && row.lastCustomerAt + WINDOW_24H_MS - now < N.min_gap_minutes * MIN;
+    if (step && lastSent && now - lastSent < N.min_gap_minutes * MIN && !closing) step = null;
     if (step) await runStep(deps, S, page, row, step, { snap, focus, tz, read, res });
     if (row.status === "active" && row.plan.length && row.plan.every((p) => row.steps.some((s) => s.step === p.step))) row.status = "done";
     await deps.nurture.save(row);
@@ -335,8 +339,13 @@ async function askJson<T>(ai: AiPort, purpose: "classify" | "generate", system: 
 
 /** AI soạn một tin chăm + soát (số bịa, link lạ, lộ AI…). `problems` rỗng = dùng được. */
 async function composeMessage(deps: NurtureDeps, S: AiSettings, page: PageConfig, row: NurtureRow, kind: NurtureKind,
-    ctx: { snap: ConversationSnapshot; focus: ProductFocus | null; tz: string; language?: string | null }): Promise<{ text: string | null; problems: string[] }> {
+    ctx: { snap: ConversationSnapshot; focus: ProductFocus | null; tz: string; language?: string | null; step?: PlanStep }): Promise<{ text: string | null; problems: string[] }> {
     const N = S.nurture;
+    // Mỗi tin chăm khác tin trước (Tuân 25/12/2026: "nhớ là các lời nhắc khác nhau chút nhé"): đưa AI các tin chăm đã gửi + tin nhắc thứ mấy.
+    const own = await deps.nurture.ownNurture(row.pageId, row.conversationId).catch(() => ({ texts: new Set<string>() }));
+    const previous = [...new Set([...row.steps.filter((x) => x.status === "sent" && x.text).map((x) => x.text!.replace(/\s+/g, " ").trim()), ...own.texts])];
+    const chases = row.plan.filter((p) => p.kind === "chase");
+    const chaseIdx = ctx.step ? chases.findIndex((p) => p.step === ctx.step!.step) : -1;
     const vietnameseOk = String(S.market_language[row.market || ""] || "").startsWith("vi");
     // Ngôn ngữ page đang dùng với khách (bot ghi ở trạng thái hội thoại), không phải ngôn ngữ khách gõ — khách Phi gõ Taglish thì page vẫn
     // nhắn tiếng Anh (Tuân: "ngôn ngữ trước là tiếng anh thì rep tiếng anh luôn"). Chưa có thì theo nước.
@@ -352,6 +361,7 @@ async function composeMessage(deps: NurtureDeps, S: AiSettings, page: PageConfig
     const p = buildNurturePrompt({
         pageName: page.name, persona: S.persona, kind, language, maxChars: N.max_chars, knowledge, lines: chatLines(ctx.snap.messages, ctx.tz),
         customerName: firstName(row.customerName), missing: row.missing || "", localNow: ANY_TIME_KINDS.has(kind) ? "" : localTimeLabel(deps.now(), ctx.tz), addressForm: S.voice.address, emoji: S.voice.emoji,
+        previous, chaseNo: chaseIdx >= 0 ? chaseIdx + 1 : undefined, chaseLast: chaseIdx >= 0 && chaseIdx === chases.length - 1,
     });
     const ai = deps.ai(page.pageId);
     const shopText = ctx.snap.messages.filter((m) => m.kind !== "customer").map((m) => m.text).join("\n");
@@ -361,17 +371,20 @@ async function composeMessage(deps: NurtureDeps, S: AiSettings, page: PageConfig
         const c = checkAnswer(g, { retrievedIds: [SOURCE_ID], sourceText: `${knowledge}\n${shopText}`, customerText, expectedLanguage: language,
             maxChars: N.max_chars, revealPhrases: S.reveal_phrases, allowSmallTalk: true, vietnameseAllowed: vietnameseOk });
         // Lệch ngôn ngữ không chặn (như câu trả lời thường) — các lỗi khác (số bịa, link lạ, lộ AI, tiếng Việt) chặn.
-        return [...c.problems.filter((x) => x !== "language_mismatch"), ...(ANY_TIME_KINDS.has(kind) && DAYPART_RE.test(text) ? ["time_greeting"] : [])];
+        return [...c.problems.filter((x) => x !== "language_mismatch"), ...(ANY_TIME_KINDS.has(kind) && DAYPART_RE.test(text) ? ["time_greeting"] : []),
+            ...(tooSimilar(text, previous) ? ["too_similar"] : [])];
     };
     let text = await askJson(ai, "generate", p.system, p.user, 400, 0.6, parseNurtureMessage);
     let problems = text ? check(text) : ["empty_answer"];
     if (text && problems.length) {
-        const note = [rewriteNote(problems.filter((x) => x !== "time_greeting"), language, N.max_chars),
-            problems.includes("time_greeting") ? "Your previous message used a time-of-day greeting. Write it again with a plain hello and no mention of morning, afternoon, evening or night." : ""].filter(Boolean).join("\n");
+        const note = [rewriteNote(problems.filter((x) => x !== "time_greeting" && x !== "too_similar"), language, N.max_chars),
+            problems.includes("time_greeting") ? "Your previous message used a time-of-day greeting. Write it again with a plain hello and no mention of morning, afternoon, evening or night." : "",
+            problems.includes("too_similar") ? "Your previous message was too close to one already in <sent>. Write it again with a different opening, different wording and a different angle." : ""].filter(Boolean).join("\n");
         const again = note ? await askJson(ai, "generate", `${p.system}\n${note}`, p.user, 400, 0.6, parseNurtureMessage) : null;
         if (again) { text = again; problems = check(again); }
     }
-    return { text, problems };
+    // Giống tin trước là lỗi MỀM: đã nhờ viết lại một lần — còn giống thì vẫn gửi (mất tin nhắc còn tệ hơn).
+    return { text, problems: problems.filter((x) => x !== "too_similar") };
 }
 
 async function runStep(deps: NurtureDeps, S: AiSettings, page: PageConfig, row: NurtureRow, step: PlanStep,
@@ -399,7 +412,7 @@ async function runStep(deps: NurtureDeps, S: AiSettings, page: PageConfig, row: 
     const week = await deps.nurture.sentSince(pageId, conversationId, now - 7 * DAY);
     if (week >= N.max_per_week) return log("skipped", { detail: `đã đủ ${N.max_per_week} tin chăm trong 7 ngày` });
 
-    const { text, problems } = await composeMessage(deps, S, page, row, step.kind, { snap: ctx.snap, focus: ctx.focus, tz: ctx.tz, language: state?.language });
+    const { text, problems } = await composeMessage(deps, S, page, row, step.kind, { snap: ctx.snap, focus: ctx.focus, tz: ctx.tz, language: state?.language, step });
     if (!text || problems.length) return log("skipped", { text: text || undefined, detail: `câu AI soạn chưa đạt: ${problems.join(", ")}` });
 
     // ── Chế độ thử: chỉ ghi câu ──

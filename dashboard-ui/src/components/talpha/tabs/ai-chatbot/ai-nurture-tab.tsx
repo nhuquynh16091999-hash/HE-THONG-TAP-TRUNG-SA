@@ -18,7 +18,7 @@ type Row = {
 type PageInfo = { page_id: string; name: string; market: string | null; ai_enabled: boolean; nurture_enabled: boolean; nurture_mode: "shadow" | "live"; page_live: boolean };
 type Resp = {
     rows: Row[]; pages: PageInfo[]; can_manage: boolean; pancake_url_template: string | null;
-    settings: { min_score: number; night_at: string; morning_at: string; quiet_minutes: number; max_per_week: number; min_customer_turns: number; chase_minutes?: number[]; chase_min_score?: number; ai_enabled: boolean };
+    settings: { min_score: number; night_at: string; morning_at: string; quiet_minutes: number; max_per_week: number; min_customer_turns: number; chase_minutes?: number[]; chase_after_customer_minutes?: number[]; chase_min_score?: number; ai_enabled: boolean };
 };
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").toLowerCase();
@@ -110,7 +110,7 @@ export default function AiNurtureTab() {
                 <p className="mb-3 text-xs text-muted-foreground">
                     Hội thoại yên {Math.min(st.quiet_minutes, ...(st.chase_minutes || []))} phút, tin cuối là của page, khách đã nhắn từ {st.min_customer_turns} lượt (hỏi một lần rồi im thì bỏ qua, không liệt kê) → AI chấm khả năng chốt đơn (0–100). Khách từ {st.min_score} điểm, đang quan tâm hoặc đang
                     chốt dở nhận 3 tin theo <b>giờ của khách</b>: {st.night_at} chào buổi tối (tầm ăn tối xong) · {st.morning_at} chúc buổi sáng + chào hàng · sáng hôm sau nữa nhắc lần cuối.
-                    {!!st.chase_minutes?.length && <> Page đang chờ khách gửi thông tin đặt hàng (tên, SĐT, địa chỉ, xác nhận…) thì trước đó nhắn thêm <b>tin nhắc chờ thông tin</b> sau {st.chase_minutes.map((m) => (m % 60 ? `${m} phút` : `${m / 60} giờ`)).join(" và ")} kể từ tin cuối của page (từ {st.chase_min_score ?? st.min_score} điểm — dưới {st.min_score} điểm thì chỉ có tin nhắc).</>}
+                    {!!st.chase_minutes?.length && <> Page đang chờ khách gửi thông tin đặt hàng (tên, SĐT, địa chỉ, xác nhận…) thì nhắn thêm <b>tin nhắc chờ thông tin</b> sau {st.chase_minutes.map((m) => (m % 60 ? `${m} phút` : `${m / 60} giờ`)).join(" · ")} kể từ tin cuối của page{st.chase_after_customer_minutes?.length ? <>, và {st.chase_after_customer_minutes.map((m) => `${Math.floor(m / 60)} giờ${m % 60 ? ` ${m % 60} phút` : ""}`).join(" · ")} kể từ tin cuối của khách (quá 24 giờ chỉ tới khách từ quảng cáo)</> : null}; mỗi tin nhắc một ý khác, không làm lùi tin chào tối / sáng (từ {st.chase_min_score ?? st.min_score} điểm — dưới {st.min_score} điểm thì chỉ có tin nhắc).</>}
                     Facebook chỉ cho nhắn trong 24 giờ sau tin cuối của khách — quá 24 giờ chỉ thử với khách đến từ quảng cáo, bị từ chối thì dừng. Khách trả lời, đã lên đơn,
                     Sale tạm dừng AI → không gửi; tối đa {st.max_per_week} tin chăm / khách / 7 ngày.
                 </p>

@@ -252,8 +252,10 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   `ai_chatbot.nurture`. Chỉ trong khung 24 giờ của Facebook (khách từ quảng cáo tới 7 ngày); bật Tắt / Thử / Gửi thật theo page. Đọc Pancake có trần
   mỗi page mỗi vòng (`max_reads_per_scan`) — đọc dồn là 429, mà job trả lời khách dùng chung giới hạn.
   **Tin nhắc chờ thông tin** (24/12/2026, Tuân): page vừa xin khách thông tin đặt hàng / hỏi chốt mà khách im (AI chấm `waiting`, từ
-  `chase_min_score` 40 điểm, kể cả khách mới nhắn một lượt "1 set po") → nhắn 15 phút · 2 giờ · 8 giờ sau tin cuối của page (`chase_minutes`), chỉ
-  08:00–23:00 giờ khách (`chase_hours`); mốc đã qua thì gửi bù MỘT tin; chỉ lần im trong 24 giờ. Dưới `min_score` / khách một lượt: chỉ tin nhắc.
+  `chase_min_score` 40 điểm, kể cả khách mới nhắn một lượt "1 set po") → nhắn 15 phút · 2 giờ · 8 giờ sau tin cuối của page (`chase_minutes`) và
+  23h45 · 47h45 sau tin cuối của KHÁCH (`chase_after_customer_minutes`, 25/12/2026), đúng mốc kể cả ban đêm (`chase_hours` null — Tuân 25/12: "sao
+  thực tế nó k đúng yc vậy"); mốc đã qua thì gửi bù MỘT tin; chỉ lần im trong 24 giờ. Dưới `min_score` / khách một lượt: chỉ tin nhắc. Tin nhắc và
+  tin chào tối / sáng là HAI LUỒNG RIÊNG (không lùi / bỏ tin chào; hai tin sát nhau thì chờ `min_gap_minutes`); mỗi tin nhắc một ý, AI thấy tin đã gửi.
   **Điền đơn POS tạo từ chat** (22/12/2026, migration 0025, Cài đặt theo page → Tắt / Thử / Ghi thật): khách gõ SĐT → POS tự tạo đơn "Mới" chỉ tên + SĐT;
   vòng quét đọc hội thoại, AI tách địa chỉ, ghi vào đơn địa chỉ + tỉnh / quận / khu + ghi chú + người nhận + Marketer (`pke_mkter` — trường
   `marketer` POS bỏ qua). Nơi THỨ HAI tự sửa đơn có sẵn trên POS (sau `auto_confirm.py`), phạm vi hẹp: chỉ đơn chat còn "Mới", chưa có hàng / địa

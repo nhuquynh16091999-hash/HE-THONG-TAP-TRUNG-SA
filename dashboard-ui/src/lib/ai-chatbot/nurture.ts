@@ -60,17 +60,30 @@ export type NurtureSettings = {
      * Tin NHẮC khách đang dở thông tin đặt hàng (24/12/2026 — Tuân: "khách có ý định muốn mua rồi thì nếu nhắn tin lần 1 k rep thì 15p sau nhắn
      * 1 tin nữa, và 2 tiếng sau nhắn tiếp 1 tin nữa, kiểu nhắn tôi vẫn đang đợi thông tin từ bạn", khách Oliver Asporias — Marikit Gold Taiwan):
      * số phút sau tin cuối của page, chỉ khi AI chấm đủ điểm VÀ tin cuối của page đang xin khách thông tin / xác nhận (`waiting`). Rỗng = tắt.
-     * Các tin chào tối / sáng xếp sau tin nhắc cuối ít nhất `quiet_minutes`.
+     * Tin nhắc và tin chào tối / sáng là HAI LUỒNG RIÊNG (Tuân 25/12/2026: "vẫn có tin chào ngày mới và chúc buổi tối nhé, còn nhắc này không
+     * liên quan đến 2 cái đó") — tin nhắc không lùi, không bỏ tin theo buổi; hai tin tự động sát nhau thì tin sau chờ `min_gap_minutes`.
      */
     chase_minutes: number[];
+    /** Hai tin chăm tự động (tin nhắc / tin theo buổi) cách nhau ít nhất ngần này phút — trùng giờ thì tin sau chờ, không bỏ. */
+    min_gap_minutes: number;
+    /**
+     * Tin nhắc thêm tính từ tin cuối của KHÁCH (không phải của page) — Tuân 25/12/2026: "thêm 2 mốc nữa là 23h45 và 47h45 sau tin nhắn cuối cùng
+     * khách gửi" ([1425, 2865]): 23h45 là trước khi Facebook đóng khung 24 giờ; 47h45 chỉ tới được khách đến từ quảng cáo (khung 7 ngày) — khách
+     * khác máy ghi "quá 24 giờ". Giữ ĐÚNG giờ (không dời theo tin nhắc gửi bù); mốc đã qua lúc lập lịch thì bỏ. Cùng điều kiện như chase_minutes.
+     */
+    chase_after_customer_minutes: number[];
     /**
      * Điểm tối thiểu để được TIN NHẮC (thấp hơn `min_score` của tin theo buổi): khách đang quan tâm mà page vừa hỏi chốt / xin thông tin, AI hay
      * chấm 40–55 (Wiwik Purwiani 24/12/2026: hỏi giá 2 set + hỏi đeo tắm có phai, page hỏi "lấy 2 set nhé?" → 45 — Tuân: "khách này cũng cần
      * nhắn lại mà nhỉ"). Từ mức này tới dưới `min_score`: chỉ tin nhắc, không có tin chào tối / sáng.
      */
     chase_min_score: number;
-    /** Khung giờ CỦA KHÁCH được gửi tin nhắc ["08:00", "23:00"] — rơi ngoài khung (tin 8 giờ hay rơi vào đêm) thì dời sang đầu khung sáng hôm sau. */
-    chase_hours: [string, string];
+    /**
+     * Khung giờ CỦA KHÁCH được gửi tin nhắc, vd ["08:00", "23:00"] — rơi ngoài khung thì dời sang đầu khung sáng hôm sau. `null` (mặc định) = không
+     * chặn giờ: tin nhắc đi ĐÚNG mốc chase_minutes kể cả ban đêm (Tuân 25/12/2026, khách Mire Mohmad nhắn 02:42 Dubai, tin 15 phút + 2 giờ bị dời
+     * về 08:00: "sao thực tế nó k đúng yc vậy" — khung giờ là máy tự thêm, Tuân không yêu cầu).
+     */
+    chase_hours: [string, string] | null;
     /** Câu trong TIN XÁC NHẬN ĐƠN của page (Sale chốt tay) — thấy là khách đã chốt, không chăm (orderConfirmedBy). */
     ordered_phrases: string[];
     /** Thẻ Pancake Sale gắn khi đã lên đơn ("Đã gửi") — hội thoại có thẻ là khách đã chốt, không chăm (orderedTagHit). */
@@ -80,14 +93,14 @@ export type NurtureSettings = {
 export const DEFAULT_NURTURE: NurtureSettings = {
     enabled: false, mode: "shadow", min_score: 60, quiet_minutes: 90, night_at: "20:00", morning_at: "08:30", window_minutes: 90,
     max_messages: 3, max_per_week: 4, min_customer_turns: 2, lookback_days: 7, scan_minutes: 10, max_scores_per_scan: 20, max_reads_per_scan: 40, max_chars: 350,
-    chase_minutes: [], chase_min_score: 60, chase_hours: ["08:00", "23:00"], ordered_phrases: [], ordered_tags: [],
+    chase_minutes: [], min_gap_minutes: 30, chase_after_customer_minutes: [], chase_min_score: 60, chase_hours: null, ordered_phrases: [], ordered_tags: [],
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const NUMS: Record<string, [number, number]> = {
     min_score: [0, 100], chase_min_score: [0, 100], quiet_minutes: [15, 1440], window_minutes: [15, 240], max_messages: [1, 3], max_per_week: [1, 14], min_customer_turns: [1, 10],
-    lookback_days: [1, 7], scan_minutes: [2, 60], max_scores_per_scan: [1, 200], max_reads_per_scan: [5, 300], max_chars: [80, 800],
+    lookback_days: [1, 7], scan_minutes: [2, 60], max_scores_per_scan: [1, 200], max_reads_per_scan: [5, 300], max_chars: [80, 800], min_gap_minutes: [0, 240],
 };
 
 /** Đọc khối `nurture` (config / phần riêng page). Giá trị lạ → `fallback`; `errors` chỉ ghi khi truyền vào (phần người dùng sửa). */
@@ -107,10 +120,16 @@ export function parseNurture(v: unknown, fallback: NurtureSettings = DEFAULT_NUR
         if (a && a.length <= 3 && a.every((n, i) => Number.isInteger(n) && n >= 5 && n <= 720 && (i === 0 || n > a[i - 1]))) out.chase_minutes = a;
         else errors?.push("nurture.chase_minutes: tối đa 3 số phút tăng dần (5–720)");
     }
+    if (v.chase_after_customer_minutes !== undefined) {
+        const a = Array.isArray(v.chase_after_customer_minutes) ? v.chase_after_customer_minutes.map(Number) : null;
+        if (a && a.length <= 3 && a.every((n, i) => Number.isInteger(n) && n >= 60 && n <= 10080 && (i === 0 || n > a[i - 1]))) out.chase_after_customer_minutes = a;
+        else errors?.push("nurture.chase_after_customer_minutes: tối đa 3 số phút tăng dần (60–10080)");
+    }
     if (v.chase_hours !== undefined) {
         const h = v.chase_hours;
-        if (Array.isArray(h) && h.length === 2 && h.every((x) => typeof x === "string" && HHMM.test(x)) && h[0] < h[1]) out.chase_hours = [h[0], h[1]];
-        else errors?.push('nurture.chase_hours: ["HH:MM", "HH:MM"], giờ đầu trước giờ cuối');
+        if (h === null) out.chase_hours = null;
+        else if (Array.isArray(h) && h.length === 2 && h.every((x) => typeof x === "string" && HHMM.test(x)) && h[0] < h[1]) out.chase_hours = [h[0], h[1]];
+        else errors?.push('nurture.chase_hours: null hoặc ["HH:MM", "HH:MM"], giờ đầu trước giờ cuối');
     }
     if (v.ordered_phrases !== undefined) {
         if (Array.isArray(v.ordered_phrases) && v.ordered_phrases.every((x) => typeof x === "string" && x.trim().length >= 4 && x.length <= 120)) {
@@ -313,13 +332,14 @@ export function planSteps(quietFrom: number, tz: string, N: Pick<NurtureSettings
 }
 
 /**
- * Lịch đủ cho một lần khách im: tin nhắc chờ thông tin (`chase` — mỗi số của `chase_minutes` sau tin cuối của page, chỉ khi `chase`) rồi các tin
- * theo buổi của planSteps, tính từ khi hội thoại đã yên `quiet_minutes` SAU tin nhắc cuối — không chào buổi tối ngay sau tin nhắc. Số thứ tự 1, 2, 3…
+ * Lịch đủ cho một lần khách im: tin nhắc chờ thông tin (`chase` — mỗi số của `chase_minutes` sau tin cuối của page, chỉ khi `chase`) và các tin
+ * theo buổi của planSteps (tính từ khi hội thoại đã yên `quiet_minutes`) — hai luồng RIÊNG, không luồng nào lùi / bỏ tin của luồng kia (Tuân
+ * 25/12/2026); xếp theo giờ gửi, số thứ tự 1, 2, 3…
  * Lập lịch muộn (máy tắt, chạy lại khách cũ — Tuân 24/12/2026: "qua rồi thì chạy lại luôn"): các tin nhắc đã qua giờ gộp thành MỘT tin gửi
  * ngay, tin nhắc sau giữ đúng khoảng cách với tin đó (15 phút · 2 giờ, lập lúc 30 phút → gửi ngay + 1 giờ 45 sau) — khách không nhận hai tin liền.
  */
 export function planWithChase(anchorAt: number, now: number, tz: string, N: Pick<NurtureSettings, "night_at" | "morning_at" | "window_minutes" | "max_messages"
-    | "quiet_minutes" | "chase_minutes" | "chase_hours">, chase: boolean): PlanStep[] {
+    | "quiet_minutes" | "chase_minutes" | "chase_hours"> & Partial<Pick<NurtureSettings, "chase_after_customer_minutes">>, chase: boolean, lastCustomerAt?: number | null): PlanStep[] {
     const mins = chase ? N.chase_minutes : [];
     const passed = mins.filter((m) => anchorAt + m * MIN <= now).length;
     const shift = passed ? now - (anchorAt + mins[passed - 1] * MIN) : 0;
@@ -329,23 +349,31 @@ export function planWithChase(anchorAt: number, now: number, tz: string, N: Pick
         const at = fitChaseHours(anchorAt + m * MIN + shift, tz, N);
         if (!chaseAt.length || at >= chaseAt[chaseAt.length - 1] + 60 * MIN) chaseAt.push(at);
     }
-    // Tin theo buổi: mốc BẮT ĐẦU sau khi đã yên quiet_minutes kể từ tin nhắc cuối (không lấy mốc đang dở khung ngay sau tin nhắc).
-    const later = chaseAt.length
-        ? planSteps(Math.max(Math.max(...chaseAt) + (N.quiet_minutes + N.window_minutes) * MIN, now), tz, N)
-        : planSteps(Math.max(anchorAt + N.quiet_minutes * MIN, now), tz, N);
-    return [...chaseAt.map((at) => ({ kind: "chase" as const, at })), ...later.map(({ kind, at }) => ({ kind, at }))].map((x, i) => ({ step: i + 1, ...x }));
+    // Mốc tính từ tin cuối của khách (23h45 · 47h45): đúng giờ; đã qua thì bỏ (khung 24 giờ đã / sắp đóng); trùng (< 1 giờ) tin nhắc khác thì một tin.
+    if (chase && lastCustomerAt) {
+        for (const m of N.chase_after_customer_minutes || []) {
+            const at = fitChaseHours(lastCustomerAt + m * MIN, tz, N);
+            if (at > now && !chaseAt.some((x) => Math.abs(x - at) < 60 * MIN)) chaseAt.push(at);
+        }
+        chaseAt.sort((a, b) => a - b);
+    }
+    const quietFrom = anchorAt + N.quiet_minutes * MIN;
+    const later = planSteps(Math.max(quietFrom, now), tz, N);
+    const all: Omit<PlanStep, "step">[] = [...chaseAt.map((at) => ({ kind: "chase" as const, at })), ...later.map(({ kind, at }) => ({ kind, at }))];
+    return all.sort((a, b) => sendAt({ step: 0, ...a }, quietFrom) - sendAt({ step: 0, ...b }, quietFrom)).map((x, i) => ({ step: i + 1, ...x }));
 }
 
 const hhmmMinutes = (s: string) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
 /** Lúc `ms` có nằm trong khung giờ được nhắc (giờ của khách) không. */
 export function inChaseHours(ms: number, tz: string, N: Pick<NurtureSettings, "chase_hours">): boolean {
+    if (!N.chase_hours) return true;                          // không khai khung giờ → giờ nào cũng được
     const d = new Date(ms + tzOffset(ms, tz));
     const t = d.getUTCHours() * 60 + d.getUTCMinutes();
     return t >= hhmmMinutes(N.chase_hours[0]) && t < hhmmMinutes(N.chase_hours[1]);
 }
 /** `ms` nếu trong khung giờ được nhắc; không thì đầu khung của sáng gần nhất sau đó (giờ của khách). */
 export function fitChaseHours(ms: number, tz: string, N: Pick<NurtureSettings, "chase_hours">): number {
-    if (inChaseHours(ms, tz, N)) return ms;
+    if (!N.chase_hours || inChaseHours(ms, tz, N)) return ms;
     const d = new Date(ms + tzOffset(ms, tz));
     const early = d.getUTCHours() * 60 + d.getUTCMinutes() < hhmmMinutes(N.chase_hours[0]);
     return localSlot(ms, early ? 0 : 1, N.chase_hours[0], tz);
@@ -379,23 +407,55 @@ const KIND_RULES: Record<NurtureKind, string> = {
     night: "It is the customer's evening, just after dinner — the time people relax and pick up their phone. Write a warm, friendly GOOD-EVENING greeting, like a friend who sells to them: hope they had a good day / a nice dinner. Never say \"good night\", never wish them sleep or rest — the evening is just starting. Then one soft line that brings back the product they liked; if <missing> says the shop is still waiting for something to finish their order, kindly ask for that instead. No price list, no pressure. End with ONE easy question that invites a reply.",
     morning: "It is the customer's morning. Start with a cheerful GOOD-MORNING wish for their day, then a gentle offer for the product they liked: one benefit or the best deal from <knowledge>, and an easy next step (e.g. \"just reply 1 set and I'll reserve it for you\"). If <missing> says the shop is still waiting for something to finish their order, kindly ask for that instead of offering again.",
     last: "It is the customer's morning, the shop's LAST follow-up. A warm good-morning, then a friendly reminder that you are still keeping it for them (or that the offer is still on), and an easy next step. No pressure, no guilt, no fake urgency. If <missing> says the shop is still waiting for something to finish their order, ask for that.",
-    chase: "A little while ago the shop asked this customer for what <missing> says (to place or finish their order) and they have not replied yet. Write a short, friendly nudge, like a real seller checking in: you are still waiting for that to reserve / send their order — say exactly what you need (e.g. name and phone number). If the shop already sent a reminder in <chat>, write it differently and gently add that you are still keeping it for them. Make it easy to answer. NEVER a greeting or wish tied to a time of day. No price list, no pressure, no guilt, no fake urgency.",
+    chase: "Earlier the shop asked this customer for what <missing> says (to place or finish their order) and they have not replied yet. Write a short, friendly nudge, like a real seller checking in — say exactly what you need (e.g. name and phone number) and make it easy to answer. NEVER a greeting or wish tied to a time of day. No price list, no pressure, no guilt, no fake urgency.",
     now: "The shop is writing at a random moment of the day. Open with a simple, natural hello (e.g. \"Hi Maria 😊\") — NEVER a greeting or wish tied to a time of day (no good morning / afternoon / evening / night, no \"tonight\", no breakfast / dinner). Then pick up exactly where the chat stopped, like a friend who remembers: one soft line about what they liked or asked. If <missing> says the shop is still waiting for something to finish their order, kindly ask for that. No price list, no pressure, no fake urgency. End with ONE easy question that invites a reply.",
 };
+
+/**
+ * Mỗi tin nhắc một ý khác (Tuân 25/12/2026: "nhớ là các lời nhắc khác nhau chút nhé") — theo thứ tự tin nhắc trong một lần khách im (1, 2, 3…);
+ * tin nhắc CUỐI của lịch luôn là lời chào nhẹ cuối cùng.
+ */
+const CHASE_ANGLES = [
+    "This is the FIRST reminder: a short, simple check-in — you are still waiting for that to reserve / send their order.",
+    "This is the SECOND reminder: reassure them you are still keeping it for them, and make replying effortless (they can send it all in one message).",
+    "This is the THIRD reminder: be helpful — offer to answer any question they may still have before ordering (use only facts in <knowledge>, e.g. delivery or paying on delivery), then ask for what you need.",
+    "This is a LATER reminder: a warm, light check-in — you did not want them to miss it and you are still holding it; ask for what you need, no urgency.",
+];
+const CHASE_LAST = "This is the LAST reminder: a gentle closing note — you will not keep messaging about it; whenever they are ready they can simply reply and you will arrange it right away.";
+export function chaseAngle(no: number, last: boolean): string {
+    return last && no > 1 ? CHASE_LAST : CHASE_ANGLES[Math.min(Math.max(no, 1), CHASE_ANGLES.length) - 1];
+}
+
+/** Câu quá giống một tin chăm đã gửi (trùng ≥ 60% chữ — câu chào "Hi Eilreg, I'm still…" giống nhau thì chưa tính) — nhờ AI viết lại một lần (lỗi mềm). */
+export function tooSimilar(text: string, previous: string[]): boolean {
+    const words = (t: string) => t.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w.length > 2);
+    const setA = new Set(words(text));
+    if (setA.size < 4) return false;
+    return previous.some((p) => {
+        const setB = new Set(words(p));
+        const inter = [...setA].filter((w) => setB.has(w)).length;
+        return setA.size + setB.size - inter > 0 && inter / (setA.size + setB.size - inter) >= 0.6;
+    });
+}
 
 export function buildNurturePrompt(input: {
     pageName: string; persona: string; kind: NurtureKind; language: string; maxChars: number; knowledge: string; lines: string[];
     customerName: string | null; missing: string; localNow: string; addressForm: string; emoji: boolean;
+    /** Tin chăm đã gửi khách (cũ → mới) — câu mới phải khác hẳn. */
+    previous?: string[];
+    /** Tin nhắc thứ mấy trong lần khách im này (1, 2…) + có phải tin nhắc cuối của lịch không. */
+    chaseNo?: number; chaseLast?: boolean;
 }): { system: string; user: string } {
+    const previous = (input.previous || []).filter(Boolean).slice(-6);
     const lang = LANGUAGE_NAMES[input.language] || input.language || "the language the customer writes in";
     const system = `You are a warm, caring sales person of the online shop "${input.pageName}", chatting on Messenger with a customer who went quiet.${input.persona ? `\n${input.persona}` : ""}
 
-${KIND_RULES[input.kind]}
+${KIND_RULES[input.kind]}${input.kind === "chase" ? `\n${chaseAngle(input.chaseNo || 1, !!input.chaseLast)}` : ""}
 
 RULES
 - Write ONE short chat message, at most ${input.maxChars} characters, ONLY in ${lang} — do not mix in words of another language (e.g. "po", "paki", "lang"), even if the customer or <chat> does.${input.language === "vi" ? "" : " Never write Vietnamese words (<knowledge> may be in Vietnamese: translate what you use)."}
 - Use only facts in <knowledge> (prices, deals, delivery, payment). Never invent numbers, stock, deadlines or scarcity. Never paste the full price list.
-- Read <chat>: do not repeat what the shop already said in its last messages, and never ask again for something the customer already gave.
+- Read <chat>: do not repeat what the shop already said in its last messages, and never ask again for something the customer already gave.${previous.length ? "\n- <sent> lists the shop's earlier follow-ups to this customer. Yours MUST read clearly different: a different opening, different wording, a different angle — never reuse a sentence or an opening from <sent>." : ""}
 - Use the customer's first name from <customer> if it looks like a real name; otherwise "dear".${input.addressForm ? ` Address yourself and the customer as the shop does: "${input.addressForm}".` : ""}
 - You ARE the shop: never mention AI, bots, staff, colleagues, or that this is an automatic or scheduled message.
 - Plain text, no markdown. ${input.emoji ? "At most 2 emoji." : "No emoji."}
@@ -407,6 +467,7 @@ Return ONLY one JSON object: {"message": "<the message>"}`;
         `<chat>\n${input.lines.join("\n") || "(empty)"}\n</chat>`,
         `<customer>\n${input.customerName || "(unknown)"}\n</customer>`,
         `<missing>\n${input.missing || "(nothing)"}\n</missing>`,
+        ...(previous.length ? [`<sent>\n${previous.map((t, i) => `${i + 1}. ${t}`).join("\n")}\n</sent>`] : []),
         ...(input.localNow ? [`<now>\nCustomer's local time: ${input.localNow}\n</now>`] : []),
     ].join("\n");
     return { system, user };

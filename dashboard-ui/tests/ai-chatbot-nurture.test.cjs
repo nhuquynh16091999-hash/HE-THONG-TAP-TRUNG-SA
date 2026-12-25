@@ -251,20 +251,42 @@ t("tin nhắc chờ thông tin (Oliver Asporias, 24/12/2026): cài đặt + đi�
     assert.deepStrictEqual(way.filter((x) => x.kind === "chase").map((x) => x.at), [anchorAt + 220 * MIN], "qua cả hai mốc → một tin gửi ngay");
     assert.strictEqual(way[0].step, 1);
     assert.strictEqual(N.sendAt(plan[0], anchorAt + 90 * MIN), anchorAt + 15 * MIN, "tin nhắc không đợi yên quiet_minutes");
-    // Tin nhắc thứ hai 14:03 Dubai → tin theo buổi đầu tiên không trước 15:33 (yên 90 phút sau tin nhắc).
+    // Hai luồng riêng (Tuân 25/12/2026): tin nhắc 20:10 Dubai không đẩy lùi / bỏ tin chào tối 20:00 — xếp theo giờ, lúc gửi giãn min_gap_minutes.
     const late = N.planWithChase(T("2026-12-20T14:10:00Z"), T("2026-12-20T14:26:00Z"), DUBAI, Nc, true);
-    assert.deepStrictEqual(late.map((x) => x.kind), ["chase", "chase", "morning", "night", "last"], "tin nhắc 20:10 Dubai → không chào tối ngay sau");
+    assert.deepStrictEqual(late.map((x) => x.kind), ["chase", "night", "chase", "morning", "last"], "tin nhắc 20:10 Dubai → vẫn chào tối 20:00");
     assert.deepStrictEqual(N.planWithChase(anchorAt, anchorAt + 16 * MIN, DUBAI, Nc, false).map((x) => x.kind), ["night", "morning", "last"]);
     assert.strictEqual(N.KIND_LABELS.chase, "Nhắc chờ thông tin");
 });
-t("tin nhắc 8 giờ (\"thêm 8h sau nữa nhé\") + khung giờ 08:00–23:00 của khách: rơi vào đêm → 08:00 sáng hôm sau, trùng thì giữ một; gửi bù không lúc khách ngủ", async () => {
+t("tin nhắc mặc định đi ĐÚNG mốc kể cả ban đêm giờ khách (Mire Mohmad 25/12/2026: nhắn 02:42 Dubai — \"sao thực tế nó k đúng yc vậy\")", async () => {
+    const N3 = { ...NS, chase_minutes: [15, 120, 480] };
+    const D = (s) => T(`${s}+04:00`);                                      // giờ Dubai
+    const kinds = (p) => p.map((x) => [x.kind, new Date(x.at + 4 * 3600_000).toISOString().slice(5, 16)]);
+    assert.strictEqual(NS.chase_hours, null, "mặc định không chặn giờ");
+    const anchor = D("2026-12-25T02:42:19");
+    assert.deepStrictEqual(kinds(N.planWithChase(anchor, D("2026-12-25T02:50:00"), DUBAI, N3, true)).filter((x) => x[0] === "chase"),
+        [["chase", "12-25T02:57"], ["chase", "12-25T04:42"], ["chase", "12-25T10:42"]]);
+    assert.ok(N.inChaseHours(D("2026-12-25T03:00:00"), DUBAI, NS));
+    assert.strictEqual(N.parseNurture({ chase_hours: null }, { ...NS, chase_hours: ["08:00", "23:00"] }).chase_hours, null);
+    // Máy tắt qua đêm: tin nhắc lỡ lúc 02:57 → gửi bù ngay khi chạy lại (không chờ sáng).
+    const s = setup({ nurture: { chase_minutes: [15, 120] }, now: T("2026-12-20T08:19:00Z") });
+    s.ai.queue.classify.push({ ...SCORE_OK, waiting: true });
+    s.ai.queue.generate.push({ message: "Hi Eilreg 😊 still waiting for your building or a landmark 💛" },
+        { message: "Hi Eilreg, I'm still keeping the May set for you 💛 just send your building or a landmark." });
+    await s.scan();
+    s.setNow(D("2026-12-20T23:30:00"));
+    await s.scan();
+    assert.strictEqual(s.chat.sends.length, 2, "23:30 giờ khách vẫn gửi bù");
+});
+t("tin nhắc 8 giờ (\"thêm 8h sau nữa nhé\") + khung giờ khai tay chase_hours 08:00–23:00: rơi vào đêm → 08:00 sáng hôm sau, trùng thì giữ một; gửi bù không lúc khách ngủ", async () => {
+    const NS = { ...N.DEFAULT_NURTURE, chase_hours: ["08:00", "23:00"] };
     const N3 = { ...NS, chase_minutes: [15, 120, 480] };
     const D = (s) => T(`${s}+04:00`);                                      // giờ Dubai
     const kinds = (p) => p.map((x) => [x.kind, new Date(x.at + 4 * 3600_000).toISOString().slice(5, 16)]);
     assert.deepStrictEqual(kinds(N.planWithChase(D("2026-12-20T12:03:00"), D("2026-12-20T12:10:00"), DUBAI, N3, true)),
-        [["chase", "12-20T12:18"], ["chase", "12-20T14:03"], ["chase", "12-20T20:03"], ["morning", "12-21T08:30"], ["night", "12-21T20:00"], ["last", "12-22T08:30"]]);
-    assert.deepStrictEqual(kinds(N.planWithChase(D("2026-12-20T18:00:00"), D("2026-12-20T18:05:00"), DUBAI, N3, true)).slice(0, 4),
-        [["chase", "12-20T18:15"], ["chase", "12-20T20:00"], ["chase", "12-21T08:00"], ["night", "12-21T20:00"]], "02:00 → 08:00; tin chào sáng 08:30 sát tin nhắc → bỏ");
+        [["chase", "12-20T12:18"], ["chase", "12-20T14:03"], ["night", "12-20T20:00"], ["chase", "12-20T20:03"], ["morning", "12-21T08:30"], ["last", "12-22T08:30"]]);
+    assert.deepStrictEqual(kinds(N.planWithChase(D("2026-12-20T18:00:00"), D("2026-12-20T18:05:00"), DUBAI, N3, true)).slice(0, 5),
+        [["chase", "12-20T18:15"], ["chase", "12-20T20:00"], ["night", "12-20T20:00"], ["chase", "12-21T08:00"], ["morning", "12-21T08:30"]],
+        "02:00 → 08:00; tin chào tối / sáng vẫn giữ nguyên giờ (hai luồng riêng)");
     assert.deepStrictEqual(kinds(N.planWithChase(D("2026-12-20T22:30:00"), D("2026-12-20T22:35:00"), DUBAI, N3, true)).filter((x) => x[0] === "chase"),
         [["chase", "12-20T22:45"], ["chase", "12-21T08:00"]], "00:30 và 06:30 cùng dời về 08:00 → một tin");
     assert.ok(N.inChaseHours(D("2026-12-20T08:00:00"), DUBAI, NS) && !N.inChaseHours(D("2026-12-20T23:00:00"), DUBAI, NS));
@@ -273,7 +295,7 @@ t("tin nhắc 8 giờ (\"thêm 8h sau nữa nhé\") + khung giờ 08:00–23:00 
     assert.strictEqual(errs.length, 1);
 
     // Máy tắt: tin nhắc 2 lỡ lúc 14:03, máy chạy lại 23:30 Dubai → chưa gửi; 08:05 sáng → gửi bù.
-    const s = setup({ nurture: { chase_minutes: [15, 120] }, now: T("2026-12-20T08:19:00Z") });
+    const s = setup({ nurture: { chase_minutes: [15, 120], chase_hours: ["08:00", "23:00"] }, now: T("2026-12-20T08:19:00Z") });
     s.ai.queue.classify.push({ ...SCORE_OK, waiting: true });
     s.ai.queue.generate.push({ message: "Hi Eilreg 😊 still waiting for your building or a landmark 💛" });
     await s.scan();
@@ -285,6 +307,82 @@ t("tin nhắc 8 giờ (\"thêm 8h sau nữa nhé\") + khung giờ 08:00–23:00 
     await s.scan();
     assert.strictEqual(s.chat.sends.length, 2);
     assert.strictEqual(s.row().steps.at(-1).kind, "chase");
+});
+t("tin nhắc và tin chào tối / sáng là hai luồng riêng (Tuân 25/12/2026): tin nhắc 8 giờ rơi 20:03 Dubai không bỏ tin chào tối 20:00 — tin sau chờ min_gap_minutes", async () => {
+    const s = setup({ nurture: { chase_minutes: [15, 120, 480], max_per_week: 6 }, now: T("2026-12-20T08:19:00Z") });
+    s.ai.queue.classify.push({ ...SCORE_OK, waiting: true });
+    s.ai.queue.generate.push({ message: "Hi Eilreg 😊 still waiting for your building or a landmark 💛" });
+    await s.scan();
+    s.ai.queue.generate.push({ message: "Hi Eilreg, I'm still keeping the May set for you 💛 just send your building or a landmark." });
+    s.setNow(T("2026-12-20T10:05:00Z"));
+    await s.scan();
+    assert.strictEqual(s.chat.sends.length, 2);
+    assert.deepStrictEqual(s.row().plan.map((x) => x.kind), ["chase", "chase", "night", "chase", "morning", "last"]);
+    s.ai.queue.generate.push({ message: "Good evening Eilreg! Hope you had a lovely dinner 💛 Could you send your building or a landmark so I can send your May set?" });
+    s.setNow(T("2026-12-20T16:01:00Z"));                                   // 20:01 Dubai
+    await s.scan();
+    assert.deepStrictEqual(s.row().steps.at(-1).kind, "night");
+    s.setNow(T("2026-12-20T16:10:00Z"));                                   // tin nhắc 8 giờ (20:03) tới giờ nhưng mới 9 phút sau tin chào tối
+    await s.scan();
+    assert.strictEqual(s.chat.sends.length, 3, "không gửi tin nhắc sát tin chào tối");
+    s.ai.queue.generate.push({ message: "Hi Eilreg, just checking in 💛 I'm still holding your May set, send your building or a landmark whenever you can." });
+    s.setNow(T("2026-12-20T16:32:00Z"));
+    await s.scan();
+    assert.deepStrictEqual(s.row().steps.map((x) => [x.kind, x.status]), [["chase", "sent"], ["chase", "sent"], ["night", "sent"], ["chase", "sent"]]);
+    assert.strictEqual(N.DEFAULT_NURTURE.min_gap_minutes, 30);
+});
+t("mốc 23h45 · 47h45 sau tin cuối của KHÁCH (Tuân 25/12/2026): đúng giờ, không dời theo tin nhắc gửi bù; đã qua thì bỏ; trùng tin nhắc khác thì một tin", async () => {
+    const Nc = { ...NS, chase_minutes: [15, 120, 480], chase_after_customer_minutes: [1425, 2865] };
+    const D = (s) => T(`${s}+04:00`);
+    const hm = (p) => p.filter((x) => x.kind === "chase").map((x) => new Date(x.at + 4 * 3600_000).toISOString().slice(5, 16));
+    const cust = D("2026-12-25T02:42:06"), anchor = D("2026-12-25T02:42:19");                  // Mire Mohmad
+    assert.deepStrictEqual(hm(N.planWithChase(anchor, D("2026-12-25T02:50:00"), DUBAI, Nc, true, cust)),
+        ["12-25T02:57", "12-25T04:42", "12-25T10:42", "12-26T02:27", "12-27T02:27"]);
+    assert.deepStrictEqual(hm(N.planWithChase(anchor, D("2026-12-25T07:00:00"), DUBAI, Nc, true, cust)), ["12-25T07:00", "12-25T13:00", "12-26T02:27", "12-27T02:27"],
+        "lập muộn: tin nhắc gửi bù ngay (tin 8 giờ giữ khoảng cách), mốc 23h45 / 47h45 vẫn đúng giờ");
+    assert.deepStrictEqual(hm(N.planWithChase(anchor, D("2026-12-26T03:00:00"), DUBAI, Nc, true, cust)).slice(1), ["12-27T02:27"], "23h45 đã qua → bỏ");
+    // Page trả lời sau 15h45 → tin nhắc 8 giờ trùng mốc 23h45 → một tin.
+    assert.deepStrictEqual(hm(N.planWithChase(D("2026-12-25T18:27:00"), D("2026-12-25T18:30:00"), DUBAI, Nc, true, cust)),
+        ["12-25T18:42", "12-25T20:27", "12-26T02:27", "12-27T02:27"]);
+    assert.deepStrictEqual(N.planWithChase(anchor, D("2026-12-25T02:50:00"), DUBAI, Nc, false, cust).filter((x) => x.kind === "chase"), [], "không nhắc thì không có mốc nào");
+    const errs = [];
+    assert.deepStrictEqual(N.parseNurture({ chase_after_customer_minutes: [1425, 2865] }).chase_after_customer_minutes, [1425, 2865]);
+    N.parseNurture({ chase_after_customer_minutes: [30] }, NS, errs);
+    assert.strictEqual(errs.length, 1);
+});
+t("mỗi tin nhắc một ý khác (Tuân 25/12/2026: \"các lời nhắc khác nhau chút nhé\"): lời dặn theo thứ tự, tin đã gửi đưa vào <sent>, câu giống tin trước → viết lại", async () => {
+    const base = { pageName: "X", persona: "", kind: "chase", language: "en", maxChars: 350, knowledge: "", lines: [], customerName: "Mire", missing: "name", localNow: "", addressForm: "", emoji: true };
+    assert.match(N.buildNurturePrompt({ ...base, chaseNo: 1 }).system, /FIRST reminder/);
+    assert.match(N.buildNurturePrompt({ ...base, chaseNo: 2 }).system, /SECOND reminder/);
+    assert.match(N.buildNurturePrompt({ ...base, chaseNo: 5, chaseLast: true }).system, /LAST reminder/);
+    const p = N.buildNurturePrompt({ ...base, chaseNo: 2, previous: ["Hi Mire, still waiting for your name 💛"] });
+    assert.ok(p.user.includes("<sent>\n1. Hi Mire, still waiting for your name 💛") && /MUST read clearly different/.test(p.system));
+    assert.ok(!N.buildNurturePrompt(base).user.includes("<sent>"));
+    assert.ok(N.tooSimilar("Hi Mire 😊 still waiting for your name and WhatsApp number 💛", ["Hi Mire, still waiting for your name and number!"]));
+    assert.ok(!N.tooSimilar("Hi Eilreg, I'm still keeping your May set for you 💛 Just send your building or a landmark and it's on its way.",
+        ["Hi Eilreg 😊 I'm still waiting for your building number or a landmark so I can send your May set 💛"]), "cùng chào \"Hi Eilreg, I'm\" chưa phải trùng");
+    assert.ok(!N.tooSimilar("Mire dear, I'm still holding the April set for you — just reply with your name whenever you're ready.", ["Hi Mire 😊 still waiting for your name and WhatsApp number 💛"]));
+
+    // Chạy thật: tin nhắc 2 AI soạn giống hệt tin 1 → viết lại; mốc 23h45 sát tin chào sáng (min_gap 60) vẫn gửi vì khung 24 giờ sắp đóng.
+    const s = setup({ nurture: { chase_minutes: [15], chase_after_customer_minutes: [1425], morning_at: "10:50", min_gap_minutes: 60, max_per_week: 8 }, now: T("2026-12-20T08:19:00Z") });
+    s.ai.queue.classify.push({ ...SCORE_OK, waiting: true });
+    const first = "Hi Eilreg 😊 still waiting for your building number or a landmark so I can send your May set 💛";
+    s.ai.queue.generate.push({ message: first });
+    await s.scan();
+    assert.deepStrictEqual(s.row().plan.map((x) => x.kind), ["chase", "night", "morning", "chase", "last"]);
+    s.ai.queue.generate.push({ message: "Good morning Eilreg! Hope your day starts well 💛 Your May set is still here for you, just send your building or a landmark." });
+    s.setNow(T("2026-12-21T06:51:00Z"));                                   // 10:51 Dubai — tin chào tối hôm qua đã lỡ
+    await s.scan();
+    assert.deepStrictEqual(s.row().steps.map((x) => [x.kind, x.status]), [["chase", "sent"], ["night", "skipped"], ["morning", "sent"]]);
+    s.ai.queue.generate.push({ message: first }, { message: "Eilreg dear, I'm still holding the May set for you 💛 whenever you're ready, just reply with your building number or a landmark." });
+    s.setNow(T("2026-12-21T07:16:00Z"));                                   // 23h46 sau tin cuối của khách, 25 phút sau tin chào sáng
+    await s.scan();
+    assert.deepStrictEqual(s.row().steps.at(-1).kind, "chase");
+    assert.strictEqual(s.row().steps.at(-1).status, "sent", "khung 24 giờ sắp đóng → không chờ min_gap");
+    assert.ok(s.chat.sends.at(-1).text.startsWith("Eilreg dear"), "câu giống tin 1 → đã viết lại");
+    const g = s.gens();
+    assert.ok(g.at(-1).system.includes("too close to one already in <sent>") && g.at(-1).messages[0].content.includes(`<sent>`));
+    assert.ok(g.at(-1).system.includes("LAST reminder"), "tin nhắc cuối của lịch → lời chào nhẹ cuối");
 });
 t("tin nhắc chờ thông tin: page xin thông tin, khách im 15 phút → nhắn; 2 giờ → nhắn tiếp; tối vẫn chào buổi tối; không chào theo buổi ở tin nhắc", async () => {
     const s = setup({ nurture: { chase_minutes: [15, 120], max_per_week: 6 }, now: T("2026-12-20T08:10:00Z") });
@@ -298,7 +396,7 @@ t("tin nhắc chờ thông tin: page xin thông tin, khách im 15 phút → nh�
     r = await s.scan();
     assert.deepStrictEqual([r.scored, r.sent], [1, 1]);
     assert.strictEqual(s.chat.sends[0].text, "Hi Eilreg 😊 I'm still waiting for your building number or a landmark so I can send your May set 💛");
-    assert.ok(s.gens()[0].system.includes("A little while ago the shop asked") && !s.gens()[0].messages[0].content.includes("<now>"), "tin nhắc không nhận giờ địa phương");
+    assert.ok(s.gens()[0].system.includes("Earlier the shop asked") && s.gens()[0].system.includes("FIRST reminder") && !s.gens()[0].messages[0].content.includes("<now>"), "tin nhắc không nhận giờ địa phương");
     assert.ok(s.gens()[1].system.includes("plain hello"), "chào theo buổi → viết lại");
     assert.deepStrictEqual(s.row().plan.map((x) => x.kind), ["chase", "chase", "night", "morning", "last"]);
     assert.deepStrictEqual([s.row().steps[0].kind, s.row().steps[0].status], ["chase", "sent"]);
@@ -327,10 +425,11 @@ t("tin nhắc: khách chấm dưới min_score nhưng từ chase_min_score, page
     s.ai.queue.generate.push({ message: "Hi Eilreg 😊 just checking in, shall I reserve the May set for you?" });
     const r = await s.scan();
     assert.deepStrictEqual([r.sent, s.row().status, s.row().plan.map((x) => x.kind)], [1, "active", ["chase", "chase"]]);
-    s.ai.queue.generate.push({ message: "Hi Eilreg, I'm still keeping the May set for you 💛 shall I reserve it?" });
+    s.ai.queue.generate.push({ message: "Eilreg, the May set is still on hold for you 💛 just reply \"yes\" and I'll reserve it right away." });
     s.setNow(T("2026-12-20T16:05:00Z"));
     await s.scan();
     assert.strictEqual(s.chat.sends.length, 2, "tin nhắc thứ hai lỡ khung → gửi bù, không có tin chào tối");
+    assert.ok(N.tooSimilar("Hi Eilreg, I'm still keeping the May set for you 💛 shall I reserve it?", [s.chat.sends[0].text]), "câu mẫu cũ (cùng ý \"shall I reserve the May set for you\") giờ bị coi là trùng");
     assert.strictEqual(s.row().status, "done");
 
     // Lịch đủ (Oliver): máy tắt qua cả hai tin nhắc → gửi bù MỘT tin, tin chào tối không gửi sát sau đó.

@@ -1,5 +1,25 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 25/12/2026 — Chăm khách: tin nhắc đúng mốc cả ban đêm, tách khỏi tin chào tối / sáng, thêm mốc 23h45 · 47h45, mỗi tin một ý
+
+* Tuân hỏi "Mire Mohmad sao khách này chưa nhắc lại nhỉ": khách nhắn 02:42 giờ Dubai, tin 15 phút + 2 giờ rơi vào đêm nên bị dời về 08:00 sáng
+  và gộp làm một → "sao thực tế nó k đúng yc vậy". Khung 08:00–23:00 (`chase_hours`) là máy tự thêm hôm 24/12, Tuân không yêu cầu.
+  `chase_hours` nay mặc định `null` = gửi ĐÚNG mốc kể cả ban đêm giờ khách (vẫn khai được khung nếu muốn).
+* "nhớ là vẫn có tin chào ngày mới và chúc buổi tối nhé, còn nhắc này không liên quan đến 2 cái đó": trước đây tin chào tối / sáng chỉ bắt đầu
+  sau tin nhắc cuối + `quiet_minutes` + `window_minutes`, nên tin nhắc 8 giờ đẩy lùi / làm mất tin chào. Nay hai luồng RIÊNG: tin theo buổi lập
+  từ lúc hội thoại yên như khi không có tin nhắc, lịch xếp theo giờ gửi. Hai tin tự động sát nhau thì tin sau chờ `nurture.min_gap_minutes` (30)
+  — thay cho luật cũ "tin theo buổi chờ yên `quiet_minutes` (90) sau tin vừa gửi" làm tin chào lỡ khung.
+* "thêm 2 mốc nữa là 23h45 và 47h45 sau tin nhắn cuối cùng khách gửi": `nurture.chase_after_customer_minutes` [1425, 2865] — tính từ tin cuối
+  của KHÁCH (không phải của page), đúng giờ (không dời theo tin nhắc gửi bù), đã qua lúc lập lịch thì bỏ, trùng (< 1 giờ) tin nhắc khác thì một
+  tin. 23h45 là trước khi Facebook đóng khung 24 giờ — mốc này KHÔNG chờ `min_gap_minutes` khi khung sắp đóng. 47h45 chỉ tới khách đến từ quảng
+  cáo (khung 7 ngày); khách khác máy ghi "quá 24 giờ". `max_per_week` 6 → 8.
+* "nhớ là các lời nhắc khác nhau chút nhé": AI soạn tin nhắc biết đây là tin nhắc thứ mấy (thứ nhất: hỏi thăm ngắn · thứ hai: vẫn giữ hàng, trả
+  lời một tin là xong · thứ ba: mời hỏi điều còn băn khoăn · tin nhắc cuối của lịch: lời chào nhẹ cuối, không nhắn mãi) và thấy nguyên văn các
+  tin chăm đã gửi (`<sent>`). Câu trùng ≥ 60% chữ với tin đã gửi (`tooSimilar`) → viết lại một lần; vẫn giống thì vẫn gửi (lỗi mềm).
+* Sửa lịch các khách đang chăm trên máy Mac (script ngoài repo, chạy thử rồi mới ghi): tin nhắc đã bị dời về 08:00 Dubai gửi bù ngay (9 khách,
+  10:20–10:35 VN); Mire Mohmad, Che Rry, Mhelboy Alimahan lập lại tin chào sáng 08:30 hôm nay; thêm mốc 23h45 / 47h45 còn ở tương lai cho 16
+  khách (dòng "done" chỉ còn chờ mốc mới thì mở lại "active").
+
 ## 24/12/2026 — Chăm khách: tin nhắc chờ thông tin (15 phút · 2 giờ · 8 giờ)
 
 * Tuân: "khách kiểu như Oliver Asporias (Marikit Gold Taiwan) tức là họ có ý định muốn mua rồi thì nếu nhắn tin lần 1 k rep thì 15p sau nhắn
