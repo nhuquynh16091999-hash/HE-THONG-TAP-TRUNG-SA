@@ -21,7 +21,7 @@ import { addressPartsText, localTimeLabel, validCallbackDate } from "./order-rul
 import { distinctPlaces, lookupSummary, renderLookup, type AddressLookupPort, type LookupResult } from "./address-lookup";
 import { runOrderStep } from "./order-step";
 import { runGreetingReply, runImageReply, runOffTopicReply } from "./image-step";
-import { addPriceImages, focusOffered, isFirstContact, pickFocusImages, runGreeting, sendExtra, turnJitterSeconds, type Greeted } from "./focus-step";
+import { addCertificateImages, addPriceImages, focusOffered, isFirstContact, pickFocusImages, runGreeting, sendExtra, turnJitterSeconds, type Greeted } from "./focus-step";
 import { isClosingOnly, objectionKnowledge, settleObjection, shopJustAsked, stripPlaceholders } from "./sales";
 import { customerTimeZone as marketTimeZone, focusProduct, followupTime, INTRO_QUESTION, mainProduct, ownerRulesItem, silentFirstContact } from "./takeover";
 import { historyLines, turnLines } from "./context";
@@ -768,6 +768,14 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             chosenImages = addPriceImages(chosenImages, offeredImages, focus.images, S.images.max_per_turn);
             const added = chosenImages.filter((im) => !before.has(im.id));
             if (added.length) step("price_images", true, `khách hỏi giá → kèm ${added.map((im) => `#${im.id}`).join(", ")}`);
+        }
+        // Khách hỏi có phải vàng / vàng thật không → kèm ảnh Giấy chứng nhận của món, gửi lại cả khi tin chào đã gửi (focus-step.ts →
+        // addCertificateImages). Ảnh vừa đi trong tin chào của chính lượt này thì không gửi lần hai.
+        if (focus?.approved && S.images.enabled && keywordHit(text, S.certificate_keywords) !== null) {
+            const before = new Set(chosenImages.map((im) => im.id));
+            chosenImages = addCertificateImages(chosenImages, focus.images, S.images.max_per_turn, greeted?.imageIds || []);
+            const added = chosenImages.filter((im) => !before.has(im.id));
+            if (added.length) step("certificate_images", true, `khách hỏi vàng → kèm giấy chứng nhận ${added.map((im) => `#${im.id}`).join(", ")}`);
         }
         if (gen.imageIds.length || chosenImages.length) step("images", true, `chọn ${chosenImages.map((im) => `#${im.id}`).join(", ") || "—"}${gen.imageIds.length > chosenImages.length ? ` (bỏ ${gen.imageIds.length - chosenImages.length} ảnh ngoài danh sách / quá số)` : ""}`);
         const imageIds = chosenImages.map((im) => im.id);

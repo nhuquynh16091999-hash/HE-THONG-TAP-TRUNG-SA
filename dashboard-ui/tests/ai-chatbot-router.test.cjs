@@ -1750,6 +1750,44 @@ t("SP 15. khách hỏi giá → kèm ảnh Báo giá (chưa gửi) lên đầu; 
     assert.deepStrictEqual(ids(F.addPriceImages([], og, g.images, 5)), [501]);
     assert.deepStrictEqual(ids(F.addPriceImages(F.pickFocusImages({ imageIds: [502] }, og, 5, false), og, g.images, 5)), [502]);
 });
+t("SP 16. khách hỏi vàng thật → kèm ảnh Giấy chứng nhận, gửi LẠI cả khi tin chào đã gửi; không hai lần trong cùng lượt chào (26/12/2026)", async () => {
+    const ids = (x) => x.map((im) => im.id);
+    const imgs = [{ id: 501, title: "chào", tags: ["greeting"] }, { id: 505, title: "giấy", tags: ["greeting", "certificate"] }, { id: 502, title: "", tags: ["variant:Vàng"] }];
+    const f = FOCUS({ images: imgs });
+    const offered = F.focusOffered(f, [501, 505], "never", false);      // tin chào đã gửi 501 + 505 → AI không thấy ảnh chứng nhận
+    assert.deepStrictEqual(ids(offered), [502]);
+    assert.deepStrictEqual(ids(F.addCertificateImages(F.pickFocusImages({ imageIds: [502] }, offered, 5, false), f.images, 5)), [505, 502]);
+    assert.deepStrictEqual(ids(F.addCertificateImages([], f.images, 5, [505])), [], "ảnh vừa đi trong tin chào của chính lượt này");
+    assert.deepStrictEqual(ids(F.addCertificateImages([], FOCUS().images, 5)), [], "món chưa có ảnh chứng nhận");
+
+    const mk = (text) => {
+        const s = setup({ messages: [
+            { id: "c0", kind: "customer", at: NOW0 - 10 * MIN, text: "Hi" },
+            { id: "p0", kind: "pos_auto", at: NOW0 - 9 * MIN, text: "Hello dear 💛" },
+            { id: "c1", kind: "customer", at: NOW0 - MIN, text },
+        ], rules: [], kb: [], focus: focusPort(f, [501, 505]), settings: { tags_enabled: false, certificate_keywords: ["gold", "real", "vàng"] } });
+        s.store.images = imgs.map((im) => ({ id: im.id, pageId: "", entryId: null, kind: "product", title: "" }));
+        s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "product_info", questions: [{ text, intent: "product_info" }] });
+        s.ai.queue.generate.push({ answer: "Yes dear 💛 It comes with a certificate.", language: "en", used_source_ids: [1], confidence: 0.9, unanswered: [] });
+        return s;
+    };
+    const s = mk("Is it real gold po?");
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered", JSON.stringify(r.trace));
+    assert.deepStrictEqual(s.chat.imgSends, [[505]]);
+    // câu không hỏi vàng → không tự kèm
+    const o = mk("How many days delivery?");
+    assert.strictEqual((await o.run()).decision, "answered");
+    assert.deepStrictEqual(o.chat.imgSends, []);
+});
+t("SP 16b. luật thật: certificate_keywords bắt câu hỏi vàng thường gặp, không bắt 'vâng' (talpha_rules.json)", () => {
+    const T = require(B + "text.js");
+    const kws = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../../config/talpha_rules.json"), "utf8")).ai_chatbot.certificate_keywords;
+    for (const q of ["Is this real gold?", "Real po ba?", "totoo po bang gold yan", "18k ba?", "legit po ba", "có phải vàng không", "Saudi gold?"]) {
+        assert.ok(T.keywordHit(q, kws), q);
+    }
+    for (const q of ["vâng ạ", "How much po?", "ilang araw delivery?"]) assert.strictEqual(T.keywordHit(q, kws), null, q);
+});
 const AE_TURN = (text) => [{ id: "m2", kind: "customer", at: NOW0 - MIN, text }];
 t("SP 1b. khách bấm quảng cáo: tin hệ thống của Meta (ad_click, 'đã trả lời một quảng cáo', câu chào mẫu QC) không chặn tin chào của AI", async () => {
     const AD = () => [

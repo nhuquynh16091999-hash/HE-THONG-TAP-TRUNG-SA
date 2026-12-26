@@ -92,6 +92,21 @@ export function addPriceImages(chosen: KbImage[], offered: KbImage[], images: Pr
 }
 
 /**
+ * Khách hỏi có phải vàng / vàng thật không → kèm ảnh tag Giấy chứng nhận của món (26/12/2026 — Tuân: "khi khách hỏi vàng gold hay không
+ * thì trả lời 18k gold saudi … kèm theo gửi ảnh chứng nhận"). Gửi LẠI cả khi tin chào đã gửi ảnh đó (tin chào Birthstone / cỏ 4 lá có sẵn
+ * ảnh chứng nhận — `focusOffered` bỏ ảnh đã gửi nên AI không chọn lại được), trừ ảnh vừa đi ở chính lượt này (`skip`: tin chào lượt đầu).
+ * Ảnh chứng nhận đứng đầu, rồi ảnh đã chọn.
+ */
+export function addCertificateImages(chosen: KbImage[], images: ProductFocus["images"], max: number, skip: number[] = []): KbImage[] {
+    const skipped = new Set(skip);
+    const certs: KbImage[] = images.filter((im) => im.tags.includes("certificate") && !skipped.has(im.id)).map((im) => ({
+        id: im.id, pageId: "", entryId: null, kind: im.tags.includes("feedback") ? "feedback" as const : "product" as const,
+        title: [imageTagText(im.tags), im.title].filter(Boolean).join(" — "),
+    }));
+    return [...new Map([...certs, ...chosen].map((im) => [im.id, im])).values()].slice(0, Math.max(0, max));
+}
+
+/**
  * Tin chào đã gửi (hoặc đã soạn — chế độ thử) cho lượt đầu. Router đi tiếp: khách hỏi luôn ở tin đầu (bấm câu hỏi có sẵn của quảng cáo:
  * "Can I customize this?" · "What are your available colors?" · "How long does it take to ship my item" — 21/12/2026, page Birthstone,
  * khách Meicey Debaudin chỉ nhận tin chào) thì AI trả lời các câu đó sau tin chào; không thì lượt ghi là "greeting".

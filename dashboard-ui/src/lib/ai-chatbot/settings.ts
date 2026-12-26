@@ -87,6 +87,9 @@ export type AiSettings = {
     feedback_doubt_keywords: string[];
     /** Khách XIN XEM ẢNH ("gửi ảnh", "pic po", "写真") → gửi ảnh sản phẩm của page (text.ts → keywordHit: cụm có dấu so chữ gốc). */
     image_request_keywords: string[];
+    /** Khách hỏi có phải vàng / vàng thật không ("is it real gold", "totoo po ba", "18k") → chat theo món kèm ảnh tag Giấy chứng nhận,
+     *  gửi lại cả khi tin chào đã gửi (focus-step.ts → addCertificateImages; so như image_request_keywords). */
+    certificate_keywords: string[];
     /** Khách CHỈ hỏi chuyện ngoài luồng (giải toán, thời sự…) → AI từ chối khéo bằng câu này (theo ngôn ngữ khách), không chuyển Sale. */
     off_topic_messages: Record<string, string>;
     /** Câu ngắn gửi kèm ảnh khi khách xin ảnh mà kiến thức không có gì để nói thêm — theo ngôn ngữ khách. */
@@ -427,6 +430,7 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         images: parseImageRules(pick("images"), parseImageRules(b.images, DEFAULT_IMAGES)),
         feedback_doubt_keywords: strList(b.feedback_doubt_keywords, 200),
         image_request_keywords: strList(b.image_request_keywords, 200),
+        certificate_keywords: strList(b.certificate_keywords, 200),
         image_request_messages: langMessages(b.image_request_messages),
         off_topic_messages: langMessages(b.off_topic_messages),
         kanji_language: isObj(b.kanji_language)
