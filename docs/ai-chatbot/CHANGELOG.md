@@ -1,5 +1,48 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 25/12/2026 — Tra địa chỉ trên bản đồ rồi hỏi khách xác nhận (UAE + UAE LDP)
+
+* Tuân, sau đơn #776 (khách Christin chỉ gõ "Camila 1 house 170", không ghi emirate): "tôi cần chatbot tra được địa chỉ như thế, nếu đoán thì
+  confirm lại với khách xem đúng chưa".
+* Đo trước khi làm: model của bot (DeepSeek) tự nhớ thì SAI ("Camila 1" → "Camelia 1, Damac Hills 2"); bản đồ OpenStreetMap (Nominatim) trả
+  đúng "Camelia 1, Arabian Ranches 2, Wadi Al Safa 7, Dubai" — và trả thêm một nơi có thật khác: "Camila Street, Jabal Ali, The Gardens, Dubai".
+  Nên AI KHÔNG tự đoán: nó chỉ đưa tên khu cần tra, máy tra, AI viết theo kết quả.
+* Luồng (`router.ts`, bước soạn câu trả lời): nước có `order_countries[*].lookup_country` (mã ISO 2 chữ; đang khai `ae` cho AE + AEL) và
+  `ai_chatbot.address_lookup.enabled` → lời nhắc có khối DELIVERY ADDRESS (`generator.ts → addressRules`). Lượt 1: địa chỉ khách gửi còn THIẾU
+  phần bắt buộc (emirate / khu) → AI trả `address_lookup` (tên khu như khách gõ + cách viết đúng nó đoán, mỗi chuỗi một tên). Máy hỏi bản đồ
+  (`address-lookup.ts`), rồi soạn lượt 2 với khối `<address_lookup>`: MỘT nơi → AI đọc lại một dòng địa chỉ đầy đủ và hỏi khách đúng chưa
+  (`address_guess`, nhật ký bước `address_guess`); NHIỀU nơi khác nhau → nêu từng nơi, hỏi khách chọn; không thấy / tra lỗi → hỏi phần còn
+  thiếu, không đoán. Địa chỉ đủ phần (kể cả sai chính tả) thì không tra, không hỏi lại. Page bật AI tự lên đơn không dùng (bước đọc lại riêng).
+* MỘT nơi hay NHIỀU nơi do MÁY đếm (`distinctPlaces`), không để AI tự quyết — chạy thử có lần AI tự chọn "Camila Street" bỏ "Camelia 1" dù bản
+  đồ thấy cả hai. Mốc của một kết quả = đoạn trùng tên đã tra (bản đồ hay trả cửa hàng / trường nằm trong khu: "Khalifa City A" ra nhà trẻ, quán
+  ăn); cùng mốc cùng tỉnh, hoặc nơi này nằm trong dòng nơi kia = một nơi. Khối `<address_lookup>` có dòng kết luận "→ ONE place" / "→ N
+  DIFFERENT places" (quá 3 nơi: hỏi khu + emirate, không liệt kê). Nhiều nơi mà AI vẫn đọc lại một địa chỉ → câu bị loại (`address_pick`), viết
+  lại một lần. Tra thật 25/12: Camila 1 → 2 nơi · Mudon / Al Ramin 6 → 1 · Discovery Gardens → 1 · Khalifa City A → 1 · Al Nahda → 3.
+* Khách đã xác nhận / đã chọn một nơi → AI cảm ơn ngắn, không viết lại địa chỉ, không hỏi lại, xin tiếp thông tin đặt hàng còn thiếu.
+* **Nói rõ địa chỉ đang thiếu phần nào** (Tuân: "nếu như k nhận ra địa chỉ do thiếu dữ liệu gì đó ví dụ thiếu tỉnh thì nhắn gợi ý khách địa chỉ
+  bạn đưa đang thiếu tỉnh"): các phần một địa chỉ đủ = `order_countries[*].required` + `labels` (UAE: emirate · area / community · street and
+  building / villa). Khách gửi địa chỉ thiếu → AI nói thẳng "Your address is still missing the emirate…" gọi đúng tên phần, chỉ hỏi phần đó;
+  phần khách đã ghi một mẩu ("villa 23") là đã có. Bản đồ không thấy tên khu → "không tìm thấy "<tên khách gõ>"" + phần còn thiếu; bản đồ
+  không tra được → chỉ nói phần thiếu (không nói "không thấy"). AI ghi phần thiếu vào `address_missing` → nhật ký lượt bước `address_missing`.
+  Số nhà / villa do MÁY soát (`hasHouseNumber` trên mọi tin khách): chưa có thì lượt 2 (đã tra) AI được báo thẳng phải hỏi số nhà — chỉ để
+  lời dặn thì AI hay quên ("Camelia 1" đọc lại mà không hỏi villa). Máy bỏ kết quả của tên cắt ngắn khi tên đầy đủ đã khớp đúng ("Camelia 1"
+  + "Camelia" → chỉ Camelia 1). Chỉ UAE + UAE LDP: Đài Loan khách nhận được ở 7-11 / FamilyMart, "đủ phần địa chỉ nhà" không đúng ở đó.
+  Chạy thử thật 25/12: "villa 5 street 10" → thiếu emirate + khu · "Dubai villa 23" → thiếu khu · "Camelia 1" → đọc lại + thiếu số villa ·
+  "Camila 1" → chọn 1 trong 2 + thiếu số villa · "Xyzabad 4 villa 12" → không tìm thấy + thiếu emirate, khu.
+* Gửi ra ngoài CHỈ tên nơi chốn: `cleanLookupQuery` bỏ chỗ đã che, SĐT, email, link, cụm số nhà / phòng ("house 170", "flat 2104"); tên máy
+  chung `shop-address-lookup/1.0`. Lần lượt, cách nhau `min_gap_ms` (Nominatim công cộng: 1 lượt / giây), nhớ kết quả `cache_hours`; lỗi
+  không nhớ. Một lượt tra thêm một lần gọi AI + tối đa ~4 giây. Tắt: `ai_chatbot.address_lookup.enabled = false`.
+* Soát câu trả lời (`checkAnswer`): số trong dòng địa chỉ AI đọc lại được viết khi là số NHỎ của tên khu ("Arabian Ranches 2") hoặc số khách
+  đã gõ trong hội thoại (số nhà ở lượt trước) — chỉ miễn Ở ĐÚNG dòng đó (`stripAddressGuess`); cùng con số đứng chỗ khác (giá, số ngày) vẫn
+  soát. Dòng "địa chỉ" mang tiền / SĐT / link / email không được tính (`saneAddressGuess`). Kết quả bản đồ là căn cứ (thêm vào `sourceText`).
+* Điền đơn POS (`pos-fill-run.ts`): nước có `lookup_country` thì lời nhắc trích đơn biết "địa chỉ shop đọc lại" — khách xác nhận (yes / opo /
+  tama / ok …) hoặc chọn một nơi thì phần shop bổ sung tính như khách đưa (`address_confirmed`), nhật ký ghi "địa chỉ shop đọc lại, khách đã
+  xác nhận"; khách sửa thì theo lời sửa; khách chưa trả lời thì chỉ dùng chữ khách.
+* Tab Chạy thử cũng tra thật (không gửi tin). Phép thử: `ai-chatbot-core` (tra địa danh + lời nhắc + soát số), `ai-chatbot-router` (ĐC 1–6),
+  `ai-chatbot-pos-fill`.
+* Còn để ngỏ: hội thoại có thẻ "Đã gửi" (Sale gắn khi lên đơn) thì AI vẫn dừng (`pause_tags`) — khách #776 rơi vào đúng trường hợp này, nên
+  với khách như vậy bot sẽ không hỏi lại.
+
 ## 25/12/2026 — Nút "Tải camp mới": camp vừa lên hiện ngay ở tab Sản phẩm & camp, AI chat đúng món của camp mới
 
 * Tuân: "tôi vừa lên camp mới nhưng trong cài đặt camp & sp không thấy, tôi nghĩ cần thêm nút load" (camp `TAIWAN MESS/TUÂN/PHI/BIRTHSTONE

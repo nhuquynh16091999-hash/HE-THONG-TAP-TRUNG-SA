@@ -160,6 +160,12 @@ export type GeneratedAnswer = {
     callbackDate?: string;
     /** Khách đang hẹn mua sau (chưa đủ thông tin cũng có): AI tóm thông tin đặt hàng đã có — router ghi tab Khách hẹn khi có SĐT. */
     laterOrder?: LaterOrder;
+    /** Tên địa danh AI xin TRA trên bản đồ (địa chỉ khách thiếu phần / sai chính tả) — router tra rồi gọi AI lần hai (address-lookup.ts). */
+    addressLookup?: string[];
+    /** Dòng địa chỉ đầy đủ AI đọc lại để khách xác nhận (sau khi tra). */
+    addressGuess?: string;
+    /** Phần địa chỉ khách còn thiếu (theo AI) — ghi nhật ký lượt; AI phải nói rõ với khách đang thiếu phần nào. */
+    addressMissing?: string[];
 };
 
 /** Thông tin đặt hàng của khách hẹn mua sau, AI tóm từ hội thoại (nguyên lời khách; không có SĐT — SĐT code tự lấy). */

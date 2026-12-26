@@ -15,6 +15,7 @@ import { formatEscalation, sendTelegram, TELEGRAM_TOKEN_VAR } from "./telegram";
 import { AiError, type AiChatRequest, type AiChatResult, type AiPort, type NotifierPort, type PosPort, type PostalPort } from "./types";
 import { createPosPort } from "./pos-orders";
 import { createPostalPort } from "./postal-store";
+import { createAddressLookup, type AddressLookupPort } from "./address-lookup";
 import { createPgFocus } from "./focus-pg";
 import { vnDayStart, vnMonthStart, type RouterDeps } from "./router";
 
@@ -288,7 +289,20 @@ export function routerDeps(pageId: string | null = null): RouterDeps {
         pos: posPort(),
         postal: postalPort(),
         focus: createPgFocus(),
+        addressLookup: addressLookupPort(),
     };
+}
+
+let addressLookupCache: AddressLookupPort | null = null;
+/**
+ * Cổng tra địa danh trên bản đồ — một bản cho cả tiến trình (giữ bộ đệm + giãn cách gọi). Dịch vụ khai ở talpha_rules.json →
+ * ai_chatbot.address_lookup. Chỉ gửi tên địa danh; User-Agent là tên chung, không kèm thông tin của shop / người dùng.
+ */
+export function addressLookupPort(): AddressLookupPort {
+    if (!addressLookupCache) {
+        addressLookupCache = createAddressLookup({ fetch: (u, i) => fetch(u, i), settings: () => cachedSettings().address_lookup, userAgent: "shop-address-lookup/1.0" });
+    }
+    return addressLookupCache;
 }
 
 let postalPortCache: PostalPort | null = null;

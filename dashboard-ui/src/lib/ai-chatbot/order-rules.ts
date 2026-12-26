@@ -84,6 +84,12 @@ export type CountryRule = {
      * chỉ ghi "Mudon Al Ramin 6/villa 288" (đơn #774) — Mudon chỉ có ở Dubai). Chỉ bước điền đơn dùng; AI lên đơn / hỏi khách không đổi.
      */
     infer_province?: boolean;
+    /**
+     * Mã nước ISO 2 chữ để TRA ĐỊA DANH trên bản đồ (25/12/2026, address-lookup.ts — Tuân: "tôi cần chatbot tra được địa chỉ như thế, nếu
+     * đoán thì confirm lại với khách xem đúng chưa"). Có khai → AI chat gặp địa chỉ thiếu phần / sai chính tả thì tra tên khu, đọc lại địa
+     * chỉ đầy đủ và HỎI khách xác nhận; bước điền đơn POS nhận địa chỉ shop đọc lại mà khách đã xác nhận. Không khai = như cũ.
+     */
+    lookup_country?: string;
     /** Số chữ số lẻ của tiền nước đó (Nhật / Đài / Việt Nam: 0; Singapore / UAE: 2) — tiền lẻ hơn mức này không gửi POS được. */
     money_decimals?: number;
     /** Cách chia địa chỉ nước đó thành từng phần (cho AI đọc đơn) + tên từng phần khi hỏi khách ("prefecture", "emirate"…). */
@@ -92,6 +98,11 @@ export type CountryRule = {
     /** Múi giờ của KHÁCH ở nước đó (IANA, vd "Asia/Tokyo") — câu chốt đơn chúc theo buổi của khách ("chúc bạn buổi tối tốt lành"). */
     timezone?: string;
 };
+
+/** Các phần một địa chỉ ĐỦ của nước đó, bằng tên hỏi khách ("emirate; area / community; street and building / villa") — bỏ mã bưu chính. */
+export function addressPartsText(rule: CountryRule): string {
+    return rule.required.filter((k) => k !== "post_code").map((k) => rule.labels?.[`address.${k}`] || k).join("; ");
+}
 
 /** Một khoảng thời gian ghi trong chữ: "7–10 days", "3-5 ngày", "2 週間", "5 天"… */
 const DURATION_RE = /\d+\s*(?:[–—\-~〜至到]\s*\d+\s*)?(?:business\s+|working\s+)?(?:days?|ngày|hari|araw|日間?|天|วัน|일|يوم|أيام|weeks?|tuần|minggu|週間?|周)/gi;
@@ -196,6 +207,8 @@ export type OrderExtraction = {
     address: OrderAddress | null;
     /** Tỉnh AI suy từ khu khi khách KHÔNG ghi tỉnh (tiếng Anh) — chỉ có khi lời nhắc xin (`inferProvince`). null = không chắc / khách đã ghi. */
     province_guess?: string | null;
+    /** Shop (AI / Sale) đã đọc lại địa chỉ đầy đủ và khách XÁC NHẬN → phần shop bổ sung tính là khách đã đưa. Chỉ có khi lời nhắc xin (`shopConfirm`). */
+    address_confirmed?: boolean;
     address_issues: string[];
     confirm: "yes" | "no" | "none";
     cancel: boolean;

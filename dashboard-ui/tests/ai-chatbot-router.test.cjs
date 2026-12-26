@@ -103,6 +103,7 @@ function setup(o = {}) {
         ...(o.noPos ? {} : { pos }),
         ...(o.postal ? { postal: o.postal } : {}),
         ...(o.focus ? { focus: o.focus } : {}),
+        ...(o.addressLookup ? { addressLookup: o.addressLookup } : {}),
     };
     const run = (attempt = 1) => R.processTurn({ jobId: 1, pageId: "P1", conversationId: "C1", attempt, source: "test" }, deps);
     return {
@@ -2369,6 +2370,163 @@ t("SP 25. tin hệ thống (dấu bấm quảng cáo) Meta ghi SAU câu khách h
     s.ai.queue.generate.push({ answer: "We have a color for every birth month 💎", language: "en", used_source_ids: [1], confidence: 0.9, unanswered: [] });
     const r = await s.run();
     assert.deepStrictEqual([r.decision, s.chat.sends], ["answered", ["We have a color for every birth month 💎"]], JSON.stringify(r.trace));
+});
+
+// ═══ Tra địa danh + hỏi khách xác nhận địa chỉ (25/12/2026 — Tuân, khách đơn #776 gõ "Camila 1 house 170": "tôi cần chatbot tra được địa
+// chỉ như thế, nếu đoán thì confirm lại với khách xem đúng chưa") ═══
+const AE_ADDR_RULE = { country_code: "971", trunk_zero: true, phone_regex: "^05\\d{8}$", required: ["province", "city", "street"], lookup_country: "ae",
+    labels: { "address.province": "emirate", "address.city": "area / community", "address.street": "street and building / villa" } };
+// sale_reply_wait_minutes 0: tin xin thông tin trong hội thoại mẫu là Sale gửi — không chờ Sale (SP 27 lo phần đó).
+const ADDR_SETTINGS = (o = {}) => ({ tags_enabled: false, sale_reply_wait_minutes: 0, market_language: { AE: "en" }, order_countries: { AE: AE_ADDR_RULE },
+    address_lookup: { enabled: true, url: "https://map.example/search" }, ...o });
+const CAMELIA = { name: "Camelia 1", place: "Camelia 1, Arabian Ranches 2, Wadi Al Safa 7, Dubai, Dubai Emirate", region: "Dubai Emirate", kind: "residential" };
+const CAMILA_ST = { name: "Camila Street", place: "Camila Street, Jabal Ali, The Gardens, Dubai, Dubai Emirate", region: "Dubai Emirate", kind: "road" };
+const mapPort = (answer = { "Camila 1": [CAMILA_ST], "Camelia 1": [CAMELIA] }, o = {}) => ({
+    calls: [],
+    async search(country, queries) {
+        this.calls.push({ country, queries });
+        if (o.throws) throw new Error("map down");
+        return queries.map((q) => ({ query: q, hits: answer[q] || [] }));
+    },
+});
+const ADDR_MSGS = () => [
+    { id: "c1", kind: "customer", at: NOW0 - 6 * MIN, text: "1 set po" },
+    { id: "s1", kind: "human", at: NOW0 - 5 * MIN, text: "To place your order, please send: Full name / WhatsApp number / Emirate / Area / Building / Villa" },
+    { id: "c2", kind: "customer", at: NOW0 - MIN, text: "Camila 1 house 170" },
+];
+const ADDR_CLASSIFY = { ...CLASSIFY_OK, language: "en", primary_intent: "order", questions: [{ text: "My address: Camila 1 house 170", intent: "order" }] };
+const addrSetup = (o = {}) => {
+    const s = setup({ messages: o.messages || ADDR_MSGS(), rules: [], page: { market: "AE", ...(o.page || {}) }, focus: focusPort(FOCUS()),
+        settings: ADDR_SETTINGS(o.settings), addressLookup: o.port === null ? undefined : (o.port || mapPort()) });
+    s.ai.queue.classify.push(ADDR_CLASSIFY);
+    return s;
+};
+const genCalls = (s) => s.ai.calls.filter((c) => c.purpose === "generate");
+const sysOf = (c) => c.system || "";
+const userOf = (c) => c.messages.map((m) => m.content).join("\n");
+
+t("ĐC 1. khách gõ địa chỉ thiếu emirate + sai chính tả → AI xin tra, máy tra bản đồ, AI đọc lại MỘT dòng và hỏi khách đúng chưa", async () => {
+    const port = mapPort({ "Camelia 1": [CAMELIA] });
+    const s = addrSetup({ port });
+    s.ai.queue.generate.push({ answer: "One moment dear", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_lookup: ["Camila 1 house 170", "Camelia 1"] });
+    const LINE = "House 170, Camelia 1, Arabian Ranches 2, Dubai";
+    s.ai.queue.generate.push({ answer: `Thank you dear 💛 Is this your address: ${LINE}?`, language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_guess: LINE });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, s.chat.sends], ["answered", [`Thank you dear 💛 Is this your address: ${LINE}?`]], JSON.stringify(r.trace));
+    // chỉ tên nơi được đưa cho cổng tra (số nhà đã bỏ), đúng mã nước
+    assert.deepStrictEqual(port.calls, [{ country: "ae", queries: ["Camila 1", "Camelia 1"] }]);
+    const g = genCalls(s);
+    assert.strictEqual(g.length, 2, "soạn hai lượt: xin tra → viết theo kết quả");
+    assert.ok(sysOf(g[0]).includes("DELIVERY ADDRESS") && sysOf(g[0]).includes("emirate; area / community; street and building / villa"));
+    assert.ok(!userOf(g[0]).includes("<address_lookup>"));
+    assert.ok(userOf(g[1]).includes('Looked up "Camelia 1":') && userOf(g[1]).includes("Arabian Ranches 2") && userOf(g[1]).includes('Looked up "Camila 1": no place'));
+    assert.ok(sysOf(g[1]).includes('"address_guess":'));
+    assert.ok(!sysOf(g[1]).includes("FACT (checked by the shop)"), "khách đã gõ house 170 → không báo thiếu số nhà");
+    const steps = Object.fromEntries(r.trace.map((x) => [x.step, x]));
+    assert.ok(steps.address_lookup.ok && /"Camelia 1" → Camelia 1, Arabian Ranches 2/.test(steps.address_lookup.detail), JSON.stringify(steps.address_lookup));
+    assert.ok(steps.address_guess && steps.address_guess.detail.includes(LINE));
+});
+t("ĐC 2. tên khu có ở HAI nơi → AI nêu cả hai, hỏi khách chọn (không address_guess); số của tên khu lấy từ kết quả bản đồ không bị coi là bịa", async () => {
+    const s = addrSetup();
+    s.ai.queue.generate.push({ answer: "x", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_lookup: ["Camila 1", "Camelia 1"] });
+    const ASK = "Thank you dear 💛 Which one is your area: Camila Street, The Gardens, Dubai — or Camelia 1, Arabian Ranches 2, Dubai?";
+    s.ai.queue.generate.push({ answer: ASK, language: "en", used_source_ids: [], confidence: 0.9, unanswered: [] });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, s.chat.sends], ["answered", [ASK]], JSON.stringify(r.trace));
+    assert.ok(!r.trace.some((x) => x.step === "address_guess"));
+    assert.match(r.trace.find((x) => x.step === "address_lookup").detail, /2 nơi khác nhau, hỏi khách chọn/);
+    assert.ok(userOf(genCalls(s)[1]).includes("→ These are 2 DIFFERENT places"));
+    // AI vẫn tự chọn một nơi → bị loại, viết lại MỘT lần với lời dặn nêu từng nơi → gửi câu hỏi chọn
+    const p = addrSetup();
+    p.ai.queue.generate.push({ answer: "x", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_lookup: ["Camila 1", "Camelia 1"] });
+    const ONE = "House 170, Camila Street, The Gardens, Dubai";
+    p.ai.queue.generate.push({ answer: `Is this right: ${ONE}?`, language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_guess: ONE });
+    p.ai.queue.generate.push({ answer: ASK, language: "en", used_source_ids: [], confidence: 0.9, unanswered: [] });
+    const rp = await p.run();
+    assert.deepStrictEqual([rp.decision, p.chat.sends], ["answered", [ASK]], JSON.stringify(rp.trace));
+    assert.match(sysOf(genCalls(p)[2]), /found 2 DIFFERENT places but it confirmed only one/);
+});
+t("ĐC 3. bản đồ không thấy / lỗi → AI hỏi phần còn thiếu, không đoán; cổng tra ném lỗi cũng không làm hỏng lượt", async () => {
+    for (const port of [mapPort({}), mapPort({}, { throws: true })]) {
+        const s = addrSetup({ port });
+        s.ai.queue.generate.push({ answer: "x", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_lookup: ["Camila 1"] });
+        s.ai.queue.generate.push({ answer: "Thank you dear 💛 Which emirate and area is that in?", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [] });
+        const r = await s.run();
+        assert.deepStrictEqual([r.decision, s.chat.sends.length], ["answered", 1], JSON.stringify(r.trace));
+        const st = r.trace.find((x) => x.step === "address_lookup");
+        assert.ok(st && st.ok === false, JSON.stringify(st));
+        assert.ok(userOf(genCalls(s)[1]).includes("<address_lookup>"));
+    }
+});
+t("ĐC 3b. địa chỉ chỉ có số villa (không có tên khu để tra) → không tra, AI báo khách địa chỉ đang thiếu emirate + khu; nhật ký ghi phần thiếu", async () => {
+    const port = mapPort();
+    const s = addrSetup({ port, messages: [...ADDR_MSGS().slice(0, 2), { id: "c2", kind: "customer", at: NOW0 - MIN, text: "villa 5 street 10" }] });
+    const MSG = "Thank you dear 💛 Your address is still missing the emirate and the area / community — which emirate and area is it in?";
+    s.ai.queue.generate.push({ answer: MSG, language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_missing: ["emirate", "area / community"] });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, s.chat.sends, port.calls.length], ["answered", [MSG], 0], JSON.stringify(r.trace));
+    assert.match(r.trace.find((x) => x.step === "address_missing").detail, /báo khách địa chỉ còn thiếu: emirate, area \/ community/);
+    // không tra thấy tên khu → lượt 2 biết "Nothing found", AI nói không tìm thấy + phần thiếu
+    const n = addrSetup({ port: mapPort({}) });
+    n.ai.queue.generate.push({ answer: "x", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_lookup: ["Camila 1"] });
+    const NF = "Thank you dear 💛 I couldn't find \"Camila 1\" — could you spell the area / community again? Your address is also missing the emirate.";
+    n.ai.queue.generate.push({ answer: NF, language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_missing: ["emirate", "area / community"] });
+    const rn = await n.run();
+    assert.deepStrictEqual([rn.decision, n.chat.sends], ["answered", [NF]], JSON.stringify(rn.trace));
+    assert.ok(userOf(genCalls(n)[1]).includes("→ Nothing found: the map knows none of these names."));
+    assert.ok(rn.trace.some((x) => x.step === "address_missing"));
+    // nước không bật tra → model có trả address_missing cũng không ghi nhật ký
+    const off = addrSetup({ settings: { address_lookup: { enabled: false, url: "https://map.example/search" } } });
+    off.ai.queue.generate.push({ answer: MSG, language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_missing: ["emirate"] });
+    const ro = await off.run();
+    assert.ok(!ro.trace.some((x) => x.step === "address_missing"), JSON.stringify(ro.trace));
+});
+t("ĐC 3c. khách chỉ gõ tên khu, chưa có số nhà / villa → lượt 2 AI được báo thẳng phải hỏi số villa", async () => {
+    const s = addrSetup({ port: mapPort({ "Camelia 1": [CAMELIA] }), messages: [...ADDR_MSGS().slice(0, 2), { id: "c2", kind: "customer", at: NOW0 - MIN, text: "Christin\nCamelia 1" }] });
+    s.ai.queue.generate.push({ answer: "x", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_lookup: ["Camelia 1"] });
+    const LINE = "Camelia 1, Arabian Ranches 2, Dubai";
+    const MSG = `Thanks dear 💛 Is this your area: ${LINE}? Your address is still missing the villa / house number — what is it?`;
+    s.ai.queue.generate.push({ answer: MSG, language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_guess: LINE, address_missing: ["street and building / villa"] });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, s.chat.sends], ["answered", [MSG]], JSON.stringify(r.trace));
+    assert.ok(!sysOf(genCalls(s)[0]).includes("FACT (checked by the shop)"), "lượt 1 không nói");
+    assert.ok(sysOf(genCalls(s)[1]).includes("FACT (checked by the shop): the customer has not written any house / villa / building / flat number yet"));
+    assert.ok(r.trace.some((x) => x.step === "address_missing" && /street and building \/ villa/.test(x.detail)));
+});
+t("ĐC 4. AI không xin tra (địa chỉ đủ / không có địa chỉ) → MỘT lượt soạn, không gọi bản đồ", async () => {
+    const port = mapPort();
+    const s = addrSetup({ port, messages: [{ id: "c2", kind: "customer", at: NOW0 - MIN, text: "Villa 310, Al Rifa, Sharjah" }] });
+    s.ai.queue.generate.push({ answer: "Thank you dear 💛 Noted!", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [] });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, genCalls(s).length, port.calls.length], ["answered", 1, 0], JSON.stringify(r.trace));
+    assert.ok(!r.trace.some((x) => x.step === "address_lookup" || x.step === "address_guess"));
+});
+t("ĐC 5. không tra khi: công tắc tắt · nước không khai lookup_country · không có cổng tra — lời nhắc không có khối địa chỉ", async () => {
+    const cases = [
+        ["tắt", { settings: { address_lookup: { enabled: false, url: "https://map.example/search" } } }],
+        ["nước không khai", { settings: { order_countries: { AE: { ...AE_ADDR_RULE, lookup_country: undefined } } } }],
+        ["không cổng", { port: null }],
+    ];
+    for (const [name, o] of cases) {
+        const port = o.port === null ? null : mapPort();
+        const s = addrSetup({ ...o, ...(port ? { port } : {}) });
+        // model vẫn trả address_lookup → bỏ qua
+        s.ai.queue.generate.push({ answer: "Thank you dear 💛 Which emirate is that in?", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_lookup: ["Camila 1"] });
+        const r = await s.run();
+        assert.deepStrictEqual([r.decision, genCalls(s).length, port ? port.calls.length : 0], ["answered", 1, 0], `${name}: ${JSON.stringify(r.trace)}`);
+        assert.ok(!sysOf(genCalls(s)[0]).includes("DELIVERY ADDRESS"), name);
+    }
+});
+t("ĐC 6. AI viết lại dòng địa chỉ có số nhà khách CHƯA gõ → câu bị loại (không gửi địa chỉ bịa cho khách)", async () => {
+    const s = addrSetup({ messages: [...ADDR_MSGS().slice(0, 2), { id: "c2", kind: "customer", at: NOW0 - MIN, text: "Camila 1" }] });
+    s.ai.queue.generate.push({ answer: "x", language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_lookup: ["Camelia 1"] });
+    const BAD = "House 512, Camelia 1, Arabian Ranches 2, Dubai";
+    s.ai.queue.generate.push({ answer: `Is this your address: ${BAD}?`, language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_guess: BAD });
+    s.ai.queue.generate.push({ answer: `Is this your address: ${BAD}?`, language: "en", used_source_ids: [], confidence: 0.9, unanswered: [], address_guess: BAD });
+    const r = await s.run();
+    assert.strictEqual(s.chat.sends.length, 0, JSON.stringify(r.trace));
+    assert.match(r.reason, /^answer_rejected:/);
+    assert.ok(r.trace.some((x) => x.step === "check_answer" && /ungrounded_number:512/.test(x.detail)), JSON.stringify(r.trace));
 });
 
 (async () => {

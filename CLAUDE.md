@@ -262,6 +262,12 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   chỉ; KHÔNG đụng sản phẩm, tiền, trạng thái; đọc lại đơn trước + sau khi ghi. `pos-fill.ts` thuần + `pos-fill-run.ts`, bảng `ai_pos_fills`, luật `ai_chatbot.pos_fill`.
   Nước bật `order_countries[*].infer_province` (UAE, 24/12/2026): khách không ghi emirate mà khu chỉ thuộc MỘT emirate ("Mudon" → Dubai) thì
   bước điền đơn dùng emirate AI suy, nhật ký ghi "máy suy … Sale soát lại"; khu trùng tên nhiều nơi thì vẫn chờ. AI lên đơn / hỏi khách không đổi.
+  **Tra địa chỉ rồi hỏi khách** (25/12/2026, Tuân: "tôi cần chatbot tra được địa chỉ như thế, nếu đoán thì confirm lại với khách"): nước khai
+  `order_countries[*].lookup_country` (UAE + UAE LDP) — khách gõ địa chỉ thiếu emirate / khu hoặc sai chính tả ("Camila 1 house 170") → AI xin
+  tra, máy hỏi bản đồ OpenStreetMap (CHỈ tên nơi — `address-lookup.ts`, luật `ai_chatbot.address_lookup`), AI đọc lại một dòng và hỏi khách
+  đúng chưa; nhiều nơi thì hỏi khách chọn. AI tự nhớ địa danh thì sai — đừng bỏ bước tra. Khách xác nhận → điền đơn nhận phần shop bổ sung.
+  Địa chỉ thiếu phần nào thì AI nói rõ "địa chỉ còn thiếu <tên phần>" (Tuân 25/12 — tên phần = `order_countries[*].labels`); một nơi / nhiều
+  nơi và khách đã có số nhà chưa là MÁY quyết (`distinctPlaces`, `hasHouseNumber`), không để AI tự nhận.
   **Mã bưu chính tự tra** (29/11/2026, migration 0014): nước khai `order_countries[*].postal_lookup` (JP) thì khách không phải gõ mã —
   `postal.ts` (thuần) khớp địa chỉ với bảng `postal_codes` (file chính thức Japan Post, dashboard tự tải + làm mới theo
   `ai_chatbot.postal_sources`; bưu điện đổi đường dẫn thì sửa ở đó), gõ sai nhẹ tên khu thì đề xuất và hỏi một lần.

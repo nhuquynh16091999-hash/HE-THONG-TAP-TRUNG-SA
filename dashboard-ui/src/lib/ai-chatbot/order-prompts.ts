@@ -28,6 +28,7 @@ const EXTRACT_SCHEMA: FieldSchema = {
         address: { type: "object", optional: true,
             properties: Object.fromEntries(ADDRESS_KEYS.map((k) => [k, { type: "string", maxLength: 200, optional: true }])) as Record<string, FieldSchema> },
         province_guess: { type: "string", maxLength: 80, optional: true },
+        address_confirmed: { type: "boolean", optional: true },
         address_issues: { type: "array", maxItems: 5, optional: true, items: { type: "string", maxLength: 200 } },
         confirm: { type: "string", maxLength: 10, optional: true },
         cancel: { type: "boolean", optional: true },
@@ -58,6 +59,11 @@ export function buildExtractPrompt(o: {
     addressHelp?: string; postalLookup?: boolean;
     /** Xin thêm `province_guess` — tỉnh suy từ khu khi khách không ghi tỉnh. CHỈ bước điền đơn POS (order_countries[*].infer_province). */
     inferProvince?: boolean;
+    /**
+     * Shop (AI sau khi tra bản đồ, hoặc Sale) đọc lại địa chỉ đầy đủ rồi khách XÁC NHẬN → lấy phần shop bổ sung, trả `address_confirmed`.
+     * CHỈ bước điền đơn POS, nước khai `order_countries[*].lookup_country` (25/12/2026).
+     */
+    shopConfirm?: boolean;
 }): { system: string; user: string } {
     const scope = o.fresh
         ? "This is the start of the order: take items, name and address from the WHOLE chat (<history> + <customer_turn>)."
@@ -69,7 +75,8 @@ Return ONLY one JSON object:
  "wanted": string | null,
  "name": string | null,
  "address": {"post_code","province","province_en","city","district","ward","street","building": string | null} | null,${o.inferProvince ? `
- "province_guess": string | null,` : ""}
+ "province_guess": string | null,` : ""}${o.shopConfirm ? `
+ "address_confirmed": boolean,` : ""}
  "address_issues": [string],
  "confirm": "yes" | "no" | "none",
  "cancel": boolean,
@@ -80,6 +87,7 @@ Rules:
 - name: the recipient's name exactly as written.
 - address parts: ${o.addressHelp || "split into the listed parts"}. COPY the customer's own words exactly — same language and script; never translate, transliterate or "correct" them, only split into parts. province_en (only this field) = that province / prefecture / emirate in English (Latin letters). null for parts not given.
 ${o.inferProvince ? `- province_guess: ONLY when the customer did NOT write the province / emirate, but the area / community they wrote lies in exactly ONE of them (e.g. "Mudon" is only in Dubai) → that province / emirate in English. null if they wrote it, if the area name exists in more than one province / emirate, or if you are not sure. Never put the guess into address.province / province_en.
+` : ""}${o.shopConfirm ? `- Address the shop wrote back: the shop may have completed or corrected the customer's address and asked them to confirm it (e.g. Shop: "House 170, Camelia 1, Arabian Ranches 2, Dubai — is that right?"), or listed two or more places and asked which one it is. If a LATER customer message clearly confirms it (yes / opo / oo / tama / correct / ok / 👍 as the answer to that question), or picks one of the listed places: the parts the shop wrote for that place (area, community, city, emirate, spelling) count as given by the customer — fill them from the shop's line, keep the customer's own house / villa / flat part, set "address_confirmed": true, and do not list those parts in address_issues. If the customer answered with a correction, use the correction ("address_confirmed": false). If the customer has not answered that question yet, or answered about something else, use ONLY the customer's own words ("address_confirmed": false).
 ` : ""}- Keep EVERY piece of the address the customer wrote (county / district such as "Yoshino District" or 郡, village, block, building, room): drop nothing — a piece that fits no listed part goes into the nearest part (district, or the end of street).
 - address_issues: short English notes about what still looks wrong or unclear in the address AFTER this customer turn (postal code does not match the area, house number missing, district unclear…). Drop a doubt once the customer confirmed or corrected it. [] if fine.${o.postalLookup ? " The shop looks up postal codes itself: NEVER report a missing postal code as an issue, and never guess a postal code the customer did not write." : ""}
 - confirm: "yes" only if the customer clearly confirms the order summary the shop just sent; "no" if they say something is wrong; else "none".
@@ -108,6 +116,7 @@ export function parseExtraction(text: string): OrderExtraction | null {
         name: typeof x.name === "string" ? x.name : null,
         address: x.address && typeof x.address === "object" ? x.address : null,
         province_guess: typeof x.province_guess === "string" && x.province_guess.trim() ? x.province_guess.trim() : null,
+        address_confirmed: x.address_confirmed === true,
         address_issues: Array.isArray(x.address_issues) ? x.address_issues.filter(Boolean).map(String) : [],
         confirm: x.confirm === "yes" || x.confirm === "no" ? x.confirm : "none",
         cancel: x.cancel === true, wants_human: x.wants_human === true,

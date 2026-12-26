@@ -409,6 +409,40 @@ t("ghi chú hẹn: ngày đã qua / hôm nay bỏ; chưa rõ ngày thì chép l�
     assert.match(n(null, "after my salary"), /chưa rõ ngày.*"after my salary"/);
 });
 
+t("địa chỉ shop đọc lại (sau khi tra bản đồ), khách xác nhận → điền đơn, nhật ký ghi rõ; nước không bật tra thì lời nhắc không có luật này (đơn #776, 25/12/2026)", async () => {
+    const msgs = [
+        { id: "c1", kind: "customer", at: T("2026-12-25T12:00:00Z"), text: "1 set po" },
+        { id: "s1", kind: "ai", at: T("2026-12-25T12:01:00Z"), text: "To place your order, please send: Full name / WhatsApp number / Emirate / Area / Building / Villa" },
+        { id: "c2", kind: "customer", at: T("2026-12-25T12:05:00Z"), text: "Christin\n0501234546\nCamila 1 house 170" },
+        { id: "s2", kind: "ai", at: T("2026-12-25T12:06:00Z"), text: "Is this your address, dear: House 170, Camelia 1, Arabian Ranches 2, Dubai? 💛" },
+        { id: "c3", kind: "customer", at: T("2026-12-25T12:08:00Z"), text: "Opo tama" },
+    ];
+    const order = ORDER({ id: 776, inserted_at: "2026-12-25T12:05:10.000000", updated_at: "2026-12-25T12:05:10.100000", bill_full_name: "Christin", ad_id: null,
+        shipping_address: { full_name: "Christin", phone_number: "0501234546", address: "", province_id: null, district_id: null, commune_id: null } });
+    const confirmed = ex({ name: "Christin", address: { province: "Dubai", province_en: "Dubai", city: "Arabian Ranches 2", street: "House 170, Camelia 1" }, address_confirmed: true });
+    const now = T("2026-12-25T12:20:00Z");
+
+    const on = setup({ orders: [order], messages: msgs, extract: confirmed, now, rule: { lookup_country: "ae" } });
+    await on.scan();
+    assert.match(on.ai.calls[0].system, /Address the shop wrote back/);
+    assert.match(on.ai.calls[0].system, /"address_confirmed": boolean/);
+    assert.strictEqual(on.row("776").status, "filled", on.row("776").detail);
+    const b = on.pos.puts[0].body;
+    assert.strictEqual(b.shipping_address.province_id, "971_3");
+    assert.match(b.shipping_address.address, /House 170, Camelia 1.*Arabian Ranches 2.*Dubai/);
+    assert.match(on.row("776").detail, /địa chỉ shop đọc lại, khách đã xác nhận/);
+
+    // AI không thấy khách xác nhận (address_confirmed false) → không ghi câu này vào nhật ký
+    const plain = setup({ orders: [order], messages: msgs, extract: ex({ ...JSON.parse(confirmed), address_confirmed: false }), now, rule: { lookup_country: "ae" } });
+    await plain.scan();
+    assert.ok(!/khách đã xác nhận/.test(plain.row("776").detail || ""));
+
+    // nước không khai lookup_country → lời nhắc trích đơn như cũ
+    const off = setup({ orders: [order], messages: msgs, extract: confirmed, now });
+    await off.scan();
+    assert.ok(!/Address the shop wrote back|address_confirmed/.test(off.ai.calls[0].system));
+});
+
 (async () => {
     for (const [name, fn] of tests) {
         try { await fn(); ok++; console.log(`  ✓ ${name}`); } catch (e) { console.error(`  ✗ ${name}\n    ${e && e.stack || e}`); process.exitCode = 1; }

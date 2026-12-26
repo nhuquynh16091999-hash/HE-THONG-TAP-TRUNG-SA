@@ -12,7 +12,7 @@ import { query } from "@/lib/db";
 import { processTurn } from "./router";
 import { MemoryStore } from "./memory-store";
 import type { ChatMessage, ChatPort, NotifierPort } from "./types";
-import { aiPort, loadSettings, posPort, postalPort, runtime, telegramNotifier } from "./runtime";
+import { addressLookupPort, aiPort, loadSettings, posPort, postalPort, runtime, telegramNotifier } from "./runtime";
 import { createPgFocus } from "./focus-pg";
 import { ADDRESS_PARTS, newDraft, type OrderDraft } from "./order-rules";
 
@@ -110,6 +110,7 @@ export async function runSandbox(o: { pageId: string; market: string | null; pag
         pos: { resolveGeo: (m, a) => posPort().resolveGeo!(m, a), createOrder: async () => ({ ok: false, error: "chạy thử không tạo đơn POS" }) },
         postal: postalPort(),                                  // tra mã bưu chính từ địa chỉ — chỉ đọc kho
         focus: createPgFocus(),                                // món của page (Cài đặt theo page → Sản phẩm) — chỉ đọc kho
+        addressLookup: addressLookupPort(),                    // tra tên khu trên bản đồ như lúc chạy thật (chỉ gửi tên địa danh)
     });
     const orders = [...store.orders.values()];
     const active = orders.find((d) => ["collecting", "confirming"].includes(d.status)) || null;

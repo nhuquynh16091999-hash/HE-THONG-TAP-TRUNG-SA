@@ -1101,6 +1101,251 @@ t("hồ sơ sản phẩm đã duyệt vào mục POS; ảnh hồ sơ chỉ đi v
     assert.deepStrictEqual(RSP.offerImages(all, [{ entry: { id: 10 } }], "never", false, true).map((i) => i.id), [1]);
 });
 
+// ═══ Tra địa danh + hỏi khách xác nhận địa chỉ (25/12/2026 — Tuân: "tôi cần chatbot tra được địa chỉ như thế, nếu đoán thì confirm lại
+// với khách xem đúng chưa"; khách đơn #776 gõ "Camila 1 house 170", không ghi emirate) ═══
+console.log("── Tra địa danh + xác nhận địa chỉ ──");
+const AL = require(B + "address-lookup.js");
+// Hai câu trả lời thật của bản đồ (rút gọn) — đo 25/12/2026.
+const MAP = {
+    "camelia 1": [{ name: "Camelia 1", display_name: "Camelia 1, Arabian Ranches 2, Wadi Al Safa 7, Dubai, Dubai Emirate, United Arab Emirates",
+        addresstype: "residential", address: { state: "Dubai Emirate", country: "United Arab Emirates" } }],
+    "camila 1": [{ name: "Camila Street", display_name: "Camila Street, Jabal Ali, The Gardens, Dubai, Dubai Emirate, 00000, United Arab Emirates",
+        addresstype: "road", address: { state: "Dubai Emirate", country: "United Arab Emirates" } }],
+};
+const mapFetch = (log, o = {}) => async (url, init) => {
+    const u = new URL(url);
+    log.push({ url, q: u.searchParams.get("q"), country: u.searchParams.get("countrycodes"), ua: init.headers["User-Agent"] });
+    if (o.fail) throw new Error("fetch failed");
+    if (o.status) return { ok: false, status: o.status, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => MAP[u.searchParams.get("q").toLowerCase()] || [] };
+};
+const LOOKUP_ON = { ...AL.DEFAULT_ADDRESS_LOOKUP, enabled: true, url: "https://map.example/search", min_gap_ms: 1100 };
+
+t("tra địa danh: chỉ TÊN NƠI CHỐN được gửi ra ngoài — bỏ số nhà, SĐT, email, link, chỗ đã che", () => {
+    assert.strictEqual(AL.cleanLookupQuery("Camila 1 house 170"), "Camila 1");
+    assert.strictEqual(AL.cleanLookupQuery("Al Ramin 6 / villa 288"), "Al Ramin 6");
+    assert.strictEqual(AL.cleanLookupQuery("Discovery Gardens bldg 43 flat 210"), "Discovery Gardens");
+    assert.strictEqual(AL.cleanLookupQuery("Al Barsha 3, 0501234567 maria@x.com https://x.co/a [sđt]"), "Al Barsha 3");
+    assert.strictEqual(AL.cleanLookupQuery("Khalifa City A"), "Khalifa City A");
+    assert.strictEqual(AL.cleanLookupQuery("house 170"), null, "chỉ còn số nhà → không tra");
+    assert.strictEqual(AL.cleanLookupQuery("12"), null);
+    assert.strictEqual(AL.cleanLookupQuery(null), null);
+    assert.ok(AL.cleanLookupQuery("a".repeat(30) + " " + "b".repeat(40)).length <= 60);
+    // bỏ trùng không phân biệt hoa thường, giữ thứ tự, có trần
+    assert.deepStrictEqual(AL.lookupQueries(["Camila 1", "camila 1", "Camelia 1", "villa 5", 7, "Mudon", "Al Ramin"], 3), ["Camila 1", "Camelia 1", "Mudon"]);
+    assert.deepStrictEqual(AL.lookupQueries("Camila 1", 3), [], "không phải danh sách → không tra");
+});
+t("tra địa danh: đường dẫn hỏi bản đồ chỉ mang tên nơi + mã nước; đọc kết quả bỏ tên nước, mã bưu chính, dòng trùng", () => {
+    const u = new URL(AL.lookupUrl("https://map.example/search", "Camelia 1", "AE", 4));
+    assert.deepStrictEqual([u.origin + u.pathname, u.searchParams.get("q"), u.searchParams.get("countrycodes"), u.searchParams.get("limit"), u.searchParams.get("format")],
+        ["https://map.example/search", "Camelia 1", "ae", "4", "jsonv2"]);
+    const hits = AL.parseLookupHits([...MAP["camila 1"], ...MAP["camila 1"], { name: "x" }, null, ...MAP["camelia 1"]], 4);
+    assert.deepStrictEqual(hits.map((h) => h.place), ["Camila Street, Jabal Ali, The Gardens, Dubai, Dubai Emirate", "Camelia 1, Arabian Ranches 2, Wadi Al Safa 7, Dubai, Dubai Emirate"]);
+    assert.deepStrictEqual([hits[1].name, hits[1].region, hits[1].kind], ["Camelia 1", "Dubai Emirate", "residential"]);
+    assert.deepStrictEqual(AL.parseLookupHits({ error: "x" }, 4), []);
+    assert.strictEqual(AL.parseLookupHits([...MAP["camila 1"], ...MAP["camelia 1"]], 1).length, 1);
+});
+t("tra địa danh: khối cho AI ghi rõ từng tên — thấy nơi nào / không thấy / tra không được; nhật ký tiếng Việt", () => {
+    const res = [{ query: "Camelia 1", hits: AL.parseLookupHits(MAP["camelia 1"], 4) }, { query: "Zzz", hits: [] }, { query: "Mudon", hits: [], error: "HTTP 503" }];
+    const block = AL.renderLookup(res);
+    assert.ok(block.includes('Looked up "Camelia 1":\n  1. Camelia 1, Arabian Ranches 2, Wadi Al Safa 7, Dubai, Dubai Emirate (residential)'));
+    assert.ok(block.includes('Looked up "Zzz": no place with this name.') && block.includes('Looked up "Mudon": the map could not be reached'));
+    assert.ok(block.endsWith("→ All results are ONE place: Camelia 1, Arabian Ranches 2, Wadi Al Safa 7, Dubai, Dubai Emirate."), block);
+    assert.strictEqual(AL.renderLookup([]), "(nothing was looked up)\n→ The map could not be checked.");
+    assert.strictEqual(AL.lookupSummary(res), '"Camelia 1" → Camelia 1, Arabian Ranches 2, Wadi Al Safa 7, Dubai, Dubai Emirate | "Zzz" → không thấy | "Mudon" → lỗi: HTTP 503');
+    assert.strictEqual(AL.lookupSummary([]), "không tra tên nào");
+});
+t("tra địa danh: MÁY đếm số nơi khác nhau — cùng tên cùng tỉnh / nơi nằm trong nơi kia = một nơi; khác nơi → khối dặn AI hỏi khách chọn", () => {
+    const H = (name, place, region = "Dubai Emirate") => ({ name, place, region, kind: "x" });
+    const R1 = (query, ...hits) => ({ query, hits });
+    // "Camila 1 house 170": tên như khách gõ ra Camila Street (2 khúc đường), cách viết đúng ra Camelia 1 → HAI nơi
+    const camila = [R1("Camila 1", H("Camila Street", "Camila Street, Jabal Ali, The Gardens, Dubai, Dubai Emirate"), H("Camila Street", "Camila Street, Jabal Ali, Dubai, Dubai Emirate")),
+        R1("Camelia 1", H("Camelia 1", "Camelia 1, Arabian Ranches 2, Wadi Al Safa 7, Dubai, Dubai Emirate"))];
+    assert.deepStrictEqual(AL.distinctPlaces(camila).map((h) => h.name), ["Camila Street", "Camelia 1"]);
+    const block = AL.renderLookup(camila);
+    assert.ok(block.includes("→ These are 2 DIFFERENT places:\n  A. Camila Street, Jabal Ali, The Gardens, Dubai, Dubai Emirate\n  B. Camelia 1, Arabian Ranches 2"), block);
+    assert.ok(block.includes('Do not pick one yourself, do not write "address_guess"'));
+    // "Mudon Al Ramin 6": khu nhỏ nằm trong khu lớn → MỘT nơi, giữ dòng chi tiết hơn (tra theo thứ tự nào cũng vậy)
+    const mudon = [R1("Mudon", H("Mudon", "Mudon, Dubai, Dubai Emirate")), R1("Al Ramin 6", H("Al Ramin 6", "Al Ramin 6, Mudon, Dubai, Dubai Emirate"))];
+    assert.deepStrictEqual(AL.distinctPlaces(mudon).map((h) => h.place), ["Al Ramin 6, Mudon, Dubai, Dubai Emirate"]);
+    assert.deepStrictEqual(AL.distinctPlaces([...mudon].reverse()).map((h) => h.place), ["Al Ramin 6, Mudon, Dubai, Dubai Emirate"]);
+    assert.ok(AL.renderLookup(mudon).endsWith("→ All results are ONE place: Al Ramin 6, Mudon, Dubai, Dubai Emirate."));
+    // bản đồ trả cửa hàng / trường NẰM TRONG khu (đo thật 25/12/2026 "Khalifa City A") → một nơi, dòng bắt đầu từ khu khách gõ
+    const AD = "Abu Dhabi Emirate";
+    const kc = [R1("Khalifa City A", H("Children's House Montessori Nursery", "Children's House Montessori Nursery, Khalifa City A, As Safsaf Street, Khalifa City, Abu Dhabi, Abu Dhabi Emirate", AD),
+        H("Children's House Montessori Khalifa City A", "Children's House Montessori Khalifa City A, Khalifa City A, As Safsaf Street, Khalifa City, Abu Dhabi, Abu Dhabi Emirate", AD),
+        H("Just Kabab", "Just Kabab, Butti Bin Mohammed Al Qubaisi Street, Khalifa City, Abu Dhabi, Abu Dhabi Emirate", AD)),
+        R1("Khalifa City", H("Khalifa City", "Khalifa City, Abu Dhabi, Abu Dhabi Emirate", AD))];
+    assert.deepStrictEqual(AL.distinctPlaces(kc).map((h) => h.place), ["Khalifa City A, As Safsaf Street, Khalifa City, Abu Dhabi, Abu Dhabi Emirate"]);
+    assert.deepStrictEqual(AL.distinctPlaces([...kc].reverse()).map((h) => h.place), ["Khalifa City A, As Safsaf Street, Khalifa City, Abu Dhabi, Abu Dhabi Emirate"]);
+    // khách gõ đúng "Camelia 1", AI tra thêm tên cắt ngắn "Camelia" (đo thật 25/12/2026) → bỏ kết quả của tên ngắn, còn MỘT nơi
+    const cut = [R1("Camelia 1", H("Camelia 1", "Camelia 1, Arabian Ranches 2, Wadi Al Safa 7, Dubai, Dubai Emirate")),
+        R1("Camelia", H("Camelia I", "Camelia I, Wadi Al Safa 7, Dubai Emirate"), H("Camelia 2", "Camelia 2, Arabian Ranches 2, Wadi Al Safa 7, Dubai, Dubai Emirate"),
+            H("Camelia 1 - 2 Street", "Camelia 1 - 2 Street, Arabian Ranches 2, Wadi Al Safa 7, Dubai, Dubai Emirate"))];
+    assert.deepStrictEqual(AL.distinctPlaces(cut).map((h) => h.name), ["Camelia 1"]);
+    // tên ngắn chỉ bị bỏ khi tên dài khớp ĐÚNG; tên dài không thấy gì thì tên ngắn vẫn tính
+    assert.strictEqual(AL.distinctPlaces([R1("Camelia 9"), cut[1]]).length, 3);
+    // cùng tên, khác emirate → hai nơi
+    const nahda = [R1("Al Nahda", H("Al Nahda", "Al Nahda, Dubai, Dubai Emirate"), H("Al Nahda", "Al Nahda, Sharjah, Sharjah Emirate", "Sharjah Emirate"))];
+    assert.strictEqual(AL.distinctPlaces(nahda).length, 2);
+    // quá nhiều nơi → không liệt kê, hỏi khu + emirate
+    const many = [R1("Al Bustan", ...["Dubai", "Sharjah", "Ajman", "Fujairah"].map((e) => H("Al Bustan", `Al Bustan, ${e}, ${e} Emirate`, `${e} Emirate`)))];
+    assert.match(AL.renderLookup(many), /→ 4 DIFFERENT places have these names — too many to list: ask the customer for the area and city \/ emirate/);
+    // không thấy → "Nothing found" (AI báo khách không tìm thấy tên khu + phần còn thiếu); có tên tra lỗi → "could not be checked" (không nói "không thấy")
+    assert.ok(AL.renderLookup([R1("Zzz"), R1("Qqq")]).endsWith("→ Nothing found: the map knows none of these names."));
+    assert.ok(AL.renderLookup([R1("Zzz"), { query: "Mudon", hits: [], error: "HTTP 503" }]).endsWith("→ The map could not be checked."));
+});
+t("soát: bản đồ thấy từ 2 nơi khác nhau mà AI vẫn đọc lại MỘT địa chỉ → loại (address_pick), lời dặn viết lại bảo nêu từng nơi", () => {
+    const g = { answer: "Is this right: House 170, Camila Street, The Gardens, Dubai?", language: "en", usedSourceIds: [], confidence: 0.9, unanswered: [], addressGuess: "House 170, Camila Street, The Gardens, Dubai" };
+    const o = { retrievedIds: [1], sourceText: "Camila Street, Jabal Ali, The Gardens, Dubai", customerText: "Camila 1 house 170", expectedLanguage: "en", maxChars: 450, allowSmallTalk: true };
+    assert.deepStrictEqual(G.checkAnswer(g, { ...o, addressChoices: 2 }).problems, ["address_pick:2"]);
+    assert.deepStrictEqual(G.checkAnswer(g, { ...o, addressChoices: 1 }), { ok: true, problems: [] });
+    assert.deepStrictEqual(G.checkAnswer({ ...g, addressGuess: undefined, answer: "Is it Camila Street, The Gardens — or Camelia 1, Arabian Ranches 2?" }, { ...o, addressChoices: 2 }), { ok: true, problems: [] });
+    assert.match(G.rewriteNote(["address_pick:2"], "en", 450), /found 2 DIFFERENT places but it confirmed only one of them/);
+});
+t("cài đặt tra địa danh: mặc định TẮT; url phải https; số lạ giữ mặc định; nước khai lookup_country 2 chữ", () => {
+    assert.strictEqual(S.normalizeSettings({}).settings.address_lookup.enabled, false);
+    const on = S.normalizeSettings({ address_lookup: { enabled: true, url: "https://nominatim.openstreetmap.org/search", max_queries: 4, timeout_seconds: 99 },
+        order_countries: { AE: { country_code: "971", phone_regex: "^05\\d{8}$", required: ["province", "city", "street"], lookup_country: "AE" },
+            SG: { country_code: "65", phone_regex: "^[89]\\d{7}$", required: ["street"], lookup_country: "singapore" } } }).settings;
+    assert.deepStrictEqual([on.address_lookup.enabled, on.address_lookup.max_queries, on.address_lookup.timeout_seconds], [true, 4, 6]);
+    assert.deepStrictEqual([on.order_countries.AE.lookup_country, on.order_countries.SG.lookup_country], ["ae", undefined]);
+    const errors = [];
+    const bad = AL.parseAddressLookup({ enabled: true, url: "http://x.test/search" }, AL.DEFAULT_ADDRESS_LOOKUP, errors);
+    assert.deepStrictEqual([bad.enabled, bad.url, errors.length], [false, "", 1], "không có địa chỉ https → coi như tắt");
+    // luật thật: bật cho UAE + UAE LDP, dịch vụ là https
+    const real = S.normalizeSettings(require("../../config/talpha_rules.json").ai_chatbot).settings;
+    assert.ok(real.address_lookup.enabled && real.address_lookup.url.startsWith("https://"));
+    assert.deepStrictEqual([real.order_countries.AE.lookup_country, real.order_countries.AEL.lookup_country, real.order_countries.JP.lookup_country], ["ae", "ae", undefined]);
+});
+ta("tra địa danh (cổng thật, mạng giả): gọi lần lượt có giãn cách, nhớ kết quả, không gửi gì ngoài tên nơi + tên chung của máy", async () => {
+    const log = [], sleeps = [];
+    let now = 1_000_000;
+    const port = AL.createAddressLookup({ fetch: mapFetch(log), settings: () => LOOKUP_ON, userAgent: "shop-address-lookup/1.0", now: () => now, sleep: async (ms) => { sleeps.push(ms); now += ms; } });
+    const r = await port.search("ae", ["Camila 1 house 170", "Camelia 1", "0501234567"]);
+    assert.deepStrictEqual(r.map((x) => [x.query, x.hits.length]), [["Camila 1", 1], ["Camelia 1", 1]]);
+    assert.deepStrictEqual(log.map((l) => [l.q, l.country, l.ua]), [["Camila 1", "ae", "shop-address-lookup/1.0"], ["Camelia 1", "ae", "shop-address-lookup/1.0"]]);
+    assert.ok(log.every((l) => !/170|0501234567/.test(decodeURIComponent(l.url))), "số nhà / SĐT không ra ngoài");
+    assert.deepStrictEqual(sleeps, [1100], "lượt gọi thứ hai chờ đủ giãn cách");
+    // hỏi lại trong hạn nhớ → không gọi dịch vụ; quá hạn → gọi lại
+    await port.search("ae", ["camelia 1"]);
+    assert.strictEqual(log.length, 2);
+    now += 169 * 3600_000;
+    await port.search("ae", ["camelia 1"]);
+    assert.strictEqual(log.length, 3);
+    // mã nước lạ / đang tắt → không gọi
+    assert.deepStrictEqual(await port.search("uae", ["Mudon"]), []);
+    const off = AL.createAddressLookup({ fetch: mapFetch(log), settings: () => ({ ...LOOKUP_ON, enabled: false }), userAgent: "x", now: () => now, sleep: async () => {} });
+    assert.deepStrictEqual(await off.search("ae", ["Mudon"]), []);
+    assert.strictEqual(log.length, 3);
+});
+ta("tra địa danh: mạng lỗi / dịch vụ từ chối → không ném lỗi, ghi `error`, KHÔNG nhớ lỗi (lần sau tra lại)", async () => {
+    const log = [];
+    let o = { fail: true };
+    const port = AL.createAddressLookup({ fetch: (u, i) => mapFetch(log, o)(u, i), settings: () => ({ ...LOOKUP_ON, min_gap_ms: 0 }), userAgent: "x", now: () => 5, sleep: async () => {} });
+    assert.deepStrictEqual(await port.search("ae", ["Camelia 1"]), [{ query: "Camelia 1", hits: [], error: "fetch failed" }]);
+    o = { status: 429 };
+    assert.deepStrictEqual(await port.search("ae", ["Camelia 1"]), [{ query: "Camelia 1", hits: [], error: "HTTP 429" }]);
+    o = {};
+    assert.strictEqual((await port.search("ae", ["Camelia 1"]))[0].hits.length, 1);
+    assert.strictEqual(log.length, 3);
+});
+
+const ADDR_BASE = { pageName: "S", persona: "", language: "en", maxChars: 450, knowledge: "[#1] 1 Set = AED 149", history: [], turn: ["Camila 1 house 170"], questions: [{ text: "x", intent: "order" }] };
+const ADDR_PARTS = "emirate; area / community; street and building / villa";
+t("lời nhắc AI — lượt 1: thiếu phần địa chỉ thì XIN TRA (address_lookup), không tự đoán; không khai địa chỉ thì lời nhắc như cũ", () => {
+    const plain = G.buildGeneratorPrompt(ADDR_BASE);
+    assert.ok(!/DELIVERY ADDRESS|address_lookup|address_guess/.test(plain.system + plain.user), "nước không bật → không có khối địa chỉ");
+    assert.ok(G.buildGeneratorPrompt({ ...ADDR_BASE, address: null }).system === plain.system);
+    const p = G.buildGeneratorPrompt({ ...ADDR_BASE, address: { parts: ADDR_PARTS } });
+    assert.ok(p.system.includes("DELIVERY ADDRESS") && p.system.includes(ADDR_PARTS));
+    assert.match(p.system, /"address_lookup": \[place names to look up on the map\]/);
+    assert.match(p.system, /do NOT fill it in from memory/i);
+    assert.match(p.system, /except the one address line you ask them to confirm/);
+    assert.ok(!p.system.includes('"address_guess":') && !p.user.includes("<address_lookup>"), "lượt 1 chưa có kết quả tra");
+});
+t("lời nhắc AI — lượt 2: có kết quả bản đồ → đọc lại MỘT dòng và hỏi khách (address_guess); nhiều nơi khác nhau → hỏi khách chọn; không thấy → hỏi phần thiếu", () => {
+    const block = AL.renderLookup([{ query: "Camelia 1", hits: AL.parseLookupHits(MAP["camelia 1"], 4) }]);
+    const p = G.buildGeneratorPrompt({ ...ADDR_BASE, address: { parts: ADDR_PARTS, lookup: block } });
+    assert.ok(p.user.includes(`<address_lookup>\n${block}\n</address_lookup>`));
+    assert.match(p.system, /"address_guess": the address line you ask the customer to confirm/);
+    assert.ok(!p.system.includes('"address_lookup": ['), "lượt 2 không xin tra nữa");
+    const rules = G.addressRules({ parts: ADDR_PARTS, lookup: block }).join("\n");
+    assert.match(rules, /ONLY from these results and the customer's own words/);
+    assert.match(rules, /DIFFERENT places/);
+    assert.match(rules, /Nothing found \("→ Nothing found"\): the map does not know the place name they wrote/);
+    // không tra được gì (chuỗi rỗng) vẫn là lượt 2 — AI hỏi phần thiếu, không quay lại xin tra
+    assert.ok(G.buildGeneratorPrompt({ ...ADDR_BASE, address: { parts: ADDR_PARTS, lookup: "" } }).system.includes('"address_guess":'));
+});
+t("địa chỉ THIẾU phần nào → AI nói rõ với khách phần đó (gọi đúng tên phần của nước), ghi address_missing — cả lượt 1 lẫn lượt 2 (Tuân 25/12/2026)", () => {
+    // Tuân: "nếu như k nhận ra địa chỉ do thiếu dữ liệu gì đó ví dụ thiếu tỉnh thì nhắn gợi ý khách địa chỉ bạn đưa đang thiếu tỉnh"
+    for (const lookup of [undefined, AL.renderLookup([{ query: "Zzz", hits: [] }])]) {
+        const p = G.buildGeneratorPrompt({ ...ADDR_BASE, address: { parts: ADDR_PARTS, lookup } });
+        assert.match(p.system, /say plainly in one short sentence WHICH part their address is missing, by its name above \(e\.g\. "Your address is still missing the emirate" \/ "… the area \/ community"\)/);
+        assert.match(p.system, /never ask again for a part they gave/);
+        assert.match(p.system, /"address_missing": \[names of the DELIVERY ADDRESS parts/);
+    }
+    const two = G.buildGeneratorPrompt({ ...ADDR_BASE, address: { parts: ADDR_PARTS, lookup: AL.renderLookup([{ query: "Zzz", hits: [] }]) } }).system;
+    assert.match(two, /Tell them kindly you could not find "<the name as they wrote it>", say which part\(s\) their address is still missing/);
+    assert.match(two, /Map not checked .*do not say the place was not found/);
+    assert.match(two, /If the customer has not given any house \/ villa \/ building \/ flat number yet, the address is NOT complete: .*still missing the street and building \/ villa part and ask for it/);
+    assert.match(two, /A part counts as GIVEN as soon as the customer wrote any piece of it \(e\.g\. "villa 23", .* gives the street and building \/ villa part\)/);
+    assert.match(two, /While a part is missing, do not say the address is noted or complete/);
+    assert.ok(!/address_missing/.test(G.buildGeneratorPrompt(ADDR_BASE).system), "nước không bật → không có");
+    // đọc: danh sách chuỗi, bỏ trùng / rỗng / không phải chuỗi; lộ tên trường → chặn
+    const g = G.parseGenerated(JSON.stringify({ answer: "Your address is still missing the emirate 💛", used_source_ids: [], confidence: 0.9, address_missing: ["emirate", "emirate", " ", 5, "area / community"] }));
+    assert.deepStrictEqual(g.addressMissing, ["emirate", "area / community"]);
+    assert.strictEqual(G.parseGenerated(JSON.stringify({ answer: "ok", used_source_ids: [], confidence: 0.9, address_missing: "emirate" })).addressMissing, undefined);
+    assert.ok(chk(gen("Dạ address_missing: emirate ạ")).problems.includes("leak"));
+});
+t("máy soát khách đã gõ số nhà / villa chưa; chưa (lượt 2) → AI được báo thẳng: phải nói địa chỉ còn thiếu số nhà / villa và hỏi; lượt 1 không nói", () => {
+    for (const x of ["villa 5", "House 170", "bldg 12 flat 304", "Flat no. 2104", "apt. 3B", "#12 Camelia", "Villa#23", "bed space 4"]) assert.ok(G.hasHouseNumber(x), x);
+    for (const x of ["Camelia 1", "Camila 1", "Al Barsha 3, Dubai", "Discovery Gardens", "1 set po", "0501234567"]) assert.ok(!G.hasHouseNumber(x), x);
+    const block = AL.renderLookup([{ query: "Camelia 1", hits: AL.parseLookupHits(MAP["camelia 1"], 4) }]);
+    const no = G.buildGeneratorPrompt({ ...ADDR_BASE, address: { parts: ADDR_PARTS, lookup: block, houseGiven: false } }).system;
+    assert.match(no, /FACT \(checked by the shop\): the customer has not written any house \/ villa \/ building \/ flat number yet\. So their address is still missing the street and building \/ villa part/);
+    assert.ok(!G.buildGeneratorPrompt({ ...ADDR_BASE, address: { parts: ADDR_PARTS, lookup: block, houseGiven: true } }).system.includes("FACT (checked by the shop)"));
+    assert.ok(!G.buildGeneratorPrompt({ ...ADDR_BASE, address: { parts: ADDR_PARTS, houseGiven: false } }).system.includes("FACT (checked by the shop)"), "lượt 1 không nói");
+});
+t("đọc câu trả lời AI: address_lookup đã làm sạch (bỏ số nhà, trùng), address_guess gọn một dòng; lộ tên trường trong câu trả lời → chặn", () => {
+    const g = G.parseGenerated(JSON.stringify({ answer: "One moment dear", used_source_ids: [], confidence: 0.8, address_lookup: ["Camila 1 house 170", "Camelia 1", "camila 1", 5] }));
+    assert.deepStrictEqual([g.addressLookup, g.addressGuess], [["Camila 1", "Camelia 1"], undefined]);
+    const g2 = G.parseGenerated(JSON.stringify({ answer: "ok", used_source_ids: [], confidence: 0.8, address_lookup: "Camila 1", address_guess: " House 170,\n Camelia 1, Arabian Ranches 2,  Dubai " }));
+    assert.deepStrictEqual([g2.addressLookup, g2.addressGuess], [undefined, "House 170, Camelia 1, Arabian Ranches 2, Dubai"]);
+    assert.ok(chk(gen("Dạ address_guess: House 170 ạ")).problems.includes("leak"));
+    assert.ok(chk(gen("Dạ <address_lookup> ạ")).problems.includes("leak"));
+});
+t("soát câu hỏi xác nhận địa chỉ: số của tên khu (<100) và số nhà KHÁCH ĐÃ GÕ được viết lại; số lớn AI tự thêm, dòng có tiền / SĐT / link → vẫn chặn", () => {
+    const MAPTXT = AL.renderLookup([{ query: "Camelia 1", hits: AL.parseLookupHits(MAP["camelia 1"], 4) }]);
+    const c = (answer, guess, o = {}) => G.checkAnswer({ answer, language: "en", usedSourceIds: [], confidence: 0.9, unanswered: [], ...(guess ? { addressGuess: guess } : {}) },
+        { retrievedIds: [1], sourceText: `1 Set = AED 149\n${MAPTXT}`, customerText: "opo", addressSource: "Camila 1 house 170\nopo", expectedLanguage: "en", maxChars: 450, allowSmallTalk: true, ...o });
+    const LINE = "House 170, Camelia 1, Arabian Ranches 2, Dubai";
+    // số nhà khách gõ ở lượt TRƯỚC (không nằm trong lượt này) + số của tên khu
+    assert.deepStrictEqual(c(`Is this your address, dear? ${LINE} 💛`, LINE), { ok: true, problems: [] });
+    // không khai address_guess → số 170 không có căn cứ (khách không gõ ở lượt này, không phải kiến thức)
+    assert.ok(c(`Is this your address, dear? ${LINE} 💛`, null).problems.some((x) => x.startsWith("ungrounded_number:170")));
+    // AI tự thêm số nhà khách chưa từng gõ
+    assert.ok(c("Is this your address? House 512, Camelia 1, Arabian Ranches 2, Dubai", "House 512, Camelia 1, Arabian Ranches 2, Dubai").problems.some((x) => x.startsWith("ungrounded_number:512")));
+    // dòng "địa chỉ" mang tiền / SĐT / link không được dùng để lách luật số
+    for (const bad of ["House 170, only AED 99 today", "House 170, call 0501234567", "House 170 https://x.co/a", "House 170, 50% off"]) {
+        assert.strictEqual(G.saneAddressGuess(bad), null, bad);
+    }
+    assert.ok(c("Special today: 1 set AED 170 only!", "House 170, only AED 170 today").problems.some((x) => x.startsWith("ungrounded_number:170")));
+    // số chỉ được miễn Ở ĐÚNG dòng địa chỉ: cùng con số đó đứng chỗ khác trong câu (giá, số ngày) vẫn bị soát
+    assert.ok(c(`Is this right? ${LINE}. Special price AED 170 today!`, LINE).problems.some((x) => x.startsWith("ungrounded_number:170")));
+    // (số một chữ số vốn không bị soát — thử bằng số hai chữ số khách gõ ở lượt trước)
+    const V = { addressSource: "villa 25 al barsha", customerText: "ok" };
+    assert.ok(c("Is this right? Villa 25, Al Barsha 3, Dubai. Delivery in 25 days.", "Villa 25, Al Barsha 3, Dubai", V).problems.some((x) => x.startsWith("ungrounded_number:25")));
+    assert.deepStrictEqual(c("Is this right? Villa 25, Al Barsha 3, Dubai 💛", "Villa 25, Al Barsha 3, Dubai", V), { ok: true, problems: [] });
+    // AI viết lại dòng địa chỉ hơi khác lúc khai (xuống dòng, hoa thường) vẫn nhận; cụm không cắt giữa chữ / số
+    assert.deepStrictEqual(c("Is this your address?\nhouse 170,  camelia 1, Arabian Ranches 2, Dubai", LINE), { ok: true, problems: [] });
+    assert.strictEqual(G.stripAddressGuess("just 50 AED", "St 5, Dubai", new Set()), "just 50 AED");
+    assert.strictEqual(G.stripAddressGuess("House 512, Dubai", "House 512, Dubai", new Set(["170"])).trim(), "House 512,", "số lớn khách không gõ → đoạn đó không được miễn");
+    assert.strictEqual(G.saneAddressGuess(LINE), LINE);
+    assert.strictEqual(G.saneAddressGuess("x".repeat(201)), null);
+    assert.strictEqual(G.saneAddressGuess(""), null);
+});
+
 (async () => {
     for (const [name, fn] of asyncTests) {
         try { await fn(); ok++; console.log("  ✓", name); } catch (e) { console.error("  ✗", name); console.error(e); process.exit(1); }

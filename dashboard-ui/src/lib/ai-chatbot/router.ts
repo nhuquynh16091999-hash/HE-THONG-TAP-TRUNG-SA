@@ -17,14 +17,15 @@ import {
 import { canSendLive, type AiSettings } from "./settings";
 import { applyPageSettings, forbiddenTopicHit, withinActiveHours } from "./page-settings";
 import { analyzeTurn, intentsCoveredByPos, isStickerOnlyTurn, matchPreRules, mediaOnlyTurn, pageSideAfterTurn, SENDER_LABEL, turnText, type TurnAnalysis } from "./pos-detect";
-import { localTimeLabel, validCallbackDate } from "./order-rules";
+import { addressPartsText, localTimeLabel, validCallbackDate } from "./order-rules";
+import { distinctPlaces, lookupSummary, renderLookup, type AddressLookupPort, type LookupResult } from "./address-lookup";
 import { runOrderStep } from "./order-step";
 import { runImageReply, runOffTopicReply } from "./image-step";
 import { addPriceImages, focusOffered, isFirstContact, pickFocusImages, runGreeting, sendExtra, turnJitterSeconds, type Greeted } from "./focus-step";
 import { historyLines, turnLines } from "./context";
 import { buildClassifierPrompt, fallbackClassify, parseClassification } from "./classifier";
 import { inScope, rankKnowledge, renderKnowledge } from "./retrieval";
-import { buildGeneratorPrompt, checkAnswer, MESSAGE_BREAK, parseGenerated, rewriteNote } from "./generator";
+import { buildGeneratorPrompt, checkAnswer, MESSAGE_BREAK, parseGenerated, rewriteNote, type AddressContext, hasHouseNumber } from "./generator";
 import { evaluateConfidence } from "./confidence";
 import { annotateShorthand, conversationLanguage, detectLanguage, dominantLanguage, keywordHit, redactPii, resolveTurnLanguage, truncate } from "./text";
 import {
@@ -61,6 +62,8 @@ export type RouterDeps = {
     postal?: PostalPort;
     /** Món của hội thoại (camp → món / món mặc định của page) — không có thì AI chạy theo kiến thức page như trước. */
     focus?: FocusPort;
+    /** Tra địa danh trên bản đồ (address-lookup.ts) — không có thì AI hỏi khách phần địa chỉ còn thiếu như cũ. */
+    addressLookup?: AddressLookupPort;
 };
 
 /** Số hiệu nguồn của hồ sơ món trong <knowledge> (chat theo sản phẩm) — AI ghi vào used_source_ids như một mục kiến thức. */
@@ -558,6 +561,15 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
                 : offerImages(await deps.store.pageImages(pageId), merged, S.images.feedback, doubt, wantsImages);
         let gen: GeneratedAnswer | null = null;
         let genPrompt: { system: string; user: string } | null = null;
+        // Địa chỉ khách gõ thiếu phần / sai chính tả ("Camila 1 house 170", 25/12/2026): AI xin tra tên khu trên bản đồ, router tra rồi AI
+        // đọc lại địa chỉ đầy đủ và HỎI khách xác nhận. Chỉ nước khai `lookup_country`; page bật AI tự lên đơn có bước đọc lại riêng.
+        const addrRule = orderRule ? undefined : S.order_countries[languageMarket] || S.order_countries[page.market || ""];
+        const addrCountry = addrRule?.lookup_country && S.address_lookup.enabled && deps.addressLookup ? addrRule.lookup_country : null;
+        const addrParts = addrCountry && addrRule ? addressPartsText(addrRule) : "";
+        // Khách đã gõ số nhà / villa chưa (máy soát, cả hội thoại) — chưa thì AI phải báo khách địa chỉ còn thiếu phần đó (Tuân 25/12/2026).
+        const houseGiven = hasHouseNumber([...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind === "customer").map((m) => m.text).join("\n"));
+        let lookupBlock = "";
+        let addrChoices = 0;
         const regenerate = async (note: string): Promise<GeneratedAnswer | null> => {
             if (!genPrompt || !note) return null;
             try {
@@ -565,8 +577,9 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             } catch (e) { step("generate", false, errText(e)); return null; }
         };
         try {
-            const p = buildGeneratorPrompt({
-                pageName: page.name, persona: S.persona, language: classification.language, maxChars: S.max_answer_chars,
+            const prompt = (address: AddressContext | null) => buildGeneratorPrompt({
+                address,
+                pageName: page.name, persona: S.persona, language: classification!.language, maxChars: S.max_answer_chars,
                 knowledge, history, turn: turnTextLines, questions: answerable.map((x) => x.q),
                 // Lời chào chỉ ở lần ĐẦU AI trả lời trong hội thoại (chưa có lượt AI nào — theo sổ hoặc theo tin trong hội thoại).
                 voice: S.voice, greet: !greeted && !state?.lastAiReplyAt && !turn.priorMessages.some((m) => m.kind === "ai_self"),
@@ -574,8 +587,19 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
                 alreadySent: greeted?.text || undefined,
                 localNow: localTimeLabel(now, customerTimeZone()) || undefined, sticker: stickerOnly, media, thanks, singleProduct: !!focus?.approved,
             });
+            const p = prompt(addrCountry ? { parts: addrParts, houseGiven } : null);
             genPrompt = p;
             gen = await callJson(deps, usage, "generate", p.system, p.user, S.max_tokens, S.temperature, parseGenerated);
+            // AI xin tra địa danh → hỏi bản đồ MỘT lượt rồi viết lại câu trả lời theo kết quả (không thấy / lỗi → AI hỏi phần còn thiếu).
+            if (gen?.addressLookup?.length && addrCountry && deps.addressLookup) {
+                const results = await deps.addressLookup.search(addrCountry, gen.addressLookup).catch((): LookupResult[] => []);
+                addrChoices = distinctPlaces(results).length;
+                step("address_lookup", results.some((r) => r.hits.length > 0), `${lookupSummary(results)}${addrChoices > 1 ? ` — ${addrChoices} nơi khác nhau, hỏi khách chọn` : ""}`);
+                lookupBlock = renderLookup(results);
+                const p2 = prompt({ parts: addrParts, lookup: lookupBlock, houseGiven });
+                genPrompt = p2;
+                gen = await callJson(deps, usage, "generate", p2.system, p2.user, S.max_tokens, S.temperature, parseGenerated);
+            }
         } catch (e) {
             if (e instanceof AiError && e.code === "budget") return escalate("budget_exceeded", { questions: real });
             step("generate", false, errText(e));
@@ -592,7 +616,9 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         if (!gen.answer) return thanks ? quiet("AI không viết câu nào") : escalate("no_knowledge", { questions: real });
         const checkOpts = {
             // Lời chào / câu kết của page cũng là căn cứ (hotline, link trong câu kết).
-            retrievedIds: focus?.approved ? [FOCUS_SOURCE_ID] : merged.map((it) => it.entry.id), sourceText: `${knowledge}\n${S.voice.greeting}\n${S.voice.closing}`, customerText: text,
+            // Kết quả tra bản đồ cũng là căn cứ (tên khu có số: "Arabian Ranches 2", "Wadi Al Safa 7").
+            retrievedIds: focus?.approved ? [FOCUS_SOURCE_ID] : merged.map((it) => it.entry.id), sourceText: `${knowledge}\n${S.voice.greeting}\n${S.voice.closing}${lookupBlock ? `\n${lookupBlock}` : ""}`, customerText: text,
+            addressSource: [...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind === "customer").map((m) => m.text).join("\n"), addressChoices: addrChoices,
             revealPhrases: S.reveal_phrases,
             expectedLanguage: classification.language, maxChars: S.max_answer_chars,
             // Chat theo sản phẩm: câu xã giao ("take your time", "you're welcome") không trích hồ sơ — không loại vì thiếu nguồn, miễn
@@ -616,6 +642,8 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             check = { ok: check.problems.length === 1, problems: check.problems.filter((x) => x !== "language_mismatch") };
         }
         step("check_answer", check.ok, check.problems.join(", ") || "đạt");
+        if (check.ok && gen.addressGuess) step("address_guess", true, `đọc lại địa chỉ để khách xác nhận: ${truncate(gen.addressGuess, 200)}`);
+        if (check.ok && addrCountry && gen.addressMissing?.length) step("address_missing", true, `báo khách địa chỉ còn thiếu: ${truncate(gen.addressMissing.join(", "), 200)}`);
         if (!check.ok) return thanks ? quiet(`câu bị loại: ${check.problems[0]}`) : escalate(`answer_rejected:${check.problems[0]}`, { questions: real, draft: gen.answer });
 
         const conf = evaluateConfidence({

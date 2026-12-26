@@ -153,6 +153,8 @@ async function handleOrder(deps: PosFillDeps, S: AiSettings, page: Pick<PageConf
         pageName: page.name, market, catalog: [], draft: newDraft(page.pageId, o.conversationId!, market), fresh: true,
         history: orderLines(msgs.slice(0, -8), rule, 30), turn: orderLines(msgs.slice(-8), rule, 8), addressHelp: rule.address_help,
         inferProvince: !!rule.infer_province,
+        // Nước được tra địa danh: AI chat đọc lại địa chỉ đầy đủ rồi hỏi khách — khách xác nhận thì phần shop bổ sung tính là khách đã đưa.
+        shopConfirm: !!rule.lookup_country,
     });
     const ai = deps.ai(page.pageId);
     let ex = null;
@@ -176,7 +178,9 @@ async function handleOrder(deps: PosFillDeps, S: AiSettings, page: Pick<PageConf
     const geo = await resolveFillGeo(addr!, rule.country_code, deps.pos.geo);
     if (!geo) return wait(`không khớp tỉnh / tiểu vương quốc "${addr?.province || addr?.province_en || ""}" với danh mục POS`, lastCustomer.id);
     const address = addressLine(addr!, geo.province.name, F.country_names[market] || null);
-    const guessNote = guessed ? `${rule.labels?.["address.province"] || "tỉnh"} máy suy từ khu: ${geo.province.name} (khách không ghi) — Sale soát lại` : null;
+    const guessNote = guessed ? `${rule.labels?.["address.province"] || "tỉnh"} máy suy từ khu: ${geo.province.name} (khách không ghi) — Sale soát lại`
+        // Shop đọc lại địa chỉ đầy đủ, khách đã xác nhận (25/12/2026) — ghi rõ để Sale biết phần khu / emirate không phải chữ khách gõ.
+        : ex.address_confirmed ? "địa chỉ shop đọc lại, khách đã xác nhận" : null;
     // Không đọc được ngày hẹn thì chờ lượt sau: điền đơn thiếu ngày là Sale gửi sớm.
     let later: LaterWish | null = null;
     try { later = (await deps.laterOf?.(page.pageId, o.conversationId!)) || null; } catch (e) { return wait(`không đọc được ngày khách hẹn: ${truncate(errText(e), 120)}`, null); }

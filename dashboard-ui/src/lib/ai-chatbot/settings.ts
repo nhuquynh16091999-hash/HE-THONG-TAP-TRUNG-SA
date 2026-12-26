@@ -11,6 +11,7 @@ import {
 import { DEFAULT_ORDERS, parseOrderProducts, type CountryRule, type OrderSettings } from "./order-rules";
 import { DEFAULT_NURTURE, parseNurture, type NurtureSettings } from "./nurture";
 import { DEFAULT_POS_FILL, parsePosFill, type PosFillSettings } from "./pos-fill";
+import { DEFAULT_ADDRESS_LOOKUP, parseAddressLookup, type AddressLookupSettings } from "./address-lookup";
 
 export const PROVIDERS = ["deepseek", "openai", "gemini"] as const;
 export type ProviderName = (typeof PROVIDERS)[number];
@@ -103,6 +104,8 @@ export type AiSettings = {
     nurture: NurtureSettings;
     /** Điền đơn POS tạo từ chat (22/12/2026, pos-fill.ts): số ở talpha_rules.json → ai_chatbot.pos_fill; bật + chế độ theo từng page. */
     pos_fill: PosFillSettings;
+    /** Tra địa danh trên bản đồ khi địa chỉ khách gõ thiếu / sai chính tả (25/12/2026, address-lookup.ts): talpha_rules.json → ai_chatbot.address_lookup. */
+    address_lookup: AddressLookupSettings;
     /** Gắn tag "Bot AI" / "Bot AI - Cần hỗ trợ" lên hội thoại Pancake. Tắt từ 21/12/2026 (user: không gắn thẻ, Sale thấy trên Pancake). */
     tags_enabled: boolean;
     /** Chuyển Sale = đánh dấu hội thoại CHƯA ĐỌC trên Pancake để nổi lên đầu (API không có lệnh ghim — 20/12/2026). */
@@ -252,6 +255,7 @@ function parseCountries(v: unknown): Record<string, CountryRule> {
             geo: r.geo === true,
             postal_lookup: r.postal_lookup === true,
             infer_province: r.infer_province === true,
+            lookup_country: typeof r.lookup_country === "string" && /^[a-z]{2}$/i.test(r.lookup_country) ? r.lookup_country.toLowerCase() : undefined,
             timezone: typeof r.timezone === "string" && /^[A-Za-z_]+\/[A-Za-z_\/+-]+$/.test(r.timezone) ? r.timezone : undefined,
             money_decimals: Number.isInteger(r.money_decimals) && Number(r.money_decimals) >= 0 && Number(r.money_decimals) <= 3 ? Number(r.money_decimals) : 2,
             address_help: typeof r.address_help === "string" ? r.address_help.slice(0, 600) : undefined,
@@ -411,6 +415,7 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         product: DEFAULT_PRODUCT,
         nurture: parseNurture(b.nurture, DEFAULT_NURTURE),
         pos_fill: parsePosFill(b.pos_fill, DEFAULT_POS_FILL),
+        address_lookup: parseAddressLookup(b.address_lookup, DEFAULT_ADDRESS_LOOKUP),
         tags_enabled: bool("tags_enabled"),
         handoff_mark_unread: bool("handoff_mark_unread"),
         reply_jitter_seconds: num("reply_jitter_seconds"),
