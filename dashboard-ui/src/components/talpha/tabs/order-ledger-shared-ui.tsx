@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown, Download, Info, RefreshCw, Search, Truck } from "lucide-react";
+import SearchableSelect, { type SelectOption } from "@/components/ui/searchable-select";
 import { formatNumber, cn } from "../utils";
 import { type Light, type DeliveryStage, type StageCount } from "./ledger-shared";
 
@@ -35,7 +36,7 @@ export function useNarrowScreen(): boolean {
 }
 
 // ── 1. Thanh công cụ ──────────────────────────────────────────────
-export function LedgerToolbar({ nutNuoc: marketSwitcher, nguon: source, nguonGiaiThich: sourceNote, q, setQ, placeholder, onTaiLai: onReload, dangTai: reloading, onCsv }: {
+export function LedgerToolbar({ nutNuoc: marketSwitcher, nguon: source, nguonGiaiThich: sourceNote, q, setQ, placeholder, onTaiLai: onReload, dangTai: reloading, onCsv, boLoc: filters }: {
     nutNuoc?: ReactNode;
     /** Một dòng nguồn số, vd "Bảng đối tác nạp 06:00 07/10 · 778 đơn". */
     nguon?: ReactNode;
@@ -43,6 +44,8 @@ export function LedgerToolbar({ nutNuoc: marketSwitcher, nguon: source, nguonGia
     nguonGiaiThich?: string;
     q: string; setQ: (s: string) => void; placeholder: string;
     onTaiLai: () => void; dangTai?: boolean; onCsv: () => void;
+    /** Ô lọc đứng trước ô tìm, vd lọc theo marketer. */
+    boLoc?: ReactNode;
 }) {
     return (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -55,6 +58,7 @@ export function LedgerToolbar({ nutNuoc: marketSwitcher, nguon: source, nguonGia
                 </span>
             )}
             <div className="flex w-full items-center gap-1.5 md:ml-auto md:w-auto">
+                {filters}
                 <div className="relative min-w-0 flex-1 md:flex-none">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                     <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder}
@@ -70,6 +74,48 @@ export function LedgerToolbar({ nutNuoc: marketSwitcher, nguon: source, nguonGia
                 </button>
             </div>
         </div>
+    );
+}
+
+// ── 1b. Lọc theo marketer ──────────────────────────────────────────
+// Tuân 26/12/2026: "danh sách đơn hàng thêm bộ lọc theo Marketer". Danh sách người lấy từ chính các đơn đang có trong sổ (khoảng ngày
+// đang chọn) — người không có đơn trong kỳ thì không hiện. Tên marketer trên đơn là nhãn của sổ (posOrderMarketerDisplay / bảng đối
+// tác), cùng chữ cột MKT. "" = tất cả; NO_MARKETER = đơn chưa gán người.
+export const NO_MARKETER = "__none__";
+
+/** Đơn có khớp marketer đang chọn không. */
+export const matchMarketer = (name: string | null | undefined, pick: string) =>
+    !pick || (pick === NO_MARKETER ? !String(name || "").trim() : String(name || "").trim() === pick);
+
+export function MarketerFilter({ ten: names, chon: value, onChon: onChange }: {
+    /** Marketer của từng đơn trong sổ (chưa lọc gì khác). */
+    ten: (string | null | undefined)[];
+    chon: string; onChon: (v: string) => void;
+}) {
+    const options = useMemo<SelectOption[]>(() => {
+        const count = new Map<string, number>();
+        for (const n of names) {
+            const k = String(n || "").trim() || NO_MARKETER;
+            count.set(k, (count.get(k) || 0) + 1);
+        }
+        const named = [...count.entries()].filter(([k]) => k !== NO_MARKETER)
+            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "vi"));
+        const none = count.get(NO_MARKETER) || 0;
+        return [
+            { value: "", label: "Tất cả marketer", hint: `${formatNumber(names.length)} đơn` },
+            ...named.map(([k, n]) => ({ value: k, label: k, hint: `${formatNumber(n)} đơn` })),
+            ...(none ? [{ value: NO_MARKETER, label: "Chưa gán marketer", hint: `${formatNumber(none)} đơn` }] : []),
+        ];
+    }, [names]);
+    // Người đang chọn không còn đơn nào trong kỳ (đổi khoảng ngày) → vẫn hiện tên đó trên nút, danh sách trống — bấm "Tất cả" để bỏ.
+    const shown = value && !options.some((o) => o.value === value)
+        ? [...options, { value, label: value === NO_MARKETER ? "Chưa gán marketer" : value, hint: "0 đơn" }] : options;
+    return (
+        <SearchableSelect options={shown} value={value} onChange={onChange} placeholder="Tất cả marketer"
+            ariaLabel="Lọc theo marketer" searchPlaceholder="Gõ tên marketer…"
+            // z-50: danh sách xổ xuống phải nằm trên tiêu đề ghim của bảng (z-30 / z-40), kẻo bị che mất một dòng.
+            className="z-50 w-36 flex-none md:w-44"
+            buttonClassName={cn("rounded-full py-1.5 text-[12.5px] md:py-1", value && "border-primary/60 bg-primary/5 font-medium")} />
     );
 }
 

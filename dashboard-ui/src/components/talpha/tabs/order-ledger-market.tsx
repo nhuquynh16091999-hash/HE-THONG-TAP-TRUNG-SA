@@ -7,7 +7,7 @@ import TabSkeleton, { ErrorState } from "@/components/ui/tab-skeleton";
 import WaLink from "@/components/talpha/wa-link";
 import { formatNumber, cn } from "../utils";
 import { VND, d6, STRIPE, PIN_TINT, rowCls, statusCls, mkCls, countDeliveryStages, deliveryStage, type DeliveryStage, type Light } from "./ledger-shared";
-import { CardList, FixTasksPanel, OrderCard, LedgerToolbar, StageBar, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
+import { CardList, FixTasksPanel, OrderCard, LedgerToolbar, MarketerFilter, StageBar, matchMarketer, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
 import { HandlingNoteCell, HandlingStatusCell, handlingStamp, useOrderHandling } from "./order-ledger/handling-cells";
 
 /**
@@ -66,6 +66,8 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     const [checking, setChecking] = useState(false);
     const [checkMsg, setCheckMsg] = useState("");
     const [q, setQ] = useState("");
+    // Lọc theo marketer (26/12/2026, Tuân) — "" = tất cả. Ô đếm theo chặng cũng chỉ đếm đơn của người đang chọn.
+    const [mkt, setMkt] = useState("");
     const narrow = useNarrowScreen();
     // Hai cột nhập tay "Xử lý" + "Ghi chú xử lý" (01/12/2026) — lưu riêng theo mã đơn, không nằm trong dữ liệu sổ.
     const handling = useOrderHandling(code);
@@ -106,13 +108,15 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
     };
 
     const rows = useMemo(() => d?.rows ?? [], [d]);
+    const marketers = useMemo(() => rows.map((r) => r.marketer), [rows]);
+    const mktRows = useMemo(() => (mkt ? rows.filter((r) => matchMarketer(r.marketer, mkt)) : rows), [rows, mkt]);
     const shown = useMemo(() => {
         const nd = q.trim().toLowerCase();
-        return rows.filter((r) =>
+        return mktRows.filter((r) =>
             (stage === null || deliveryStage(r.status, r.status_vi, !!r.tracking) === stage) &&
             (!nd || [r.order_no, r.tracking, r.customer, r.phone, r.sku, r.marketer, r.city, handling.items[r.order_no]?.note]
                 .some((v) => String(v || "").toLowerCase().includes(nd))));
-    }, [rows, stage, q, handling.items]);
+    }, [mktRows, stage, q, handling.items]);
 
     // "Tải lại" / "Thử lại" đọc lại cả sổ lẫn hai cột nhập tay — người khác vừa ghi gì cũng thấy.
     const reloadAll = () => { load(); handling.reload(); };
@@ -181,12 +185,13 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
                     + "xem tiền còn ở đâu ở Kế toán → Tiền COD về."}
                 q={q} setQ={setQ} placeholder="Tìm mã đơn, vận đơn, tên, SĐT, hàng…"
                 onTaiLai={reloadAll} dangTai={loading} onCsv={exportCsv}
+                boLoc={<MarketerFilter ten={marketers} chon={mkt} onChon={setMkt} />}
             />
 
             <StageBar
                 hang={d.nguon.hang || d.nguon.nhan}
                 capNhat={updatedAt ? `${d.nguon.loai === "tra" ? "tra" : "nạp"} lúc ${updatedAt}` : undefined}
-                muc={countDeliveryStages(rows, (r) => ({ status: r.status, text: r.status_vi, hasTracking: !!r.tracking, money: r.cod_vnd }))}
+                muc={countDeliveryStages(mktRows, (r) => ({ status: r.status, text: r.status_vi, hasTracking: !!r.tracking, money: r.cod_vnd }))}
                 chon={stage} onChon={setStage}
                 tien={m.rate_vnd > 0 ? VND : undefined}
                 nut={d.nguon.tra_duoc ? (
@@ -202,7 +207,7 @@ export default function MarketOrderLedger({ code, nutNuoc: marketSwitcher, dateR
             <FixTasksPanel viec={tasks} hep={narrow} />
 
             {narrow ? (
-                <CardList key={`${stage}|${q}`} ds={shown} tong={rows.length} khoa={(r) => r.key}
+                <CardList key={`${stage}|${q}|${mkt}`} ds={shown} tong={rows.length} khoa={(r) => r.key}
                     ve={(r) => <MarketOrderCard r={r} tien={formatAmount} xuLy={<>
                         <HandlingStatusCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} />
                         <HandlingNoteCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save}

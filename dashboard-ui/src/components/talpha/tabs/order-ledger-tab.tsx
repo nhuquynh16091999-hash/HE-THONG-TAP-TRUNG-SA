@@ -12,7 +12,7 @@ import {
 } from "./ledger-shared";
 import PartnerSheetImporter, { isSheetStale, shortImportLabel, type PartnerSheetImport } from "@/components/talpha/partner-sheet-importer";
 import MarketOrderLedger from "./order-ledger-market";
-import { CardList, FixTasksPanel, LedgerToolbar, StageBar, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
+import { CardList, FixTasksPanel, LedgerToolbar, MarketerFilter, StageBar, matchMarketer, useNarrowScreen, type FixTask } from "./order-ledger-shared-ui";
 import { C, Tick, Th, Td } from "./order-ledger/table-cells";
 import { NazaChasePanel } from "./order-ledger/naza-chase-panel";
 import { TwOrderCard } from "./order-ledger/tw-order-card";
@@ -98,6 +98,8 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
     const [rateVnd, setRateVnd] = useState(0);
     const narrow = useNarrowScreen();
     const [q, setQ] = useState("");
+    // Lọc theo marketer (26/12/2026, Tuân) — "" = tất cả. Ô đếm theo chặng cũng chỉ đếm đơn của người đang chọn.
+    const [mkt, setMkt] = useState("");
     // Hai cột nhập tay "Xử lý" + "Ghi chú xử lý" (01/12/2026) — cùng khối với sổ các nước khác, lưu theo mã đơn.
     const handling = useOrderHandling("TW");
 
@@ -144,13 +146,15 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
         } finally { setImporting(false); }
     };
 
+    const marketers = useMemo(() => rows.map((r) => r.marketer), [rows]);
+    const mktRows = useMemo(() => (mkt ? rows.filter((r) => matchMarketer(r.marketer, mkt)) : rows), [rows, mkt]);
     const shown = useMemo(() => {
         const nd = q.trim().toLowerCase();
-        return rows.filter((r) =>
+        return mktRows.filter((r) =>
             (stage === null || deliveryStage(r.status, r.status_raw) === stage) &&
             (!nd || [r.order_no, r.tracking, r.track17_code, r.contact_name, r.phone, r.sku, r.marketer, handling.items[r.order_no]?.note]
                 .some((v) => String(v || "").toLowerCase().includes(nd))));
-    }, [rows, stage, q, handling.items]);
+    }, [mktRows, stage, q, handling.items]);
 
     const exportCsv = () => {
         const head = ["Đèn", "Mã đơn", "Trạng thái", "Xử lý", "Ghi chú xử lý", "Đối soát (tay)", "Ngày lên đơn", "Ngày xuất kho",
@@ -197,6 +201,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                     + "tiền về từng kỳ sao kê xem ở Kế toán → Tiền COD về."}
                 q={q} setQ={setQ} placeholder="Tìm mã đơn, vận đơn, tên, SĐT, SKU…"
                 onTaiLai={reloadAll} dangTai={loading} onCsv={exportCsv}
+                boLoc={<MarketerFilter ten={marketers} chon={mkt} onChon={setMkt} />}
             />
             {/* Bảng đối tác đã cũ → vẫn khung đỏ to như trước: số trên màn KHÔNG phải của hôm nay. */}
             {sheetStale && <PartnerSheetImporter n={partnerImport} anMaTrung />}
@@ -205,7 +210,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
                 "Đã lên đơn" / "Chưa lên đơn" đọc theo chính chữ NAZA ghi. Tiền quy VND theo tỉ giá Đài. */}
             <StageBar
                 hang={carrier || "bảng đơn đối tác"}
-                muc={countDeliveryStages(rows, (r) => ({ status: r.status, text: r.status_raw, money: r.cod_twd * rateVnd }))}
+                muc={countDeliveryStages(mktRows, (r) => ({ status: r.status, text: r.status_raw, money: r.cod_twd * rateVnd }))}
                 chon={stage} onChon={setStage}
                 tien={rateVnd > 0 ? VND : undefined}
                 nut={(
@@ -223,7 +228,7 @@ function TwOrderLedger({ dateRange, nutNuoc: marketSwitcher }: Props & { nutNuoc
             <FixTasksPanel viec={tasks} hep={narrow} />
 
             {narrow ? (
-                <CardList key={`${stage}|${q}`} ds={shown} tong={rows.length}
+                <CardList key={`${stage}|${q}|${mkt}`} ds={shown} tong={rows.length}
                     khoa={(r) => r.tracking + r.order_no} ve={(r) => <TwOrderCard r={r} nut={<div className="flex flex-wrap items-center gap-2">
                         <HandlingStatusCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save} />
                         <HandlingNoteCell orderNo={r.order_no} h={handling.items[r.order_no]} error={handling.errors[r.order_no]} lock={handlingLock} onSave={handling.save}
