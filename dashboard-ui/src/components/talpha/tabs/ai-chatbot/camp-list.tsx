@@ -12,6 +12,7 @@ import { api, btnCls, btnPrimary, fmtNum, inputCls } from "./shared";
 export type CampHow = "manual" | "code" | "shop_name" | "camp_name" | "none";
 export type Camp = {
     campaign_id: string; campaign_name: string; spend: number; messages: number; last_date: string;
+    loaded?: boolean;   // camp có trong bảng tải thẳng từ Meta (nút "Tải camp mới") — chưa có tin nhắn thì chưa có số
     market: string | null; market_name: string | null; flag: string; country: string | null; marketer: string | null; text: string | null;
     auto_key: string | null; auto_how: CampHow; product_key: string | null; how: CampHow; manual_key: string | null;
     note: string; updated_by: string | null; updated_at: string | null; remembered: boolean;
@@ -87,7 +88,9 @@ function CampItem({ c, d, reload, inPage }: { c: Camp; d: CampsData; reload: () 
                 <div className="min-w-0 flex-1 basis-72">
                     <div className="break-all text-sm font-medium">{c.campaign_name}</div>
                     <div className="mt-0.5 text-xs text-muted-foreground">
-                        {!inPage && c.flag ? `${c.flag} ` : ""}{c.marketer || "chưa rõ marketer"} · {fmtNum(c.messages)} tin nhắn · {fmtNum(Math.round(c.spend))}đ
+                        {!inPage && c.flag ? `${c.flag} ` : ""}{c.marketer || "chưa rõ marketer"} · {c.messages > 0 || !c.loaded
+                            ? <>{fmtNum(c.messages)} tin nhắn · {fmtNum(Math.round(c.spend))}đ</>
+                            : <span className="text-sky-700 dark:text-sky-400">mới tải từ Meta — chưa có tin nhắn</span>}
                         {!inPage && c.page_name ? <> · page {c.page_name}</> : null}
                     </div>
                 </div>

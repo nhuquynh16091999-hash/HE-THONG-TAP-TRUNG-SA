@@ -4,10 +4,12 @@
 // tin đầu (lưu ngay khi đổi — action save_product, không đụng phần cài đặt khác) và các camp chạy về page này (camp-list.tsx —
 // chọn món là lưu). Camp nhận theo tên page ghi trong tên camp (camp-match.ts → pageOfCamp); camp nhắn tin cùng nước mà tên không
 // chỉ ra page nào nằm trong dòng gập "Camp nhắn tin chưa nhận ra page" (campUnmatched) — thay màn Camp → Sản phẩm riêng.
+// Nút "Tải camp mới" (25/12/2026 — Tuân: camp vừa lên không thấy trong màn): hỏi Meta camp nhắn tin đang bật ngay lúc bấm
+// (POST /api/talpha/ai-camps) — camp chưa chạy / chưa có khách cũng hiện để chọn món trước.
 import { useEffect, useState } from "react";
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, RefreshCw } from "lucide-react";
 import SearchableSelect from "@/components/ui/searchable-select";
-import { Card, Empty, ErrorBox, Loading, api, useApi } from "../shared";
+import { Card, Empty, ErrorBox, Loading, api, btnCls, useApi } from "../shared";
 import { CampList, type CampsData } from "../camp-list";
 import type { PageItem } from "./types";
 
@@ -80,20 +82,52 @@ function DefaultProduct({ pageId, canEdit, flash }: { pageId: string; canEdit: b
     );
 }
 
+type LoadResult = { accounts: number; failed: number; camps: number; added: number; warnings: string[] };
+
 function PageCamps({ page }: { page: PageItem }) {
     const { data, error, reload } = useApi<CampsData>(`/api/talpha/ai-camps?page_id=${encodeURIComponent(page.page_id)}`);
+    const [loading, setLoading] = useState(false);
+    const [loaded, setLoaded] = useState<LoadResult | null>(null);
+    const [loadErr, setLoadErr] = useState("");
+    // Hỏi Meta camp đang bật (mọi TKQC), xong thì đọc lại danh sách của page này.
+    const loadFromMeta = async () => {
+        setLoading(true); setLoadErr(""); setLoaded(null);
+        try {
+            setLoaded(await api<LoadResult>("/api/talpha/ai-camps", { method: "POST" }));
+            await reload();
+        } catch (e) { setLoadErr(e instanceof Error ? e.message : String(e)); }
+        finally { setLoading(false); }
+    };
     if (error) return <ErrorBox>{error}</ErrorBox>;
     if (!data) return <Loading />;
     return (
-        <Card title={<>Camp chạy về page này <span className="text-xs font-normal text-muted-foreground">· {data.days} ngày qua</span></>}>
+        <Card title={<>Camp chạy về page này <span className="text-xs font-normal text-muted-foreground">· có tin nhắn {data.days} ngày qua + camp mới tải</span></>}
+            actions={<button type="button" className={btnCls} disabled={loading} onClick={loadFromMeta}
+                title="Hỏi Meta ngay các camp nhắn tin đang bật — camp vừa lên, chưa có khách cũng hiện">
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} {loading ? "Đang hỏi Meta…" : "Tải camp mới"}
+            </button>}>
+            {loadErr && <p className="mb-2 text-xs text-rose-600 dark:text-rose-400">Không tải được camp từ Meta: {loadErr}</p>}
+            {loaded && (
+                <div className="mb-2 text-xs text-muted-foreground">
+                    <p><Check className="mr-1 inline h-3.5 w-3.5 text-emerald-500" />Đã hỏi Meta {loaded.accounts} TKQC: {loaded.camps} camp nhắn tin đang bật
+                        {loaded.added ? <>, <b className="text-foreground">{loaded.added} camp mới</b></> : ", không có camp nào mới"}.
+                        {" "}Camp của page khác nằm ở tab page đó.</p>
+                    {!!loaded.warnings.length && (
+                        <details className="mt-1 text-amber-700 dark:text-amber-400">
+                            <summary className="cursor-pointer">⚠ {loaded.failed ? `${loaded.failed} TKQC Meta không cho đọc — camp ở các TK này chưa tải được` : `${loaded.warnings.length} cảnh báo`}</summary>
+                            {loaded.warnings.map((w) => <p key={w} className="ml-4">{w}</p>)}
+                        </details>
+                    )}
+                </div>
+            )}
             {data.camps.length ? (
                 <>
                     <p className="mb-1 text-xs text-muted-foreground">Mỗi camp một món. Máy tự nhận theo tên camp — chưa nhận ra thì chọn, chọn là lưu.</p>
                     <CampList data={data} reload={reload} inPage />
                 </>
             ) : (
-                <Empty>Chưa thấy camp nhắn tin nào chạy về page này trong {data.days} ngày qua. Máy nhận camp theo tên page ghi trong tên camp
-                    (vd …/SET 9/<b>{page.name}</b>/19-12).</Empty>
+                <Empty>Chưa thấy camp nhắn tin nào chạy về page này trong {data.days} ngày qua. Camp vừa lên thì bấm <b>Tải camp mới</b>. Máy nhận
+                    camp theo tên page ghi trong tên camp (vd …/SET 9/<b>{page.name}</b>/19-12).</Empty>
             )}
             {!!data.unmatched?.length && (
                 <details className="mt-3 rounded-lg border border-border/60 px-3 py-2">

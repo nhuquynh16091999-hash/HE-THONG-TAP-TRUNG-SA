@@ -1,6 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════
 // NỐI CAMP → SẢN PHẨM — đọc / ghi kho số (21/12/2026). Luật khớp thuần ở camp-match.ts.
-// Camp lấy từ chi tiêu Meta (fb_ads_all: mọi TKQC, kể cả loại không vào báo cáo — camp tin nhắn nào cũng có khách chat).
+// Camp lấy từ chi tiêu Meta (fb_ads_all: mọi TKQC, kể cả loại không vào báo cáo — camp tin nhắn nào cũng có khách chat) + camp
+// đang bật tải thẳng từ Meta (ai_meta_camps, 25/12/2026 — camp vừa lên chưa có chi tiêu / chưa có khách: meta-camps-store.ts).
 // Chọn tay + nội dung riêng của camp ở bảng ai_camp_products (migration 0019).
 // ═══════════════════════════════════════════════════════════════════
 import { query } from "@/lib/db";
@@ -9,8 +10,10 @@ import { addCampName, campPlace, matchCamp, splitCampNames, type CampMatch, type
 import { campProductText } from "./camp-product";
 import { countryOf, sanitizeInfo } from "./product-profile";
 import { allProfiles, productShops } from "./product-profile-store";
+import { liveCampById, liveCampOfAd } from "./meta-camps-store";
 
-export type CampRow = { campaign_id: string; campaign_name: string; spend: number; messages: number; last_date: string };
+/** `loaded`: camp có trong bảng tải thẳng từ Meta (ai_meta_camps) — camp chỉ có ở đó thì spend / messages = 0. */
+export type CampRow = { campaign_id: string; campaign_name: string; spend: number; messages: number; last_date: string; loaded: boolean };
 export type CampMapping = { product_key: string | null; note: string; updated_by: string | null; updated_at: string | null };
 
 export const CAMP_NOTE_MAX = 1000;
@@ -21,15 +24,29 @@ export function activeDays(): number {
     return Number.isFinite(n) && n >= 1 && n <= 90 ? Math.floor(n) : 7;
 }
 
-/** Camp có khách bắt đầu nhắn tin trong `days` ngày gần nhất. Tên lấy theo ngày mới nhất (đổi tên camp thì hiện tên mới). */
+/**
+ * Camp của màn: có khách bắt đầu nhắn tin trong `days` ngày gần nhất (fb_ads_all), HOẶC là camp nhắn tin đang bật Meta trả trong
+ * `days` ngày gần nhất (ai_meta_camps — nút "Tải camp mới" + quảng cáo lạ luồng chat tự tra). Tên lấy theo nguồn mới hơn (đổi tên
+ * camp thì hiện tên mới).
+ */
 export async function activeCamps(days = activeDays()): Promise<CampRow[]> {
     return query<CampRow>(
-        `SELECT campaign_id::text AS campaign_id, (array_agg(campaign_name ORDER BY date DESC))[1] AS campaign_name,
-                COALESCE(sum(spend), 0)::float8 AS spend, COALESCE(sum(messaging_conversations_started), 0)::int AS messages, max(date)::text AS last_date
-           FROM fb_ads_all
-          WHERE date >= current_date - @days::int AND campaign_id IS NOT NULL
-          GROUP BY campaign_id
-         HAVING COALESCE(sum(messaging_conversations_started), 0) > 0`, { days });
+        `WITH ads AS (
+             SELECT campaign_id::text AS campaign_id, (array_agg(campaign_name ORDER BY date DESC))[1] AS campaign_name,
+                    COALESCE(sum(spend), 0)::float8 AS spend, COALESCE(sum(messaging_conversations_started), 0)::int AS messages, max(date) AS last_date
+               FROM fb_ads_all
+              WHERE date >= current_date - @days::int AND campaign_id IS NOT NULL
+              GROUP BY campaign_id
+         ), live AS (
+             SELECT campaign_id, campaign_name, seen_at::date AS seen_date FROM ai_meta_camps WHERE seen_at >= now() - make_interval(days => @days::int)
+         )
+         SELECT COALESCE(a.campaign_id, l.campaign_id) AS campaign_id,
+                COALESCE(CASE WHEN l.campaign_name <> '' AND (a.campaign_id IS NULL OR l.seen_date >= a.last_date) THEN l.campaign_name END,
+                         a.campaign_name, l.campaign_name, '') AS campaign_name,
+                COALESCE(a.spend, 0)::float8 AS spend, COALESCE(a.messages, 0)::int AS messages,
+                COALESCE(a.last_date, l.seen_date)::text AS last_date, (l.campaign_id IS NOT NULL) AS loaded
+           FROM ads a FULL JOIN live l ON l.campaign_id = a.campaign_id
+          WHERE COALESCE(a.messages, 0) > 0 OR l.campaign_id IS NOT NULL`, { days });
 }
 
 /** Page có trong 🧠 → Cài đặt theo page (đã chọn cho AI, bật hay tắt) — để biết camp chạy về page AI nào (camp-match.ts → pageOfCamp). */
@@ -49,15 +66,18 @@ export async function knownPages(): Promise<{ page_id: string; name: string; mar
 export async function campById(campaignId: string): Promise<{ campaign_id: string; campaign_name: string } | null> {
     const r = await query<{ campaign_id: string; campaign_name: string }>(
         `SELECT campaign_id::text AS campaign_id, campaign_name FROM fb_ads_all WHERE campaign_id::text = @id ORDER BY date DESC LIMIT 1`, { id: campaignId });
-    return r[0] || null;
+    return r[0] || liveCampById(campaignId);
 }
 
-/** Quảng cáo khách bấm vào (Pancake ad_ids) → camp. Quảng cáo chưa có chi tiêu trong kho (mới tạo) → null. */
+/**
+ * Quảng cáo khách bấm vào (Pancake ad_ids) → camp. Quảng cáo chưa có chi tiêu trong kho (camp vừa lên, vòng sync chưa tới) → camp đã
+ * tải từ Meta, chưa tải thì hỏi Meta quảng cáo đó ngay (25/12/2026, meta-camps-store.ts → liveCampOfAd). Meta cũng không trả → null.
+ */
 export async function campOfAd(adId: string): Promise<{ campaign_id: string; campaign_name: string } | null> {
     if (!adId) return null;
     const r = await query<{ campaign_id: string; campaign_name: string }>(
         `SELECT campaign_id::text AS campaign_id, campaign_name FROM fb_ads_all WHERE ad_id::text = @ad ORDER BY date DESC LIMIT 1`, { ad: adId });
-    return r[0] || null;
+    return r[0] || liveCampOfAd(adId);
 }
 
 export async function campMappings(): Promise<Map<string, CampMapping>> {

@@ -1,5 +1,29 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 25/12/2026 — Nút "Tải camp mới": camp vừa lên hiện ngay ở tab Sản phẩm & camp, AI chat đúng món của camp mới
+
+* Tuân: "tôi vừa lên camp mới nhưng trong cài đặt camp & sp không thấy, tôi nghĩ cần thêm nút load" (camp `TAIWAN MESS/TUÂN/PHI/BIRTHSTONE
+  1/Marikit Gold Taiwan/25-12`, tạo 15:49, hẹn chạy 26/12 03:00). Danh sách camp chỉ đọc `fb_ads_all` — chi tiêu vòng sync kéo theo giờ, và
+  chỉ camp ĐÃ có khách nhắn (`messaging_conversations_started > 0`). Camp vừa lên không có dòng nào; máy Mac chạy AI lại không có lịch kéo số
+  (kho dừng ở 20/12). Hai hệ quả: không chọn được món cho camp, và khách đầu tiên của camp bị AI chat bằng MÓN MẶC ĐỊNH của page (page Marikit
+  Gold Taiwan: Set cỏ 4 lá) vì `campOfAd()` không tra ra camp.
+* Bảng `ai_meta_camps` (migration 0026): camp NHẮN TIN đang bật + mã quảng cáo của camp, hỏi thẳng Graph API — hỏi CẤU TRÚC
+  (`/act_…/campaigns`, camp `ACTIVE` / `IN_PROCESS` / `WITH_ISSUES`, kèm `ads{adset{destination_type}}`), không hỏi số chi tiêu, nên camp chưa
+  chạy, quảng cáo chờ duyệt / bị từ chối vẫn thấy. Camp nhắn tin = có quảng cáo vào khung chat (MESSENGER / WHATSAPP / INSTAGRAM_DIRECT /
+  MESSAGING_…); camp chưa có quảng cáo nào thì theo tên (ô đầu LDP / LADI = landing). `lib/talpha/meta-camps.ts` (thuần + gọi Graph, test
+  `tests/meta-camps.test.cjs`) · `meta-camps-store.ts` (ghi / đọc kho).
+* Nút **Tải camp mới** ở thẻ "Camp chạy về page này" (`pages/page-products.tsx` → `POST /api/talpha/ai-camps`): hỏi mọi TKQC còn hoạt động
+  (bỏ TK bị vô hiệu hoá / đã đóng), ghi bảng, đọc lại danh sách; báo số TKQC / camp / camp mới + TKQC đọc lỗi. Ai có tab Cài đặt theo page
+  đều bấm được; nhiều người bấm cùng lúc dùng chung một lượt hỏi. Một lượt = một câu hỏi mỗi TKQC.
+* Danh sách camp (`camp-products-store.ts → activeCamps`) = camp có khách nhắn `active_days` ngày qua + camp trong `ai_meta_camps` Meta trả
+  trong `active_days` ngày qua; camp chưa có tin nhắn ghi "mới tải từ Meta — chưa có tin nhắn", xếp trước trong nhóm. Chọn món cho camp chỉ
+  có ở bảng mới vẫn ghi được (`campById` đọc thêm bảng này).
+* Luồng chat: `campOfAd()` không thấy quảng cáo trong `fb_ads_all` → đọc `ai_meta_camps`; vẫn chưa có thì HỎI META quảng cáo đó ngay
+  (`/{ad_id}`, hạn 6 giây, thử lần lượt các token) rồi ghi lại — không ai bấm nút thì khách của camp mới vẫn được chat đúng món. Meta không
+  trả thì nhớ 30 phút (trong tiến trình) rồi mới hỏi lại; hỏng ở đâu cũng về món mặc định của page như trước, không làm lượt chat lỗi. Camp
+  tra ra kiểu này cũng hiện ở tab của page (đã có khách nhắn từ nó).
+* Bảng chỉ thêm / cập nhật: camp tắt thì Meta thôi trả, `seen_at` đứng yên, quá `active_days` ngày là hết hiện (trừ khi kho đã có tin nhắn).
+
 ## 25/12/2026 — Chăm khách: tin nhắc đúng mốc cả ban đêm, tách khỏi tin chào tối / sáng, thêm mốc 23h45 · 47h45, mỗi tin một ý
 
 * Tuân hỏi "Mire Mohmad sao khách này chưa nhắc lại nhỉ": khách nhắn 02:42 giờ Dubai, tin 15 phút + 2 giờ rơi vào đêm nên bị dời về 08:00 sáng
