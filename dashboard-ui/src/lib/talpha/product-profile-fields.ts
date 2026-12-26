@@ -285,7 +285,9 @@ export function renderProfile(info: ProfileInfo, country?: string): string {
     const secs = splitSections(info.content || "");
     const out: string[] = [];
     const forbidden = secs.filter((s) => isForbiddenTitle(s.title)).map((s) => s.body);
-    if (forbidden.length) out.push(`KHÔNG ĐƯỢC NÓI VỚI KHÁCH:\n${forbidden.join("\n")}`);
+    // Luôn MỘT dòng: khâu soát câu trả lời bỏ đúng dòng này khỏi phần căn cứ (ai-chatbot/text.ts → groundingText) — nhiều dòng thì
+    // các dòng dưới tiêu đề vẫn bị tính là căn cứ, câu "vàng 18K" lọt soát (gộp với Chatbot Sỹ Anh 26/12/2026).
+    if (forbidden.length) out.push(`KHÔNG ĐƯỢC NÓI VỚI KHÁCH: ${forbidden.join("; ").replace(/\s*\n+\s*/g, "; ")}`);
     for (const [code, text] of Object.entries(info.countries || {})) {
         if (country === undefined) out.push(`RIÊNG ${code}:\n${text}`);
         else if (code === country) out.push(`RIÊNG NƯỚC KHÁCH ĐANG Ở (thắng phần chung khi khác nhau):\n${text}`);

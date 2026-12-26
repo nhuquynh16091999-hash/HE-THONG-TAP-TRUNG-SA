@@ -13,7 +13,7 @@ import { AccessProvider, type Me } from "./access-context";
 import PwaInstallPrompt from "./pwa-install-prompt";
 import { useUpdateUrlParams } from "./url-state";
 import RefreshStatusButton from "./refresh-status";
-import { NAV_GROUPS, TAB_INFO, TAB_BY_SLUG, type NavGroup } from "./nav-config";
+import { NAV_GROUPS, TAB_INFO, TAB_BY_SLUG, landingTabId, sectionOf, visibleGroups } from "./nav-config";
 import TelegramBotBanner from "./telegram-bot-banner";
 
 import TALPHACeoOverviewTab from "./tabs/ceo-overview-tab";
@@ -25,6 +25,7 @@ import TALPHAProductPnLTab from "./tabs/product-pnl-tab";
 import TALPHACustomerTab from "./tabs/customer-tab";
 import TALPHAMarketIntelTab from "./tabs/market-intel-tab";
 import CustomerSegmentsTab from "./tabs/customer-segments-tab";
+import CustomerPortraitTab from "./tabs/customer-portrait-tab";
 import CompetitorResearchTab from "./tabs/competitor-research-tab";
 import MessagesTab from "./tabs/messages-tab";
 import TALPHAAdHealthTab from "./tabs/ad-health-tab";
@@ -39,12 +40,22 @@ import AskAiTab from "./tabs/ask-ai-tab";
 import AttendanceTab from "./tabs/attendance-tab";
 import MarginCalcTab from "./tabs/margin-calc-tab";
 import MktPolicyTab from "./tabs/mkt-policy-tab";
+import RiskAlertsTab from "./tabs/risk-alerts-tab";
+import AdvisorTab from "./tabs/advisor-tab";
+import AccountingAuditTab from "./tabs/accounting-audit-tab";
 import AiOverviewTab from "./tabs/ai-chatbot/ai-overview-tab";
 import AiKnowledgeTab from "./tabs/ai-chatbot/ai-knowledge-tab";
 import AiLogsTab from "./tabs/ai-chatbot/ai-logs-tab";
+// AI Learning (bỏ khỏi 🧠 AI Chatbot 21/12/2026) — vẫn là màn "Dạy AI" của 💁 Chatbot Sỹ Anh.
+import AiLearningTab from "./tabs/ai-chatbot/ai-learning-tab";
 import AiReservationsTab from "./tabs/ai-chatbot/ai-reservations-tab";
 import AiNurtureTab from "./tabs/ai-chatbot/ai-nurture-tab";
 import AiSettingsTab from "./tabs/ai-chatbot/ai-settings-tab";
+import ChatbotOverviewTab from "./tabs/chatbot-sy-anh/overview-tab";
+import ChatbotQueueTab from "./tabs/chatbot-sy-anh/queue-tab";
+import ChatbotPagesTab from "./tabs/chatbot-sy-anh/pages-tab";
+import ChatbotRulesTab from "./tabs/chatbot-sy-anh/rules-tab";
+import ChatbotTestTab from "./tabs/chatbot-sy-anh/test-tab";
 import { PERSONAL_TABS } from "@/lib/talpha/personal-tabs";
 
 /** Tham số mang theo khi chuyển tab: khoảng ngày đang chọn (from, to), nước đang chọn (market). */
@@ -54,25 +65,19 @@ const CARRIED_PARAMS = ["from", "to", "market"];
  * Tab không theo bộ chọn ngày — hiện bộ chọn chỉ gây hiểu nhầm là lọc được: Ads Command Center
  * và Sức khoẻ quảng cáo đọc cửa sổ thời gian cố định trong view, Thanh toán quảng cáo lấy kỳ từ
  * file sao kê, Tệp khách và Soi đối thủ là số tham chiếu theo từng bản đo / bản soi, Tin nhắn xếp theo tin mới nhất,
- * Chấm công có ô chọn tháng riêng, Tính biên lợi nhuận là bảng tính không theo ngày.
+ * Chấm công có ô chọn tháng riêng, Tính biên lợi nhuận là bảng tính không theo ngày, Cảnh báo rủi ro soát theo cửa sổ riêng
+ * của từng agent (7 ngày, tháng này, 45 ngày).
  */
 const IGNORES_DATE_RANGE = new Set(["ads-command", "ad-health", "ads-recon", "customer-segments", "competitor-research", "messages", "attendance",
-    "margin-calc", "mkt-policy", "ai-knowledge", "ai-settings", "ai-reservations", "ai-nurture"]);
+    "margin-calc", "mkt-policy", "ai-knowledge", "ai-settings", "ai-reservations", "ai-nurture",
+    "chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning", "risk-alerts", "system-updates", "advisor", "accounting-audit"]);
 
 /**
  * Tab báo cáo số — không tính ngày trước mốc gốc `report_start_date` (talpha_rules.json,
  * Sỹ Anh chốt 25/09/2026: trước 15/09 dữ liệu chưa đủ). Tab vận hành (Sổ đơn, Tiền COD về,
  * Kho, Khách hàng) KHÔNG chặn: đơn tháng trước vẫn còn đang chờ thu tiền.
  */
-const FLOOR_TABS = new Set(["overview", "pnl", "product-pnl", "product-delivery", "income-statement", "marketing", "ad-spend"]);
-
-/** Các mục menu còn lại sau khi bỏ tab người này không được xem (phân quyền theo team). */
-function visibleNavGroups(me: Me): NavGroup[] {
-    const visibleTabs = new Set(me.tabs);
-    return NAV_GROUPS
-        .map(g => ({ ...g, tabs: g.tabs.filter(t => visibleTabs.has(t.id)) }))
-        .filter(g => g.tabs.length > 0);
-}
+const FLOOR_TABS = new Set(["overview", "pnl", "product-pnl", "product-delivery", "customer-portrait", "income-statement", "marketing", "ad-spend"]);
 
 /** "2026-09-15" → 0h ngày đó theo giờ máy (new Date("2026-09-15") là 0h UTC, lệch 7 tiếng). */
 function parseLocalDate(s: string): Date | null {
@@ -97,6 +102,9 @@ export default function TALPHADashboardShell() {
     // với 60 ngày mặc định, một lần sau khi kéo về mốc).
     const [reportStart, setReportStart] = useState<Date | null>(null);
     const [configLoaded, setConfigLoaded] = useState(false);
+    // Chấm đỏ trên mục 🔔 Thông báo: số cảnh báo Nguy cấp + Cần xử lý chưa ai bấm "Đã nắm" (22/12/2026). Hỏi lại mỗi
+    // 5 phút và mỗi khi tab Cảnh báo rủi ro báo vừa đổi (sự kiện "risk-alerts-changed").
+    const [riskUnacked, setRiskUnacked] = useState(0);
 
     useEffect(() => {
         let cancelled = false;
@@ -118,12 +126,27 @@ export default function TALPHADashboardShell() {
         return () => { cancelled = true; };
     }, []);
 
+    const canSeeRisk = !!me && me.tabs.includes("risk-alerts");
+    useEffect(() => {
+        if (!canSeeRisk) return;
+        let cancelled = false;
+        const load = () => fetch("/api/talpha/risk-alerts?count=1")
+            .then(r => (r.ok ? r.json() : null))
+            .then((d: { unacked?: number } | null) => { if (!cancelled && d) setRiskUnacked(Number(d.unacked) || 0); })
+            .catch(() => {});
+        load();
+        const timer = setInterval(load, 5 * 60 * 1000);
+        window.addEventListener("risk-alerts-changed", load);
+        return () => { cancelled = true; clearInterval(timer); window.removeEventListener("risk-alerts-changed", load); };
+    }, [canSeeRisk]);
+
     // Menu chỉ còn mục có ít nhất một tab người này được xem.
-    const groups = useMemo(() => (me ? visibleNavGroups(me) : []), [me]);
+    const groups = useMemo(() => (me ? visibleGroups(me.tabs) : []), [me]);
 
     // Tab trên đường dẫn mà người này không được xem (hoặc vào /talpha trần) → tab ĐẦU TIÊN họ thấy
-    // (sale không có Tổng quan), và sửa luôn địa chỉ cho khớp.
-    const firstTab = groups[0]?.tabs[0]?.id ?? "overview";
+    // (sale không có Tổng quan), và sửa luôn địa chỉ cho khớp. Văn bản để đọc (Cơ chế MKT trong mục Kế toán) không làm trang
+    // mở đầu khi người đó còn màn khác — nav-config.ts → landingTabId.
+    const firstTab = landingTabId(groups) ?? "overview";
     const activeTab = tabUrl && (!me || me.tabs.includes(tabUrl)) ? tabUrl : firstTab;
     const activeGroup = TAB_INFO[activeTab]?.nhom ?? "bao-cao";
 
@@ -184,6 +207,11 @@ export default function TALPHADashboardShell() {
         [groups, activeGroup],
     );
     const isTabShown = (tab: string) => !!me && me.tabs.includes(tab) && activeTab === tab;
+    // Mục có THƯ MỤC CON (Tin nhắn & Chatbot, 23/12/2026): thư mục đang mở = thư mục chứa tab đang xem; hàng pill bên dưới
+    // chỉ gồm tab của thư mục đó. Mục thường: hàng pill là mọi tab của mục.
+    const section = sectionOf(group, activeTab);
+    const pillTabs = section ? section.tabs : group.tabs;
+    const showPills = section ? pillTabs.length > 1 : (group.tabs.length > 1 || !!group.folder);
 
     // Ruột thanh trái — dùng chung cho cột cố định (máy tính) và ngăn kéo (điện thoại).
     const menuContent = (
@@ -224,6 +252,11 @@ export default function TALPHADashboardShell() {
                         >
                             <span aria-hidden>{g.emoji}</span>
                             {g.label}
+                            {g.id === "thong-bao" && riskUnacked > 0 && (
+                                <span className="ml-auto rounded-full bg-rose-600 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white" title="Cảnh báo chưa ai nhận">
+                                    {riskUnacked > 99 ? "99+" : riskUnacked}
+                                </span>
+                            )}
                         </Link>
                     ))}
                 </nav>
@@ -239,7 +272,7 @@ export default function TALPHADashboardShell() {
                                 {!me.full && me.teams.length > 0 && <> · {me.teams.map(t => t.name).join(" · ")}</>}
                             </p>
                             <div className="mt-1.5 flex items-center gap-3 text-xs">
-                                {me.full && (
+                                {me.admin && (
                                     <Link href="/admin" className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground">
                                         <Settings className="h-3 w-3" /> Quản trị
                                     </Link>
@@ -320,24 +353,48 @@ export default function TALPHADashboardShell() {
 
                 <div className="space-y-4 p-3 md:space-y-6 md:p-6">
                     {me?.full && <TelegramBotBanner />}
-                    {/* Hàng pill chọn tab con — chỉ hiện khi mục có nhiều hơn một tab, hoặc mục là thư mục (Quy chế).
-                        Điện thoại: một hàng cuộn ngang, không gãy chữ "P&L theo SP" thành ba dòng. */}
-                    {(group.tabs.length > 1 || group.folder) && (
-                        <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/40 p-1">
-                            {group.tabs.map(t => (
-                                <Link
-                                    key={t.id}
-                                    href={hrefTab(t.id)}
-                                    className={cn(
-                                        "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-all",
-                                        activeTab === t.id
-                                            ? "bg-card text-foreground shadow-sm"
-                                            : "text-muted-foreground hover:text-foreground",
-                                    )}
-                                >
-                                    {t.label}
-                                </Link>
-                            ))}
+                    {/* Hàng thư mục con (mục có `sections`) rồi hàng pill chọn tab — hàng pill chỉ hiện khi có nhiều hơn một tab,
+                        hoặc mục là thư mục (`folder`: Sổ tay quản lí, Kế toán). Điện thoại: mỗi hàng cuộn ngang, không gãy chữ
+                        "P&L theo SP" thành ba dòng. */}
+                    {(group.sections || showPills) && (
+                        <div className="space-y-2">
+                            {group.sections && (
+                                <div className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5">
+                                    {group.sections.map(s => (
+                                        <Link
+                                            key={s.id}
+                                            href={hrefTab(s.tabs[0].id)}
+                                            className={cn(
+                                                "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-sm font-semibold transition-all",
+                                                section?.id === s.id
+                                                    ? "border-orange-200/60 bg-gradient-to-r from-orange-50 to-red-50 text-orange-700 shadow-sm dark:border-orange-500/20 dark:from-orange-500/10 dark:to-red-500/10 dark:text-orange-400"
+                                                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                                            )}
+                                        >
+                                            {s.emoji && <span aria-hidden>{s.emoji}</span>}
+                                            {s.label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
+                            {showPills && (
+                                <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/40 p-1">
+                                    {pillTabs.map(t => (
+                                        <Link
+                                            key={t.id}
+                                            href={hrefTab(t.id)}
+                                            className={cn(
+                                                "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-all",
+                                                activeTab === t.id
+                                                    ? "bg-card text-foreground shadow-sm"
+                                                    : "text-muted-foreground hover:text-foreground",
+                                            )}
+                                        >
+                                            {t.label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     )}
 
@@ -368,6 +425,7 @@ export default function TALPHADashboardShell() {
                     {isTabShown("ad-health") && <TALPHAAdHealthTab />}
                     {isTabShown("ads-recon") && <TALPHAAdsReconTab />}
                     {isTabShown("customers") && <TALPHACustomerTab dateRange={dateRange} projectId="TALPHA" />}
+                    {isTabShown("customer-portrait") && <CustomerPortraitTab dateRange={tabRange} />}
                     {isTabShown("market-intel") && <TALPHAMarketIntelTab dateRange={dateRange} projectId="TALPHA" />}
                     {isTabShown("customer-segments") && <CustomerSegmentsTab />}
                     {isTabShown("competitor-research") && <CompetitorResearchTab />}
@@ -376,12 +434,23 @@ export default function TALPHADashboardShell() {
                     {isTabShown("attendance") && <AttendanceTab />}
                     {isTabShown("margin-calc") && <MarginCalcTab />}
                     {isTabShown("mkt-policy") && <MktPolicyTab />}
+                    {isTabShown("system-updates") && <RiskAlertsTab scope="system" />}
+                    {isTabShown("risk-alerts") && <RiskAlertsTab scope="alerts" />}
+                    {isTabShown("advisor") && <AdvisorTab />}
+                    {isTabShown("accounting-audit") && <AccountingAuditTab />}
                     {isTabShown("ai-overview") && <AiOverviewTab dateRange={dateRange} />}
                     {isTabShown("ai-knowledge") && <AiKnowledgeTab />}
                     {isTabShown("ai-logs") && <AiLogsTab dateRange={dateRange} />}
                     {isTabShown("ai-settings") && <AiSettingsTab />}
                     {isTabShown("ai-reservations") && <AiReservationsTab />}
                     {isTabShown("ai-nurture") && <AiNurtureTab />}
+                    {isTabShown("chatbot-overview") && <ChatbotOverviewTab />}
+                    {isTabShown("chatbot-queue") && <ChatbotQueueTab />}
+                    {isTabShown("chatbot-pages") && <ChatbotPagesTab />}
+                    {isTabShown("chatbot-rules") && <ChatbotRulesTab />}
+                    {isTabShown("chatbot-test") && <ChatbotTestTab />}
+                    {isTabShown("chatbot-learning") && <AiLearningTab />}
+                    {isTabShown("chatbot-logs") && <AiLogsTab dateRange={dateRange} />}
                     </>}
                 </div>
             </main>

@@ -10,6 +10,21 @@
 const assert = require("assert");
 const A = require("../.test-build/access-rules.js");
 
+// 22/12/2026: file luật chỉ còn HAI cấp (director, nhan_vien). Các phép thử dưới đây soát BỘ MÁY phân quyền (tab × nước ×
+// route) bằng bộ vai nhiều cấp của bản trước — nạp qua setRoleOverrides, đúng đường trang /admin → Phân quyền ghi vào.
+const VAI_NHIEU_CAP = A.normalizeRoles({
+    leader: { label: "Leader thị trường", tabs: ["overview", "pnl", "product-pnl", "order-ledger", "product-delivery", "products", "marketing",
+        "ad-spend", "ads-command", "ad-health", "customers", "customer-portrait", "market-intel", "customer-segments", "competitor-research", "messages",
+        "ai-overview", "ai-knowledge", "ai-logs", "ai-reservations", "ai-nurture"] },
+    marketer: { label: "Marketer", tabs: ["marketing", "ad-spend", "ads-command", "ad-health", "products", "customer-portrait", "customer-segments", "competitor-research",
+        "ai-overview", "ai-knowledge", "ai-logs", "ai-reservations", "ai-nurture"] },
+    sale: { label: "Sale · vận đơn", tabs: ["order-ledger", "product-delivery", "products", "customers",
+        "ai-overview", "ai-knowledge", "ai-logs", "ai-reservations", "ai-nurture"] },
+});
+// AI Chatbot cho mọi vai (Tuân 21/12/2026: "cho tất cả mn dùng AI chatbot") — bộ vai mẫu mang theo như file luật trước khi gộp main.
+assert.ok(VAI_NHIEU_CAP.ok, VAI_NHIEU_CAP.error);
+A.setRoleOverrides(VAI_NHIEU_CAP.roles);
+
 let pass = 0;
 const t = (name, fn) => { fn(); pass++; console.log("  ✓", name); };
 
@@ -38,9 +53,15 @@ t("SQL gán nước theo tên camp: VN chỉ nhận ở ô đầu (≡ campaignM
     assert.ok(sql.includes("seg_pos = 1 OR UPPER(TRIM(seg)) NOT IN ('VN'"), sql);
 });
 t("mọi tab khai trong access.roles đều là tab có thật của shell", () => {
-    for (const [k, r] of Object.entries(A.ROLES)) {
+    for (const [k, r] of Object.entries(A.getRoles())) {
         for (const tab of r.tabs || []) assert.ok(A.ALL_TABS.includes(tab), `${k}: tab lạ ${tab}`);
     }
+});
+
+t("vai Nhân viên mặc định (file luật) có Tổng quan AI, Cài đặt theo page, Nhật ký AI, Khách hẹn, Chăm khách — không Cài đặt chung", () => {
+    const nv = A.BASE_ROLES.nhan_vien;
+    for (const tab of ["ai-overview", "ai-knowledge", "ai-logs", "ai-reservations", "ai-nurture"]) assert.ok(nv.tabs.includes(tab), tab);
+    assert.ok(!nv.tabs.includes("ai-settings"));
 });
 
 console.log("── Ai thấy nước nào ──");
@@ -97,7 +118,7 @@ t("mặc định ĐÓNG: vai lạ / team lạ / thiếu team → không thấy t
     ]) {
         const a = A.accessForUser(u);
         assert.strictEqual(a.full, false);
-        assert.deepStrictEqual(a.tabs, ["attendance", "mkt-policy"], JSON.stringify(u));
+        assert.deepStrictEqual([...a.tabs].sort(), ["attendance", "mkt-policy"], JSON.stringify(u));
     }
 });
 // Chấm công (20/11/2026): ai đăng nhập cũng tự chấm, kể cả người chưa có team; cấu hình nơi chấm chỉ giám đốc.
@@ -343,5 +364,85 @@ t("Lãi lỗ, Tính biên lợi nhuận vẫn là tab của dashboard (giám đ�
         assert.ok(A.ALL_TABS.includes(tab) && !A.PERSONAL_TABS.includes(tab), tab);
         assert.ok(sanh.tabs.includes(tab), tab);
     }
+});
+
+A.setRoleOverrides(null);
+console.log("── Phân quyền sửa trên trang (/admin → Phân quyền, 22/12/2026) ──");
+t("danh mục tab sinh từ nav-config: tab khoá, tab cá nhân, tab tích được không chồng nhau", () => {
+    for (const tab of ["income-statement", "cod-recon", "ads-recon", "ask-ai", "ai-settings", "margin-calc"]) assert.ok(A.DIRECTOR_ONLY_TABS.has(tab), tab);
+    assert.deepStrictEqual([...A.PERSONAL_TABS].sort(), ["attendance", "mkt-policy"]);
+    for (const tab of A.GRANTABLE_TABS) assert.ok(!A.DIRECTOR_ONLY_TABS.has(tab) && !A.PERSONAL_TABS.includes(tab), tab);
+    assert.strictEqual(A.GRANTABLE_TABS.length + A.DIRECTOR_ONLY_TABS.size + A.PERSONAL_TABS.length, A.ALL_TABS.length);
+});
+t("file luật chỉ HAI cấp: Giám đốc (thấy hết + Quản trị, cố định) và Nhân viên", () => {
+    assert.deepStrictEqual(Object.keys(A.BASE_ROLES).sort(), ["director", "nhan_vien"]);
+    assert.deepStrictEqual([...A.PROTECTED_ROLES], ["director"]);
+    assert.ok(sanh.full && sanh.admin);
+    const nv = A.accessForUser({ id: "8", name: "Hường", role: "nhan_vien", teams: ["dong_a"] });
+    assert.ok(!nv.full && !nv.admin && nv.roleLabel === "Nhân viên");
+    assert.ok(A.canTab(nv, "marketing") && A.canTab(nv, "attendance") && !A.canTab(nv, "income-statement"));
+    assert.deepStrictEqual(nv.codes.sort(), ["JP", "TW"]);
+    assert.ok(!A.checkApi(nv, "/api/users", q("")).ok && !A.checkApi(nv, "/api/talpha/income-statement", q("")).ok);
+});
+t("tài khoản còn ghi vai của bản 5 cấp cũ: admin → Giám đốc; leader, marketer, sale → Nhân viên", () => {
+    assert.strictEqual(A.resolveRole("admin"), "director");
+    for (const cu of ["leader", "marketer", "sale"]) assert.strictEqual(A.resolveRole(cu), "nhan_vien");
+    assert.strictEqual(A.resolveRole("vai_la"), "vai_la");
+    const kt = A.accessForUser({ id: "9", name: "KT", role: "admin", teams: ["*"] });
+    assert.ok(kt.full && kt.admin && kt.role === "director");
+    const h = A.accessForUser({ id: "7", name: "huong", role: "marketer", teams: ["*"] });
+    assert.ok(!h.full && h.role === "nhan_vien" && A.seesAllMarkets(h));
+    // Bản đổi không làm ai thấy thêm: mục của Nhân viên mặc định = đúng mục Marketer bản cũ.
+    assert.deepStrictEqual([...A.BASE_ROLES.nhan_vien.tabs].sort(), [...VAI_NHIEU_CAP.roles.marketer.tabs].sort());
+    assert.deepStrictEqual(A.accessForUser({ id: "0", name: "?", role: "vai_la", teams: ["*"] }).tabs, [...A.PERSONAL_TABS]);
+});
+t("normalizeRoles: bỏ tab khoá / tab lạ, chặn mã sai, tên trống, tên trùng; vai được bảo vệ gửi kèm bị bỏ qua", () => {
+    const r = A.normalizeRoles({
+        director: { label: "Hạ quyền", tabs: [] },
+        ke_toan: { label: " Kế toán ", tabs: ["order-ledger", "income-statement", "attendance", "khong-co"], admin: true },
+        quan_ly: { label: "Quản lý", full: true, tabs: ["overview"] },
+    });
+    assert.ok(r.ok, r.error);
+    assert.deepStrictEqual(Object.keys(r.roles).sort(), ["ke_toan", "quan_ly"]);
+    assert.deepStrictEqual(r.roles.ke_toan, { label: "Kế toán", desc: "", tabs: ["order-ledger"] });
+    assert.deepStrictEqual(r.roles.quan_ly, { label: "Quản lý", desc: "", full: true, admin: false });
+    assert.ok(!A.normalizeRoles({ "Kế toán": { label: "x" } }).ok);
+    assert.ok(!A.normalizeRoles({ ke_toan: { label: "  " } }).ok);
+    assert.ok(!A.normalizeRoles({ a1: { label: "Trùng" }, a2: { label: "trùng" } }).ok);
+    assert.ok(!A.normalizeRoles({ a1: { label: "Giám đốc" } }).ok, "trùng tên vai được bảo vệ");
+    assert.ok(!A.normalizeRoles([]).ok && !A.normalizeRoles(null).ok);
+});
+t("bản sửa trên trang thay vai của file luật; vai xem toàn bộ KHÔNG kèm Quản trị bị chặn ở API quản trị", () => {
+    const n = A.normalizeRoles({
+        leader: { label: "Leader thị trường", tabs: ["overview", "messages"] },
+        cskh: { label: "CSKH", tabs: ["order-ledger", "customers", "cod-recon"] },
+        quan_ly: { label: "Quản lý", full: true, admin: false },
+    });
+    A.setRoleOverrides(n.roles);
+    try {
+        assert.deepStrictEqual(Object.keys(A.getRoles()).sort(), ["cskh", "director", "leader", "quan_ly"]);
+        const l = A.accessForUser({ id: "1", name: "Lộc", role: "leader", teams: ["trung_dong"] });
+        assert.deepStrictEqual(l.tabs, ["overview", "messages", ...A.PERSONAL_TABS]);
+        assert.ok(!A.checkApi(l, "/api/talpha/order-ledger/market", q("market=AE")).ok, "leader đã bị bỏ Sổ đơn");
+        const c = A.accessForUser({ id: "2", name: "Mai", role: "cskh", teams: ["dong_a"] });
+        assert.ok(A.canTab(c, "order-ledger") && !A.canTab(c, "cod-recon") && !c.full && !c.admin);
+        assert.ok(A.checkApi(c, "/api/talpha/order-ledger/market", q("market=JP")).ok);
+        assert.ok(!A.checkApi(c, "/api/talpha/order-ledger/market", q("market=AE")).ok);
+        // Vai không còn trong danh sách → tài khoản mang vai đó không thấy số nào (mặc định đóng).
+        const m = A.accessForUser({ id: "3", name: "Thắng", role: "marketer", teams: ["*"] });
+        assert.deepStrictEqual(m.tabs, [...A.PERSONAL_TABS]);
+        const ql = A.accessForUser({ id: "4", name: "Thương", role: "quan_ly", teams: [] });
+        assert.ok(ql.full && !ql.admin && A.canTab(ql, "income-statement") && A.seesAllMarkets(ql));
+        assert.ok(A.checkApi(ql, "/api/talpha/income-statement", q("")).ok && A.checkApi(ql, "/api/talpha/cod-recon/market", q("market=SG")).ok);
+        for (const p of ["/api/users", "/api/talpha/credentials/reveal", "/api/talpha/market-config", "/api/talpha/ad-accounts",
+            "/api/talpha/access-roles", "/api/talpha/attendance/settings", "/api/talpha/duong-chua-khai"]) {
+            assert.ok(!A.checkApi(ql, p, q("")).ok, p);
+            assert.ok(A.checkApi(sanh, p, q("")).ok, p);
+            assert.ok(!A.checkApi(l, p, q("")).ok, p);
+        }
+        // Giám đốc không bị bản sửa trên trang đụng tới.
+        assert.ok(A.accessForUser({ id: "5", name: "SA", role: "director", teams: [] }).admin);
+    } finally { A.setRoleOverrides(null); }
+    assert.ok(A.getRoles().nhan_vien && !A.getRoles().cskh, "bỏ bản sửa → quay về file luật");
 });
 console.log(`\n${pass} phép thử phân quyền qua.`);

@@ -106,12 +106,12 @@ export function buildTasks(
         tasks.push({
             id: "bank", muc: "ghi",
             tieu_de: awaitingBank.length === 1
-                ? `Nhập tiền thật về của kỳ chốt ${dmy(oldest.period_date)}`
+                ? `Nhập tiền thật về của kỳ sao kê ${dmy(oldest.period_date)}`
                 : `Đối chiếu ngân hàng ${awaitingBank.length} kỳ chưa ai kiểm`,
             so: Math.round(total), don_vi: "đ",
             chi_tiet: (awaitingBank.length === 1
                 ? "File đã soát xong. "
-                : `Từ kỳ chốt ${dmy(oldest.period_date)} tới nay. File kỳ nào cũng soát xong, nhưng `) +
+                : `Từ kỳ sao kê ${dmy(oldest.period_date)} tới nay. File kỳ nào cũng soát xong, nhưng `) +
                 "mở app ngân hàng gõ số thật vào mới biết NAZA chuyển đủ chưa — đây là khâu duy nhất " +
                 "hệ thống không tự thấy được. Kỳ để càng lâu càng khó tra lại sao kê ngân hàng.",
             done_key: oldest.filename, nut: ["nhap_bank"], ghi_chu: "",
@@ -124,7 +124,7 @@ export function buildTasks(
         if (doneOf(doneKey("lech", `BANK-${p.filename}`))) continue;
         tasks.push({
             id: `bank-lech:${p.filename}`, muc: "gap",
-            tieu_de: `Kỳ chốt ${dmy(p.period_date)} — tiền về không khớp`,
+            tieu_de: `Kỳ sao kê ${dmy(p.period_date)} — tiền về không khớp`,
             so: Math.round(p.lech_bank_vnd ?? 0), don_vi: "đ",
             chi_tiet: `Sao kê tính phải nhận ${vnd(p.settlement?.payable_vnd ?? 0)}đ, ` +
                 `thực nhận ${vnd(p.bank?.thuc_nhan_vnd ?? 0)}đ ngày ${dmy(p.bank?.ngay_ve || "")}. ` +

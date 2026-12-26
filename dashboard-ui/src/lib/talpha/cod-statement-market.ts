@@ -18,8 +18,9 @@
  */
 import { RULES } from "./rules";
 import { reconcile, parseAmount, parseDelimited, type PosOrder, type StatementRow } from "./cod-recon";
-import { isSgFile, matchChannel, normTracking, payableVndLine, toIsoDate, type NazaStatement } from "./naza-statement";
+import { isSgFile, looksLikeTracking, matchChannel, normTracking, payableVndLine, toIsoDate, type NazaStatement } from "./naza-statement";
 import type { CodOrder } from "./cod-market";
+import { keepNewestPeriods } from "./statement-batch";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Dò cột của bảng sao kê
@@ -151,6 +152,17 @@ export function pickStatementSheet(sheets: { name: string; rows: string[][] }[])
 // Sao kê kiểu NAZA — chỉ lấy dòng của nước đang mở
 // ─────────────────────────────────────────────────────────────────────────
 
+/**
+ * File này có phải sao kê NAZA không (đọc bằng bộ NAZA, hay dò cột như bảng thường).
+ * Có dòng COD hoặc dòng phí là đủ. Sing 11/12/2026: không COD, không phí ship, chỉ sheet TỔNG + phí hoàn về kho
+ * (退仓上架) — vẫn là một kỳ thật, phải nhận −393.855đ. Sheet TỔNG ghi CÓ thu COD mà không đọc được dòng nào thì
+ * không nhận: lưu vào là mất đơn mà không ai hay.
+ */
+export function isNazaStatement(naza: NazaStatement): boolean {
+    if (naza.cod_lines.length || naza.fee_lines.length) return true;
+    return naza.summary.payable_vnd != null && !naza.summary.cod_twd;
+}
+
 const TAIWAN_NAME_RE = /TAIWAN|ĐÀI LOAN|台湾/;
 /** Dòng có dấu hiệu Đài: kênh 'STWCOD专线-711', hoặc kênh có trong bảng giá Đài. */
 const isTaiwanChannel = (channel: string) => /台湾|STW|TAIWAN/i.test(channel) || matchChannel(channel) !== null;
@@ -207,7 +219,8 @@ export function pickNazaRows(naza: NazaStatement, code: string, filename: string
         else if (!lines.length && (sgFee.length || isSgName)) { picked = []; pickedFees = sgFee.length ? sgFee : fees; }
         else return { loi: "File này là sao kê ĐÀI LOAN (không có dòng COD nào của Singapore). Bấm nút Đài Loan rồi tải lại ở đó." };
     } else {
-        if (sgCod.length || sgFee.length) return { loi: "File này là sao kê SINGAPORE. Bấm nút Singapore rồi tải lại ở đó." };
+        // Kỳ Sing chỉ có phí có khi không dòng nào ghi nước (11/12/2026) — tin thêm tên file.
+        if (sgCod.length || sgFee.length || isSgName) return { loi: "File này là sao kê SINGAPORE. Bấm nút Singapore rồi tải lại ở đó." };
         const allChannels = [...lines.map((l) => l.channel), ...fees.map((l) => l.channel)];
         if (TAIWAN_NAME_RE.test(upperFileName) || (allChannels.length && allChannels.filter(isTaiwanChannel).length * 2 >= allChannels.length)) {
             return { loi: "File này là sao kê ĐÀI LOAN. Bấm nút Đài Loan rồi tải lại ở đó." };
@@ -306,6 +319,32 @@ export function withPayableFromSummary(s: MarketStatement): MarketStatement {
     return { ...s, naza: { ...n, phai_nhan_vnd: line.so }, canh_bao: [...(s.canh_bao || []), payableLabelWarning(line)] };
 }
 
+/** Cước Nhật cao nhất từng thấy ~50 tệ/kiện; dòng phí từ mức này trở lên là số YÊN bị đọc thành tệ. */
+const JP_YEN_FEE_FROM = 400;
+
+/**
+ * Kỳ Nhật tải lên TRƯỚC bản sửa 23/12/2026 đã lưu phí sai: 04/12 lấy sheet chuyển tiếp bằng YÊN làm phí tệ, 18/12 lấy tên
+ * khách làm mã vận đơn của cả 145 kiện. Sửa lúc đọc kho để số đúng ngay, không bắt tải lại; mã trống thì `feeLineKey` đếm
+ * theo mã đơn. Tải lại file thì có thêm mã vận đơn thật của từng kiện.
+ */
+export function withCleanFees(s: MarketStatement, code: string): MarketStatement {
+    const n = s.naza;
+    if (!n || code !== "JP" || !n.phi_dong?.length) return s;
+    const lines = n.phi_dong.filter((l) => l.ship < JP_YEN_FEE_FROM)
+        .map((l) => (looksLikeTracking(l.tracking) ? l : { ...l, tracking: "" }));
+    const duplicates = (n.trung_phi || []).filter((d) => looksLikeTracking(d.tracking));
+    return {
+        ...s, naza: {
+            ...n, phi_dong: lines, trung_phi: duplicates, don_phi: lines.length,
+            phi_rmb: Math.round(lines.reduce((t, l) => t + l.ship + l.first_leg + l.op, 0) * 100) / 100,
+        },
+    };
+}
+
+/** Khoá của một dòng phí: mã vận đơn, trống thì mã đơn — để kiện không có mã không bị gộp thành một. */
+export const feeLineKey = (l: { tracking: string; order_id?: string }) =>
+    normTracking(l.tracking) || `#${String(l.order_id ?? "").trim().toUpperCase()}`;
+
 export const statementStoreName = (code: string) => `cod_statements_${code.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
 /** Kho việc người làm (tiền về ngân hàng, đã hỏi / bỏ qua) của một nước — như `cod_actions` của Đài. */
 export const actionStoreName = (code: string) => `cod_actions_${code.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
@@ -335,7 +374,7 @@ export function replaceSamePeriod(list: MarketStatement[], incoming: MarketState
         if (smallerSize > 0 && shared * 2 >= smallerSize) { replaced.push(s.filename); return false; }
         return true;
     });
-    return { list: [...giu, incoming].slice(-30), thay: replaced };
+    return { list: keepNewestPeriods([...giu, incoming], (s) => s.ngay || s.uploaded_at.slice(0, 10)), thay: replaced };
 }
 
 export function periodDate(filename: string, rows: StatementRow[], dateFromName: (f: string) => string | null): string | null {

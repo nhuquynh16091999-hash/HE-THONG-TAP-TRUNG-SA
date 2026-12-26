@@ -66,7 +66,8 @@ const full = {
     countries: { AE: "1 set 149 AED", JP: "1 set 7.499 yên" },
 };
 const ae = P.renderProfile(full, "AE");
-assert.ok(ae.startsWith("KHÔNG ĐƯỢC NÓI VỚI KHÁCH:\nKhông hứa giao 2 ngày"), ae);
+// MỘT dòng (gộp main 26/12/2026): ai-chatbot/text.ts → groundingText bỏ cả dòng này khỏi căn cứ khi soát câu trả lời.
+assert.ok(ae.startsWith("KHÔNG ĐƯỢC NÓI VỚI KHÁCH: Không hứa giao 2 ngày\n"), ae);
 assert.ok(ae.includes("149 AED") && !ae.includes("yên") && ae.includes("Mô tả:\nThép mạ vàng"));
 assert.ok(ae.indexOf("149 AED") < ae.indexOf("Thép mạ vàng"), "phần nước đứng trước phần chung (hồ sơ dài bị cắt đuôi)");
 for (const hidden of ["BI-MAT", "SET 9", "birthstone"]) assert.ok(!ae.includes(hidden), hidden);

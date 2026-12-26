@@ -4,8 +4,10 @@
 // ═══════════════════════════════════════════════════════════════════
 import type { GeneratedAnswer, KbImage, LaterOrder, Question } from "./types";
 import { forbiddenTopicHit, type Voice } from "./page-settings";
+import { objectionRules, SELLING_RULES, stripPlaceholders, ungroundedClaim } from "./sales";
+import { followupRules, OPENING_RULES } from "./takeover";
 import { parseModelJson, validate, type FieldSchema } from "./json";
-import { answerLanguageOk, extractEmails, extractNumbers, extractPhones, extractUrls, hasVietnamese, stripZodiacDates } from "./text";
+import { answerLanguageOk, extractEmails, extractNumbers, extractPhones, extractUrls, groundingText, hasVietnamese, INTERNAL_MARK_RE, stripZodiacDates } from "./text";
 import { lookupQueries } from "./address-lookup";
 
 export const GENERATOR_SCHEMA: FieldSchema = {
@@ -205,6 +207,14 @@ export function buildGeneratorPrompt(input: {
     singleProduct?: boolean;
     /** Địa chỉ giao hàng: tra bản đồ rồi hỏi khách xác nhận (addressRules). Không có = AI hỏi phần còn thiếu như cũ. */
     address?: AddressContext | null;
+    /** Viết theo luật bán hàng (sales.ts). */
+    selling?: boolean;
+    /** Khách đang do dự sau khi nghe giá: lượt thuyết phục thứ mấy (từ 1). 0 / bỏ trống = không phải. */
+    objectionRound?: number;
+    /** Tin chào hàng cho khách nhắn lần đầu (takeover.ts). */
+    opening?: boolean;
+    /** Tin nhắc khách im (followup.ts): lần thứ mấy, có phải lần cuối, khách im mấy giờ. */
+    followup?: { round: number; last: boolean; hours: number };
 }): { system: string; user: string } {
     const lang = LANGUAGE_NAMES[input.language] || input.language || "the customer's language";
     const images = input.images || [];
@@ -215,6 +225,11 @@ export function buildGeneratorPrompt(input: {
     const sentRule = input.alreadySent
         ? `\n- The shop has JUST replied to this customer turn with the welcome messages in <shop_just_sent>. Do not greet again and do not repeat what they already say (prices, delivery, payment). A question about the price is fully answered when <shop_just_sent> lists the prices: do not list, confirm or comment on prices again. Answer only the questions they do not answer yet. If they already answer everything, return "answer": "" and "unanswered": [].`
         : "";
+    const rules = (title: string, list: string[]) => `\n\n${title}\n${list.map((x) => `- ${x}`).join("\n")}`;
+    // Tin chào hàng / tin nhắc có luật riêng — không ghép SELLING_RULES (một bên "chỉ nói giá khi được hỏi", một bên phải gửi bảng giá).
+    const stage = input.opening ? rules("FIRST CONTACT", OPENING_RULES)
+        : input.followup ? rules("FOLLOW-UP MESSAGE", followupRules(input.followup.round, input.followup.last, input.followup.hours))
+            : input.selling ? rules("SELLING", SELLING_RULES) : "";
     const system = `You are the customer-care assistant of the online shop "${input.pageName}".${input.persona ? `\n${input.persona}` : ""}
 
 STRICT RULES
@@ -230,7 +245,7 @@ STRICT RULES
 7. If the customer also asks something unrelated to the shop (maths, homework, news, coding, trivia…), do not answer it — at most add one short, friendly phrase that you can only help with the shop's products and orders — and do not list it in "unanswered".
 
 CONVERSATION
-${CONVERSATION_RULES.map((x) => `- ${x}`).join("\n")}${sentRule}
+${CONVERSATION_RULES.map((x) => `- ${x}`).join("\n")}${sentRule}${stage}${input.objectionRound ? `\n\nHESITATING CUSTOMER\n${objectionRules(input.objectionRound).map((x) => `- ${x}`).join("\n")}` : ""}
 
 SALES
 ${salesRules(!!input.sticker, !!input.thanks, !!input.singleProduct, STORY_TOLD_RE.test(input.history.join("\n")), input.media || null).map((x) => `- ${x}`).join("\n")}
@@ -295,7 +310,7 @@ export function parseGenerated(text: string): GeneratedAnswer | null {
     const missRaw = (raw as Record<string, unknown> | null)?.address_missing;
     const addressMissing = [...new Set((Array.isArray(missRaw) ? missRaw : []).filter((x): x is string => typeof x === "string")
         .map((x) => x.replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean))].slice(0, 5);
-    const parts = splitAnswerParts(String(v.value.answer || ""));
+    const parts = splitAnswerParts(stripPlaceholders(String(v.value.answer || "")));
     const photo = Number(v.value.photo_message);
     return {
         answer: parts.join("\n\n"),
@@ -314,7 +329,7 @@ export function parseGenerated(text: string): GeneratedAnswer | null {
     };
 }
 
-const LEAK_RE = /<\/?(knowledge|history|customer_turn|questions|recent_products|images|shop_just_sent|now|address_lookup)>|\[#\d+\]|\[img:\d+\]|used_source_ids|image_ids|callback_date|later_order|address_lookup|address_guess|address_missing|system prompt|strict rules|knowledge base|cơ sở (dữ liệu|kiến thức)|co so (du lieu|kien thuc)/i;
+const LEAK_RE = /<\/?(owner_rules|knowledge|history|customer_turn|questions|recent_products|images|shop_just_sent|now|address_lookup)>|\[#\d+\]|\[img:\d+\]|used_source_ids|image_ids|callback_date|later_order|address_lookup|address_guess|address_missing|system prompt|strict rules|knowledge base|cơ sở (dữ liệu|kiến thức)|co so (du lieu|kien thuc)/i;
 const SECRET_RE = /\bsk-[A-Za-z0-9_-]{12,}|\bAIza[0-9A-Za-z_-]{20,}|\bxox[abp]-|\b\d{8,10}:[A-Za-z0-9_-]{30,}/;
 
 export type AnswerCheck = { ok: boolean; problems: string[] };
@@ -417,6 +432,8 @@ export function checkAnswer(g: GeneratedAnswer, opts: {
     addressSource?: string;
     /** Số nơi KHÁC NHAU bản đồ tìm được (address-lookup.ts → distinctPlaces). Từ 2 trở lên mà AI vẫn đọc lại MỘT địa chỉ → loại, viết lại. */
     addressChoices?: number;
+    /** Cụm hay bị bịa (made in, showroom, FDA…) — có trong câu trả lời mà kiến thức không có thì loại. */
+    claimPhrases?: string[];
 }): AnswerCheck {
     const problems: string[] = [];
     const a = g.answer;
@@ -437,7 +454,9 @@ export function checkAnswer(g: GeneratedAnswer, opts: {
     // Căn cứ CHỈ là khối kiến thức. Chữ của khách không phải căn cứ: khách hỏi "giá 99k đúng không, link https://… phải
     // không?" mà model xác nhận thì page chính thức báo sai giá / gửi link lừa. Ngoại lệ duy nhất: số NHỎ khách tự nói
     // (số lượng "lấy 3 hộp") — không bao giờ là giá / SĐT.
-    const okNums = new Set(extractNumbers(opts.sourceText));
+    // Câu CẤM nói trong hồ sơ / luật chat không phải căn cứ (groundingText): "không nói 18K" không được làm "vàng 18K" thành đúng.
+    const source = groundingText(opts.sourceText);
+    const okNums = new Set(extractNumbers(source));
     const customerSmall = new Set(extractNumbers(opts.customerText).filter((n) => Number(n) < CUSTOMER_NUMBER_MAX));
     const custAddress = new Set(addressNumbers(opts.customerText));
     const inAddress = new Set(addressNumbers(a));
@@ -445,23 +464,25 @@ export function checkAnswer(g: GeneratedAnswer, opts: {
     const badNums = extractNumbers(stripZodiacDates(aNums)).filter((n) => !okNums.has(n) && !customerSmall.has(n) && !(custAddress.has(n) && inAddress.has(n)));
     if (badNums.length) problems.push(`ungrounded_number:${badNums.slice(0, 3).join(",")}`);
     // Đúng số nhưng sai chỗ: giá của 2 bộ gắn cho 1 bộ.
-    const known = setPrices(opts.sourceText);
+    const known = setPrices(source);
     const wrong = setPrices(a).find((x) => known.some((k) => k.qty === x.qty) && !known.some((k) => k.qty === x.qty && k.price === x.price)
         && known.some((k) => k.price === x.price));
     if (wrong) problems.push(`price_mismatch:${wrong.qty}=${wrong.price}`);
     // Câu phủ định ("your order is not confirmed yet") không khớp mẫu; câu hỏi thì bỏ qua.
     const risky = RISKY_CLAIMS.find((r) => a.split(/(?<=[.!?\n])/).some((x) => !x.trim().endsWith("?") && r.claim.test(x)));
     if (risky) problems.push(`ungrounded_claim:${risky.code}`);
-    const okUrls = new Set(extractUrls(opts.sourceText).map(normalizeUrl).filter(Boolean));
+    const okUrls = new Set(extractUrls(source).map(normalizeUrl).filter(Boolean));
     if (extractUrls(a).some((u) => !okUrls.has(normalizeUrl(u)))) problems.push("ungrounded_link");
-    const okPhones = new Set(extractPhones(opts.sourceText));
+    const okPhones = new Set(extractPhones(source));
     if (extractPhones(a).some((p) => !okPhones.has(p))) problems.push("ungrounded_phone");
-    const okEmails = new Set(extractEmails(opts.sourceText));
+    const okEmails = new Set(extractEmails(source));
     if (extractEmails(a).some((e) => !okEmails.has(e))) problems.push("ungrounded_email");
-    if (LEAK_RE.test(a)) problems.push("leak");
+    if (LEAK_RE.test(a) || INTERNAL_MARK_RE.test(a.normalize("NFC"))) problems.push("leak");
     // Câu "nhân viên sẽ kiểm tra giúp bạn", "I'm an AI assistant"… làm khách biết đang chat với bot → loại, router chuyển Sale + gửi câu chờ.
     const reveal = opts.revealPhrases?.length ? forbiddenTopicHit(a, opts.revealPhrases) : null;
     if (reveal) problems.push(`reveals_ai:${reveal}`);
+    const claim = opts.claimPhrases?.length ? ungroundedClaim(a, source, opts.claimPhrases) : null;
+    if (claim) problems.push(`ungrounded_claim:${claim}`);
     if (SECRET_RE.test(a)) problems.push("secret");
     if (!answerLanguageOk(a, opts.expectedLanguage)) problems.push("language_mismatch");
     // Tiếng Việt chỉ cho camp bán ở Việt Nam (Tuân, 21/12/2026) — hồ sơ sản phẩm viết tiếng Việt nên AI hay chép nguyên câu

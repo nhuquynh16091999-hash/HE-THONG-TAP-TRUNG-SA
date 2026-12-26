@@ -190,7 +190,7 @@ tại chỗ mỗi giờ, đổi màn bằng nút).
 
 | Tin | Nội dung | Nguồn số |
 |---|---|---|
-| Ads (tin ngày; tin rời `/baocao chitiet` · `/baocao homqua`) | Tiền ads · doanh số · %ads · đơn · mess · tỷ lệ chốt — số đầu tin là **mọi đơn đã chốt của shop POS nước đó** (người trong team + ô không gán, 29/11/2026); xếp hạng người **trong nước**; dòng "chưa gán cho ai" (phần chưa có chủ trong số đầu tin); ▲▼ | `/api/talpha/market-report?month=` → bảng `market_monthly_reports` (`format_all.py` ghi mỗi giờ, cùng bộ ô với TỔNG TEAM) |
+| Ads (tin ngày; tin rời `/baocao chitiet` · `/baocao homqua`) | Tiền ads · doanh số · %ads · đơn · mess · tỷ lệ chốt — số đầu tin là **mọi đơn đã chốt của shop POS nước đó** (người trong team + ô không gán, 29/11/2026); xếp hạng người **trong nước**; dòng "chưa gán cho ai" (phần chưa có chủ trong số đầu tin); ▲▼ | `/api/talpha/market-report?month=` → bảng `market_monthly_reports` (`format_all.py` ghi mỗi giờ, cùng bộ ô với TỔNG TEAM). Từ 23/12/2026 bản số có thêm `ads_tiktok` từng người và khối `chuyen_so` cho dashboard — bot chỉ đọc năm trường ads · mess · đơn · doanh số · DS giao TC nên tin không đổi; số từng người đổi theo luật gán mới (đơn có mã quảng cáo → chủ camp) |
 | Ads — khi bảng trên thiếu, hoặc cũ hơn vòng OK gần nhất quá 45' | Cùng số đầu tin, **không có xếp hạng người** (tin ghi rõ) | `/api/talpha/sheet-report?date=` → bảng `monthly_report_tabs`, tab nước của TỔNG TEAM |
 | Ads — chi tiết camp | Mọi camp của nước đó, tên đầy đủ, theo marketer, tiêu nhiều trước. Lỗi thì tin vẫn đi, thiếu phần camp | `/api/talpha/realtime` (Meta + POS gọi thẳng). Một lượt dùng chung cho mọi nước trong 3', lọc nước theo tên camp |
 | Ads Nhật — số mess | Thay số mess của Meta (Meta không báo tin nhắn ở Nhật) | `/api/talpha/pancake-messages` |
@@ -329,8 +329,8 @@ bot (`bot_control.js`) nhặt qua `/api/talpha/zalo/bot` (chìa nội bộ), là
 * Mỗi token chỉ MỘT nơi được nghe (`getUpdates`): tiến trình thứ hai cùng token → Telegram trả 409, log báo rõ, thử lại
   sau 30 giây. Lệnh chạy tay chỉ gửi nên không giành với dịch vụ.
 
-**Thị trường đổi** (`/admin` → Thị trường): mỗi 60 giây bot so vân tay `market_overrides`
-(`market_config.js`, qua `/api/talpha/market-config?overrides=1`). Khác lúc khởi động và **không** đang gửi →
+**Thị trường / Nhân sự đổi** (`/admin` → Thị trường, `/admin` → Nhân sự — 23/12/2026): mỗi 60 giây bot so vân tay `market_overrides` +
+danh bạ nhân sự (`market_config.js` · `staff_directory.js`, qua `/api/talpha/market-config?overrides=1`). Khác lúc khởi động và **không** đang gửi →
 `process.exit(0)` để pm2 / Docker dựng lại bot với luật mới.
 
 **Chạy tay** (thêm `--dry-run` để chỉ in, không kết nối, không gửi; `--html` in cả HTML gửi Telegram):

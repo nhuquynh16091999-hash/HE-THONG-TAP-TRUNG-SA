@@ -10,8 +10,9 @@
 import fs from "fs";
 import { query } from "@/lib/db";
 import { RULES_JSON } from "./config-path";
-import { STARTUP_OVERRIDES } from "./rules";
+import { STARTUP_OVERRIDES, STARTUP_STAFF } from "./rules";
 import { applyMarketOverrides, type OverridesFile, type MarketOverride } from "./market-config";
+import { STAFF_STORE, staffFingerprint, type StaffDoc } from "./staff-directory";
 
 export function readBaseRules(): Record<string, unknown> {
     return JSON.parse(fs.readFileSync(RULES_JSON(), "utf-8"));
@@ -31,9 +32,25 @@ export async function readOverrides(): Promise<OverridesFile> {
     };
 }
 
-/** Luật mới nhất (gốc + phần phủ trong kho) — có thể mới hơn RULES đang chạy. */
+/** Luật mới nhất (gốc + phần phủ trong kho) — có thể mới hơn RULES đang chạy. CHƯA phủ danh bạ nhân sự
+ *  (staff-store.ts → latestRulesWithStaff phủ thêm). */
 export async function latestRules(): Promise<Record<string, unknown>> {
     return applyMarketOverrides(readBaseRules(), await readOverrides());
+}
+
+/** Danh bạ nhân sự trong kho (app_documents.staff_directory) — đọc thẳng, không qua lib/talpha/store.ts để file này
+ *  vẫn chỉ cần `query`. Chưa ai nhập = { people: {} }. Ghi / soát ở staff-store.ts. */
+export async function readStaffDoc(): Promise<StaffDoc> {
+    const rows = await query<{ content: StaffDoc | null }>("SELECT content FROM app_documents WHERE name = @name", { name: STAFF_STORE });
+    const doc = rows[0]?.content;
+    return doc && typeof doc === "object" && doc.people && typeof doc.people === "object" ? doc : { people: {} };
+}
+
+/** Dấu vân tay của MỌI phần phủ lên luật (thị trường + danh bạ nhân sự) — bot so dấu này để biết phải khởi động
+ *  lại. Chưa ai nhập danh bạ thì bằng đúng vân tay thị trường (như trước 23/12/2026). */
+export function rulesFingerprint(overrides: OverridesFile | null, staff: StaffDoc | null): string {
+    const staffPart = staffFingerprint(staff);
+    return overridesFingerprint(overrides) + (staffPart ? `|staff:${staffPart}` : "");
 }
 
 /** JSON với khoá xếp theo thứ tự — so hai bản phủ không phụ thuộc thứ tự khoá. */
@@ -51,10 +68,11 @@ export function overridesFingerprint(overrides: OverridesFile | null): string {
     return stableStringify((overrides && overrides.markets) || {});
 }
 
-/** Phần phủ trong kho khác phần đã nạp lúc khởi động: dashboard đang chạy bằng luật cũ. */
+/** Phần phủ trong kho (thị trường hoặc danh bạ nhân sự) khác phần đã nạp lúc khởi động: dashboard đang chạy bằng luật cũ. */
 export async function needsRestart(): Promise<boolean> {
     try {
-        return overridesFingerprint(await readOverrides()) !== overridesFingerprint(STARTUP_OVERRIDES);
+        const [overrides, staff] = await Promise.all([readOverrides(), readStaffDoc()]);
+        return rulesFingerprint(overrides, staff) !== rulesFingerprint(STARTUP_OVERRIDES, STARTUP_STAFF);
     } catch {
         return false;
     }
@@ -83,7 +101,7 @@ export function scheduleRestart(): "tu_dong" | "tay" {
     const autoRestart = (process.env.TALPHA_AUTO_RESTART || process.env.TALPHA_TU_KHOI_DONG) === "1";
     if (process.env.pm_id === undefined && !autoRestart) return "tay";
     setTimeout(() => {
-        console.log("Thị trường nhập trên trang đã đổi — thoát để pm2 / docker dựng lại với luật mới.");
+        console.log("Thị trường / nhân sự nhập trên trang đã đổi — thoát để pm2 / docker dựng lại với luật mới.");
         process.exit(0);
     }, 1500);
     return "tu_dong";

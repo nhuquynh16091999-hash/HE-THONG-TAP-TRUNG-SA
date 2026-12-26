@@ -27,6 +27,8 @@ const overridesUrl = () => `${require("./config").dashboardBaseUrl}/api/talpha/m
 let loadedFingerprint = null;
 /** Phần phủ đã hỏi được (null = chưa ai nhập / không hỏi được); undefined = chưa gọi primeMarketOverrides(). */
 let primedOverrides;
+/** Danh bạ Nhân sự (/admin → Nhân sự, 23/12/2026) về cùng lượt hỏi — staff_directory.js phủ lên luật sau phần thị trường. */
+let primedStaff = null;
 
 function readOverrides(p) {
     if (!fs.existsSync(p)) return null;
@@ -50,8 +52,10 @@ async function primeMarketOverrides() {
         loadedFingerprint = typeof j.fingerprint === "string" ? j.fingerprint : null;
         const overrides = j.overrides || null;
         primedOverrides = overrides && isPlainObject(overrides.markets) && Object.keys(overrides.markets).length ? overrides : null;
+        primedStaff = isPlainObject(j.staff) ? j.staff : null;
     } catch (e) {
         primedOverrides = null;
+        primedStaff = null;
         console.error(`market_config: không lấy được thị trường nhập trên trang từ dashboard (${(e && e.message) || e}) — chạy bằng luật gốc`);
     }
 }
@@ -118,4 +122,6 @@ function applyMarketOverrides(rules, overrides) {
 module.exports = {
     applyMarketOverrides, primeMarketOverrides, loadMarketOverrides, fetchOverridesFingerprint,
     getLoadedFingerprint: () => loadedFingerprint,
+    /** Danh bạ Nhân sự đã hỏi được lúc khởi động (null = chưa ai nhập / không hỏi được). */
+    getPrimedStaff: () => primedStaff,
 };

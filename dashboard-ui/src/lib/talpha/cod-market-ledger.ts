@@ -23,9 +23,8 @@ import {
     type BankEntry, type CodActions, type FxRow, type PeriodState,
 } from "./cod-actions";
 import { statementOverdue, STATEMENT_CYCLE_DAYS } from "./order-ledger";
-import { normTracking } from "./naza-statement";
 import type { CodOrder } from "./cod-market";
-import type { MarketMatchResult, MarketPeriod, MarketStatement } from "./cod-statement-market";
+import { feeLineKey, type MarketMatchResult, type MarketPeriod, type MarketStatement } from "./cod-statement-market";
 import { marketCodComposition, marketMoneyAge, type CodComposition, type MoneyAge } from "./cod-money-age";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -265,7 +264,7 @@ export function buildCodMarketLedger(o: {
         ? (rateStatement.naza.quy_te_rmb - rateStatement.naza.ve_rmb) / rateStatement.naza.quy_te_rmb : null;
     // Đơn đã bị NAZA trừ phí ở kỳ nào đó thì không trừ lại; chưa thì trừ phí trung bình NAZA đã tính.
     const feeByTracking = new Map<string, number>();
-    for (const s of statements) for (const d of s.naza?.phi_dong || []) feeByTracking.set(normTracking(d.tracking), d.ship + d.first_leg + d.op);
+    for (const s of statements) for (const d of s.naza?.phi_dong || []) feeByTracking.set(feeLineKey(d), d.ship + d.first_leg + d.op);
     const avgFee = feeByTracking.size ? [...feeByTracking.values()].reduce((a, b) => a + b, 0) / feeByTracking.size : 0;
     const hasNazaFlow = !!ratePeriod;
     const estimate = (ds: CodOrder[]): Estimate => {
@@ -274,7 +273,7 @@ export function buildCodMarketLedger(o: {
             return { so_don: ds.length, cod_local: round2(cod), don_chua_tru_phi: 0, phi_uoc_rmb: 0, vnd_uoc: o.rateVnd > 0 ? Math.round(cod * o.rateVnd) : null };
         }
         const r1 = ratePeriod!.luong!.ty_gia_rmb!, r2 = ratePeriod!.luong!.ty_gia_vnd!;
-        const notYetCharged = ds.filter((d) => !feeByTracking.has(normTracking(d.tracking)));
+        const notYetCharged = ds.filter((d) => !feeByTracking.has(feeLineKey(d)) && !feeByTracking.has(feeLineKey({ tracking: "", order_id: d.order_id })));
         const estFee = notYetCharged.length * avgFee;
         const rmb = cod * r1 * (1 - (codFeePct ?? 0)) - estFee;
         return { so_don: ds.length, cod_local: round2(cod), don_chua_tru_phi: notYetCharged.length, phi_uoc_rmb: round2(estFee), vnd_uoc: Math.round(rmb * r2) };

@@ -26,8 +26,21 @@ type Product = {
     code: string; name: string | null; cost_declared: boolean;
     spend_vnd: number; messages: number; campaigns: number; cost_per_message: number | null;
 };
+// Số mang tên người đã ngừng chạy (`tu`) đã tính cho người cầm nước (`sang`) — nằm sẵn trong dòng của người nhận.
+type Transfer = {
+    tu: string; sang: string; market: string; tu_display: string; sang_display: string; market_display: string;
+    ads: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number;
+};
+// Bảng "Theo marketer" đọc bản số nào của vòng báo cáo (cùng nguồn Tổng quan).
+type MarketerSource = {
+    written_at: string | null; missing_months: string[];
+    markets: { key: string; display: string }[];
+    report_ads_vnd: number; raw_ads_vnd: number;
+};
 type Campaign = {
     campaign_name: string; account_name: string; marketer: string | null;
+    /** Người được tính số khi khác người chạy (người chạy đã ngừng → người cầm nước). */
+    credited_to?: string | null;
     audience: string | null;
     product_code: string | null;
     is_test: boolean; spend_vnd: number; clicks: number; impressions: number; messages: number;
@@ -50,6 +63,8 @@ export default function TALPHAAdSpendTab({ dateRange }: Props) {
     const [products, setProducts] = useState<Product[]>([]);
     const [campaigns, setCampaigns] = useState<Campaign[]>([]);
     const [totals, setTotals] = useState<Totals | null>(null);
+    const [transfers, setTransfers] = useState<Transfer[]>([]);
+    const [source, setSource] = useState<MarketerSource | null>(null);
     const [showTest, setShowTest] = useState(false);
 
     const from = dateRange?.from ? format(dateRange.from, "yyyy-MM-dd") : "2026-01-01";
@@ -65,6 +80,7 @@ export default function TALPHAAdSpendTab({ dateRange }: Props) {
             setAccounts(d.accounts || []); setCampaigns(d.campaigns || []);
             setAudiences(d.audiences || []);
             setProducts(d.products || []);
+            setTransfers(d.transfers || []); setSource(d.marketer_source || null);
             setTotals(d.totals);
         } catch (e) {
             setError(e instanceof Error ? e.message : "Lỗi không rõ");
@@ -238,6 +254,10 @@ export default function TALPHAAdSpendTab({ dateRange }: Props) {
 
             <div className="grid gap-4 lg:grid-cols-2">
                 <Panel title="Theo marketer">
+                    <p className="mb-2 text-xs text-muted-foreground">
+                        Cùng số với tab Tổng quan và tin Telegram{source?.written_at ? <> — bản báo cáo ghi lúc {formatWrittenAt(source.written_at)}</> : null}.
+                        Camp của người đã ngừng chạy tính cho người cầm nước đó.
+                    </p>
                     <table className="w-full text-sm">
                         <thead>
                             <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
@@ -263,6 +283,28 @@ export default function TALPHAAdSpendTab({ dateRange }: Props) {
                             {!marketers.length && <tr><td colSpan={5} className="py-8 text-center text-muted-foreground">Chưa có chi tiêu nào gán được về marketer.</td></tr>}
                         </tbody>
                     </table>
+                    {transfers.length > 0 && (
+                        <ul className="mt-3 space-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+                            {transfers.map((t) => (
+                                <li key={`${t.tu}|${t.sang}|${t.market}`}>
+                                    Camp <b className="font-medium text-foreground">{t.tu_display}</b> chạy ở {t.market_display}:{" "}
+                                    <span className="font-mono tabular-nums">{formatVNDCompact(t.ads)}</span> · {formatNumber(t.don)} đơn
+                                    {" "}— đã tính cho <b className="font-medium text-foreground">{t.sang_display}</b> ở bảng trên.
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    {source && source.missing_months.length > 0 && (
+                        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+                            Tháng {source.missing_months.join(", ")} chưa có bản số của vòng báo cáo — bảng theo người không gồm (các) tháng đó.
+                        </p>
+                    )}
+                    {source && !source.missing_months.length && lagging(source) && (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                            Kho số hiện có {formatVNDCompact(source.raw_ads_vnd)} gán được về người, bảng trên {formatVNDCompact(source.report_ads_vnd)} —
+                            phần chênh là tiền mới về sau lúc ghi báo cáo (vòng báo cáo chạy phút :20 mỗi giờ).
+                        </p>
+                    )}
                 </Panel>
 
                 <Panel title="Theo tài khoản quảng cáo">
@@ -320,6 +362,7 @@ export default function TALPHAAdSpendTab({ dateRange }: Props) {
                                     </td>
                                     <td className={cn("px-4 py-2", !c.marketer && "text-muted-foreground")}>
                                         {c.marketer || "chưa nhận ra"}
+                                        {c.credited_to && <span className="ml-1 text-xs text-muted-foreground" title="Người chạy đã ngừng — số của camp tính cho người cầm nước">→ {c.credited_to}</span>}
                                         {c.is_test && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">test</span>}
                                     </td>
                                     <td className={cn("px-4 py-2 text-xs", !c.audience && "text-muted-foreground")}>{c.audience || "—"}</td>
@@ -340,6 +383,21 @@ export default function TALPHAAdSpendTab({ dateRange }: Props) {
             </p>
         </div>
     );
+}
+
+/** "2026-12-23T09:20:11.123Z" → "16:20 23/12" (giờ Việt Nam). Chuỗi lạ thì trả nguyên. */
+function formatWrittenAt(iso: string): string {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t)) return iso;
+    const d = new Date(t + 7 * 3600_000);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${p(d.getUTCHours())}:${p(d.getUTCMinutes())} ${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}`;
+}
+
+/** Bảng theo người (bản báo cáo) lệch kho số quá 50.000đ VÀ quá 0,5% — đủ để người xem thắc mắc. */
+function lagging(s: MarketerSource): boolean {
+    const diff = Math.abs(s.raw_ads_vnd - s.report_ads_vnd);
+    return diff > 50_000 && diff > 0.005 * Math.max(s.raw_ads_vnd, s.report_ads_vnd);
 }
 
 function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" }) {

@@ -16,6 +16,8 @@ export type OrderProduct = { id: number; name: string; tiers: PriceTier[] };
 
 export type OrderSettings = {
     enabled: boolean; status: number; max_turns: number; shipping_fee: number; tag: string; note: string; draft_hours: number;
+    /** Mua từ chừng này món (cộng cả đơn) thì miễn phí giao — "mua 2 miễn phí ship" trong kịch bản. 0 = không có. */
+    free_ship_qty: number;
     /** Chặn lên đơn khi tồn kho POS không đủ. Mặc định TẮT: nhiều shop không theo dõi kho (tồn âm) mà vẫn bán. */
     check_stock: boolean;
     /** Hội thoại vừa có đơn AI lên xong / Sale tiếp nhận trong chừng này giờ → khách nhắn đặt tiếp thì chuyển Sale, AI không mở đơn mới. */
@@ -30,7 +32,7 @@ export type OrderSettings = {
     /** Sản phẩm page này bán (mục kiến thức POS) + TÊN GỌI VỚI KHÁCH (tên POS thường chỉ là mã "093") + giá theo số lượng. Rỗng = mọi sản phẩm POS của nước. */
     products: OrderProduct[];
 };
-export const DEFAULT_ORDERS: OrderSettings = { enabled: false, status: 0, max_turns: 12, shipping_fee: 0, tag: "AI lên đơn", note: "AI Chatbot lên đơn từ chat",
+export const DEFAULT_ORDERS: OrderSettings = { enabled: false, status: 0, max_turns: 12, shipping_fee: 0, free_ship_qty: 0, tag: "AI lên đơn", note: "AI Chatbot lên đơn từ chat",
     draft_hours: 72, check_stock: false, reorder_block_hours: 24, min_combo_ratio: 0.3, confirm_valid_minutes: 180, created_messages: {}, products: [] };
 
 /**
@@ -350,7 +352,8 @@ export function checkOrder(d: OrderDraft, catalog: CatalogItem[], rule: CountryR
     let pricing: OrderPricing | null = null;
     if (lines.length && lines.length === d.items.length && !invalid.some((x) => x.startsWith("combo_"))) {
         const subtotal = round2(lines.reduce((a, l) => a + l.amount, 0));
-        const shipping = Math.max(0, orders.shipping_fee);
+        const count = lines.reduce((a, l) => a + l.quantity, 0);
+        const shipping = orders.free_ship_qty > 0 && count >= orders.free_ship_qty ? 0 : Math.max(0, orders.shipping_fee);
         pricing = { lines, subtotal, discount, shipping, total: round2(subtotal - discount + shipping), currency };
         // Tiền lẻ hơn đơn vị nhỏ nhất của nước đó (1599.5 yên) → POS làm tròn từng khoản, tổng lệch số khách thấy → Sale lo.
         const unit = 10 ** (rule.money_decimals ?? 2);
@@ -382,6 +385,9 @@ export function fullAddress(a: OrderAddress, market: string | null): string {
 /** Số tiền hiển thị: 15999 → "15,999"; 39.9 → "39.90". */
 export const money = (n: number) => (Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
+/** Tiền kèm đơn vị, viết theo thói quen nước đó: VND → "30.000đ"; nước khác → "15,999 JPY". */
+export const price = (n: number, currency: string) => (currency === "VND" ? `${Math.round(n).toLocaleString("vi-VN")}đ` : `${money(n)} ${currency}`);
+
 /** Nhãn của khối đơn đọc lại — AI dịch sang ngôn ngữ khách (chỉ chữ, không số); thiếu thì dùng bản tiếng Anh này. */
 export const SUMMARY_LABELS = { items: "Order", total: "Total to pay on delivery (COD)", discount: "Combo discount", shipping: "Shipping", free: "free", name: "Recipient", phone: "Phone", address: "Address" };
 export type SummaryLabels = typeof SUMMARY_LABELS;
@@ -393,11 +399,11 @@ export type SummaryLabels = typeof SUMMARY_LABELS;
 export function orderSummary(d: OrderDraft, chk: OrderCheck, labels: SummaryLabels = SUMMARY_LABELS): string {
     const p = chk.pricing!;
     return [
-        ...p.lines.map((l) => `• ${l.label} × ${l.quantity}${p.lines.length > 1 || !p.discount ? ` — ${money(l.amount)} ${p.currency}` : ""}`),
+        ...p.lines.map((l) => `• ${l.label} × ${l.quantity}${p.lines.length > 1 || !p.discount ? ` — ${price(l.amount, p.currency)}` : ""}`),
         // Nhiều món mà có giảm combo: ghi rõ dòng giảm để từng dòng cộng lại ra đúng tổng.
-        ...(p.lines.length > 1 && p.discount ? [`${labels.discount}: −${money(p.discount)} ${p.currency}`] : []),
-        `${labels.shipping}: ${p.shipping ? `${money(p.shipping)} ${p.currency}` : labels.free}`,
-        `${labels.total}: ${money(p.total)} ${p.currency}`,
+        ...(p.lines.length > 1 && p.discount ? [`${labels.discount}: −${price(p.discount, p.currency)}`] : []),
+        `${labels.shipping}: ${p.shipping ? `${price(p.shipping, p.currency)}` : labels.free}`,
+        `${labels.total}: ${price(p.total, p.currency)}`,
         `${labels.name}: ${d.name}`,
         `${labels.phone}: ${d.phone}`,
         `${labels.address}: ${fullAddress(d.address, d.market)}`,

@@ -583,5 +583,46 @@ const FEE_OK = [
         assert.strictEqual(N.payableVndLine([{ zh: "本期应退金额 USD", so: null }]), null);
     });
 
+    console.log("── Sheet phí Nhật lệch cột / tính bằng yên (12/2026) ──");
+    const jpFeeBook = async (sheetName, rows) => {
+        const wb = new ExcelJS.Workbook();
+        wb.addWorksheet("总 TỔNG").addRow(["回款金额（JPY）", "", 1]);
+        const c = wb.addWorksheet("COD对账 ĐỐI SOÁT COD");
+        c.addRow(["收货日期", "原单号", "转单号", "产品名称", "国家名称", "COD金额（JPY）"]);
+        c.addRow(["2026-12-10", "J1", "490692883096", "日本COD专线-P", "日本", 4499]);
+        const f = wb.addWorksheet(sheetName);
+        f.addRow(["序号", "出货日期", "原单号", "客户单号", "客户姓名", "转单号", "运输方式", "目的国家", "货物类型", "件数", "实重", "材积重", "中文品名", "计费重", "速递运费", "操作费"]);
+        rows.forEach((r, i) => f.addRow([i + 1, "2026-12-11 16:59:11", ...r, "日本COD专线-P", "日本", "包裹", 1, 0.5, 0.4, "项链", 0.5, 45, 3]));
+        return N.parseNazaStatement(Buffer.from(await wb.xlsx.writeBuffer()), "ĐỐI SOÁT COD NHẬT 2026-12-18.xlsx");
+    };
+    await t("kỳ 18/12: 'ANH THAI' nằm dưới tiêu đề mã vận đơn → lấy mã ở cột bên cạnh, không báo thu trùng", async () => {
+        const st = await jpFeeBook("速递运费 PHÍ VẬN CHUYỂN( RMB)", [
+            ["20261205-1818917091-62A", "255545680353", "J1116", "ANH THAI "], ["20261206-812795524-2100A", "255545698435", "J1154", "ANH THAI "]]);
+        assert.deepStrictEqual(st.fee_lines.map((l) => l.tracking), ["255545680353", "255545698435"]);
+        assert.deepStrictEqual(st.fee_audit.duplicates, []);
+    });
+    await t("đúng cột thì giữ nguyên cột theo tiêu đề", async () => {
+        const st = await jpFeeBook("速递运费 PHÍ VẬN CHUYỂN( RMB)", [["J1100A", "J1100A", "ANH THAI", "255545670660"]]);
+        assert.strictEqual(st.fee_lines[0].tracking, "255545670660");
+    });
+    await t("kỳ 04/12: sheet 转寄运费JPY tính bằng yên KHÔNG phải sheet phí tệ", async () => {
+        const st = await jpFeeBook("转寄运费JPY PHÍ VC ĐƠN CHUYỂN TIẾP", [["J1100A", "J1100A", "ANH THAI", "255545670660"]]);
+        assert.strictEqual(st.fee_lines.length, 0);
+        assert.strictEqual(st.cod_lines.length, 1);
+    });
+
+    await t("kỳ 04/12: sheet TỔNG cũng mang tên COD, đứng trước → vẫn đọc sheet đơn thật và phải nhận", async () => {
+        const wb = new ExcelJS.Workbook();
+        const a = wb.addWorksheet(" COD对账 ĐỐI SOÁT COD");
+        [["NAZA供应链"], ["回款金额（JPY）", "", 9999], ["汇率", "", 0.041209], ["汇率", "", 3885], ["本期应退金额 VND ", "", -2435074.83]].forEach((r) => a.addRow(r));
+        const b = wb.addWorksheet("COD账单 ĐỐI SOÁT COD");
+        b.addRow(["COD结算清单"]);
+        b.addRow(["收货日期", "原单号", "客户单号", "客户姓名", "转单号", "产品名称", "国家名称", "COD金额（JPY）", "回款金额（JPY）"]);
+        b.addRow(["2026-10-27 09:16:38", "20261011-608873496-1635", "J1012", "A", "256500704670", "日本COD专线-P", "日本", 9999, 9999]);
+        const st = await N.parseNazaStatement(Buffer.from(await wb.xlsx.writeBuffer()), "ĐỐI SOÁT COD NHẬT 2026-12-4.xlsx");
+        assert.deepStrictEqual(st.cod_lines.map((l) => [l.tracking, l.cod_twd]), [["256500704670", 9999]]);
+        assert.strictEqual(st.summary.payable_vnd, -2435074.83);
+    });
+
     console.log(`\n${pass} phép thử — tất cả đạt.`);
 })().catch((e) => { console.error("\n✗ HỎNG:", e.message); process.exit(1); });

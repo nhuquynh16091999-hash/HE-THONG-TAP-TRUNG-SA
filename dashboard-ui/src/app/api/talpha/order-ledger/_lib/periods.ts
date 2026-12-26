@@ -24,16 +24,20 @@ export function buildPeriods(
         const wrongFees = mine.filter((r) => r.fee_wrong);
         const extraLines = extra.filter((e) => e.period === st.filename);
         const n = st.naza;
-        // NGÀY CHỐT KỲ = ngày nhận hàng muộn nhất trong sheet COD của kỳ đó.
+        // NGÀY KỲ = ngày trên TÊN FILE sao kê (23/12/2026). Trước đó là ngày khách nhận hàng muộn nhất trong
+        // file, nên file 2026-12-18 hiện "04/12/2026" — đọc như ghi sai ngày. Ngày nhận muộn nhất vẫn giữ riêng
+        // (`last_received`): "đã qua mấy kỳ" từ lúc đòi vẫn đếm theo nó.
         // KHÔNG dùng uploaded_at để sắp thứ tự: tải bảy file lên cùng một lúc
         // thì thời điểm tải gần như bằng nhau và "kỳ mới nhất" hoá ra chỉ vào
         // kỳ cũ nhất. Đã dính thật.
-        const periodDate = st.rows.reduce((mx, r) => (r.paid_date > mx ? r.paid_date : mx), "");
+        const lastReceived = st.rows.reduce((mx, r) => (r.paid_date > mx ? r.paid_date : mx), "");
+        const periodDate = statementDateFromName(st.filename) || lastReceived;
         return {
             id: st.id,
             filename: st.filename,
             uploaded_at: st.uploaded_at,
             period_date: periodDate,
+            last_received: lastReceived,
             // Phần đơn KHỚP SỔ ĐƠN — không phải tổng của kỳ. Tổng kỳ ở `luong`.
             orders_paid: mine.length,
             total_twd: mine.reduce((a, r) => a + (r.paid_twd ?? 0), 0),
@@ -72,9 +76,12 @@ export function buildPeriods(
             // thấy: file soát sạch 8 mục vẫn không nói được gì về nó.
             bank: bankOf(st.filename) || null,
             ...(() => {
-                const { state, lech_vnd: bankDiffVnd } = periodState(
-                    n?.summary.payable_vnd ?? null, bankOf(st.filename),
-                );
+                const payable = n?.summary.payable_vnd ?? null;
+                // Kỳ âm (tiền hàng + phí nhiều hơn COD): không có tiền về để nhập — cùng luật với màn các nước.
+                if (payable != null && payable < 0) {
+                    return { trang_thai: "am" as const, trang_thai_chu: "Âm · không tiền về", lech_bank_vnd: null };
+                }
+                const { state, lech_vnd: bankDiffVnd } = periodState(payable, bankOf(st.filename));
                 return { trang_thai: state, trang_thai_chu: STATE_LABEL[state], lech_bank_vnd: bankDiffVnd };
             })(),
         };

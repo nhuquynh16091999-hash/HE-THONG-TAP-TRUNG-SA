@@ -3,7 +3,7 @@
 // router mà không ghi database, không gọi Pancake. Hành vi UNIQUE (lượt, outbox, thông báo) giống bản Postgres.
 // ═══════════════════════════════════════════════════════════════════
 import type {
-    ConversationState, Decision, ImageFile, KbEntry, KbImage, PageConfig, PosRule, ReservationInput, RouterStore, RunInput, UnansweredInput,
+    ConversationState, Decision, Followup, ImageFile, KbEntry, KbImage, PageConfig, PosRule, ReservationInput, RouterStore, RunInput, SaleQueueInput, UnansweredInput,
 } from "./types";
 import { ACTIVE_ORDER_STATUSES, SETTLED_ORDER_STATUSES, type OrderDraft, type OrderStatus } from "./order-rules";
 
@@ -57,6 +57,18 @@ export class MemoryStore implements RouterStore {
         return r ? { status: r.status, updatedAt: r.at, text: r.text } : null;
     }
     async isAssignedOnDashboard(pageId: string, conversationId: string) { return this.assigned.has(this.k(pageId, conversationId)); }
+    saleQueue: SaleQueueInput[] = [];
+    async openSaleQueue(item: SaleQueueInput) {
+        const i = this.saleQueue.findIndex((x) => x.pageId === item.pageId && x.conversationId === item.conversationId);
+        if (i >= 0) { this.saleQueue[i] = { ...item, note: item.note ?? this.saleQueue[i].note }; return i + 1; }
+        return this.saleQueue.push(item);
+    }
+    /** Chạy thử: số lượt thuyết phục đã dùng ở các lượt trước (trình duyệt giữ giữa các lượt). */
+    objectionRounds = 0;
+    async countObjectionReplies(pageId: string, conversationId: string, sinceMs: number) {
+        return this.objectionRounds + this.runs.filter((r) => r.pageId === pageId && r.conversationId === conversationId
+            && r.decision === "answered" && r.intent === "objection" && r.createdAt >= sinceMs).length;
+    }
     async countAiRepliesSince(pageId: string, conversationId: string, sinceMs: number) {
         return this.runs.filter((r) => r.pageId === pageId && r.conversationId === conversationId && r.decision === "answered" && r.createdAt >= sinceMs).length;
     }
@@ -158,6 +170,28 @@ export class MemoryStore implements RouterStore {
         if (cur) this.outbox.set(key, { ...cur, status, messageId: messageId ?? null, at: this.now() });
     }
     async recordUnanswered(q: UnansweredInput) { this.unanswered.push(q); }
+    followups = new Map<string, Followup & { reason?: string | null }>();
+    async scheduleFollowup(f: { pageId: string; conversationId: string; turnMessageId: string; anchorAt: number; nextAt: number }) {
+        this.followups.set(this.k(f.pageId, f.conversationId), { ...f, step: 0, status: "waiting", reason: null });
+    }
+    async rebaseFollowup(pageId: string, conversationId: string, turnMessageId: string, anchorAt: number) {
+        const f = this.followups.get(this.k(pageId, conversationId));
+        if (f?.status === "waiting") this.followups.set(this.k(pageId, conversationId), { ...f, turnMessageId, anchorAt });
+    }
+    async stopFollowup(pageId: string, conversationId: string, reason: string) {
+        const f = this.followups.get(this.k(pageId, conversationId));
+        if (f?.status === "waiting") this.followups.set(this.k(pageId, conversationId), { ...f, status: "stopped", nextAt: null, reason });
+    }
+    async getFollowup(pageId: string, conversationId: string) { return this.followups.get(this.k(pageId, conversationId)) || null; }
+    async moveFollowup(pageId: string, conversationId: string, turnMessageId: string, u: { step: number; nextAt: number | null; reason?: string | null }) {
+        const f = this.followups.get(this.k(pageId, conversationId));
+        if (f?.status === "waiting" && f.turnMessageId === turnMessageId) {
+            this.followups.set(this.k(pageId, conversationId), { ...f, step: u.step, nextAt: u.nextAt, status: u.nextAt ? "waiting" : "done", reason: u.reason ?? null });
+        }
+    }
+    async countFollowupsSince(pageId: string, conversationId: string, sinceMs: number) {
+        return this.runs.filter((r) => r.pageId === pageId && r.conversationId === conversationId && r.decision === "answered" && r.reason === "followup" && r.createdAt >= sinceMs).length;
+    }
     async reserveNotification(key: string) {
         if (this.notifications.has(key)) return false;
         this.notifications.set(key, { ok: null });

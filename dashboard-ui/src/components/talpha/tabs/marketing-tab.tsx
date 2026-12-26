@@ -13,15 +13,17 @@ import { PlatformBadge } from "../platform-badge";
 import { accountLabel, isTikTokAccount, splitSpend } from "@/lib/talpha/ad-platform";
 
 // Một dòng của file TỔNG TEAM (/api/talpha/sheet-report?from&to) — cùng số với tab Tổng quan.
-// ads_tiktok = phần TikTok nằm trong ads; thiếu khi xem theo team (marketer-perf không tách).
+// ads_tiktok = phần TikTok nằm trong ads; thiếu khi bản số theo nước ghi trước 23/12/2026 (chưa tách TikTok từng người).
 type Metrics = { ads: number; ads_tiktok?: number; mess: number; don: number; doanh_so: number; ds_giao_tc: number };
 type MarketerRow = Metrics & { tab: string; display: string };
+// Số mang tên người đã ngừng chạy (`tu`) đã tính cho người cầm nước (`sang`) — /api/talpha/marketer-perf.
+type Transfer = { tu: string; sang: string; market: string; tu_display: string; sang_display: string; market_display: string; ads: number; don: number };
 
 interface Props { dateRange?: { from: Date; to: Date }; projectId?: string }
 
 /** Hai ô Facebook / TikTok của tiền ads. Không có số tách thì gạch ngang, không coi như 0. */
 function AdsSplitCells({ m }: { m: Metrics }) {
-    const cell = (n: number | undefined) => <td className="py-2 pl-2 text-right font-mono text-muted-foreground">{n && n > 0 ? formatVNDCompact(n) : "—"}</td>;
+    const cell = (n: number | undefined) => <td className="py-2 pl-3 text-right font-mono text-muted-foreground">{n && n > 0 ? formatVNDCompact(n) : "—"}</td>;
     return <>{cell(m.ads_tiktok === undefined ? undefined : m.ads - m.ads_tiktok)}{cell(m.ads_tiktok)}</>;
 }
 
@@ -30,9 +32,11 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
     const [marketers, setMarketers] = useState<MarketerRow[]>([]);
     const [unassigned, setUnassigned] = useState<Metrics | null>(null);
     const [sheetError, setSheetError] = useState<string | null>(null);
-    // Xem theo team (phân quyền 05/10/2026): tab người trong Sheet gộp MỌI nước của người đó,
-    // nên bảng từng người lấy từ /api/talpha/marketer-perf — kho số, đã lọc theo nước.
+    // Xem theo team (phân quyền 05/10/2026): tab người trong Sheet gộp MỌI nước của người đó, nên bảng từng
+    // người lấy từ /api/talpha/marketer-perf — CÙNG bộ ô của vòng báo cáo, chỉ cộng các nước của team (23/12/2026;
+    // trước đó route tự tính từ kho số nên lệch Tổng quan).
     const [teamScoped, setTeamScoped] = useState(false);
+    const [transfers, setTransfers] = useState<Transfer[]>([]);
     const [accounts, setAccounts] = useState<any[]>([]);
     const [summary, setSummary] = useState({ spend: 0, messages: 0, impressions: 0, cpm: 0 });
 
@@ -44,9 +48,8 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                 const to = dateRange?.to ? format(dateRange.to, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd");
 
                 // A1: query qua view chuẩn — vw_fb_ads_std (spend VND) cho phần số Meta.
-                // Bảng từng người đọc file TỔNG TEAM (Sỹ Anh chốt 28/09/2026) — trước đó đọc
-                // /api/talpha/marketer-perf: doanh thu chỉ đơn ĐÃ GIAO XONG, gán người theo ad_id,
-                // nên số từng người lệch Sheet và tab Tổng quan.
+                // Bảng từng người đọc file TỔNG TEAM (Sỹ Anh chốt 28/09/2026); xem theo team thì đọc bản số theo
+                // nước × người của cùng vòng báo cáo (/api/talpha/marketer-perf) — không màn nào tự gán người.
                 const queries = [
                     // Q0: Account breakdown (spend VND)
                     `SELECT
@@ -76,7 +79,7 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                             if (!r.ok || d.error) throw new Error(d.error || `HTTP ${r.status}`);
                             return d;
                         });
-                const [results, perf] = await Promise.all([
+                const [results, perf, people] = await Promise.all([
                     Promise.all(
                         queries.map(q =>
                             fetch("/api/query", {
@@ -86,6 +89,8 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                         )
                     ),
                     fetchSheetReport(from, to).catch((e: Error) => ({ error: e.message })),
+                    // Số từng người trong các nước người xem được thấy + phần số đã chuyển tên (người ngừng chạy).
+                    fetch(`/api/talpha/marketer-perf?from=${from}&to=${to}`).then(r => r.json()).catch(() => null),
                 ]);
 
                 // Bảng từng người = các tab người của file TỔNG TEAM.
@@ -93,22 +98,13 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                 setMarketers(perf.marketers || []);
                 setUnassigned(perf.unassigned || null);
                 setTeamScoped(!!perf.scoped);
+                setTransfers(people?.transfers || []);
                 if (perf.scoped) {
-                    // ads/tin theo chủ campaign của nước team; đơn & doanh số = đơn đã đẩy đi của shop
-                    // nước đó (ship_*), DS giao TC = phần đã giao xong.
-                    const mp = await fetch(`/api/talpha/marketer-perf?from=${from}&to=${to}`)
-                        .then(r => r.json()).catch(() => null);
-                    type PerfRow = { key: string; marketer: string; spend_vnd: number; messages: number; orders: number; revenue_vnd: number; ship_orders: number; ship_revenue_vnd: number };
-                    setMarketers(((mp?.rows || []) as PerfRow[])
-                        .filter(r => r.spend_vnd > 0 || r.ship_orders > 0)
-                        .map(r => ({
-                            tab: r.key, display: r.marketer,
-                            ads: r.spend_vnd, mess: r.messages, don: r.ship_orders,
-                            doanh_so: r.ship_revenue_vnd, ds_giao_tc: r.revenue_vnd,
-                        }))
-                        .sort((a, b) => b.doanh_so - a.doanh_so || b.ads - a.ads));
-                    setUnassigned(null);
-                    if (!mp?.rows) setSheetError(mp?.error || "không đọc được số từng người");
+                    // Xem theo team: cùng bộ ô của vòng báo cáo, chỉ cộng các nước của team.
+                    setMarketers(people?.marketers || []);
+                    setUnassigned(people?.unassigned || null);
+                    if (!people?.marketers) setSheetError(people?.error || "không đọc được số từng người");
+                    else if ((people.missing_months || []).length) setSheetError(`tháng ${people.missing_months.join(", ")} chưa có bản số — bảng không gồm (các) tháng đó`);
                 }
 
                 setAccounts((results[0].data || []).map((r: any) => ({
@@ -155,30 +151,32 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                 ))}
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-card border border-border rounded-xl p-4 shadow-sm">
+            {/* Bảng người 9 cột (tách Facebook / TikTok 23/12/2026) nên rộng hơn khối TKQC: 3/5 — 2/5. */}
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                <div className="bg-card border border-border rounded-xl p-4 shadow-sm lg:col-span-3">
                     <h3 className="text-sm font-semibold text-foreground">👤 Hiệu suất Marketer</h3>
                     <p className="mb-3 mt-0.5 text-[11px] leading-snug text-muted-foreground">
                         {teamScoped
-                            ? <>Chỉ số trong team: tiền ads theo campaign của nước team, đơn theo shop nước đó (số tính từ kho số — có thể lệch Sheet vài đơn,
-                                vì tab từng người trong Sheet gộp mọi nước nên không dùng được). DS giao TC là phần đã giao xong.</>
+                            ? <>Số của từng người TRONG các nước của team — cùng bộ số với tab Tổng quan và bot Telegram, chỉ cộng nước của team.
+                                Doanh số là đơn đã chốt; DS giao TC là phần đã giao xong.</>
                             : <>Tab của từng người trong file TỔNG TEAM — cùng số với tab Tổng quan và bot Telegram. Doanh số là đơn đã chốt;
                                 DS giao TC là phần đã giao xong.</>}
+                        {" "}Đơn có mã quảng cáo tính cho chủ camp; đơn không có mã mới theo tên gắn trên POS.
                     </p>
                     {sheetError && <p className="mb-2 text-xs text-rose-600 dark:text-rose-400">Không đọc được {teamScoped ? "số từng người" : "file TỔNG TEAM"}: {sheetError}</p>}
                     <div className="overflow-auto max-h-[400px]">
-                        <table className="w-full text-sm">
+                        <table className="w-full whitespace-nowrap text-sm">
                             <thead>
                                 <tr className="text-muted-foreground text-xs border-b border-border">
                                     <th className="text-left py-2 pl-2 font-medium">#</th>
                                     <th className="text-left py-2 font-medium">Marketer</th>
-                                    <th className="text-right py-2 font-medium">Tổng ads</th>
-                                    <th className="text-right py-2 font-medium">Facebook</th>
-                                    <th className="text-right py-2 font-medium">TikTok</th>
-                                    <th className="text-right py-2 font-medium">Đơn</th>
-                                    <th className="text-right py-2 font-medium">Doanh số</th>
-                                    <th className="text-right py-2 font-medium">% Ads/DT</th>
-                                    <th className="text-right py-2 pr-2 font-medium">DS giao TC</th>
+                                    <th className="text-right py-2 pl-3 font-medium">Tổng ads</th>
+                                    <th className="text-right py-2 pl-3 font-medium">Facebook</th>
+                                    <th className="text-right py-2 pl-3 font-medium">TikTok</th>
+                                    <th className="text-right py-2 pl-3 font-medium">Đơn</th>
+                                    <th className="text-right py-2 pl-3 font-medium">Doanh số</th>
+                                    <th className="text-right py-2 pl-3 font-medium">% Ads/DT</th>
+                                    <th className="text-right py-2 pl-3 pr-2 font-medium">DS giao TC</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -189,32 +187,43 @@ export default function TALPHAMarketingTab({ dateRange }: Props) {
                                             {m.display}
                                             {m.mess > 0 && <span className="ml-1 text-xs text-muted-foreground">· {m.mess.toLocaleString("vi-VN")} tin</span>}
                                         </td>
-                                        <td className="py-2 text-right text-amber-600 dark:text-amber-400 font-mono">{m.ads > 0 ? formatVNDCompact(m.ads) : "—"}</td>
+                                        <td className="py-2 pl-3 text-right text-amber-600 dark:text-amber-400 font-mono">{m.ads > 0 ? formatVNDCompact(m.ads) : "—"}</td>
                                         <AdsSplitCells m={m} />
-                                        <td className="py-2 text-right text-blue-600 dark:text-blue-400 font-mono">{m.don}</td>
-                                        <td className="py-2 text-right text-emerald-600 dark:text-emerald-400 font-mono">{formatVNDCompact(m.doanh_so)}</td>
-                                        <td className="py-2 text-right font-mono text-muted-foreground">{m.doanh_so > 0 && m.ads > 0 ? `${((m.ads / m.doanh_so) * 100).toFixed(1)}%` : "—"}</td>
-                                        <td className="py-2 text-right pr-2 font-mono text-muted-foreground">{m.ds_giao_tc > 0 ? formatVNDCompact(m.ds_giao_tc) : "—"}</td>
+                                        <td className="py-2 pl-3 text-right text-blue-600 dark:text-blue-400 font-mono">{m.don}</td>
+                                        <td className="py-2 pl-3 text-right text-emerald-600 dark:text-emerald-400 font-mono">{formatVNDCompact(m.doanh_so)}</td>
+                                        <td className="py-2 pl-3 text-right font-mono text-muted-foreground">{m.doanh_so > 0 && m.ads > 0 ? `${((m.ads / m.doanh_so) * 100).toFixed(1)}%` : "—"}</td>
+                                        <td className="py-2 pl-3 text-right pr-2 font-mono text-muted-foreground">{m.ds_giao_tc > 0 ? formatVNDCompact(m.ds_giao_tc) : "—"}</td>
                                     </tr>
                                 ))}
                                 {unassigned && (unassigned.don > 0 || unassigned.ads > 0) && (
                                     <tr className="border-b border-border/60 text-muted-foreground">
                                         <td className="py-2 pl-2">—</td>
                                         <td className="py-2 italic" title="Đơn của shop chưa nối được với ai, có trong TỔNG của Sheet từ 19/12/2026">(không gán)</td>
-                                        <td className="py-2 text-right font-mono">{unassigned.ads > 0 ? formatVNDCompact(unassigned.ads) : "—"}</td>
+                                        <td className="py-2 pl-3 text-right font-mono">{unassigned.ads > 0 ? formatVNDCompact(unassigned.ads) : "—"}</td>
                                         <AdsSplitCells m={unassigned} />
-                                        <td className="py-2 text-right font-mono">{unassigned.don}</td>
-                                        <td className="py-2 text-right font-mono">{formatVNDCompact(unassigned.doanh_so)}</td>
-                                        <td className="py-2 text-right font-mono">—</td>
-                                        <td className="py-2 text-right pr-2 font-mono">{unassigned.ds_giao_tc > 0 ? formatVNDCompact(unassigned.ds_giao_tc) : "—"}</td>
+                                        <td className="py-2 pl-3 text-right font-mono">{unassigned.don}</td>
+                                        <td className="py-2 pl-3 text-right font-mono">{formatVNDCompact(unassigned.doanh_so)}</td>
+                                        <td className="py-2 pl-3 text-right font-mono">—</td>
+                                        <td className="py-2 pl-3 text-right pr-2 font-mono">{unassigned.ds_giao_tc > 0 ? formatVNDCompact(unassigned.ds_giao_tc) : "—"}</td>
                                     </tr>
                                 )}
                             </tbody>
                         </table>
                     </div>
+                    {transfers.length > 0 && (
+                        <ul className="mt-3 space-y-1 border-t border-border/60 pt-2 text-[11px] leading-snug text-muted-foreground">
+                            {transfers.map((t) => (
+                                <li key={`${t.tu}|${t.sang}|${t.market}`}>
+                                    Camp <b className="font-medium text-foreground">{t.tu_display}</b> chạy ở {t.market_display}:{" "}
+                                    {formatVNDCompact(t.ads)} ads · {t.don.toLocaleString("vi-VN")} đơn — đã tính cho{" "}
+                                    <b className="font-medium text-foreground">{t.sang_display}</b>.
+                                </li>
+                            ))}
+                        </ul>
+                    )}
                 </div>
 
-                <div className="bg-card border border-border rounded-xl p-4 shadow-sm">
+                <div className="bg-card border border-border rounded-xl p-4 shadow-sm lg:col-span-2">
                     <h3 className="text-sm font-semibold text-foreground mb-4">📊 Tài khoản quảng cáo (VND)</h3>
                     <ResponsiveContainer width="100%" height={200}>
                         <BarChart data={accounts} layout="vertical">

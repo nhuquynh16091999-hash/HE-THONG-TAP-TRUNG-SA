@@ -10,34 +10,18 @@
 // ═══════════════════════════════════════════════════════════════════
 import { RULES, PRIMARY_MARKET, CAMP_MARKETS, CAMP_MARKETS_FIRST_SEGMENT } from "./rules";
 import { PERSONAL_TABS } from "./personal-tabs";
+import { NAV_GROUPS } from "./nav-config";
 
-/** Mọi tab của dashboard-shell.tsx. Thêm tab mới thì thêm ở đây và ở access.roles. */
-export const ALL_TABS = [
-    "overview", "pnl", "product-pnl",
-    "order-ledger", "income-statement", "cod-recon", "product-delivery",
-    "products", "marketing",
-    "ad-spend", "ads-command", "ad-health",
-    "ads-recon",
-    "customers", "market-intel", "customer-segments", "competitor-research",
-    "messages",
-    "ask-ai",
-    "attendance",
-    // Quy chế → Cơ chế MKT (30/11/2026) — văn bản, ai đăng nhập cũng đọc (PERSONAL_TABS).
-    "mkt-policy",
-    // AI Chatbot (25/11/2026, docs/ai-chatbot/). 21/12/2026 (Tuân: "cho tất cả mn dùng AI chatbot đi"): leader, marketer, sale có
-    // Tổng quan AI · Cài đặt theo page · Nhật ký AI của nước mình (route tự lọc theo nước); sửa page vẫn chỉ giám đốc, Cài đặt chung chỉ
-    // giám đốc (DIRECTOR_ONLY_TABS). Món của camp: ai thấy camp nào (marketer camp mang tên mình, camp-match.ts → campVisible) chọn được
-    // ở tab "Sản phẩm & camp" của page — màn "Camp → Sản phẩm" ("ai-camps") bỏ cùng ngày. AI Learning ("ai-learning") bỏ 21/12/2026.
-    "ai-overview", "ai-knowledge", "ai-logs", "ai-settings",
-    // Khách hẹn mua sau (21/12/2026 — Tuân): ai thấy Nhật ký AI thì thấy luôn (Sale lên đơn đúng ngày hẹn); route lọc theo nước.
-    "ai-reservations",
-    // Chăm khách (22/12/2026 — Tuân): danh sách khách tỷ lệ chốt cao + tin chúc tối / sáng bot gửi; ai thấy Khách hẹn thì thấy luôn.
-    "ai-nurture",
-    // Tính biên lợi nhuận (28/11/2026) — bảng tính, không có số bán thật. Chỉ giám đốc (18/12/2026, DIRECTOR_ONLY_TABS).
-    "margin-calc",
-] as const;
+/**
+ * Danh mục tab — sinh từ nav-config.ts (22/12/2026). Trước đó tab phải khai ở BA chỗ (menu, ALL_TABS ở đây, access.roles
+ * trong file luật); nay thêm tab là thêm MỘT dòng ở nav-config.ts, loại quyền của tab (`access`) cũng khai ở đó.
+ */
+const NAV_TABS = NAV_GROUPS.flatMap((g) => g.tabs);
 
-/** Tab của riêng người dùng (Chấm công) — ai đăng nhập cũng thấy. Khai ở personal-tabs.ts (trình duyệt cũng đọc). */
+/** Mọi tab của dashboard. */
+export const ALL_TABS: readonly string[] = NAV_TABS.map((t) => t.id);
+
+/** Tab của riêng người dùng (Chấm công, Quy chế) — ai đăng nhập cũng thấy. nav-config.ts → access: "personal". */
 export { PERSONAL_TABS };
 
 /**
@@ -48,17 +32,23 @@ export { PERSONAL_TABS };
  */
 export const TABS_NOT_MARKET_FILTERED = new Set<string>();
 
-/** Tab chỉ giám đốc: soát tiền ra của thẻ trả TKQC chung cả công ty; Hỏi AI (15/11/2026) — AI truy vấn
- *  số MỌI nước, route /api/talpha/ceo-ask chưa lọc theo team.
- *  Sỹ Anh chốt 18/12/2026: "phần tính biên độ lợi nhuận, kế toán chỉ có giám đốc mới có quyền truy cập" — CẢ mục
- *  Kế toán (Lãi lỗ, Tiền COD về, Thanh toán quảng cáo) và tab Tính biên lợi nhuận. Thay hai lần chốt cũ (07/10: leader
- *  xem Tiền COD về của nước mình; 04/11: mọi vai xem Lãi lỗ). Khai ở đây thì dù access.roles.*.tabs có ghi lại
- *  tab đó, vai khác vẫn không thấy. Việc theo ĐƠN "đã nhắn NAZA đòi tiền" ở Sổ đơn hàng không đổi. */
-export const DIRECTOR_ONLY_TABS = new Set(["ads-recon", "ask-ai", "ai-settings", "income-statement", "cod-recon", "margin-calc"]);
+/** Tab KHOÁ — chỉ vai xem toàn bộ (giám đốc…) thấy: nav-config.ts → access: "director" (lý do từng tab ở `lockNote`).
+ *  Gồm Thanh toán quảng cáo, Hỏi AI, Cài đặt chung AI, và (Sỹ Anh chốt 18/12/2026: "phần tính biên độ lợi nhuận, kế toán
+ *  chỉ có giám đốc mới có quyền truy cập") cả mục Kế toán + Tính biên lợi nhuận. Tab nằm ở đây thì dù vai trò có ghi tab
+ *  đó, vai không xem toàn bộ vẫn không thấy. Việc theo ĐƠN "đã nhắn NAZA đòi tiền" ở Sổ đơn hàng không đổi. */
+export const DIRECTOR_ONLY_TABS = new Set(NAV_TABS.filter((t) => t.access === "director").map((t) => t.id));
+
+/** Tab tích được cho từng vai ở /admin → Phân quyền: không khoá, không phải tab ai cũng thấy. */
+export const GRANTABLE_TABS: readonly string[] = NAV_TABS.filter((t) => !t.access).map((t) => t.id);
 
 type TeamCfg = { name: string; markets: string[]; leader?: string };
-type RoleCfg = { label: string; desc?: string; full?: boolean; tabs?: string[] };
-type AccessCfg = { teams?: Record<string, TeamCfg | string>; roles?: Record<string, RoleCfg | string> };
+/**
+ * Vai trò. `tabs` = tab thường được thấy. `full` = xem toàn bộ: mọi nước, mọi tab kể cả tab khoá (Kế toán…).
+ * `admin` (22/12/2026) = vào được /admin (người dùng, phân quyền, khoá kết nối, thị trường, TKQC) — chỉ có nghĩa khi
+ * `full`. Vai khai trong file luật mà không ghi `admin` thì coi là có (director, admin từ trước tới nay vẫn vậy).
+ */
+export type RoleCfg = { label: string; desc?: string; full?: boolean; admin?: boolean; tabs?: string[] };
+type AccessCfg = { teams?: Record<string, TeamCfg | string>; roles?: Record<string, RoleCfg | string>; legacy_roles?: Record<string, string> };
 
 const CFG: AccessCfg = (RULES as unknown as { access?: AccessCfg }).access || {};
 const isConfigKey = (k: string) => !k.startsWith("_");
@@ -66,9 +56,89 @@ const isConfigKey = (k: string) => !k.startsWith("_");
 export const TEAMS: Record<string, TeamCfg> = Object.fromEntries(
     Object.entries(CFG.teams || {}).filter(([k, v]) => isConfigKey(k) && v && typeof v === "object"),
 ) as Record<string, TeamCfg>;
-export const ROLES: Record<string, RoleCfg> = Object.fromEntries(
+
+// ═══════════════════════════════════════════════════════════════════
+// VAI TRÒ — sửa trên trang /admin → Phân quyền (22/12/2026).
+//
+//   • BASE_ROLES  = vai khai trong config/talpha_rules.json → access.roles: bản MẶC ĐỊNH (máy mới, nút "Khôi phục mặc định").
+//   • Bản đã sửa trên trang lưu ở kho `access_roles` (bảng app_documents) — access-roles-store.ts đọc rồi gọi
+//     setRoleOverrides(). Đã có bản này thì nó là danh sách vai ĐẦY ĐỦ (vai bị xoá trên trang là mất hẳn).
+//   • PROTECTED_ROLES = vai xem toàn bộ của file luật (director): luôn lấy từ file, trang không sửa / xoá được —
+//     để không ai lỡ tay tự khoá hết đường vào /admin.
+//
+// File này vẫn THUẦN (không đụng database): bản đang dùng giữ ở globalThis để proxy.ts và các route — có thể là hai
+// bản nạp khác nhau của module này — cùng thấy một danh sách.
+// ═══════════════════════════════════════════════════════════════════
+export const BASE_ROLES: Record<string, RoleCfg> = Object.fromEntries(
     Object.entries(CFG.roles || {}).filter(([k, v]) => isConfigKey(k) && v && typeof v === "object"),
 ) as Record<string, RoleCfg>;
+
+export const PROTECTED_ROLES: readonly string[] = Object.keys(BASE_ROLES).filter((k) => BASE_ROLES[k].full);
+
+const ROLES_SLOT = Symbol.for("talpha.accessRoles");
+type RolesHolder = { [ROLES_SLOT]?: Record<string, RoleCfg> | null };
+
+/** Gộp bản sửa trên trang với vai được bảo vệ của file luật. `custom` null = chưa ai sửa → dùng nguyên file luật. */
+export function mergeRoles(custom: Record<string, RoleCfg> | null | undefined): Record<string, RoleCfg> {
+    if (!custom) return BASE_ROLES;
+    const merged: Record<string, RoleCfg> = {};
+    for (const k of PROTECTED_ROLES) merged[k] = BASE_ROLES[k];
+    for (const [k, v] of Object.entries(custom)) if (!PROTECTED_ROLES.includes(k)) merged[k] = v;
+    return merged;
+}
+
+/** Đặt bản vai trò đã sửa trên trang (null = quay về file luật). Chỉ access-roles-store.ts và phép thử gọi. */
+export function setRoleOverrides(custom: Record<string, RoleCfg> | null): void {
+    (globalThis as RolesHolder)[ROLES_SLOT] = custom ? mergeRoles(custom) : null;
+}
+
+/** Danh sách vai trò ĐANG DÙNG. */
+export function getRoles(): Record<string, RoleCfg> {
+    return (globalThis as RolesHolder)[ROLES_SLOT] || BASE_ROLES;
+}
+
+/**
+ * Hai cấp từ 22/12/2026 (Sỹ Anh: "chỉ phân làm 2 cấp là Giám Đốc và Nhân Viên"): director + nhan_vien. Tài khoản còn ghi
+ * vai của bản 5 cấp cũ (admin, leader, marketer, sale) được hiểu theo talpha_rules.json → access.legacy_roles — không
+ * phải sửa bảng users. Mã đang có trong danh sách vai thì giữ nguyên (bảng đổi chỉ dùng cho mã không còn tồn tại).
+ */
+const LEGACY_ROLES: Record<string, string> = Object.fromEntries(
+    Object.entries(CFG.legacy_roles || {}).filter(([k, v]) => isConfigKey(k) && typeof v === "string"));
+export function resolveRole(role: string | null | undefined): string {
+    const key = String(role || "");
+    return getRoles()[key] ? key : (LEGACY_ROLES[key] || key);
+}
+
+const ROLE_KEY = /^[a-z][a-z0-9_]{1,29}$/;
+
+/**
+ * Soát danh sách vai trò gửi lên từ trang Phân quyền — trả bản SẠCH để lưu, hoặc lỗi đọc được.
+ * Tab lạ / tab khoá / tab ai cũng thấy bị bỏ khỏi `tabs` (không báo lỗi: tab vừa bị gỡ khỏi menu thì bản cũ vẫn lưu được).
+ * Vai được bảo vệ gửi kèm thì bỏ qua — luôn lấy từ file luật.
+ */
+export function normalizeRoles(input: unknown): { ok: true; roles: Record<string, RoleCfg> } | { ok: false; error: string } {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, error: "Danh sách vai trò không hợp lệ" };
+    const roles: Record<string, RoleCfg> = {};
+    const labels = new Map<string, string>(PROTECTED_ROLES.map((k) => [BASE_ROLES[k].label.trim().toLowerCase(), k]));
+    for (const [key, raw] of Object.entries(input as Record<string, unknown>)) {
+        if (PROTECTED_ROLES.includes(key)) continue;
+        if (!ROLE_KEY.test(key)) return { ok: false, error: `Mã vai trò "${key}" không hợp lệ (chữ thường không dấu, số, gạch dưới; 2–30 ký tự)` };
+        const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+        const label = String(r.label || "").trim();
+        if (!label) return { ok: false, error: `Vai trò "${key}" chưa có tên` };
+        if (label.length > 40) return { ok: false, error: `Tên vai trò "${label}" dài quá 40 ký tự` };
+        const dup = labels.get(label.toLowerCase());
+        if (dup) return { ok: false, error: `Hai vai trò trùng tên "${label}"` };
+        labels.set(label.toLowerCase(), key);
+        const full = r.full === true;
+        const tabs = full ? [] : GRANTABLE_TABS.filter((t) => Array.isArray(r.tabs) && (r.tabs as unknown[]).includes(t));
+        roles[key] = {
+            label, desc: String(r.desc || "").trim().slice(0, 200),
+            ...(full ? { full: true, admin: r.admin === true } : { tabs }),
+        };
+    }
+    return { ok: true, roles };
+}
 
 // ── Tên nước (khoá trong `markets`: Taiwan…) ↔ mã shop (TW…) ──
 const MARKETS = Object.entries(RULES.markets as Record<string, { shop_label?: string; shop_id?: string } | string>)
@@ -91,8 +161,10 @@ export type Access = {
     email: string | null;
     role: string;
     roleLabel: string;
-    /** Xem hết mọi nước, mọi tab, vào được /admin. */
+    /** Xem hết mọi nước, mọi tab (kể cả tab khoá). */
     full: boolean;
+    /** Vào được /admin và gọi được API quản trị (người dùng, phân quyền, khoá kết nối, thị trường, TKQC). */
+    admin: boolean;
     /** Khoá nước được xem ("Taiwan"…). */
     markets: string[];
     /** Mã shop tương ứng ("TW"…). */
@@ -106,8 +178,8 @@ const listTeams = (keys: string[]) =>
 
 export function fullAccess(kind: Access["kind"], name: string, extra: Partial<Access> = {}): Access {
     return {
-        kind, id: null, name, email: null, role: "director", roleLabel: ROLES.director?.label || "Giám đốc",
-        full: true,
+        kind, id: null, name, email: null, role: "director", roleLabel: BASE_ROLES.director?.label || "Giám đốc",
+        full: true, admin: true,
         markets: [...ALL_MARKET_KEYS],
         codes: ALL_MARKET_KEYS.map((k) => MARKET_CODE[k]),
         tabs: [...ALL_TABS],
@@ -121,22 +193,22 @@ export function fullAccess(kind: Access["kind"], name: string, extra: Partial<Ac
  * đóng): khai thiếu thì người đó báo "không thấy gì", chứ không lặng lẽ thấy hết.
  */
 export function accessForUser(u: UserLike): Access {
-    const role = String(u.role || "");
-    const rc = ROLES[role];
+    const role = resolveRole(u.role);
+    const rc = getRoles()[role];
     const base = { kind: "user" as const, id: u.id ?? null, name: String(u.name || u.email || ""), email: u.email ?? null };
-    if (rc?.full) return fullAccess("user", base.name, { ...base, role, roleLabel: rc.label });
+    if (rc?.full) return fullAccess("user", base.name, { ...base, role, roleLabel: rc.label, admin: rc.admin !== false });
 
     const ds = u.teams || [];
     const teamKeys = ds.includes("*") ? Object.keys(TEAMS) : ds.filter((k) => TEAMS[k]);
     const markets = [...new Set(teamKeys.flatMap((k) => TEAMS[k].markets))].filter((m) => MARKET_CODE[m]);
     const hasAllMarkets = ALL_MARKET_KEYS.length > 0 && ALL_MARKET_KEYS.every((m) => markets.includes(m));
     const dataTabs = markets.length === 0 ? [] : (rc?.tabs || []).filter((t) =>
-        (ALL_TABS as readonly string[]).includes(t) && !DIRECTOR_ONLY_TABS.has(t) && !PERSONAL_TABS.includes(t)
+        ALL_TABS.includes(t) && !DIRECTOR_ONLY_TABS.has(t) && !PERSONAL_TABS.includes(t)
         && (hasAllMarkets || !TABS_NOT_MARKET_FILTERED.has(t)));
     const tabs = [...dataTabs, ...PERSONAL_TABS];
     return {
         ...base, role, roleLabel: rc?.label || role,
-        full: false,
+        full: false, admin: false,
         markets,
         codes: markets.map((m) => MARKET_CODE[m]),
         tabs,
@@ -173,16 +245,18 @@ export function seesAllMarkets(a: Access): boolean {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// API nào ai gọi được. Khớp TIỀN TỐ DÀI NHẤT; đường không khai = chỉ giám đốc
+// API nào ai gọi được. Khớp TIỀN TỐ DÀI NHẤT; đường không khai = chỉ người có quyền Quản trị
 // (mặc định đóng — thêm route mới mà quên khai thì leader bị chặn, không bị hở).
 //
 //   tabs   — gọi được khi thấy ÍT NHẤT MỘT tab trong danh sách ("*" = ai đăng nhập cũng được)
-//   full   — chỉ người xem hết (giám đốc, bot)
+//   full   — chỉ người xem toàn bộ (giám đốc, bot)
+//   admin  — chỉ người có quyền Quản trị (22/12/2026): API của /admin — người dùng, phân quyền, khoá kết nối, thị
+//            trường, TKQC. Vai "xem toàn bộ" mà không có quyền Quản trị bị chặn ở đây.
 //   market — route chỉ phục vụ MỘT nước: "TW" cố định · "param" theo ?market= ·
 //            "tracking" theo ?market= với luật của trackMarket (mã lạ = Đài Loan)
 //   Route gộp nhiều nước (sheet-report, query…) tự lọc bên trong theo Access.
 // ═══════════════════════════════════════════════════════════════════
-export type ApiRule = { tabs?: string[] | "*"; full?: boolean; market?: "TW" | "param" | "tracking" };
+export type ApiRule = { tabs?: string[] | "*"; full?: boolean; admin?: boolean; market?: "TW" | "param" | "tracking" };
 
 export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/me": { tabs: "*" },
@@ -214,32 +288,48 @@ export const API_RULES: Record<string, ApiRule> = {
     // Chấm công (20/11/2026) — ai đăng nhập cũng tự chấm / xem lịch của mình; xem người khác, chấm bù, huỷ: route tự
     // chặn chỉ giám đốc. Cấu hình nơi chấm (IP, vị trí): chỉ giám đốc.
     "/api/talpha/attendance": { tabs: ["attendance"] },
-    "/api/talpha/attendance/settings": { full: true },
+    "/api/talpha/attendance/settings": { admin: true },
     // Tính biên lợi nhuận (28/11/2026) — số mặc định từng nước (tiền, tỷ giá, phí 3PL). Chỉ giám đốc từ 18/12/2026.
     "/api/talpha/margin-calc": { full: true },
+    // Cảnh báo rủi ro (22/12/2026) — sổ cảnh báo, "Đã nắm", "Quét ngay"; lịch mỗi giờ gọi bằng chìa nội bộ.
+    "/api/talpha/risk-alerts": { full: true },
+    // Soát "người" trong số liệu (23/12/2026) — tên lạ trên camp / đơn, TKQC mất dấu, TikTok im: nguồn của agent Hệ thống.
+    "/api/talpha/people-health": { full: true },
+    // Quân sư (22/12/2026) — bản tham mưu AI lập mỗi sáng; lịch gọi bằng chìa nội bộ.
+    "/api/talpha/advisor": { full: true },
+    // Agent kế toán (23/12/2026) — soát chéo sao kê, sổ đơn, lãi lỗ mọi nước; lịch gọi bằng chìa nội bộ.
+    "/api/talpha/accounting-audit": { full: true },
     // AI Chatbot (25/11/2026) — route tự cắt page / kiến thức / nhật ký theo nước của người xem. Mỗi route đúng tab của nó
     // (có tab Tổng quan không có nghĩa là sửa được Kiến thức). Tiền tố trần + cài đặt + worker: giám đốc.
     "/api/talpha/ai-chatbot": { full: true },
     "/api/talpha/ai-chatbot/stats": { tabs: ["ai-overview"] },
-    "/api/talpha/ai-chatbot/logs": { tabs: ["ai-logs"] },
+    "/api/talpha/ai-chatbot/logs": { tabs: ["ai-logs", "chatbot-logs"] },
     "/api/talpha/ai-chatbot/reservations": { tabs: ["ai-reservations"] },
     "/api/talpha/ai-chatbot/nurture": { tabs: ["ai-nurture"] },
     "/api/talpha/ai-chatbot/knowledge": { tabs: ["ai-knowledge"] },
     // Cài đặt theo page (29/11/2026): xem = có tab; chọn / xoá / bật tắt / token — route tự chặn, chỉ giám đốc.
-    "/api/talpha/ai-chatbot/pages": { tabs: ["ai-knowledge"] },
-    "/api/talpha/ai-chatbot/images": { tabs: ["ai-knowledge"] },
-    "/api/talpha/ai-chatbot/tests": { tabs: ["ai-knowledge"] },
+    "/api/talpha/ai-chatbot/pages": { tabs: ["ai-knowledge", "chatbot-pages", "chatbot-test"] },
+    "/api/talpha/ai-chatbot/images": { tabs: ["ai-knowledge", "chatbot-test", "chatbot-logs"] },
+    "/api/talpha/ai-chatbot/tests": { tabs: ["ai-knowledge", "chatbot-test"] },
+    // Nút "Tải camp mới" + chọn món cho camp ở tab Sản phẩm & camp của page (25/12/2026).
     "/api/talpha/ai-camps": { tabs: ["ai-knowledge"] },
-    "/api/talpha/ai-chatbot/sandbox": { tabs: ["ai-knowledge"] },
-    "/api/talpha/ai-chatbot/conversation": { tabs: ["ai-logs", "messages"] },
+    // AI Learning của 🧠 AI Chatbot bỏ 21/12/2026 (Tuân); màn + route vẫn dùng cho 💁 Chatbot Sỹ Anh → Dạy AI.
+    "/api/talpha/ai-chatbot/learning": { tabs: ["chatbot-learning"] },
+    "/api/talpha/ai-chatbot/sandbox": { tabs: ["ai-knowledge", "chatbot-test", "chatbot-learning"] },
+    "/api/talpha/ai-chatbot/conversation": { tabs: ["ai-logs", "chatbot-logs", "messages"] },
     "/api/talpha/ai-chatbot/settings": { full: true },
     "/api/talpha/ai-chatbot/worker": { full: true },
+    // Chatbot Sỹ Anh (22/12/2026): Tổng quan + Page đọc chung một route (sửa: route tự chặn, chỉ giám đốc); Hàng chờ sale tự cắt theo nước.
+    "/api/talpha/ai-chatbot/sy-anh": { tabs: ["chatbot-overview", "chatbot-pages", "chatbot-test"] },
+    "/api/talpha/ai-chatbot/queue": { tabs: ["chatbot-queue"] },
     "/api/query": { tabs: ["marketing", "ad-health", "customers", "market-intel"] },
 
     // Sổ đơn / vận đơn — mỗi lượt gọi là MỘT nước. cod-actions mở cho Sổ đơn
     // để ghi "đã nhắn NAZA"; việc kế toán trong đó route tự chặn thêm bằng canWriteCodAction().
     // Giao hàng theo SP (17/12/2026) — route tự bỏ tiền ads với người không có tab P&L theo SP.
     "/api/talpha/product-delivery": { tabs: ["product-delivery"], market: "param" },
+    // Chân dung khách (21/12/2026) — mỗi lượt gọi một nước; route tự bỏ tiền ads với người không có tab P&L theo SP.
+    "/api/talpha/customer-portrait": { tabs: ["customer-portrait"], market: "param" },
     "/api/talpha/order-ledger": { tabs: ["order-ledger", "cod-recon"], market: "TW" },
     "/api/talpha/order-ledger/market": { tabs: ["order-ledger"], market: "param" },
     // Hai cột nhập tay "Xử lý" + "Ghi chú xử lý" của Sổ đơn (01/12/2026) — mọi nước kể cả Đài đi qua ?market=;
@@ -267,12 +357,19 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/ceo-ask": { full: true },
     "/api/talpha/export-report": { full: true },
     "/api/talpha/sync-inventory": { full: true },
-    "/api/talpha/credentials": { full: true },
-    "/api/talpha/market-config": { full: true },
-    "/api/talpha/ad-accounts": { full: true },
-    // Bot Zalo điều khiển từ trang (16/11/2026); nhánh /bot chỉ nhận chìa nội bộ — route tự chặn.
+    // API của /admin — chỉ người có quyền Quản trị.
+    "/api/talpha/credentials": { admin: true },
+    "/api/talpha/market-config": { admin: true },
+    "/api/talpha/ad-accounts": { admin: true },
+    // Phân quyền (22/12/2026): vai trò × tab, sửa trên trang — lib/talpha/access-roles-store.ts.
+    "/api/talpha/access-roles": { admin: true },
+    // Nhân sự (23/12/2026): danh bạ người chạy quảng cáo / sale (tên, vai, mã trên tên camp, tên tài khoản POS, ngày
+    // vào / ngừng chạy), sửa trên trang — lib/talpha/staff-store.ts.
+    "/api/talpha/staff": { admin: true },
+    // Bot điều khiển từ trang (16/11/2026); nhánh /bot chỉ nhận chìa nội bộ — route tự chặn. Xem trạng thái (dải báo
+    // trên dashboard): người xem toàn bộ; ra lệnh cho bot (POST): route tự chặn, chỉ người có quyền Quản trị.
     "/api/talpha/zalo": { full: true },
-    "/api/users": { full: true },
+    "/api/users": { admin: true },
 };
 
 export function apiRule(pathname: string): ApiRule | null {
@@ -292,9 +389,10 @@ export function checkApi(
     a: Access, pathname: string, search: URLSearchParams,
     trackCode: (m: string | null) => string = (m) => String(m || "TW").toUpperCase(),
 ): { ok: true } | { ok: false; error: string } {
-    if (a.full) return { ok: true };
     const rule = apiRule(pathname);
-    if (!rule || rule.full) return { ok: false, error: "Chỉ giám đốc xem được mục này" };
+    if (!rule || rule.admin) return a.admin ? { ok: true } : { ok: false, error: "Chỉ tài khoản có quyền Quản trị dùng được mục này" };
+    if (a.full) return { ok: true };
+    if (rule.full) return { ok: false, error: "Chỉ giám đốc xem được mục này" };
     const tabs = rule.tabs || [];
     if (tabs !== "*" && !tabs.some((t) => a.tabs.includes(t))) {
         return { ok: false, error: "Tài khoản không có quyền xem mục này" };

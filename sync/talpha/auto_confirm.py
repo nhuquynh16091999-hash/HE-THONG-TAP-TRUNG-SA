@@ -30,7 +30,7 @@ from sync.core.business_rules import pos_shops_from_markets  # noqa: E402
 from sync.core.credentials import load_credentials_to_env  # noqa: E402
 from sync.core.market_config import load_rules  # noqa: E402
 from sync.core.vn_address import VnGeo  # noqa: E402
-from sync.talpha.auto_confirm_rules import NEW, decide, held_variations, learn_combos, mismatches, needs_review, too_young, untouched  # noqa: E402
+from sync.talpha.auto_confirm_rules import CALL_FIRST, NEW, decide, held_variations, learn_combos, mismatches, needs_review, tagged_wrong, too_young, untouched  # noqa: E402
 
 POS_API = "https://pos.pages.fm/api/v1"
 DATA_DIR = os.path.join(ROOT, "data")
@@ -161,6 +161,36 @@ def confirm(shop: str, key: str, order: dict, body: dict) -> str:
     return f"{error} lệch: {', '.join(bad)}".strip() if bad else ""
 
 
+def call_first_tag(shop: str, key: str, name: str) -> dict:
+    """Thẻ đơn trên POS theo tên; chưa có thì tạo."""
+    for t in call("GET", f"/shops/{shop}/orders/tags", key).get("data") or []:
+        if t["name"].strip().lower() == name.lower():
+            return {"id": t["id"], "name": t["name"]}
+    t = call("POST", f"/shops/{shop}/orders/tags", key, json={"name": name, "tag_color": "#f04134"})["data"]
+    return {"id": t["id"], "name": t["name"]}
+
+
+def add_tag(shop: str, key: str, order: dict, tag: dict) -> tuple[str, list[str], dict]:
+    """Gắn thẻ, giữ thẻ cũ. Trả (lỗi POS, trường lưu lệch, đơn sau khi ghi). Sale vừa đụng vào thì không ghi."""
+    path = f"/shops/{shop}/orders/{order['id']}"
+    live = call("GET", path, key)["data"]
+    if live["status"] != NEW or live["updated_at"] != order["updated_at"]:
+        return "vừa có người sửa", [], live
+    error = ""
+    try:
+        call("PUT", path, key, json={"tags": [{"id": t["id"], "name": t["name"]} for t in live.get("tags") or []] + [tag]})
+    except PosError as e:
+        error = str(e)
+    time.sleep(2)
+    saved = call("GET", path, key)["data"]
+    return error, tagged_wrong(live, saved, tag["id"]), saved
+
+
+def stop_job(order_id, problem: str) -> None:
+    with open(OFF_FILE, "w", encoding="utf-8") as f:
+        f.write(f"đơn {order_id}: {problem}\n")
+
+
 def run_market(market: str, shop: dict, cfg: dict, dry_run: bool) -> int:
     key = (shop.get("key") or "").strip()
     if not key:
@@ -175,13 +205,30 @@ def run_market(market: str, shop: dict, cfg: dict, dry_run: bool) -> int:
     geo = load_geo(cfg["geo_max_age_days"])
     combos = learn_combos(orders, cfg["combo_min_samples"], cfg["combo_min_share"], sellable_variations(shop["shop_id"], key))
     held = held_variations(orders, cfg["held_min_orders"])
-    done, left = 0, {}
+    done, left, tag, tag_name = 0, {}, None, cfg.get("call_first_tag")
     for o in waiting:
         body, reason, match = decide(o, orders, geo, combos, held, cfg, now)
         if body is None:
             print(f"[{market}] đơn {o['id']}: để Sale — {reason}", flush=True)
             if not too_young(o, cfg, now):
                 left[str(o["id"])] = o["updated_at"]
+            if reason.startswith(CALL_FIRST) and tag_name and not dry_run \
+                    and tag_name.lower() not in {t["name"].strip().lower() for t in o.get("tags") or []}:
+                try:
+                    tag = tag or call_first_tag(shop["shop_id"], key, tag_name)
+                    error, bad, saved = add_tag(shop["shop_id"], key, o, tag)
+                except PosError as e:                      # thẻ chỉ để nhắc: lỗi thì báo, đơn khác vẫn chạy
+                    log(market, o["id"], "không gắn được thẻ", str(e))
+                    continue
+                if [b for b in bad if b != "tags"] and saved["status"] == NEW:
+                    log(market, o["id"], "LỖI", f"gắn thẻ làm lệch: {', '.join(bad)}")
+                    stop_job(o["id"], f"gắn thẻ làm lệch: {', '.join(bad)}")
+                    return 1
+                if error or bad:
+                    log(market, o["id"], "không gắn được thẻ", error or "POS không lưu thẻ")
+                else:
+                    log(market, o["id"], "đã gắn thẻ", reason)
+                    left[str(o["id"])] = saved["updated_at"]
             continue
         if dry_run:
             print(f"[{market}] đơn {o['id']}: SẼ xác nhận (địa chỉ {match.style})")
@@ -197,8 +244,7 @@ def run_market(market: str, shop: dict, cfg: dict, dry_run: bool) -> int:
             print(f"[{market}] đơn {o['id']}: để Sale — vừa có người sửa")
         elif problem:
             log(market, o["id"], "LỖI", problem)           # POS lưu khác điều đã gửi: dừng hẳn, đừng làm hỏng thêm đơn
-            with open(OFF_FILE, "w", encoding="utf-8") as f:
-                f.write(f"đơn {o['id']}: {problem}\n")
+            stop_job(o["id"], problem)
             return 1
         else:
             done += 1

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { format } from "date-fns";
-import { Upload, AlertTriangle, Download, CheckCircle2, ChevronDown, X, FileSpreadsheet, Info, PenLine } from "lucide-react";
+import { Upload, AlertTriangle, Download, ChevronDown, X, FileSpreadsheet, Info, PenLine } from "lucide-react";
 import TabSkeleton, { ErrorState } from "@/components/ui/tab-skeleton";
 import { formatNumber, cn } from "../../utils";
 import { VND } from "../ledger-shared";
@@ -16,6 +16,7 @@ import { MarketMoneyFlowPanel } from "./money-flow";
 import { MarketMoneySummary } from "./money-summary";
 import { FxSection } from "./fx-section";
 import { MarketOrderSections } from "./market-order-sections";
+import { UploadResults, useStatementUpload } from "./statement-upload";
 
 /**
  * Tiền COD về nước ngoài Đài — CÙNG bố cục màn Đài (Sỹ Anh 08/10/2026: "sao giao diện phần đối
@@ -37,9 +38,7 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
     const narrow = useNarrowScreen();
     const [err, setErr] = useState("");
     const [loading, setLoading] = useState(true);
-    const [uploading, setUploading] = useState(false);
     const [upErr, setUpErr] = useState("");
-    const [upOk, setUpOk] = useState("");
     const [dragging, setDragging] = useState(false);
     const [busy, setBusy] = useState("");
     const [copied, setCopied] = useState("");
@@ -103,31 +102,12 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
         } finally { setBusy(""); }
     };
 
-    const upload = async (f: File) => {
-        setUploading(true); setUpErr(""); setUpOk("");
-        try {
-            const fd = new FormData(); fd.append("file", f);
-            const res = await fetch(api, { method: "POST", body: fd });
-            const j = await res.json();
-            if (!res.ok) throw new Error(j.error || "Tải lên thất bại");
-            const s = j.statement as { filename: string; so_dong: number; kieu: string; cot?: Record<string, string> };
-            const columnsNote = s.cot ? Object.entries(s.cot).filter(([k]) => COLUMN_LABELS[k]).map(([k, v]) => `${COLUMN_LABELS[k]} = “${v}”`).join(", ") : "";
-            const replacedNote = (j.thay as string[] | undefined)?.length ? ` Đã THAY bản cũ cùng kỳ: ${(j.thay as string[]).map((x) => `“${x}”`).join(", ")}.` : "";
-            setUpOk(`Đã đọc ${formatNumber(s.so_dong)} dòng từ “${s.filename}”${s.kieu === "naza" ? " (mẫu NAZA)" : columnsNote ? ` — cột ${columnsNote}` : ""}.${replacedNote}` +
-                ((j.canh_bao as string[] | undefined)?.length ? ` ${(j.canh_bao as string[]).join(" ")}` : ""));
-            setPid("");
-            await load();
-        } catch (e) {
-            setUpErr(e instanceof Error ? e.message : "Tải lên thất bại");
-        } finally {
-            setUploading(false);
-            if (fileRef.current) fileRef.current.value = "";
-        }
-    };
+    const { uploading, busyText, results, clearResults, uploadFiles } = useStatementUpload(api, async () => { setPid(""); await load(); });
+    const pickFiles = (files: File[]) => { setUpErr(""); uploadFiles(files); };
 
     const deletePeriod = async (k: MarketPeriod) => {
         if (!window.confirm(`Xoá kỳ “${k.filename}”? Đơn của kỳ này quay về “còn phải gửi”.`)) return;
-        setBusy(k.id); setUpErr(""); setUpOk("");
+        setBusy(k.id); setUpErr(""); clearResults();
         try {
             const res = await fetch(`${api}&statement=${encodeURIComponent(k.id)}`, { method: "DELETE" });
             if (!res.ok) {
@@ -250,17 +230,17 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
             onDrop={(e) => {
                 if (!e.dataTransfer.files?.length) return;
                 e.preventDefault(); setDragging(false);
-                upload(e.dataTransfer.files[0]);
+                pickFiles(Array.from(e.dataTransfer.files));
             }}>
             {dragging && (
                 <div className="pointer-events-none absolute inset-0 z-30 grid place-items-start justify-center rounded-2xl border-2 border-dashed border-orange-400 bg-orange-50/85 pt-24 dark:bg-orange-500/15">
                     <div className="flex items-center gap-2 rounded-xl bg-card px-4 py-3 text-[15px] font-bold text-orange-700 shadow-lg dark:text-orange-300">
-                        <FileSpreadsheet className="h-5 w-5" />Thả file sao kê {m.display} để tải lên
+                        <FileSpreadsheet className="h-5 w-5" />Thả các file sao kê {m.display} để tải lên
                     </div>
                 </div>
             )}
-            <input ref={fileRef} type="file" accept=".xlsx,.csv,.tsv,.txt" className="hidden"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); }} />
+            <input ref={fileRef} type="file" multiple accept=".xlsx,.csv,.tsv,.txt" className="hidden"
+                onChange={(e) => { const files = Array.from(e.target.files || []); e.target.value = ""; pickFiles(files); }} />
 
             <HeaderBar nutNuoc={marketSwitcher}
                 nguon={<>
@@ -268,9 +248,9 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
                     {` · Đơn ${m.display}: ${d.nguon.nhan}${updatedAt ? ` ${d.nguon.loai === "weship" ? "tra" : "nạp"} lúc ${updatedAt}` : ""}`}
                 </>}
                 phai={<>
-                    <span className="hidden text-[11.5px] text-muted-foreground lg:inline">hoặc kéo thả file .xlsx · .csv vào màn</span>
-                    <span title={`Sao kê COD của bên giao hàng ${m.display}: file NAZA, hoặc bảng .xlsx/.csv có cột mã vận đơn (hoặc mã đơn) + tiền COD. Tải lại cùng một kỳ thì THAY, không cộng thêm.`}>
-                        <ActionButton kieu="chinh" busy={uploading} busyText="Đang đọc và soát…" onClick={() => fileRef.current?.click()}>
+                    <span className="hidden text-[11.5px] text-muted-foreground lg:inline">chọn hoặc kéo thả nhiều file một lúc · .xlsx · .csv</span>
+                    <span title={`Sao kê COD của bên giao hàng ${m.display}: file NAZA, hoặc bảng .xlsx/.csv có cột mã vận đơn (hoặc mã đơn) + tiền COD. Chọn nhiều file một lúc được — mỗi file tự vào đúng kỳ của nó. Tải lại cùng một kỳ thì THAY, không cộng thêm.`}>
+                        <ActionButton kieu="chinh" busy={uploading} busyText={busyText} onClick={() => fileRef.current?.click()}>
                             <Upload className="h-4 w-4" />Tải sao kê {isNaza || code === "SG" ? "NAZA" : m.display}
                         </ActionButton>
                     </span>
@@ -280,14 +260,11 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
                     <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" />{upErr}
                 </p>
             )}
-            {upOk && (
-                <p className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[13px] text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 flex-none" />{upOk}
-                </p>
-            )}
+            <UploadResults results={results} onClose={clearResults} />
 
             {/* ═══ Σ TIỀN VỀ — bốn ô số, như Đài ═══ */}
-            <MarketMoneySummary so={ledger} t={t} m={m} tien={formatAmount} ben={partnerName} />
+            <MarketMoneySummary so={ledger} t={t} m={m} tien={formatAmount} ben={partnerName}
+                daTra={d.don.filter((x) => x.nhom === "da_giao" && x.da_tra).length} />
 
             {/* ═══ ① VIỆC HÔM NAY ═══ */}
             <TasksSection viec={ledger.viec} busy={busy} copied={copied} onChep={copyText}

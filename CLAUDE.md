@@ -109,7 +109,17 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   qua `lib/users.ts` (bảng `users`, mỗi người `role` + `teams`). Luật ở
   `talpha_rules.json → access`, đọc qua `lib/talpha/access-rules.ts` (có test). Cửa chặn chung:
   `src/proxy.ts` (Next 16, chạy Node). **Thêm route API mới thì khai vào `API_RULES`** — không
-  khai là chỉ giám đốc gọi được. Route gộp nhiều nước phải tự lọc theo `getAccess()`.
+  khai là chỉ người có quyền Quản trị gọi được.
+  **Hai cấp, sửa trên trang** (22/12/2026 — Sỹ Anh: "chỉ phân làm 2 cấp là Giám Đốc và Nhân Viên"): vai `director` (thấy hết +
+  Quản trị) và `nhan_vien` (thấy tab được tích, nước theo team). Tài khoản còn ghi vai cũ (admin · leader · marketer · sale) được
+  hiểu theo `access.legacy_roles` (`resolveRole()`), không sửa bảng `users`. `/admin` → Phân quyền là bảng vai trò × tab (tích tab cho Nhân viên; bộ máy vẫn nhận nhiều vai, trang chỉ chưa có nút tạo), lưu ở
+  kho `access_roles` của `app_documents` (`lib/talpha/access-roles-store.ts`, nhớ tạm 5 giây), có bản này thì nó THAY
+  `access.roles` của file luật (file luật chỉ còn là bản mặc định + nút "Khôi phục mặc định"); `director` luôn lấy
+  từ file, trang không sửa được. Đọc vai bằng `getRoles()`, đừng đọc thẳng `RULES.access.roles`. Hai cờ của vai: `full`
+  (xem mọi nước, mọi tab kể cả tab khoá) và `admin` (vào `/admin` + API quản trị, luật `{ admin: true }` ở `API_RULES`) —
+  vai `full` không `admin` xem hết số nhưng không đụng được tài khoản, khoá kết nối, thị trường. **Thêm tab mới: MỘT dòng ở
+  `lib/talpha/nav-config.ts`** (`access: "personal"` = ai cũng thấy, `"director"` = khoá, bỏ trống = tích được ở trang Phân
+  quyền) — `ALL_TABS`, `PERSONAL_TABS`, `DIRECTOR_ONLY_TABS` sinh từ đó; tab mới chưa tích thì chỉ vai `full` thấy. Route gộp nhiều nước phải tự lọc theo `getAccess()`.
   Bot/việc nền gọi API bằng header `x-talpha-token` (chìa ở `data/.internal_token`). DB trắng (chưa có ai trong
   bảng `users`) thì tạo giám đốc đầu tiên: `docker compose exec dashboard node scripts/create-user.mjs`.
 * **Khoá kết nối** (04/11/2026): token Meta, key POS từng shop, token Pancake, key 17TRACK, khoá Gemini (15/11), khoá AI
@@ -136,14 +146,37 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   gọi POS; `disabled` giữ lịch sử. Lưu xong
   dashboard và bot tự khởi động lại (pm2; docker nhờ `TALPHA_AUTO_RESTART=1`, tên cũ `TALPHA_TU_KHOI_DONG` vẫn
   nhận); vòng sync đầu giờ tự dựng lại view khi tỷ giá / số chia đổi.
-* **Nạp lúc khởi động** (16/11/2026): `rules.ts` (luật gốc + phần phủ `market_overrides`) và `getCredential()`
+* **Nhân sự trên trang** (23/12/2026): `/admin` → Nhân sự khai người chạy quảng cáo / sale — tên, vai (MKT / Sale), mã ghi trên
+  tên camp, tên tài khoản POS, ngày vào, ngày ngừng chạy; người mới, đổi mã, đổi tài khoản không còn phải sửa file luật rồi
+  deploy. Lưu MỘT dòng `staff_directory` của `app_documents` (`lib/talpha/staff-store.ts`), PHỦ lên `talpha_rules.json` SAU
+  phần phủ thị trường ở ba bản: dashboard (`lib/talpha/staff-directory.ts`), sync / vòng báo cáo / view
+  (`sync/core/staff_directory.py`), bot (`ops/zalo-alerts/staff_directory.js`) — chạy chung
+  `tests/fixtures/staff_directory.json`, sửa luật phủ thì sửa cả ba. Mã camp chỉ THÊM (mã đang của người khác / trùng mã nước
+  không giành); tên POS vào khối `pos_account_names` (khớp NGUYÊN tên, tra trước `pos_marketer_rules`); người chỉ làm Sale thì
+  tên họ gắn trên đơn không tính thành số quảng cáo; người đã là marketer trong file luật không gỡ vai được — dừng một người
+  bằng ngày "Ngừng chạy từ" (`inactive_from`). Lưu xong dashboard + bot tự khởi động lại như Thị trường
+  (`market-config?overrides=1` trả thêm `staff`); số từng người đổi từ vòng báo cáo kế tiếp. Bỏ phần khai của người đang đứng
+  tên camp đã tiêu tiền bị chặn (409). Đầu trang liệt kê tên máy chưa nhận ra 30 ngày (`lib/talpha/people-health.ts` thuần +
+  `people-health-sources.ts`, route `/api/talpha/people-health`) — cũng là nguồn các cảnh báo "mã người chạy lạ", "tên lạ trên
+  đơn", "TKQC đang tiêu tiền mất dấu", "TikTok không có số mới" của agent Hệ thống. Test: `tests/staff-directory.test.cjs`,
+  `tests/test_staff_directory.py`, `ops/zalo-alerts/staff_directory.test.js`.
+* **Số theo người: MỘT bộ tính** (23/12/2026): chỉ vòng báo cáo (`ops/talpha_reports/report_data.py → _add_orders` +
+  `_reassign_cross_market`) gán đơn / tiền ads cho người. Mọi bảng theo người trên dashboard đọc kết quả của nó —
+  `monthly_report_tabs` (Tổng quan, Marketing bản giám đốc) hoặc bản số theo nước `market_monthly_reports` qua
+  `lib/talpha/market-report-store.ts → personNumbersFromReports` (`/api/talpha/ad-spend` phần "Theo marketer",
+  `/api/talpha/marketer-perf`); bản số có thêm `ads_tiktok` từng người và `chuyen_so` (số của người ngừng chạy đã tính cho ai —
+  màn in dòng "Camp Thương chạy ở … — đã tính cho …"). **Đừng viết route tự gán người từ kho số**: trước ngày này tab Chi phí
+  quảng cáo ghi Sỹ Anh 7,9tr ads trong khi Tổng quan ghi 57,9tr. Hàm TS `attributeOrder` / `posOrderMarketerDisplay` chỉ dựng
+  NHÃN người trên từng đơn (Sổ đơn, vận đơn, đối soát) và phải cùng thứ tự với vòng báo cáo. Số trên các bảng này chỉ đổi sau
+  lượt vòng báo cáo kế tiếp (phút :20); bản số tháng còn dạng cũ thì màn vẫn chạy, thiếu cột TikTok + dòng ghi chú.
+* **Nạp lúc khởi động** (16/11/2026): `rules.ts` (luật gốc + phần phủ `market_overrides` + danh bạ nhân sự `staff_directory`, 23/12/2026) và `getCredential()`
   đọc ĐỒNG BỘ, nên `src/instrumentation.ts → register()` nạp sẵn hai bảng đó BẤT ĐỒNG BỘ một lần
   (`primeStartupData()`, `lib/talpha/startup-data.ts`) trước khi server nhận request — thay cho `execFileSync`
   (`db-sync.ts` + `scripts/sync-query.cjs`, đã xoá) từng chặn event loop. Bot cũng vậy: `bot.js` gọi
   `primeMarketOverrides()` (`market_config.js`, hỏi dashboard bằng `fetch`) rồi mới nạp `bot_main.js`. Module
   đọc luật bị nạp TRƯỚC bước này là chạy bằng luật gốc, thiếu nước nhập trên trang. Bước nạp có hạn 15 giây;
   kho lỗi / chưa lên thì dashboard vẫn mở cửa (luật gốc + khoá `.env.local`) và `startup-recovery.ts` đọc lại
-  mỗi 30 giây — thị trường nhập trên trang khác luật đang chạy thì tự khởi động lại.
+  mỗi 30 giây — thị trường / nhân sự nhập trên trang khác luật đang chạy thì tự khởi động lại.
 * **Dữ liệu người dùng nhập nằm trong Postgres** (15/11/2026):
   `app_documents` (sao kê COD, việc đối soát, thanh toán QC, vận đơn, chi phí vận hành — đọc/ghi qua
   `lib/talpha/store.ts`), `market_overrides`, `market_monthly_reports` (số nước × người cho bot, bot
@@ -159,6 +192,8 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   Dừng khẩn: `touch data/auto_confirm.off`; POS lưu lệch điều đã gửi thì máy tự tạo file này. Tồn kho POS âm là bình thường.
   Nới 19/12/2026 (Sỹ Anh duyệt): xã mới thắng xã cũ trùng tên khi khách ghi kiểu mới; tên xã trơ nhận khi huyện / tỉnh đứng
   liền sau; chỉ ghi tên xã vẫn nhận; combo học từ 2 đơn mẫu, COD bầu theo nghìn. Sửa luật địa chỉ thì chấm lại trên đơn Sale đã làm.
+  Giữ cho Sale gọi trước (23/12/2026, Sỹ Anh duyệt): SĐT từng hoàn (`hold_returned_phone`) và tỉnh hay hoàn (`hold_provinces`) — đơn nằm
+  lại ở "Mới", máy gắn thẻ POS "Gọi trước khi gửi" (`call_first_tag`), lý do cụ thể nằm ở journal và sổ `auto_confirm_log.jsonl`.
 * **Tin nhắn Pancake** (17/11/2026): tab 💬 Tin nhắn CHỈ ĐỌC hộp thư từ database (`pancake_pages` / `_conversations` /
   `_messages`, migration 0004, bảng riêng); `sync/talpha/pancake_inbox_sync.py` tự kéo 30 phút/lần — `pancake_inbox.sync_every_minutes` (VPS: `talpha-pancake.timer`
   gọi MỖI PHÚT với `--if-due` — chưa tới lượt, không ai bấm thì thoát ngay; Docker: việc `tin_nhan`), giữ 180 ngày —
@@ -205,22 +240,77 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   `/admin` → Chấm công, có nút lấy IP / vị trí hiện tại và "Kiểm tra ngay" cấu hình chưa lưu. Bảng `attendance_settings`
   · `attendance_punches` (migration 0008, sổ chỉ thêm — huỷ chứ không xoá). Phần thuần + test: `attendance-rules.ts`.
   IP đọc từ `X-Real-IP` nginx ghi đè — ai gọi thẳng cổng 3000 tự khai được header này; toạ độ GPS do trình duyệt gửi.
-* **Tính biên lợi nhuận** (28/11/2026): tab 🧮 ngay dưới Chấm công — bảng tính một combo COD trước khi chạy (giá bán theo nước
+* **Tính biên lợi nhuận** (28/11/2026; từ 23/12/2026 là mục con của 💼 Kế toán, trước là mục 🧮 riêng dưới Chấm công): bảng tính một combo COD trước khi chạy (giá bán theo nước
   quy VNĐ · tiền hàng theo số lượng combo · phí FFM · tỷ lệ giao ước tính · quảng cáo nhập bằng tiền một đơn HOẶC tỉ lệ ads GTC (quảng cáo ÷
   doanh thu giao thành công, 30/11/2026) → biên lợi nhuận, trần quảng cáo, tỷ lệ giao hoà vốn).
   Không đọc kho số. Đơn hoàn = đóng hàng + phí ship đơn hoàn của nước đó, KHÔNG cộng phí ship của đơn giao thành công (Sỹ Anh
   chốt 29/11/2026 — Saudi 5 + 6 = 11 SAR, khớp bảng ước tính D&T). Công thức thuần + test ở `lib/talpha/margin-calc.ts`; số mặc định từng nước từ `markets` + `shipping_fees`,
   nước đang cân nhắc chưa có shop khai ở `talpha_rules.json → margin_calculator.extra_markets` (đang trống: Ả Rập Saudi thành
   shop thật 01/12/2026, bảng phí dời sang `shipping_fees.SA`). Số người dùng gõ
-  chỉ nằm ở localStorage trình duyệt. Giám đốc + leader + marketer (`access.roles.*.tabs` có `margin-calc`).
+  chỉ nằm ở localStorage trình duyệt. Chỉ giám đốc từ 18/12/2026 (`access-rules.ts` → `DIRECTOR_ONLY_TABS`).
   **Nhật Bản tính theo bảng giá NAZA** (08/12/2026, báo giá Sỹ Anh gửi — `shipping_fees.JP`): bảng phí THEO CÂN (`weight_fees`) — cước tệ
   bậc 0,5 kg theo loại hàng + phí ủy thác thu hộ theo bậc tiền COD, tính cho từng combo (`weightMarketFees()`); đơn hoàn Nhật vẫn mất
   cước + thu hộ, cộng phí từ chối nhận 800¥ (cờ `ship_on_return` / `cod_on_return` của `MarginFees` — nước kho trong nước không bật).
-  Đài / Singapore (NAZA, cân bằng tệ) vẫn tự nhập phí.
-* **Quy chế** (30/11/2026): mục 📜 ngay dưới Chấm công, kiểu thư mục (`nav-config.ts → folder: true` — luôn hiện hàng mục
-  con), mỗi văn bản quy chế một mục con. Mục con đầu "Cơ chế MKT" (`tabs/mkt-policy-tab.tsx`, tab `mkt-policy`) = bản đọc trên
+  **Đài Loan + Singapore cũng theo cân** (23/12/2026, sheet báo giá 3PL "VẬN HÀNH CEO" Sỹ Anh chỉ): `weightFeesFromShippingBlock()` nhận ba kiểu
+  khối phí — Nhật (bậc 0,5 kg + thu hộ theo bậc), Đài (`channels`: cước theo kênh giao bậc 1 kg + đóng gói hộ 3 tệ, không thu hộ, phụ thu 1% khi COD
+  vượt ngưỡng kênh, đảo xa 220 NT$), Singapore (chặng đầu 0,1 kg + chặng cuối + gửi lẻ, thu hộ 4% tối thiểu 8 tệ chỉ đơn giao được, nhập kho hàng
+  hoàn 3 tệ). Cước Đài phải bằng `expectedShipFee()`, cước Singapore phải qua `auditFeeLine()` (có test). Mọi nước đang bán đều tự điền phí.
+* **Quy chế** (30/11/2026; từ 23/12/2026 nằm TRONG mục 💼 Kế toán — Sỹ Anh: "gộp quy chế vào mục kế toán", trước là mục 📜 riêng
+  dưới Chấm công): mỗi văn bản quy chế một mục con của Kế toán, khai `access: "personal"` + `landing: false` (nhân viên thấy mục
+  Kế toán nhưng trong đó chỉ có văn bản; vào dashboard vẫn ra màn làm việc của họ). Văn bản đầu "Cơ chế MKT" (`tabs/mkt-policy-tab.tsx`, tab `mkt-policy`) = bản đọc trên
   dashboard của file Word "Cơ chế nhân sự MKT ANTALO T12.2026.docx" Sỹ Anh chốt 30/11/2026 — đổi cơ chế thì sửa CẢ hai. Văn bản,
   không đọc kho số; ai đăng nhập cũng đọc (`PERSONAL_TABS`).
+* **Chatbot Sỹ Anh** (22/12/2026, `docs/ai-chatbot/CHATBOT-SY-ANH.md`): thư mục con 💁 của mục 💬 Tin nhắn & Chatbot (trước
+  23/12/2026 là nhóm menu riêng) — AI chat THAY Botcake, dùng chung bộ máy
+  `lib/ai-chatbot/` với 🧠 AI Chatbot bên dưới (đừng tách thành bộ máy thứ hai). Thêm: chào khách mới (`takeover.ts`), nhắc khách im
+  (`followup.ts`), bình luận (`comments.ts`), Hàng chờ sale (`store-sale-queue.ts`), luật chat chung (`settings.house_rules`). Bảng
+  `sale_queue` · `ai_bot_followups` · `ai_bot_comments` (migration 0018, `PRIVATE_TABLES`). UI `tabs/chatbot-sy-anh/`, route
+  `/api/talpha/ai-chatbot/{sy-anh,queue}`. Ba công tắc chào / nhắc / bình luận mặc định TẮT, bật từng page. Lối bán hàng của Sỹ Anh (luật SELLING, thuyết phục khách do dự,
+  chào khi khách chỉ "hi", im khi khách chỉ "ok", luật chat chung, cụm hay bịa) CHỈ chạy ở page bật một trong ba công tắc đó và hội thoại
+  không chat theo món (`router.ts → syAnh`; Tuân 26/12/2026: chỗ trùng thì theo nhánh AI theo camp) — page khác chạy luồng của Tuân. Câu CẤM nói trong hồ sơ /
+  luật chat không phải căn cứ khi soát câu trả lời (`text.ts → groundingText`) — thêm ô cấm mới thì giữ luật này. Pancake vẫn là
+  đường ống: bật Gửi thật cho page nào thì tắt kịch bản Botcake của page đó trước.
+* **Cảnh báo rủi ro** (22/12/2026 — Sỹ Anh: "hệ thống Agent tự động cảnh báo tất cả các rủi ro gặp phải trong quá trình kinh doanh,
+  tích hợp vào phần thông báo"): mục 🔔 Thông báo (thư mục, ngay sau Báo cáo — không đặt đầu menu vì mục đầu là trang mở ra khi vào
+  `/talpha`) → tab `risk-alerts`, chỉ giám đốc. 7 agent ở `lib/talpha/risk/agents/` (hệ thống · quảng cáo · đơn hàng · giao hàng · tiền
+  COD · tồn kho · lợi nhuận) là HÀM THUẦN trên JSON của chính các route dashboard — **agent không tự tính lại số bán / số giao**, muốn
+  thêm rủi ro thì đọc thêm route (`risk/sources-plan.ts`) rồi thêm luật vào agent + test (`tests/risk-alerts.test.cjs`). Cảnh báo
+  xử lý ở trang Quản trị ghi `tab: "admin:<slug>"` (vd `admin:staff`) — màn tự dựng nút "Quản trị → …" (23/12/2026). Ngưỡng ở
+  `talpha_rules.json → risk_alerts` (mặc định + ý nghĩa: `risk/config.ts`). Lượt quét (`risk/engine.ts`) gọi 2 route một lúc — gọi cả
+  ~40 route cùng lúc làm cạn pool Postgres, các màn khác chờ kết nối tới hết hạn (đo 22/12/2026). Sổ: `risk_alerts` · `risk_alert_runs`
+  (migration 0019, `PRIVATE_TABLES`); khoá cảnh báo đứng yên qua các lượt, hết thấy thì tự đóng (agent thiếu nguồn thì giữ nguyên).
+  Lịch: VPS `talpha-risk.timer` phút :45 → `ops/deploy/risk-scan.sh`; Docker việc `canh_bao`. Chưa gửi Telegram — chỉ hiện trên dashboard.
+* **Quân sư** (22/12/2026 — Sỹ Anh: "làm quân sư… đưa ra các định hướng, kế hoạch phát triển, nhiệm vụ hằng ngày để tham khảo"): mục 📒 Sổ tay
+  quản lí (thư mục, ngay sau Thông báo; từ 23/12/2026 gồm cả Hỏi AI) → "Quân sư AI", tab `advisor`, chỉ giám đốc. Mỗi sáng 07:50 (VPS `talpha-advisor.timer` → `ops/deploy/advisor-brief.sh`; Docker việc `quan_su`)
+  `lib/talpha/advisor/engine.ts` đọc số các màn (tập con nguồn của bộ cảnh báo, `loadSources(…, only)`) + cảnh báo đang mở → bản tóm
+  (`digest.ts`, thuần, KHÔNG có tên khách / SĐT) → DeepSeek bằng khoá của Hỏi AI (`ASK_AI_DEEPSEEK_API_KEY`, `llm.ts`) → làm sạch theo
+  khuôn (`brief.ts → normalizeBrief`) → bảng `advisor_briefs` (migration 0020, `PRIVATE_TABLES`; giữ cả bản tóm đã đưa AI để soát).
+  AI lỗi / chưa có khoá thì ghi bản dự phòng dựng bằng luật (`ruleBrief`) kèm lý do — màn không bao giờ trống. Là ý kiến THAM KHẢO.
+  Test `tests/advisor.test.cjs`.
+  **Soát số lúc ĐỌC** (23/12/2026 — Sỹ Anh: "con số nào AI viết mà không có trong số gốc thì đánh dấu ngay trên màn"): route trả kèm `check` =
+  `advisor/verify.ts → checkBrief(bản, bản tóm đã đưa AI)` — thuần, không lưu, nên bản cũ cũng được soát và sửa luật soát không phải lập lại
+  bản. Số không có trong bản tóm → tô cam (AI tự đề / tự tính); số chép đúng nhưng gắn kỳ khác ("33,4 triệu/ngày" trong khi là TỔNG 7 ngày)
+  → tô đỏ; lý do ghi ở khung soát số đầu bản. Máy KHÔNG bắt được: số đúng gắn nhầm nước / nhầm sản phẩm, số tự đề trùng một số có thật, số
+  đếm ≤ 10 — khung trên màn nói rõ điều đó, đừng đổi câu chữ thành "đã soát đúng". Bản dự phòng dựng bằng luật không soát (`check: null`).
+  Sửa luật khớp thì chạy lại trên các bản AI THẬT trong `advisor_briefs` (`content` + `digest`), không chỉ chạy test.
+  **Mỗi nhóm số trong bản tóm phải nói KỲ ngay ở tên khoá** (`bay_ngay`, `san_pham_7_ngay`, `nguoi_chay_7_ngay`, `thang`; ngày cụ thể ở
+  `ky`, lấy từ `risk/sources-plan.ts → sourceWindows`) và phần trăm AI hay nhắc thì tính sẵn (`thay_doi_doanh_so`) — 23/12/2026 bản AI thật
+  đầu tiên viết doanh số 7 ngày của một mã thành "mỗi ngày" vì khoá `san_pham` không ghi kỳ. **AI không tự đổi đơn vị, không tự tính**:
+  bản đưa cho AI đã viết sẵn tiền bằng chữ ("469,7 triệu", "1,74 tỷ") và tỷ lệ bằng % (`brief.ts → digestForAi`; đưa số đồng trần thì 2
+  trong 3 lượt thử AI viết "1,744 triệu") — thêm ô tiền / tỷ lệ vào bản tóm thì khai tên khoá ở đó; sổ vẫn lưu số. Mã nước AI lỡ viết
+  trong câu chữ được đổi thành tên nước sau khi AI trả lời (`spellOutMarkets`), không trông vào lời nhắc.
+* **Agent kế toán** (23/12/2026 — Sỹ Anh: "1 Agent độc lập đi phân tích, tìm lỗi và báo cho tao về phần kế toán"): 📒 Sổ tay quản lí → tab
+  `accounting-audit`, chỉ giám đốc. Mỗi sáng 08:05 (VPS `talpha-accounting.timer` → `ops/deploy/accounting-audit.sh`; Docker việc `ke_toan`)
+  `lib/talpha/accounting-audit/engine.ts` đọc JSON các màn Kế toán + Sổ đơn → `audit.ts` (THUẦN, có test) soát. CHỈ ĐỌC sổ kế toán. Lỗi do
+  luật tìm ra; AI chỉ viết đoạn tóm tắt, có số không nằm trong danh sách lỗi thì bỏ cả đoạn (`summary.ts`). Bằng chứng chỉ ghi mã đơn, KHÔNG
+  tên khách / SĐT. Ngưỡng ở `talpha_rules.json → accounting_audit`; sổ là dòng `accounting_audit` của `app_documents`; dấu "đã xử lý" gắn theo
+  câu lỗi nên số đổi thì lỗi hiện lại. Ở Thông báo chỉ có MỘT dòng (agent `accounting`, `risk/store.ts → publishExternal`).
+* **Bộ canh gác + agent sửa lỗi** (22/12/2026 — Sỹ Anh: "hệ thống agent độc lập tự động kiểm soát lỗi và fix lỗi toàn bộ hệ thống"; `ops/guardian/README.md`):
+  VPS `talpha-guardian.timer` 5 phút/lượt chạy `ops/guardian/guardian.py` — soát dịch vụ, dashboard, bot, việc nền + lịch, vòng báo cáo, độ
+  tươi số, lỗi lặp trong nhật ký, route API chính; TỰ SỬA lỗi vận hành bằng thao tác lặp lại vô hại (`fixes.py`), 2 lần chưa hết thì xếp hàng
+  cho agent AI trên máy Mac (`AGENT_PROMPT.md`, tác vụ định kỳ `antalo-agent-sua-loi`) — agent sửa code ở nhánh `guardian/fix-*`, **chờ Sỹ Anh
+  duyệt mới deploy**. Thông báo ghi thẳng vào `risk_alerts` với agent `guardian`, tiêu đề "Cập nhật hệ thống: …" (`board.py` ↔
+  `risk/types.ts → EXTERNAL_AGENTS`); Telegram là tuỳ chọn. Sổ ở `data/guardian/` (ngoài git). Docker không chạy.
 * **AI Chatbot** (25/11/2026, `docs/ai-chatbot/` — đọc ARCHITECTURE.md trước khi sửa): AI trả lời tin nhắn Pancake mà luật
   POS không xử lý, chỉ khi có dữ liệu (Knowledge Base). Code `dashboard-ui/src/lib/ai-chatbot/` (`router.ts` thuần, test
   `tests/ai-chatbot-*.test.cjs`; `npm run test:ai-pg` cần Postgres), bảng `ai_*` (migration 0009, `PRIVATE_TABLES`), luật
@@ -292,6 +382,9 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
 * **Số chia tiền POS không phải lúc nào cũng 100.** Shop Đài lưu nguyên TWD nên chia 1;
   Singapore và UAE chia 100 (đã đo trên đơn thật). Dùng `posMoneyDivisor()`, đừng gõ `/100`.
 * **Chi phí quảng cáo đã là VND.** Không quy đổi thêm lần nào.
+* **Đơn có mã quảng cáo tính cho CHỦ CAMP; tag POS chỉ dùng khi đơn không có mã** (Sỹ Anh duyệt 23/12/2026). Tag POS là tên
+  người thao tác đơn (sale chốt), không phải người chạy quảng cáo. Thứ tự: mã quảng cáo / UTM → tag POS → camp nối theo tên
+  page → "(không gán)". Tháng đã chốt không tự dựng lại theo luật mới. Chỉ vòng báo cáo gán người — xem "Số theo người".
 * **Kho số: không tự chạy DELETE / DROP / TRUNCATE lên bảng dữ liệu.** Sync ghi `<bảng>_raw` CHỈ THÊM, bảng
   sạch dựng lại từ raw trong MỘT transaction (`sync/core/pg_writer.py`) — fetch hỏng thì bảng cũ còn
   nguyên. Pattern drop-trước-khi-fetch bị CẤM (đã mất trắng dữ liệu ngày 06/07 vì nó).
@@ -306,6 +399,13 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   xem `git status` trước khi commit, đừng `git add -A`.
 
 ## Quy ước giao diện
+
+* **Menu ba tầng: mục → thư mục con → tab** (23/12/2026 — Sỹ Anh gộp menu: Sổ tay quản lí + Hỏi AI; Tin nhắn + Chatbot Sỹ Anh +
+  AI Chatbot thành mục 💬 Tin nhắn & Chatbot "tách thành 3 thư mục con"; Quy chế vào Kế toán). Khai ở `lib/talpha/nav-config.ts`:
+  mục có thư mục con dựng bằng `sectioned({ sections: […] })` — `tabs` của mục vẫn là danh sách phẳng nên luật quyền, đường dẫn,
+  trang Phân quyền không đổi; khung trang (`dashboard-shell.tsx`) vẽ hàng thư mục con rồi hàng tab của thư mục đang mở. Mã tab +
+  đường dẫn `/talpha/<slug>` KHÔNG đổi khi dời tab giữa các mục. Trang mở đầu = tab đầu tiên người đó thấy, bỏ qua tab
+  `landing: false` (`landingTabId`). Test `tests/nav-config.test.cjs`.
 
 * **Ô chọn (dropdown) luôn có ô tìm kiếm** (29/11/2026 — user): dùng `components/ui/searchable-select.tsx` (gõ không dấu, ↑ ↓
   Enter, chọn nhiều / tạo mới được), KHÔNG dùng `<select>` trần. Chưa đổi hết cả dashboard — **sửa tới màn / component nào thì đổi

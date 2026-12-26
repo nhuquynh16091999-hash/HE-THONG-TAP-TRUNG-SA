@@ -11,6 +11,7 @@ import { auth } from "@/lib/auth";
 import { loadUsers } from "@/lib/users";
 import { accessForUser, fullAccess, type Access } from "./access-rules";
 import { isInternalRequest } from "./internal-token";
+import { ensureRolesLoaded } from "./access-roles-store";
 
 /** DASHBOARD_PUBLIC=true — bỏ đăng nhập, ai vào cũng như giám đốc (xem middleware cũ, 08/09/2026). */
 export function publicMode(): boolean {
@@ -23,7 +24,8 @@ export async function accessFromSession(session: SessionLike): Promise<Access | 
     const id = session?.user?.id || null;
     const email = (session?.user?.email || "").toLowerCase();
     if (!id && !email) return null;
-    const users = await loadUsers();
+    // Vai trò sửa trên trang /admin → Phân quyền: nạp (có nhớ tạm vài giây) trước khi tính quyền.
+    const [users] = await Promise.all([loadUsers(), ensureRolesLoaded()]);
     const u = (id && users.find((x) => x.id === id)) || (email && users.find((x) => x.email.toLowerCase() === email)) || null;
     if (!u || u.status === "pending") return null;
     return accessForUser(u);

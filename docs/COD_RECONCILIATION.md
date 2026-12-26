@@ -286,6 +286,8 @@ Singapore / UAE** + kéo thả file vào màn, như Đài. Route `cod-recon/mark
     "COD Fee" không bị nhận là tiền). Đối tác đặt tên lạ → khai thêm ở
     `cod_settlement.column_map`. Màn hình in ra máy đã đọc cột nào để người tải soát.
   * Tiền có số lẻ kiểu "45,90" đọc là 45,9 (SGD/AED có xu) — "1,399" vẫn là nghìn.
+  * Kỳ NAZA không COD, không phí ship — chỉ sheet TỔNG + phí hoàn về kho (Sing 11/12/2026, −393.855đ) vẫn nhận
+    (`isNazaStatement`); TỔNG ghi có thu COD mà không đọc ra dòng nào thì từ chối.
 * **Tải lại cùng kỳ thì THAY**: cùng tên file, hoặc trùng từ một nửa số đơn trở lên (bản sửa
   hay đổi tên). Không dùng luật "cùng ngày trên tên file" — chưa biết đối tác gửi mấy file/ngày.
 * **Khớp với MỌI đơn của nước đó** (cả đơn bảng mình còn ghi "đang giao" — tiền thường về
@@ -374,14 +376,21 @@ bằng token đăng nhập (JWT, sống chưa tới một ngày).
 
 Khối **Σ Tiền về** trên tab:
 
-* **NAZA đã gửi về** = cộng số *phải trả* NAZA ghi trên từng sao kê (kỳ âm đã
-  được NAZA trừ vào kỳ sau nên cộng là đủ). Chưa đối chiếu ngân hàng thì đây vẫn
+* **NAZA đã gửi về** = cộng số *phải trả* NAZA ghi trên từng sao kê. **Kỳ âm không cộng
+  vào đây** (từ 23/12/2026, như màn các nước khác): không có tiền về, tổng âm ghi riêng dưới ô.
+  Kỳ âm hiện "Âm · không tiền về", không phải nhập ngân hàng, không nằm trong "chưa đối chiếu". Chưa đối chiếu ngân hàng thì đây vẫn
   là số NAZA cam kết. Nếu NAZA trừ tiền hàng lệch file, dòng này ghi thêm số lẽ
   ra phải nhận.
 * **Còn phải gửi — đơn đã giao thành công**: đơn trạng thái Delivered chưa có
   trên sao kê nào.
 * **Còn phải gửi — tất cả đơn còn lại**: mọi đơn chưa được trả, **trừ** đơn hoàn
   và đơn huỷ (không bao giờ về tiền).
+
+**Ngày của kỳ Đài = ngày trên tên file sao kê** (23/12/2026; trước đó là ngày khách nhận hàng muộn nhất trong
+file, lệch 7–18 ngày). Ngày nhận muộn nhất hiện dòng nhỏ bên dưới và vẫn là thước đếm "đã qua mấy kỳ".
+
+**Ô gõ nhầm trong file tiền hàng** — ngày không có thật ("11/112") hoặc số tiền thiếu chữ số ("3.705.00") — thì nêu
+ở mục soát, không ghép vào kỳ nào; kỳ đó lấy tiền hàng theo sao kê NAZA.
 
 Hai số dự tính đi đúng luồng NAZA với tỷ giá của kỳ mới nhất:
 `(COD × tỷ giá TWD→RMB − phí) × tỷ giá RMB→VND`. Đơn đã bị NAZA trừ phí ship ở
@@ -395,6 +404,10 @@ giao + 3 RMB thao tác. **Chưa trừ tiền hàng các kỳ tới** — chưa b
 Mỗi lần NAZA gửi sao kê:
 
 1. Vào **🧮 Đối soát → Tải sao kê lên**, chọn file `.xlsx` (không phải đổi sang CSV)
+   — chọn / kéo thả **nhiều file nhiều tuần một lúc** được (23/12/2026, mọi màn có nút tải; `lib/talpha/statement-batch.ts`):
+   mỗi file là một kỳ, xếp theo ngày trên tên file, gửi lần lượt; file hỏng không chặn file khác; hai file cùng kỳ thì bản
+   lưu về máy sau thay bản trước. Kho giữ 60 kỳ mỗi nước, quá thì bỏ kỳ có NGÀY cũ nhất (trước: 20 / 30 bản tải gần nhất).
+   File tên có NHẬT / JAPAN tải nhầm sang màn khác bị chặn — cùng ngày với kỳ Đài là đè mất kỳ Đài.
 2. Xem **Quyết toán kỳ này** — phép tính có tự khớp không
 3. Xem **Soát phí** — có dòng nào lệch bảng giá không
 4. Xem ô **QUÁ HẠN** — đơn nào phải đi đòi
@@ -446,6 +459,18 @@ thổi ô "Đơn còn lại — chưa giao xong" lên thêm 52 đơn · 57.498 T
 của nó xuất hiện ở khoá khác; đơn biến mất khỏi Sheet thì vẫn giữ.
 
 **2. 39 dòng không có mã vận đơn** — chỉ khớp được bằng mã đơn, kém chắc hơn hẳn.
+
+---
+
+## Ba lỗi đọc sao kê Nhật đã sửa (23/12/2026)
+
+- **18/12:** tên khách nằm dưới cột mã vận đơn → 145 kiện bị gộp thành một. `trackingColumn` tìm cột có mã thật.
+- **04/12 (phí):** sheet phí chuyển tiếp ghi bằng yên bị đọc là tệ. `pickSheets` bỏ sheet có `JPY` / `转寄` trong tên.
+- **04/12 (COD):** sheet TỔNG cũng tên "COD对账…" nên bị nhận nhầm là sheet đơn. Giờ ưu tiên sheet có cột `原单号` + `COD金额`.
+
+Kỳ đã lưu được `withCleanFees` sửa phần phí lúc đọc. Muốn có đủ đơn COD và phí từng kiện thì tải lại file 04/12 và 18/12.
+
+Ô "Còn phải gửi · đơn đã giao" tính **mọi ngày**, không theo khoảng ngày trên đầu trang: đã giao = đã trả + chờ trả, bằng số Giao thành công ở Sổ đơn hàng khi để mọi ngày. Agent kế toán soát phép này mỗi sáng.
 
 ---
 

@@ -1,5 +1,27 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 26/12/2026 — Gộp main (Chatbot Sỹ Anh) vào nhánh AI theo camp
+
+* Tuân: "những cái trùng nhau thì bạn chọn tôi làm", "có thể bỏ qua sỹ anh". Chỗ hai bên làm cùng một việc → lấy cách của nhánh này;
+  phần của Sỹ Anh giữ nguyên code, chỉ chạy khi page bật công tắc của Sỹ Anh.
+* Lối bán hàng của Chatbot Sỹ Anh — luật SELLING (`selling_style`), thuyết phục khách do dự (`objection_max_rounds`), chào khi khách chỉ
+  "hi" (`greet_first_turn`), im khi khách chỉ "ok" (`closing_phrases`), luật chat chung (`house_rules`), cụm hay bịa (`claim_phrases`) — chỉ
+  chạy ở page bật một công tắc của Sỹ Anh (`takeover.opening` / `followup` / `comments`, cả ba mặc định tắt) và hội thoại không chat theo
+  món (`router.ts → syAnh`). Page khác chạy y như trước khi gộp.
+* Tin chào: hội thoại có món theo camp dùng tin chào soạn sẵn của món (`runGreeting`); chào hàng của Sỹ Anh (`takeover.opening`) chỉ ở
+  hội thoại không có món — không bao giờ hai tin chào.
+* Tin nhắc của Sỹ Anh (`takeover.followup`, 1 · 4 · 20 giờ) không đặt lịch ở page bật Chăm khách (`nurture.enabled`).
+* Đánh dấu chưa đọc khi chuyển Sale: cần bật CẢ `handoff_mark_unread` (nhánh) và `mark_unread` (Sỹ Anh) — cả hai mặc định bật.
+* Bộ phân loại có cả ý định `objection` (Sỹ Anh) và `decline` (nhánh): "không cần / not interested" là `decline`, không phải do dự.
+* Dòng "KHÔNG ĐƯỢC NÓI VỚI KHÁCH" của hồ sơ sản phẩm viết thành MỘT dòng để `groundingText()` bỏ nó khỏi căn cứ — chữ / số cấm nói
+  không còn được tính là căn cứ khi soát câu trả lời.
+* Tab AI Learning vẫn bỏ khỏi 🧠 AI Chatbot; component + route `learning` giữ cho "Dạy AI" của Chatbot Sỹ Anh. 🧠 có thêm Khách hẹn +
+  Chăm khách trong menu mới (`lib/talpha/nav-config.ts`).
+* Migration: số trùng (0018–0020 của main, 0018–0026 của nhánh) giữ nguyên tên — bộ chạy migration nhớ theo TÊN FILE, mỗi máy chạy file
+  nó còn thiếu; không bảng nào trùng.
+* Vai `nhan_vien` mặc định có thêm Tổng quan AI, Cài đặt theo page, Nhật ký AI, Khách hẹn, Chăm khách (giữ ý 21/12 "cho tất cả mn dùng AI
+  chatbot"); trang Phân quyền sửa được.
+
 ## 25/12/2026 — Tra địa chỉ trên bản đồ rồi hỏi khách xác nhận (UAE + UAE LDP)
 
 * Tuân, sau đơn #776 (khách Christin chỉ gõ "Camila 1 house 170", không ghi emirate): "tôi cần chatbot tra được địa chỉ như thế, nếu đoán thì
@@ -134,6 +156,27 @@
   muốn mua bộ nào k". Luật SALES mới (`salesRules(…, singleProduct)`), CHỈ khi AI chat theo hồ sơ một sản phẩm: nói shop hiện chỉ có món này
   (một bộ gồm gì) + khuyến mãi đang chạy + hỏi lấy mấy bộ; không hứa kiểm tra, không ghi "unanswered". Chạy thử page Marikit Gold Taiwan: câu
   của Enen và "May bracelet po kayo?" đều trả lời đúng kiểu, tự chấm 0.97.
+
+## 22/12/2026 — Chatbot Sỹ Anh: AI chat thay Botcake (migration 0018)
+
+User: "tích hợp vào dự án antalo tạo thư mục mới là chatbot sỹ anh… không dùng pan, bot nữa mà chỉ dùng chat ai". Chi tiết:
+`CHATBOT-SY-ANH.md`.
+
+* Nhóm menu **💁 Chatbot Sỹ Anh** (7 tab: Tổng quan, Hàng chờ sale, Page, Luật chat chung, Chạy thử, Dạy AI, Nhật ký), dùng chung
+  bộ máy `lib/ai-chatbot/`. Route mới `/api/talpha/ai-chatbot/{sy-anh,queue}`.
+* AI làm phần việc của Botcake: chào khách mới bằng sản phẩm chính của page (giá + ảnh từ hồ sơ ĐÃ DUYỆT), nhắc khách im sau
+  1 · 4 · 20 giờ (trong 24 giờ, tránh giờ khuya của khách), trả lời bình luận (1 tin riêng không giá + 1 câu dưới bài).
+* **Hàng chờ sale** (`sale_queue`): mọi lượt AI chuyển người; nhận → AI im, xong → trả AI, sale trả lời trong Pancake thì tự đóng.
+* **Luật chat chung** (`house_rules`) + luật riêng từng page, đưa vào prompt; luật cứng của bộ máy vẫn thắng.
+* Bán hàng kiểu sale COD (`sales.ts`): thuyết phục khách lưỡng lự tối đa `objection_max_rounds` lượt; lời kết thì im.
+* Lỗi tìm ra khi chạy thử trọn luồng trên Pancake + AI giả, đã sửa:
+  * Dòng "KHÔNG ĐƯỢC NÓI VỚI KHÁCH: … 18K, AU750" của hồ sơ được tính là CĂN CỨ → câu trả lời nói "18K" lọt khâu soát, và câu
+    chép nguyên dòng cấm cũng lọt. Nay `groundingText()` bỏ câu cấm khỏi căn cứ, chép dòng cấm = `leak`, thêm cụm vàng thật / 18K /
+    cầm được vào `claim_phrases`.
+  * Bật page lúc chatbot tổng đang tắt thì page báo "Chưa đọc được token" (worker chưa chạy) → lưu page là đọc token ngay.
+  * Tổng quan đếm lượt chào lúc Nghe thử vào "Câu đã trả lời" → router ghi bước `opening` vào dấu vết, đếm theo đó.
+  * Bước "Tắt kịch bản cũ" báo xong khi chưa có page nào bật; form "Cài đặt theo page" cũ lưu đè mất công tắc + luật riêng.
+* Ba công tắc chào / nhắc / bình luận mặc định TẮT. Chưa chạy lượt nào với Pancake / AI thật.
 
 ## 22/12/2026 — Điền đơn POS tạo từ chat (migration 0025)
 

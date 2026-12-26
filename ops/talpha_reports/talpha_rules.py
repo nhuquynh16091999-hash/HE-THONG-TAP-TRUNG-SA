@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 _CANDIDATES = [
     os.environ.get("TALPHA_RULES", ""),
@@ -23,9 +24,10 @@ with open(RULES_PATH, encoding="utf-8") as _f:
 
 
 def _with_market_overrides(rules):
-    """Phủ thị trường nhập ở /admin → Thị trường (04/11/2026) lên luật vừa đọc — CÙNG hàm với sync
-    (sync/core/market_config.py của repo). Bản chép runtime trên máy chủ tìm repo qua TALPHA_REPO
-    (systemd đặt /opt/talpha). Không tìm thấy repo thì KÊU và chạy bằng luật gốc."""
+    """Phủ thị trường nhập ở /admin → Thị trường (04/11/2026) rồi danh bạ nhân sự nhập ở /admin → Nhân sự
+    (23/12/2026) lên luật vừa đọc — CÙNG hàm với sync (sync/core/market_config.py, staff_directory.py của
+    repo). Bản chép runtime trên máy chủ tìm repo qua TALPHA_REPO (systemd đặt /opt/talpha). Không tìm thấy
+    repo thì KÊU và chạy bằng luật gốc."""
     import sys
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
@@ -39,7 +41,13 @@ def _with_market_overrides(rules):
     except Exception as e:  # noqa: BLE001
         print(f"⚠️  talpha_rules: không nạp được thị trường nhập trên trang ({e}) — dùng luật gốc", file=sys.stderr)
         return rules
-    return apply_market_overrides(rules, load_market_overrides(repo))
+    rules = apply_market_overrides(rules, load_market_overrides(repo))
+    try:
+        from sync.core.staff_directory import load_staff_directory, apply_staff_directory
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️  talpha_rules: không nạp được danh bạ nhân sự nhập trên trang ({e}) — dùng luật chưa có danh bạ", file=sys.stderr)
+        return rules
+    return apply_staff_directory(rules, load_staff_directory(repo))
 
 
 RULES = _with_market_overrides(RULES)
@@ -142,19 +150,35 @@ NUMID   = re.compile(RULES["page_id_pattern"])
 
 _CAMP_TOKENS = {k: v for k, v in RULES["camp_marketer_tokens"].items() if not k.startswith("_")}
 _POS_RULES   = RULES["pos_marketer_rules"]
-DISPLAY      = {k: v["display"] for k, v in RULES["marketers"].items()}
+DISPLAY      = {k: v["display"] for k, v in RULES["marketers"].items() if isinstance(v, dict)}
+# Tên TÀI KHOẢN POS đã khai (khớp NGUYÊN tên, viết hoa, gộp khoảng trắng) → khoá người. Khai ở /admin → Nhân sự
+# (23/12/2026, sync/core/staff_directory.py) — tra TRƯỚC luật chữ `pos_marketer_rules`: 'Huong Huong' là Hường
+# chứ không dính chữ 'THUONG', 'Tô Lâm' của một bạn sale không rơi vào luật 'LÂM' của Lộc.
+_POS_ACCOUNTS = {k: v for k, v in (RULES.get("pos_account_names") or {}).items() if not k.startswith("_")}
 
 def norm_nv(s):
-    """Segment campaign NGAY SAU thị trường → key marketer (exact-token, giống format_all cũ)."""
+    """Segment campaign NGAY SAU thị trường → key marketer (exact-token, giống format_all cũ). Chuẩn Unicode NFC
+    trước khi tra (23/12/2026): mã trong luật và danh bạ /admin → Nhân sự đều là NFC, tên camp gõ kiểu tổ hợp
+    (NFD) không được trượt. ≡ normCampMarketer (rules.ts, rules.js)."""
     if not s:
         return None
-    u = s.strip().upper().replace(".", "").replace(" ", "")
+    u = unicodedata.normalize("NFC", s).strip().upper().replace(".", "").replace(" ", "")
     return _CAMP_TOKENS.get(u)
 
+def norm_pos_account(name):
+    """Tên tag / tên người bán trên POS → dạng so khớp nguyên tên: NFC, gộp khoảng trắng, viết hoa
+    (≡ norm_pos_name bên sync/core/staff_directory.py, normPosName bên staff-directory.ts)."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(name))).strip()[:80].strip().upper()
+
+
 def norm_pos_nv(name):
-    """Tên marketer tag trong POS ($.name) → key marketer; None = ngoài team."""
+    """Tên marketer tag trong POS ($.name) → key marketer; None = không tính cho ai ở bậc tag (ngoài team,
+    hoặc tài khoản đã khai của người CHỈ làm sale)."""
     if not name:
         return None
+    account = _POS_ACCOUNTS.get(norm_pos_account(name))
+    if account is not None:
+        return account if account in DISPLAY else None
     u = str(name).upper()
     for r in _POS_RULES:
         if r["contains"] in u:

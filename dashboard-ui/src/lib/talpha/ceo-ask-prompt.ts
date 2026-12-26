@@ -28,8 +28,17 @@ function marketTable(): string {
 /** Danh sách marketer trong team (tên hiển thị chuẩn), sinh từ rules.marketers. */
 function marketerList(): string {
     return Object.entries(RULES.marketers)
-        .map(([, m]) => (m.inactive ? `${m.display} (đã nghỉ)` : m.display))
+        .map(([, m]) => (m.inactive_from ? `${m.display} (ngừng chạy từ ${m.inactive_from})` : m.inactive ? `${m.display} (đã nghỉ)` : m.display))
         .join(" · ");
+}
+
+/** " (Thương từ 2026-10-01)" — người có marketers.*.inactive_from; không ai thì chuỗi rỗng. */
+function stoppedNote(): string {
+    const xs = Object.entries(RULES.marketers)
+        .map(([, m]) => [m.display, m.inactive_from] as const)
+        .filter(([, since]) => since)
+        .map(([name, since]) => `${name} từ ${since}`);
+    return xs.length ? ` (${xs.join(" · ")})` : "";
 }
 
 /** Bảng phí 3PL/đơn (tệ địa phương), sinh từ rules.shipping_fees. */
@@ -55,49 +64,108 @@ function shippingTable(): string {
     return rows.join("\n");
 }
 
-/** SQL CASE: tên tag POS (marketer_name của vw_orders_std) → marketer chuẩn — BẬC 1. */
+/** Chuỗi đặt trong nháy đơn của SQL: tên người / tên tài khoản POS nhập trên trang có thể chứa dấu ' (Toasty's Weird). */
+const sq = (s: string) => String(s).replace(/'/g, "''");
+/** Tên hiển thị của một marketer, đã sẵn sàng đặt trong nháy đơn. */
+const displayOf = (key: string) => sq(DISPLAY[key] || key);
+
+/**
+ * SQL CASE: tên tag POS (marketer_name của vw_orders_std) → marketer chuẩn — BẬC 2 (đơn không có mã quảng cáo).
+ * ≡ normPosMarketer: tên tài khoản POS khai ở /admin → Nhân sự (pos_account_names, khớp NGUYÊN tên sau khi chuẩn
+ * NFC + gộp khoảng trắng + viết hoa) tra TRƯỚC luật chữ; tài khoản của người chỉ làm sale → NULL (tag đó không tính
+ * cho ai ở bậc này).
+ */
 function posTagCase(col: string): string {
-    return RULES.pos_marketer_rules
-        .map((r) => `      WHEN UPPER(${col}) LIKE '%${r.contains}%' THEN '${DISPLAY[r.key] || r.key}'`)
-        .join("\n");
+    const exact = `UPPER(BTRIM(REGEXP_REPLACE(NORMALIZE(${col}, NFC), '\\s+', ' ', 'g')))`;
+    const namesByOwner = new Map<string, string[]>();
+    for (const [name, key] of Object.entries(RULES.pos_account_names || {})) {
+        if (name.startsWith("_")) continue;
+        const owner = Object.prototype.hasOwnProperty.call(RULES.marketers, key) ? `'${displayOf(key)}'` : "NULL";
+        namesByOwner.set(owner, [...(namesByOwner.get(owner) || []), `'${sq(name)}'`]);
+    }
+    return [
+        ...[...namesByOwner].map(([owner, names]) => `      WHEN ${exact} IN (${names.join(", ")}) THEN ${owner}`),
+        ...RULES.pos_marketer_rules.map((r) => `      WHEN UPPER(${col}) LIKE '%${sq(r.contains)}%' THEN '${displayOf(r.key)}'`),
+    ].join("\n");
 }
 
-/** SQL CASE: segment campaign ngay sau thị trường → marketer chuẩn — BẬC 2. */
+/** SQL CASE: segment campaign ngay sau thị trường → marketer chuẩn — chủ camp (BẬC 1). */
 function campTokenCase(expr: string): string {
     const lines = Object.entries(RULES.camp_marketer_tokens)
         .filter(([k]) => !k.startsWith("_"))
-        .map(([tok, key]) => `      WHEN '${tok}' THEN '${DISPLAY[key] || key}'`);
+        .map(([tok, key]) => `      WHEN '${sq(tok)}' THEN '${displayOf(key)}'`);
     return `    CASE ${expr}\n${lines.join("\n")}\n    END`;
 }
 
 /**
- * CTE attribution 3 bậc dịch nguyên rule CEO sang SQL (≡ attributeOrder()
- * trong ./rules). Model chỉ việc dán vào WITH.
+ * SQL CASE: Ô ĐẦU tên camp → mã shop (shop_label) của nước đó. Dùng để chỉ tin mã quảng cáo khi camp CÙNG NƯỚC
+ * với shop của đơn. Tên camp kiểu cũ (ô đầu không phải nước) ra NULL = không so được, coi như cùng nước —
+ * từ 15/09/2026 mọi camp ghi nước ở ô đầu nên trong kho số (từ 04/11/2026) gần như không còn tên kiểu cũ.
+ */
+function campShopCase(col: string): string {
+    const tokensByShop = new Map<string, string[]>();
+    for (const tok of RULES.camp_market_tokens) {
+        const shop = RULES.markets[RULES.market_aliases[tok]]?.shop_label;
+        if (shop) tokensByShop.set(shop, [...(tokensByShop.get(shop) || []), tok.toUpperCase().replace(/'/g, "''")]);
+    }
+    const lines = [...tokensByShop].map(([shop, toks]) => `      WHEN IN_TOKEN IN (${toks.map((t) => `'${t}'`).join(", ")}) THEN '${shop}'`);
+    return `    CASE\n${lines.join("\n")}\n    END`.replace(/IN_TOKEN/g, `UPPER(TRIM(SPLIT_PART(${col}, '/', 1)))`);
+}
+
+/**
+ * SQL: người được TÍNH SỐ — ≡ credited_marketer() bên talpha_rules.py, phần đang áp cho số hiện tại: người đã
+ * ngừng chạy (marketers.*.inactive_from) thì từ ngày đó số mang tên họ tính cho người cầm nước (markets.*.owner).
+ * Luật "chạy lấn nước → người cầm nước" của số tới hết cross_market_credit.until KHÔNG dịch sang đây (tháng đã
+ * chốt; hỏi số theo người của các tháng đó thì đọc bảng TỔNG TEAM).
+ */
+function creditedExpr(nameExpr: string, shopExpr: string, dateExpr: string): string {
+    const stopped = Object.entries(RULES.marketers)
+        .map(([k, m]) => [k, m.inactive_from] as const)
+        .filter(([, since]) => since);
+    const owners = Object.values(RULES.markets)
+        .map((m) => [m.shop_label, m.owner] as const)
+        .filter(([, owner]) => owner && DISPLAY[owner])
+        .map(([shop, owner]) => `WHEN '${shop}' THEN '${displayOf(owner as string)}'`);
+    if (!stopped.length || !owners.length) return nameExpr;
+    const whens = stopped.map(([k, since]) =>
+        `WHEN ${nameExpr} = '${displayOf(k)}' AND ${dateExpr} >= DATE '${since}' THEN COALESCE(CASE ${shopExpr} ${owners.join(" ")} END, ${nameExpr})`);
+    return `CASE ${whens.join(" ")} ELSE ${nameExpr} END`;
+}
+
+/**
+ * CTE attribution 3 bậc dịch nguyên rule CEO sang SQL (≡ attributeOrder() trong ./rules và _add_orders của
+ * vòng báo cáo — Sỹ Anh chốt 23/12/2026: mã quảng cáo → chủ camp, không có mã mới theo tag POS). Model chỉ
+ * việc dán vào WITH.
  */
 export function attributionCte(): string {
     const marketAlt = RULES.camp_market_tokens.join("|");
     // substring(… from 'mẫu') trả nhóm ( ) ĐẦU TIÊN có bắt — (?:…) không tính — như REGEXP_EXTRACT.
     const seg = `REPLACE(REPLACE(substring(UPPER(campaign_name) from '(?:^|/)\\s*(?:${marketAlt})\\s*/\\s*([^/]*)'), '.', ''), ' ', '')`;
-    return `WITH ad_owner AS (          -- BẬC 2: ad_id → marketer chủ campaign
-  SELECT ad_id, ANY_VALUE(owner) AS owner FROM (
+    return `WITH ad_owner AS (          -- mã quảng cáo → marketer chủ campaign + mã shop của nước ghi ở ô đầu tên camp
+  SELECT ad_id, ANY_VALUE(owner) AS owner, ANY_VALUE(camp_shop) AS camp_shop FROM (
     SELECT ad_id::text AS ad_id,
-${campTokenCase(seg)} AS owner
+${campTokenCase(seg)} AS owner,
+${campShopCase("campaign_name")} AS camp_shop
     FROM vw_fb_ads_std
   ) x WHERE owner IS NOT NULL GROUP BY ad_id
 ),
-orders_attr AS (            -- 1 dòng = 1 đơn, đã gán marketer theo 3 bậc
+orders_raw AS (             -- 1 dòng = 1 đơn, người CHẠY theo 3 bậc
   SELECT o.*, COALESCE(
-    CASE                    -- BẬC 1: tag marketer trong POS (ưu tiên theo thứ tự)
+    CASE WHEN w.camp_shop IS NULL OR w.camp_shop = o.shop_label THEN w.owner END,   -- BẬC 1: mã quảng cáo của đơn → chủ camp (camp cùng nước với shop)
+    CASE                    -- BẬC 2: đơn không có mã quảng cáo → tag marketer trong POS (ưu tiên theo thứ tự)
 ${posTagCase("o.marketer_name")}
     END,
-    w.owner,                -- BẬC 2
     '${UNASSIGNED}'         -- BẬC 3: không gán được
-  ) AS marketer
+  ) AS runner
   FROM vw_orders_std o
   LEFT JOIN ad_owner w ON o.resolved_ad_id = w.ad_id
 ),
-ads_attr AS (               -- spend theo marketer (chủ campaign)
-  SELECT a.*, COALESCE(w.owner, '${UNASSIGNED}') AS marketer
+orders_attr AS (            -- thêm cột marketer = người được TÍNH SỐ (người đã ngừng chạy → người cầm nước)
+  SELECT r.*, ${creditedExpr("r.runner", "r.shop_label", "r.order_date")} AS marketer
+  FROM orders_raw r
+),
+ads_attr AS (               -- spend theo marketer được tính số (chủ campaign; người đã ngừng chạy → người cầm nước)
+  SELECT a.*, ${creditedExpr(`COALESCE(w.owner, '${UNASSIGNED}')`, "w.camp_shop", "a.date")} AS marketer
   FROM vw_fb_ads_std a
   LEFT JOIN ad_owner w ON a.ad_id = w.ad_id
 )`;
@@ -199,7 +267,8 @@ ${shippingTable()}
 
 ═══ 3. GÁN MARKETER — RULE CEO 3 BẬC ═══
 Team hiện tại: ${marketerList()}.
-${external.length ? `Tên có tag trong POS nhưng NGOÀI team báo cáo (không tính là marketer, đơn rơi xuống bậc 2): ${external.join(" · ")}.\n` : ""}Thứ tự: (1) tag marketer trong POS → (2) ad_id → marketer chủ campaign → (3) '${UNASSIGNED}'. KHÔNG bỏ đơn lặng lẽ; cột marketer_name thô của view CHƯA áp rule này.
+${external.length ? `Tên có tag trong POS nhưng NGOÀI team báo cáo (không tính là marketer): ${external.join(" · ")}.\n` : ""}Thứ tự (chốt 23/12/2026): (1) mã quảng cáo của đơn (resolved_ad_id) → marketer chủ campaign, khi camp cùng nước với shop của đơn → (2) đơn không có mã quảng cáo → tag marketer trong POS → (3) '${UNASSIGNED}'. Tag POS là tên người THAO TÁC đơn (thường là sale chốt đơn) nên KHÔNG thắng mã quảng cáo. KHÔNG bỏ đơn lặng lẽ; cột marketer_name thô của view CHƯA áp rule này.
+Người đã ngừng chạy quảng cáo${stoppedNote()}: từ ngày ngừng, số mang tên họ (camp cũ, đơn gắn tag) tính cho NGƯỜI CẦM nước đó — cột \`marketer\` của CTE đã áp; muốn biết ai là người CHẠY camp thì đọc cột \`runner\` của orders_raw.
 
 Khi câu hỏi liên quan tới marketer, DÙNG NGUYÊN khối CTE dưới đây (đã chuẩn hoá theo rule, đừng tự chế lại), rồi SELECT tiếp từ orders_attr (đơn/doanh thu) và ads_attr (spend):
 

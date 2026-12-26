@@ -275,6 +275,106 @@ systemctl enable --now talpha-snapshot.timer >/dev/null 2>&1 \
     || warn "không bật được talpha-snapshot.timer"
 
 # ─────────────────────────────────────────────────────────────────────────
+# Cảnh báo rủi ro (22/12/2026) — 7 agent quét các màn số liệu, ghi bảng risk_alerts cho mục 🔔 Thông báo.
+# Phút :45: sau kéo số :00, vận đơn :10, báo cáo :20, bot :30, tồn kho :40.
+say "Cảnh báo rủi ro · timer mỗi giờ phút :45"
+cat > /etc/systemd/system/talpha-risk.service <<EOF
+[Unit]
+Description=TALPHA — quét cảnh báo rủi ro (mục Thông báo của dashboard)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+Environment=PORT=$PORT
+ExecStart=/bin/bash $APP_DIR/ops/deploy/risk-scan.sh
+TimeoutStartSec=660
+EOF
+cat > /etc/systemd/system/talpha-risk.timer <<'EOF'
+[Unit]
+Description=Quét cảnh báo rủi ro mỗi giờ phút :45
+
+[Timer]
+OnCalendar=*-*-* *:45:00
+RandomizedDelaySec=30
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now talpha-risk.timer >/dev/null 2>&1 \
+    && echo "   đã bật — nhật ký: journalctl -u talpha-risk -n 20 --no-pager" \
+    || warn "không bật được talpha-risk.timer"
+
+# ─────────────────────────────────────────────────────────────────
+# Quân sư (22/12/2026) — mỗi sáng AI lập bản tham mưu (định hướng, kế hoạch, việc hôm nay) từ số các màn + cảnh báo
+# đang mở, ghi bảng advisor_briefs cho mục 📒 Sổ tay quản lí → Quân sư AI. 07:50: ngay sau lượt quét cảnh báo 07:45.
+say "Quân sư · timer mỗi sáng 07:50"
+cat > /etc/systemd/system/talpha-advisor.service <<EOF
+[Unit]
+Description=TALPHA — Quân sư lập bản tham mưu buổi sáng
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+Environment=PORT=$PORT
+ExecStart=/bin/bash $APP_DIR/ops/deploy/advisor-brief.sh
+TimeoutStartSec=660
+EOF
+cat > /etc/systemd/system/talpha-advisor.timer <<'EOF'
+[Unit]
+Description=Quân sư lập bản tham mưu mỗi sáng 07:50 giờ Việt Nam
+
+[Timer]
+OnCalendar=*-*-* 07:50:00 Asia/Ho_Chi_Minh
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now talpha-advisor.timer >/dev/null 2>&1 \
+    && echo "   đã bật — nhật ký: journalctl -u talpha-advisor -n 20 --no-pager" \
+    || warn "không bật được talpha-advisor.timer"
+
+# ─────────────────────────────────────────────────────────────────
+# Agent kế toán (23/12/2026) — mỗi sáng soát chéo sao kê, sổ đơn, lãi lỗ mọi nước, ghi app_documents → accounting_audit cho
+# mục 📒 Sổ tay quản lí → Agent kế toán. 08:05: sau lượt quét cảnh báo và Quân sư, tránh gọi route dồn cùng lúc.
+say "Agent kế toán · timer mỗi sáng 08:05"
+cat > /etc/systemd/system/talpha-accounting.service <<EOF
+[Unit]
+Description=TALPHA — Agent kế toán soát buổi sáng
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+Environment=PORT=$PORT
+ExecStart=/bin/bash $APP_DIR/ops/deploy/accounting-audit.sh
+TimeoutStartSec=660
+EOF
+cat > /etc/systemd/system/talpha-accounting.timer <<'EOF'
+[Unit]
+Description=Agent kế toán soát mỗi sáng 08:05 giờ Việt Nam
+
+[Timer]
+OnCalendar=*-*-* 08:05:00 Asia/Ho_Chi_Minh
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now talpha-accounting.timer >/dev/null 2>&1 \
+    && echo "   đã bật — nhật ký: journalctl -u talpha-accounting -n 20 --no-pager" \
+    || warn "không bật được talpha-accounting.timer"
+
+# ─────────────────────────────────────────────────────────────────────────
 # Danh mục sản phẩm — product_catalog nối variation_id của POS với mã SKU; view đơn hàng
 # tra giá vốn qua nó. Chưa từng có lịch chạy trên VPS nên bảng trống, giá vốn BQ = 0.
 say "Danh mục sản phẩm · timer mỗi ngày 05:10"
@@ -350,6 +450,12 @@ systemctl daemon-reload
 systemctl enable --now talpha-auto-confirm.timer >/dev/null 2>&1 \
     && echo "   đã bật — nhật ký: journalctl -u talpha-auto-confirm · sổ: $APP_DIR/data/auto_confirm_log.jsonl" \
     || warn "không bật được talpha-auto-confirm.timer"
+
+# ─────────────────────────────────────────────────────────────────────────
+# Bộ canh gác (22/12/2026): 5 phút soát toàn hệ thống, tự sửa lỗi vận hành, báo Telegram — ops/guardian/README.md.
+say "Bộ canh gác · timer 5 phút"
+APP_DIR="$APP_DIR" PORT="$PORT" bash "$APP_DIR/ops/deploy/vps-guardian-setup.sh" \
+    || warn "không dựng được bộ canh gác — hệ thống vẫn chạy, chỉ thiếu phần tự soát lỗi"
 
 # ─────────────────────────────────────────────────────────────────────────
 # Khoá nhập ở /admin → Khoá kết nối (04/11/2026) nằm ở dashboard-ui/.env.khoa.local, TÁCH khỏi

@@ -9,8 +9,8 @@
 //
 // instrumentation.ts nạp file này SAU primeStartupData(): file kéo theo rules.ts.
 // ═══════════════════════════════════════════════════════════════════
-import { overridesFingerprint, readOverrides, scheduleRestart } from "./market-store";
-import { STARTUP_OVERRIDES } from "./rules";
+import { readOverrides, readStaffDoc, rulesFingerprint, scheduleRestart } from "./market-store";
+import { STARTUP_OVERRIDES, STARTUP_STAFF } from "./rules";
 
 const RETRY_INTERVAL_MS = 30_000;
 
@@ -20,16 +20,16 @@ export function watchMarketOverridesRecovery(intervalMs: number = RETRY_INTERVAL
         if (busy) return;            // kho treo: lượt trước chưa xong thì không chồng thêm lượt
         busy = true;
         try {
-            const current = await readOverrides();
+            const [current, staff] = await Promise.all([readOverrides(), readStaffDoc()]);
             clearInterval(timer);
-            if (overridesFingerprint(current) === overridesFingerprint(STARTUP_OVERRIDES)) {
-                console.log("startup: kho đã trả lời — không có thị trường nhập trên trang khác luật đang chạy");
+            if (rulesFingerprint(current, staff) === rulesFingerprint(STARTUP_OVERRIDES, STARTUP_STAFF)) {
+                console.log("startup: kho đã trả lời — không có thị trường / nhân sự nhập trên trang khác luật đang chạy");
                 return;
             }
             const how = scheduleRestart();
             console.error(how === "tu_dong"
-                ? "startup: kho đã trả lời, thị trường nhập trên trang khác luật đang chạy — khởi động lại để nạp"
-                : "startup: kho đã trả lời, thị trường nhập trên trang khác luật đang chạy — CẦN KHỞI ĐỘNG LẠI dashboard");
+                ? "startup: kho đã trả lời, thị trường / nhân sự nhập trên trang khác luật đang chạy — khởi động lại để nạp"
+                : "startup: kho đã trả lời, thị trường / nhân sự nhập trên trang khác luật đang chạy — CẦN KHỞI ĐỘNG LẠI dashboard");
         } catch {
             // Kho vẫn chưa lên — lượt sau thử tiếp.
         } finally {

@@ -3,8 +3,8 @@
 // Phần thuần (cacThang, gomMess, kiểu BanNuoc) ở ./market-monthly-report.ts.
 // ═══════════════════════════════════════════════════════════════════
 import { query } from "@/lib/db";
-import { monthsInRange, sumMessByPerson, type MarketMonthlyReport } from "./market-monthly-report";
-import { MESS_PANCAKE } from "./rules";
+import { monthsInRange, sumByPerson, sumMessByPerson, type MarketMonthlyReport, type PersonSums } from "./market-monthly-report";
+import { MESS_PANCAKE, REPORT_START_DATE } from "./rules";
 
 /** Bản số của một tháng "YYYY-MM", hoặc null nếu vòng ghi Sheet chưa ghi tháng đó. */
 export async function readMonthlyReport(month: string): Promise<MarketMonthlyReport | null> {
@@ -38,4 +38,30 @@ export async function pancakeMessFromReports(from: string, to: string, canView: 
         }
     }
     return { ...sumMessByPerson(bans, from, to, keys), nuoc: keys, ghi_luc: writtenAt, thieu_thang: missingMonths };
+}
+
+/** Số từng người + bản nào đã đọc: `markets` nước đã cộng · `written_at` giờ ghi CŨ NHẤT trong các tháng · `missing_months`. */
+export type PersonNumbers = PersonSums & { from: string; to: string; markets: string[]; written_at: string | null; missing_months: string[] };
+
+/**
+ * Số TỪNG NGƯỜI trong khoảng [from, to] trên các nước người xem được thấy (`canView(khoá nước)`) — nguồn CHUNG của
+ * bảng theo người ở Chi phí quảng cáo và Marketing & Ads (23/12/2026). Cùng bộ ô với bảng TỔNG TEAM mà Tổng quan đọc,
+ * nên không tab nào còn tự gán người. Không tính trước REPORT_START_DATE (như sheet-report).
+ * `missing_months`: tháng vòng báo cáo chưa ghi — số tháng đó KHÔNG có trong tổng, màn hình phải nói ra.
+ */
+export async function personNumbersFromReports(fromIn: string, to: string, canView: (key: string) => boolean = () => true): Promise<PersonNumbers> {
+    const from = REPORT_START_DATE && fromIn < REPORT_START_DATE ? REPORT_START_DATE : fromIn;
+    const reports: MarketMonthlyReport[] = [];
+    const missingMonths: string[] = [];
+    let writtenAt: string | null = null;
+    if (from <= to) {
+        for (const t of monthsInRange(from, to)) {
+            const b = await readMonthlyReport(t);
+            if (!b) { missingMonths.push(t); continue; }
+            reports.push(b);
+            if (b.ghi_luc && (!writtenAt || b.ghi_luc < writtenAt)) writtenAt = b.ghi_luc;
+        }
+    }
+    const markets = [...new Set(reports.flatMap((b) => Object.keys(b.nuoc || {})))].filter(canView).sort();
+    return { ...sumByPerson(reports, from, to, markets), from, to, markets, written_at: writtenAt, missing_months: missingMonths };
 }

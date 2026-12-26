@@ -221,7 +221,8 @@ async function handleConversation(deps: NurtureDeps, S: AiSettings, page: PageCo
     // Lần đọc để chấm dùng bộ đệm danh sách hội thoại của Pancake client (15 giây); lần đọc ngay trước khi gửi thì đọc tươi.
     // Giờ cập nhật đã biết → tìm bản ghi hội thoại một lần gọi (không lật tới 10 trang danh sách cho hội thoại cũ).
     const hintMs = updatedAt ?? prev?.convUpdatedAt ?? prev?.anchorAt ?? undefined;
-    const read = (fresh = true) => readSnapshot({ chat: deps.chat, store: deps.store } as unknown as RouterDeps, page.pageId, conversationId, fresh, sinceMs, hintMs);
+    // readSnapshot đọc cài đặt (tin mời từ bình luận của Chatbot Sỹ Anh = tin hệ thống, không phải bot khác) — gộp main 26/12/2026.
+    const read = (fresh = true) => readSnapshot({ chat: deps.chat, store: deps.store, settings: () => S } as unknown as RouterDeps, page.pageId, conversationId, fresh, sinceMs, hintMs);
     const snap = await read(false);
     if (!snap.conversation) return;                           // không đọc được tag → không chắc, thôi
     const tagHit = orderedTagHit(snap.conversation.tags || [], N.ordered_tags);
@@ -461,7 +462,7 @@ async function manualContext(deps: NurtureDeps, pageId: string, conversationId: 
     const row = await deps.nurture.get(pageId, conversationId);
     if (!row) return "Không có khách này trong danh sách";
     const now = deps.now();
-    const snap = await readSnapshot({ chat: deps.chat, store: deps.store } as unknown as RouterDeps, pageId, conversationId, true, now - (N.lookback_days + 1) * DAY,
+    const snap = await readSnapshot({ chat: deps.chat, store: deps.store, settings: () => S } as unknown as RouterDeps, pageId, conversationId, true, now - (N.lookback_days + 1) * DAY,
         row.convUpdatedAt ?? row.anchorAt ?? undefined);
     if (!snap.conversation) return "Không đọc được hội thoại từ Pancake — thử lại";
     const real = realMessages(snap, await deps.nurture.ownNurture(pageId, conversationId));

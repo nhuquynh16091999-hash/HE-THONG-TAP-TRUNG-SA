@@ -8,12 +8,16 @@
 const fs = require("fs");
 const path = require("path");
 
-const { applyMarketOverrides, loadMarketOverrides } = require("./market_config");
+const { applyMarketOverrides, loadMarketOverrides, getPrimedStaff } = require("./market_config");
+const { applyStaffDirectory, loadStaffDirectory } = require("./staff_directory");
 
 const RULES_FILE = path.join(__dirname, "..", "..", "config", "talpha_rules.json");
 // Đã phủ thị trường nhập ở /admin → Thị trường (04/11/2026, xem market_config.js) — nước thêm, sửa,
-// tắt trên trang tới bot ngay lần khởi động sau.
-const RULES = applyMarketOverrides(JSON.parse(fs.readFileSync(RULES_FILE, "utf8")), loadMarketOverrides());
+// tắt trên trang tới bot ngay lần khởi động sau. Rồi phủ danh bạ /admin → Nhân sự (23/12/2026, staff_directory.js):
+// người mới + mã họ ghi trên tên camp.
+const RULES = applyStaffDirectory(
+    applyMarketOverrides(JSON.parse(fs.readFileSync(RULES_FILE, "utf8")), loadMarketOverrides()),
+    loadStaffDirectory(getPrimedStaff()));
 
 const withoutNotes = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !k.startsWith("_")));
 
@@ -65,7 +69,8 @@ const PRIMARY_MARKET = RULES.primary_market || null;
 /** Một ô tên campaign → key marketer theo mã (LOC, THUONG, SANH…); null nếu không phải ô marketer. */
 function normCampMarketer(s) {
     if (!s) return null;
-    return CAMP_TOKENS[String(s).trim().toUpperCase().replace(/\./g, "").replace(/ /g, "")] || null;
+    // NFC trước khi tra (23/12/2026): mã trong luật và danh bạ /admin → Nhân sự đều là NFC. ≡ norm_nv (talpha_rules.py).
+    return CAMP_TOKENS[String(s).normalize("NFC").trim().toUpperCase().replace(/\./g, "").replace(/ /g, "")] || null;
 }
 
 /**

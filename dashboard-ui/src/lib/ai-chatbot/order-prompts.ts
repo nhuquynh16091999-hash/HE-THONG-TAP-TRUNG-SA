@@ -10,7 +10,7 @@ import type { AiSettings } from "./settings";
 import { parseModelJson, validate, type FieldSchema } from "./json";
 import { forbiddenTopicHit } from "./page-settings";
 import { CONVERSATION_RULES, LANGUAGE_NAMES } from "./generator";
-import { extractNumbers, extractUrls, truncate } from "./text";
+import { extractNumbers, extractUrls, groundingText, INTERNAL_MARK_RE, truncate } from "./text";
 import {
     ADDRESS_PARTS, itemLabel, maskPhones, PHONE_SLOT, SUMMARY_LABELS,
     type CatalogItem, type CountryRule, type DayPart, type OrderDraft, type OrderExtraction, type SummaryLabels,
@@ -216,7 +216,7 @@ export function parseConfirmWrap(t: string): { intro: string; outro: string; lab
 /** Soát câu AI viết: con số chỉ từ dữ kiện đơn / kiến thức (+ số nhỏ khách nói), không link lạ, không lộ AI, không lộ thẻ. */
 export function checkOrderMessage(msg: string, source: string, customerText: string, revealPhrases: string[]): string[] {
     const problems: string[] = [];
-    const ok = new Set(extractNumbers(source));
+    const ok = new Set(extractNumbers(groundingText(source)));
     const small = new Set(extractNumbers(customerText).filter((n) => Number(n) < 100));
     const bad = extractNumbers(msg.split(PHONE_SLOT).join(" ")).filter((n) => !ok.has(n) && !small.has(n));
     if (bad.length) problems.push(`ungrounded_number:${bad.slice(0, 3).join(",")}`);
@@ -224,7 +224,7 @@ export function checkOrderMessage(msg: string, source: string, customerText: str
     if (extractUrls(msg).some((u) => !okUrls.has(u))) problems.push("ungrounded_link");
     const reveal = forbiddenTopicHit(msg, revealPhrases);
     if (reveal) problems.push(`reveals_ai:${reveal}`);
-    if (/<\/?(order|knowledge)>|\[#\d+\]/i.test(msg)) problems.push("leak");
+    if (/<\/?(order|knowledge)>|\[#\d+\]/i.test(msg) || INTERNAL_MARK_RE.test(msg.normalize("NFC"))) problems.push("leak");
     return problems;
 }
 
@@ -239,7 +239,7 @@ export function checkConfirmWrap(text: string, revealPhrases: string[], grounded
     const problems: string[] = [];
     const nums = extractNumbers(text);
     if (nums.length) {
-        const ok = new Set(extractNumbers(grounded));
+        const ok = new Set(extractNumbers(groundingText(grounded)));
         const money = new Set(amounts.filter((n) => Number.isFinite(n) && n > 0).map((n) => String(Number(n))));
         if (MONEY_RE.test(text) || nums.some((n) => !ok.has(n) || money.has(String(Number(n))))) problems.push("digits_in_wrap");
     }

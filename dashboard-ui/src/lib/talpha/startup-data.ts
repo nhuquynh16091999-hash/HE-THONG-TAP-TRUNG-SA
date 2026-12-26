@@ -17,6 +17,8 @@
 export type QueryFn = <T>(sql: string, params?: Record<string, unknown>) => Promise<T[]>;
 
 export type MarketOverridesFile = { markets: Record<string, Record<string, unknown>> };
+/** Danh bạ nhân sự nhập ở /admin → Nhân sự (kho `staff_directory` của app_documents, 23/12/2026). */
+export type StaffDirectoryFile = { people: Record<string, unknown>; updated_at?: string | null; updated_by?: string | null };
 export type StoredCredentialRow = {
     name: string; value: string; note: string | null; updated_at: string; updated_by: string | null;
 };
@@ -26,6 +28,8 @@ type StartupData = {
     marketOverrides: MarketOverridesFile | null;
     /** true = kho lỗi / quá hạn lúc khởi động → đang chạy bằng luật gốc; startup-recovery.ts thử lại nền. */
     marketOverridesFailed: boolean;
+    /** null = chưa ai nhập danh bạ nhân sự, HOẶC đọc lỗi (khi đó marketOverridesFailed cũng true — cùng một lượt đọc kho). */
+    staffDirectory: StaffDirectoryFile | null;
     /** null = không đọc được bảng khoá (thiếu chìa / kho lỗi) — credentials.ts tự thử lại nền. Bản rõ của
      *  khoá: credentials.ts nhận MỘT lần (takeStartupCredentials) rồi xoá khỏi đây. */
     credentials: StoredCredentialRow[] | null;
@@ -86,6 +90,20 @@ async function loadMarketOverrides(query: QueryFn): Promise<{ overrides: MarketO
     }
 }
 
+/** Danh bạ nhân sự — đọc lỗi thì báo `failed` để startup-recovery.ts thử lại (cùng cơ chế với thị trường). */
+async function loadStaffDirectory(query: QueryFn): Promise<{ directory: StaffDirectoryFile | null; failed: boolean }> {
+    try {
+        const rows = await query<{ content: StaffDirectoryFile | null }>(
+            "SELECT content FROM app_documents WHERE name = 'staff_directory'");
+        const doc = rows[0]?.content;
+        const people = doc && typeof doc === "object" && doc.people && typeof doc.people === "object" ? doc.people : null;
+        return { directory: people && Object.keys(people).length ? (doc as StaffDirectoryFile) : null, failed: false };
+    } catch (e) {
+        console.error("rules: KHÔNG đọc được danh bạ nhân sự (app_documents.staff_directory) — tạm chạy thiếu người nhập trên trang, thử lại nền:", e);
+        return { directory: null, failed: true };
+    }
+}
+
 async function loadCredentials(query: QueryFn): Promise<StoredCredentialRow[] | null> {
     const encryptionKey = getEncryptionKey();
     if (!encryptionKey) {
@@ -104,20 +122,22 @@ async function loadCredentials(query: QueryFn): Promise<StoredCredentialRow[] | 
  *  để trống. Quá hạn = coi như đọc lỗi: luật gốc + khoá .env.local, thử lại nền. */
 export async function primeStartupData(query: QueryFn, timeoutMs: number = PRIME_TIMEOUT_MS): Promise<void> {
     if (!process.env.DATABASE_URL) {
-        (globalThis as Holder)[SLOT] = { marketOverrides: null, marketOverridesFailed: false, credentials: null, loadedAt: Date.now() };
+        (globalThis as Holder)[SLOT] = { marketOverrides: null, marketOverridesFailed: false, staffDirectory: null, credentials: null, loadedAt: Date.now() };
         return;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); });
-    const loaded = await Promise.race([Promise.all([loadMarketOverrides(query), loadCredentials(query)]), timedOut]);
+    const loaded = await Promise.race([Promise.all([loadMarketOverrides(query), loadCredentials(query), loadStaffDirectory(query)]), timedOut]);
     clearTimeout(timer);
     if (!loaded) {
         console.error(`startup: kho không trả lời sau ${timeoutMs / 1000} giây — tạm chạy bằng luật gốc + khoá .env.local, thử lại nền`);
-        (globalThis as Holder)[SLOT] = { marketOverrides: null, marketOverridesFailed: true, credentials: null, loadedAt: Date.now() };
+        (globalThis as Holder)[SLOT] = { marketOverrides: null, marketOverridesFailed: true, staffDirectory: null, credentials: null, loadedAt: Date.now() };
         return;
     }
-    const [markets, credentials] = loaded;
+    const [markets, credentials, staff] = loaded;
     (globalThis as Holder)[SLOT] = {
-        marketOverrides: markets.overrides, marketOverridesFailed: markets.failed, credentials, loadedAt: Date.now(),
+        // Một trong hai phần phủ đọc lỗi = luật đang chạy có thể thiếu → cùng bật vòng thử lại nền.
+        marketOverrides: markets.overrides, marketOverridesFailed: markets.failed || staff.failed,
+        staffDirectory: staff.directory, credentials, loadedAt: Date.now(),
     };
 }

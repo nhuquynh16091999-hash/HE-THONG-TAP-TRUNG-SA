@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
     ResponsiveContainer, Cell,
@@ -86,6 +86,16 @@ export default function TALPHAProductsTab(_props: Props) {
         marketOverview: [], statusSummary: [], skuMatrix: [],
         transfers: [], restocks: [], keyFindings: [],
     };
+
+    // Link ?sp=<mã món> (từ Chatbot Sỹ Anh → Page): mở sẵn hồ sơ món đó, một lần.
+    const linked = useRef(false);
+    useEffect(() => {
+        if (linked.current || !SKU_MATRIX.length) return;
+        linked.current = true;
+        const code = new URLSearchParams(window.location.search).get("sp");
+        const row = code ? SKU_MATRIX.find((r) => r.code === code) : null;
+        if (row) setOpen(row);
+    }, [SKU_MATRIX]);
 
     // ─── KPI + insight cho MARKETING (quyết định đổ ads) ───
     const SOON_DAYS = 15;   // < 15 ngày hàng = sắp hết → cân nhắc giảm ads

@@ -32,7 +32,13 @@ export type TurnAnalysis = {
 
 const PAGE_SIDE: ReadonlySet<SenderKind> = new Set(["pos_auto", "botcake", "system", "ai_self", "other_bot", "human"]);
 
-export function analyzeTurn(messages: ChatMessage[]): TurnAnalysis {
+/**
+ * `instantSystemMs`: tin KHÔNG tên người gửi (lời chào tự động của Facebook, "đã trả lời quảng cáo") tới trong chừng này ms sau tin
+ * khách không tính là "đã có người trả lời" — AI làm thay Botcake thì vẫn phải chào khách đó. 0 = tính như cũ.
+ * Gộp nhánh AI theo camp (26/12/2026): từ 21/12/2026 tin "system" KHÔNG BAO GIỜ tính là câu trả lời (Meta có khi ghi nó sau câu
+ * khách hỏi vài giây) — rộng hơn mốc này, nên mốc không còn đổi kết quả; giữ tham số cho nơi gọi.
+ */
+export function analyzeTurn(messages: ChatMessage[], instantSystemMs = 0): TurnAnalysis {
     const ms = messages || [];
     let lastCustomer = -1;
     for (let i = ms.length - 1; i >= 0; i--) if (ms[i].kind === "customer") { lastCustomer = i; break; }

@@ -49,5 +49,12 @@ export const RULES_JSON = () => requiredConfigPath("talpha_rules.json");
  */
 export const MARKET_OVERRIDES_TEST_FILE = (): string | null => process.env.TALPHA_MARKET_OVERRIDES_FILE || null;
 
+/**
+ * Danh bạ nhân sự nhập ở /admin → Nhân sự nằm ở kho `staff_directory` của bảng app_documents (23/12/2026). Test đặt
+ * TALPHA_STAFF_DIRECTORY_FILE trỏ vào một FILE danh bạ; đang chạy test với file phủ thị trường mà không đặt biến
+ * này = không có danh bạ (không đọc kho của máy đang chạy test).
+ */
+export const STAFF_DIRECTORY_TEST_FILE = (): string | null => process.env.TALPHA_STAFF_DIRECTORY_FILE || null;
+
 /** `config/projects/talpha.yaml` — danh sách TKQC Meta và shop POS. */
 export const TALPHA_YAML = () => requiredConfigPath("projects", "talpha.yaml");

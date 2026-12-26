@@ -39,6 +39,7 @@ shipping = delivery time, method, fee, area, tracking
 return_policy = return, exchange, refund
 promotion = discount, gift, combo, voucher
 price = asks the price / cost
+objection = hesitates or declines AFTER hearing the price or offer: too expensive, will think about it, ask my husband / wife first, maybe next time, no money now, found it cheaper. NOT an objection: a flat "no thanks / not interested" (that is decline), answering a delivery question, thanking after ordering, or asking for a discount politely as a question (that is promotion)
 order = wants to buy now: says how many / which option they take (e.g. "2 set", "lấy 1 cái", "I'll take it") — also when replying to the shop's "which one / how many?" — gives name, address or phone, or confirms / corrects an order
 decline = says they do not want / need it (any more): not interested, changed their mind, "no thanks", "hindi na po", "never mind", "không cần nữa" — NOT when they want to buy later (next month, after payday: that is order or general)
 greeting = only greeting / thanks / ok / emoji ("no thanks" is decline)

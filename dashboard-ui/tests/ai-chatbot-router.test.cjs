@@ -251,10 +251,13 @@ t("9. API AI timeout → thử lại; hết lượt → chuyển Sale (không im
     assert.strictEqual(r2.reason, "ai_error");
     assert.strictEqual(s.chat.sends.length, 0);
 });
-t("9b. Bộ phân loại timeout → dùng phân loại dự phòng, độ tin cậy bị kẹp → chuyển Sale", async () => {
+t("9b. Bộ phân loại timeout → chờ thử lại; lượt cuối mới dùng phân loại dự phòng, độ tin cậy bị kẹp → chuyển Sale", async () => {
     const s = setup();
-    s.ai.queue.classify.push(new TY.AiError("timeout", "x", true));
-    const r = await s.run();
+    s.ai.queue.classify.push(new TY.AiError("rate_limited", "x", true), new TY.AiError("timeout", "x", true));
+    const first = await s.run();
+    assert.deepStrictEqual([first.kind, first.reason], ["retry", "ai_error"], "chạm giới hạn lượt gọi AI / phút thì chờ, không đoán");
+    assert.strictEqual(s.chat.sends.length, 0);
+    const r = await s.run(s.settings.max_attempts);
     assert.strictEqual(lastRun(s).classification.source, "fallback");
     assert.strictEqual(r.reason, "low_confidence");
     assert.strictEqual(s.chat.sends.length, 0);
@@ -2527,6 +2530,134 @@ t("ĐC 6. AI viết lại dòng địa chỉ có số nhà khách CHƯA gõ → 
     assert.strictEqual(s.chat.sends.length, 0, JSON.stringify(r.trace));
     assert.match(r.reason, /^answer_rejected:/);
     assert.ok(r.trace.some((x) => x.step === "check_answer" && /ungrounded_number:512/.test(x.detail)), JSON.stringify(r.trace));
+});
+
+// ═══ Luật bán hàng mới: lời kết, chào khách mới, khách do dự, cụm dễ bịa, Hàng chờ sale ═══
+const SELL = { closing_phrases: ["ok", "ok po", "cảm ơn", "shop", "thanks"], greeting_messages: { vi: "Dạ em chào mình ạ, mình cần tư vấn mẫu nào ạ?", en: "Hi! Which product are you interested in?" },
+    claim_phrases: ["made in", "showroom", "FDA"], objection_queries: ["doi tra"],
+    // Lối bán hàng của Sỹ Anh chỉ chạy ở page bật một công tắc chào / nhắc / bình luận (gộp nhánh AI theo camp 26/12/2026 — router.ts → syAnh).
+    takeover: { comments: true },
+    // Bộ thử chung của nhánh tắt handoff_mark_unread; đánh dấu chưa đọc cần bật CẢ hai cài đặt (router-support.ts → markUnreadForSale).
+    handoff_mark_unread: true };
+const priced = (text) => [
+    { id: "m0", kind: "customer", at: NOW0 - 30 * MIN, text: "Kem này bao nhiêu shop?" },
+    { id: "m1", kind: "human", at: NOW0 - 40 * MIN, text: "Dạ kem Hydra Boost 350 TWD ạ, freeship" },
+    { id: "m2", kind: "customer", at: NOW0 - MIN, text },
+];
+const OBJ = { language: "vi", primary_intent: "objection", questions: [{ text: "Khách thấy mắc", intent: "objection" }], product_mentions: [], search_queries: [], confidence: 0.9 };
+const OBJ_GEN = { answer: "Dạ em hiểu ạ, bên em đổi trả trong 7 ngày nếu lỗi nên mình yên tâm, mình thử 1 hũ trước nhé?", language: "vi", used_source_ids: [2], confidence: 0.9, unanswered: [] };
+
+t("Lời kết 'ok cảm ơn shop' → im, không gọi AI; shop vừa HỎI thì 'ok' là câu trả lời", async () => {
+    const s = setup({ settings: SELL, text: "ok cảm ơn shop", messages: undefined });
+    s.conv.messages[1].text = "Dạ shop gửi hàng hôm nay ạ.";
+    assert.strictEqual((await s.run()).reason, "closing_only");
+    assert.strictEqual(s.ai.calls.length, 0);
+    assert.strictEqual(s.chat.sends.length, 0);
+    const asked = setup({ settings: SELL, text: "ok" });           // tin trước của shop kết bằng "?"
+    await asked.run();
+    assert.ok(asked.ai.calls.length > 0);
+    const real = setup({ settings: SELL, text: "ok giao trong bao lâu" });
+    real.conv.messages[1].text = "Dạ vâng ạ.";
+    await real.run();
+    assert.ok(real.ai.calls.length > 0, "còn chữ khác ngoài lời kết → vẫn xử lý");
+});
+t("Page KHÔNG bật công tắc của Sỹ Anh → chạy như nhánh AI theo camp: 'ok cảm ơn' không im kiểu lời kết, lời nhắc không có luật SELLING", async () => {
+    const plain = { ...SELL, takeover: { comments: false } };
+    const s = setup({ settings: plain, text: "ok cảm ơn shop", messages: undefined });
+    s.conv.messages[1].text = "Dạ shop gửi hàng hôm nay ạ.";
+    assert.notStrictEqual((await s.run()).reason, "closing_only");
+    const q = setup({ settings: plain });
+    await q.run();
+    const gen = q.ai.calls.find((c) => c.purpose === "generate");
+    assert.ok(gen && !/\nSELLING\n/.test(gen.system), "không ghép luật SELLING");
+    const on = setup({ settings: SELL });
+    await on.run();
+    const gen2 = on.ai.calls.find((c) => c.purpose === "generate");
+    assert.ok(gen2 && /\nSELLING\n/.test(gen2.system), "page bật công tắc của Sỹ Anh → có luật SELLING");
+});
+t("Khách mới nhắn 'hi', chưa ai chào → AI chào theo ngôn ngữ; đã có người nhắn rồi thì im", async () => {
+    const hi = { language: "en", primary_intent: "greeting", questions: [{ text: "hi", intent: "greeting" }], confidence: 0.95 };
+    const s = setup({ settings: SELL, rules: [], messages: [{ id: "g1", kind: "customer", at: NOW0 - MIN, text: "hi" }] });
+    s.ai.queue.classify.push(hi);
+    const r = await s.run();
+    assert.strictEqual(r.reason, "greeting");
+    assert.deepStrictEqual(s.chat.sends, [SELL.greeting_messages.en]);
+    const own = setup({ settings: SELL, rules: [], page: { settings: { voice: { greeting: "Hello from Hydra!", language: "", address: "", closing: "", emoji: true } } }, messages: [{ id: "g1", kind: "customer", at: NOW0 - MIN, text: "hi" }] });
+    own.ai.queue.classify.push(hi);
+    await own.run();
+    assert.deepStrictEqual(own.chat.sends, ["Hello from Hydra!"]);
+    const off = setup({ settings: { ...SELL, greet_first_turn: false }, rules: [], messages: [{ id: "g1", kind: "customer", at: NOW0 - MIN, text: "hi" }] });
+    off.ai.queue.classify.push(hi);
+    assert.strictEqual((await off.run()).reason, "greeting_only");
+});
+t("Khách chê mắc sau khi nghe giá → AI thuyết phục (lời nhắc có luật do dự), hết 2 lượt thì Sale vào", async () => {
+    const s = setup({ settings: { ...SELL, sale_quiet_minutes: 5 }, messages: priced("mắc quá shop ơi") });
+    s.ai.queue.classify.push(OBJ); s.ai.queue.generate.push(OBJ_GEN);
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered", r.reason);
+    assert.strictEqual(lastRun(s).intent, "objection");
+    assert.match(s.ai.calls.find((c) => c.purpose === "generate").system, /HESITATING CUSTOMER/);
+    const s2 = setup({ settings: { ...SELL, sale_quiet_minutes: 5 }, messages: priced("thôi để suy nghĩ đã") });
+    s2.store.objectionRounds = 2;
+    s2.ai.queue.classify.push(OBJ);
+    const r2 = await s2.run();
+    assert.strictEqual(r2.reason, "objection_limit");
+    assert.strictEqual(s2.store.saleQueue[0].reason, "objection_limit");
+});
+t("'Mắc không shop' khi CHƯA nghe giá → không tính là từ chối, trả lời như câu thường", async () => {
+    const s = setup({ settings: SELL, text: "có mắc không shop" });
+    s.ai.queue.classify.push({ ...OBJ, questions: [{ text: "Kem Hydra Boost có mắc không?", intent: "objection" }], search_queries: ["hydra boost"] });
+    await s.run();
+    assert.strictEqual(lastRun(s).intent, "general");
+    const gen = s.ai.calls.find((c) => c.purpose === "generate");
+    if (gen) assert.doesNotMatch(gen.system, /HESITATING CUSTOMER/);
+});
+t("AI bịa 'made in Japan' (kiến thức không có) → chặn, vào Hàng chờ kèm câu soạn dở; kiến thức CÓ thì cho qua", async () => {
+    const bad = { ...GENERATE_OK, answer: "Dạ kem made in Japan, bạn thoa 2 lần mỗi ngày nhé ạ." };
+    const s = setup({ settings: SELL });
+    s.ai.queue.generate.push(bad, bad);         // câu bị loại được viết lại MỘT lần (nhánh AI theo camp) — viết lại vẫn bịa thì chặn
+    const r = await s.run();
+    assert.strictEqual(r.reason, "answer_rejected:ungrounded_claim:made in");
+    assert.strictEqual(s.store.saleQueue.length, 1);
+    assert.strictEqual(s.store.saleQueue[0].draft, bad.answer);
+    assert.strictEqual(s.store.saleQueue[0].customerName, "Lan");
+    const kb = KB(); kb[0].content += " Made in Japan.";
+    const good = setup({ settings: SELL, kb });
+    good.ai.queue.generate.push(bad);
+    assert.strictEqual((await good.run()).decision, "answered");
+});
+t("Hàng chờ sale: ghi cả khi Telegram TẮT và chạy thử nghiệm; đánh dấu chưa đọc khi gửi thật", async () => {
+    const none = { ...CLASSIFY_OK, primary_intent: "human_support", questions: [{ text: "gặp người thật", intent: "human_support" }] };
+    const shadow = setup({ settings: { ...SELL, mode: "shadow", telegram: { enabled: false, chat_id: "" } } });
+    shadow.ai.queue.classify.push(none);
+    await shadow.run();
+    assert.strictEqual(shadow.store.saleQueue.length, 1);
+    assert.strictEqual(shadow.store.saleQueue[0].mode, "shadow");
+    const live = setup({ settings: SELL });
+    const unread = [];
+    live.chat.markUnread = async (p, c) => { unread.push(c); return { ok: true }; };
+    live.ai.queue.classify.push(none);
+    await live.run();
+    assert.deepStrictEqual(unread, ["C1"]);
+    assert.strictEqual(live.store.saleQueue[0].mode, "live");
+});
+t("Sale đã bấm 'Tôi xử lý' → AI im hẳn ở hội thoại đó", async () => {
+    const s = setup({ settings: SELL });
+    s.store.assigned.add("P1|C1");
+    assert.strictEqual((await s.run()).reason, "sale_assigned_dashboard");
+});
+t("Chỗ trống #{FULL_NAME} trong câu mẫu không bao giờ tới khách; luật bán hàng bật / tắt được", async () => {
+    const kb = KB(); kb[0].content = "Chào #{FULL_NAME}, kem thoa 2 lần mỗi ngày.";
+    const s = setup({ settings: SELL, kb });
+    s.ai.queue.generate.push({ ...GENERATE_OK, answer: "Dạ #{FULL_NAME} ơi, bạn thoa 2 lần mỗi ngày nhé ạ." });
+    await s.run();
+    assert.doesNotMatch(s.chat.sends[0], /FULL_NAME|#\{/);
+    const g = s.ai.calls.find((c) => c.purpose === "generate");
+    assert.doesNotMatch(g.messages[0].content, /FULL_NAME/);
+    assert.match(g.system, /\nSELLING\n/);
+    const off = setup({ settings: { ...SELL, selling_style: false } });
+    await off.run();
+    assert.doesNotMatch(off.ai.calls.find((c) => c.purpose === "generate").system, /\nSELLING\n/);
 });
 
 (async () => {

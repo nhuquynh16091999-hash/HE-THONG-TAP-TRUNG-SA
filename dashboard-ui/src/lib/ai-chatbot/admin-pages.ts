@@ -6,6 +6,7 @@
 import type { QueryFn } from "./store-pg";
 import { toMs } from "./store-pg";
 import type { Scope } from "./admin-store";
+import { TAKEOVER_PAGE_KEYS } from "./page-settings";
 
 const iso = (v: unknown) => { const t = toMs(v); return t === null ? null : new Date(t).toISOString(); };
 /** Điều kiện SQL "market của dòng nằm trong nước người xem" (cột truyền vào). */
@@ -126,10 +127,15 @@ export async function getPageSettings(q: QueryFn, pageId: string): Promise<Recor
     return r?.settings && typeof r.settings === "object" ? r.settings : {};
 }
 
-/** Lưu phần riêng của page (đã kiểm ở normalizePageSettings — thay CẢ phần riêng: khoá bỏ đi = về theo cài đặt chung). */
+/**
+ * Lưu phần riêng của page (đã kiểm ở normalizePageSettings — thay CẢ phần riêng: khoá bỏ đi = về theo cài đặt chung). Riêng khoá của mục
+ * Chatbot Sỹ Anh (TAKEOVER_PAGE_KEYS): form này không có hai ô đó → không gửi lên thì GIỮ, không xoá.
+ */
 export async function savePageSettings(q: QueryFn, scope: Scope, pageId: string, value: Record<string, unknown>): Promise<boolean> {
-    const rows = await q(`UPDATE ai_bot_pages SET settings = @settings::jsonb, updated_at = now(), updated_by = @actor
-        WHERE page_id = @pageId AND selected RETURNING page_id`, { pageId, settings: JSON.stringify(value), actor: scope.actor });
+    const keep = TAKEOVER_PAGE_KEYS.filter((k) => !(k in value));
+    const rows = await q(`UPDATE ai_bot_pages SET updated_at = now(), updated_by = @actor, settings = @settings::jsonb
+            || COALESCE((SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(COALESCE(settings, '{}'::jsonb)) e WHERE e.key = ANY(@keep::text[])), '{}'::jsonb)
+        WHERE page_id = @pageId AND selected RETURNING page_id`, { pageId, settings: JSON.stringify(value), keep, actor: scope.actor });
     return rows.length > 0;
 }
 

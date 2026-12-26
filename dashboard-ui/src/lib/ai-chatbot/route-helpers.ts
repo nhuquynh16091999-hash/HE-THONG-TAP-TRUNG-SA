@@ -21,7 +21,9 @@ export const bad = (error: string | string[], status = 400) =>
 export function serverError(e: unknown, where: string) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error(`[ai-chatbot] ${where}:`, msg);
+    if (/relation .*ai_bot_(followups|comments).* does not exist/i.test(msg)) return bad("Chưa chạy migration 0018_chatbot_sy_anh.sql — xem docs/ai-chatbot/CHATBOT-SY-ANH.md", 503);
     if (/relation .*ai_.* does not exist/i.test(msg)) return bad("Chưa chạy migration 0009_ai_chatbot.sql — xem docs/ai-chatbot/DEPLOYMENT.md", 503);
+    if (/relation .*sale_queue.* does not exist/i.test(msg)) return bad("Chưa chạy migration 0018_chatbot_sy_anh.sql — xem docs/ai-chatbot/CHATBOT-SY-ANH.md", 503);
     return bad("Lỗi máy chủ khi xử lý AI Chatbot — xem log", 500);
 }
 

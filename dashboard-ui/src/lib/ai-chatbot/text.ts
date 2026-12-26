@@ -443,3 +443,29 @@ export function truncate(s: string, max: number): string {
     if (end > 0 && /[\uD800-\uDBFF]/.test(t[end - 1])) end--;
     return `${t.slice(0, end)}…`;
 }
+
+/** Dấu hiệu chữ nội bộ của khối kiến thức (tiêu đề điều cấm, nhãn nguồn) — không bao giờ được nằm trong câu gửi khách. */
+export const INTERNAL_MARK_RE = /không được nói với khách|dữ liệu chính thức/i;
+
+const BAN_VERBS = "nói|hứa|nhắc|cam kết|khẳng định|tiết lộ|quảng cáo|báo giá|gọi là|dùng từ";
+const BAN_RE = new RegExp(`(?:^|[^\\p{L}])(?:không|ko|đừng|cấm|tránh)\\s+(?:được\\s+|bao giờ\\s+|nên\\s+)?(?:${BAN_VERBS})(?![\\p{L}])`
+    + "|\\b(?:never|do not|don['’]t|must not)\\s+(?:say|claim|promise|mention|tell|state|call|reveal)\\b", "iu");
+
+/**
+ * Phần chữ được tính là CĂN CỨ khi soát câu trả lời: bỏ các câu CẤM nói. Hồ sơ ghi "KHÔNG ĐƯỢC NÓI VỚI KHÁCH: vàng thật, 18K" hay
+ * luật chat ghi "không nói là vàng thật" thì chính các chữ đó không được dùng để cho câu "vàng 18K" lọt qua (22/12/2026).
+ * Bỏ theo câu; dòng tiêu đề cấm (viết hoa hết hoặc kết bằng dấu hai chấm) thì bỏ cả các dòng dưới nó tới dòng trống.
+ */
+export function groundingText(source: string): string {
+    const out: string[] = [];
+    let inBan = false;
+    for (const line of String(source || "").normalize("NFC").split("\n")) {
+        const t = line.trim();
+        if (!t) { inBan = false; out.push(line); continue; }
+        if (/không được nói với khách/i.test(t)) continue;
+        if (BAN_RE.test(t) && t.length <= 60 && (t.endsWith(":") || t === t.toUpperCase())) { inBan = true; continue; }
+        if (inBan) continue;
+        out.push(line.split(/(?<=[.!?;])\s+/).filter((x) => !BAN_RE.test(x)).join(" "));
+    }
+    return out.join("\n");
+}

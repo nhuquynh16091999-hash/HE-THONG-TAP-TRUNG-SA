@@ -13,7 +13,10 @@ type Res = {
     retrieved: { id: number; title: string; score: number }[]; images: { id: number; kind: string; title: string }[]; handoff_preview?: string | null;
     order_draft?: OrderDraftView | null; order_simulated?: boolean; order_manual?: string | null; telegram?: { sent: boolean; error: string | null } | null;
     tokens: number; cost_usd: number; trace: { step: string; ok: boolean; detail?: string }[]; learning: string[]; kb_size: number;
+    objection_rounds?: number; last_products?: number[]; sale_queue?: { reason: string; note: string | null } | null;
 };
+/** Chạy thử chỉ cần mã page — dùng được từ cả "Cài đặt theo page" lẫn "Chatbot Sỹ Anh". */
+type TestPage = Pick<PageItem, "page_id">;
 
 type OrderDraftView = {
     status: string; items: { variationId: string; quantity: number }[]; wanted?: string | null; name: string | null; phone: string | null;
@@ -58,6 +61,7 @@ function ResultView({ res }: { res: Res }) {
                 </div>
             )}
             <OrderBox d={res.order_draft} simulated={res.order_simulated} manual={res.order_manual} />
+            {res.sale_queue && <p className="text-xs text-muted-foreground">Khách thật thì việc này vào Hàng chờ sale{res.sale_queue.note ? `, kèm: ${res.sale_queue.note}` : ""}.</p>}
             {res.images?.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                     {res.images.map((im) => (
@@ -77,7 +81,7 @@ function ResultView({ res }: { res: Res }) {
     );
 }
 
-function Chat({ page }: { page: PageItem }) {
+function Chat({ page, followupHours }: { page: TestPage; followupHours?: number[] }) {
     const [lines, setLines] = useState<{ from: "customer" | "page"; text: string }[]>([]);
     const [text, setText] = useState("");
     const [res, setRes] = useState<Res | null>(null);
@@ -87,14 +91,32 @@ function Chat({ page }: { page: PageItem }) {
     const [orderDraft, setOrderDraft] = useState<OrderDraftView | null>(null);
     // Mặc định tắt, không nhớ qua lần mở trang — kẻo quên tắt rồi nhóm Sale nhận tin chạy thử.
     const [telegram, setTelegram] = useState(false);
+    // Trí nhớ của bot giữa các lượt (đang bàn sản phẩm nào, đã thuyết phục mấy lần) + đã xem mấy tin nhắc.
+    const [memory, setMemory] = useState<{ last_products: number[]; objection_rounds: number }>({ last_products: [], objection_rounds: 0 });
+    const [nudges, setNudges] = useState(0);
+    const reset = () => { setLines([]); setRes(null); setOrderDraft(null); setMemory({ last_products: [], objection_rounds: 0 }); setNudges(0); setErr(""); };
+    // Khách im → xem trước tin nhắc kế tiếp (không gửi, chỉ soạn).
+    const nudge = async () => {
+        setErr(""); setBusy(true);
+        try {
+            const r = await api<{ answer: string | null; note: string; hours: number }>("/api/talpha/ai-chatbot/sandbox",
+                { json: { action: "followup", page_id: page.page_id, messages: lines, step: nudges, last_products: memory.last_products } });
+            if (r.answer) setLines([...lines, { from: "page", text: r.answer }]); else setErr(`Sau ${r.hours} giờ bot không nhắc: ${r.note}`);
+            setNudges(nudges + 1);
+            setRes(null);
+        } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+        finally { setBusy(false); }
+    };
     const run = async () => {
         const messages = [...lines, ...(text.trim() ? [{ from: "customer" as const, text: text.trim() }] : [])];
         if (!messages.length || messages[messages.length - 1].from !== "customer") return;
         setErr(""); setRes(null); setBusy(true);
         try {
-            const r = await api<Res>("/api/talpha/ai-chatbot/sandbox", { json: { page_id: page.page_id, messages, first_turn: lines.length === 0, order_draft: orderDraft, telegram } });
+            const r = await api<Res>("/api/talpha/ai-chatbot/sandbox", { json: { page_id: page.page_id, messages, first_turn: lines.length === 0, order_draft: orderDraft, telegram, ...memory } });
             setRes(r);
             setOrderDraft(r.order_draft || null);
+            setMemory({ last_products: r.last_products || [], objection_rounds: r.objection_rounds || 0 });
+            setNudges(0);                                       // khách nhắn lại → lịch nhắc tính từ đầu
             // Câu khách thấy: câu trả lời (đã trả lời / thử) hoặc câu chờ (chuyển Sale).
             const shown = r.decision === "escalated" ? r.handoff_preview : r.answer;
             setLines([...messages, ...(shown ? [{ from: "page" as const, text: shown }] : [])]);
@@ -104,7 +126,7 @@ function Chat({ page }: { page: PageItem }) {
     };
     return (
         <Card title={<span className="flex items-center gap-2"><Bot className="h-4 w-4 text-orange-500" /> Chat thử (không gửi cho khách)</span>}
-            actions={lines.length ? <button type="button" className={btnCls} onClick={() => { setLines([]); setRes(null); setOrderDraft(null); }}>Hội thoại mới</button> : null}>
+            actions={lines.length ? <button type="button" className={btnCls} onClick={reset}>Hội thoại mới</button> : null}>
             <p className="mb-2 text-xs text-muted-foreground">AI trả lời đúng như với khách thật của page này (hồ sơ sản phẩm, ảnh, giọng, chủ đề cấm), nhưng không gửi gì. Có gọi AI thật (tính tiền, tối đa 20 lượt / 10 phút). Câu trả lời
                 của AI được thêm vào hội thoại — nhắn tiếp để thử hỏi nối.</p>
             {lines.length > 0 && (
@@ -118,6 +140,9 @@ function Chat({ page }: { page: PageItem }) {
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void run(); } }} />
                 <ActionButton primary onClick={run} disabled={busy}><Send className="h-4 w-4" /> {busy ? "Đang chạy…" : "Gửi"}</ActionButton>
             </div>
+            {followupHours && lines.length > 0 && lines[lines.length - 1].from === "page" && nudges < followupHours.length && (
+                <button type="button" className={cn(btnCls, "mt-2")} disabled={busy} onClick={nudge}>Khách im {String(followupHours[nudges]).replace(".", ",")} giờ, xem tin nhắc</button>
+            )}
             <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
                 <input type="checkbox" checked={telegram} onChange={(e) => setTelegram(e.target.checked)} />
                 Gửi Telegram thật khi chuyển Sale — tin vào nhóm ở Cài đặt AI, gắn nhãn CHẠY THỬ (khách vẫn không nhận gì)
@@ -133,7 +158,7 @@ type Case = {
     last_result: (Partial<Res> & { changed?: boolean; prev_answer?: string | null; prev_decision?: string | null; error?: string }) | null;
 };
 
-function TestCases({ page, flash }: { page: PageItem; flash: { ok: (t: string) => void; err: (e: unknown) => void } }) {
+function TestCases({ page, flash }: { page: TestPage; flash: { ok: (t: string) => void; err: (e: unknown) => void } }) {
     const { data, error, reload } = useApi<{ cases: Case[]; running: { done: number; total: number } | null; stopped: string | null }>(`/api/talpha/ai-chatbot/tests?page_id=${encodeURIComponent(page.page_id)}`);
     const [q, setQ] = useState("");
     const [open, setOpen] = useState<number | null>(null);
@@ -204,10 +229,10 @@ function TestCases({ page, flash }: { page: PageItem; flash: { ok: (t: string) =
     );
 }
 
-export function PageTest({ page, flash }: { page: PageItem; flash: { ok: (t: string) => void; err: (e: unknown) => void } }) {
+export function PageTest({ page, flash, followupHours }: { page: TestPage; followupHours?: number[]; flash: { ok: (t: string) => void; err: (e: unknown) => void } }) {
     return (
         <div className="space-y-3">
-            <Chat page={page} />
+            <Chat page={page} followupHours={followupHours} />
             <TestCases page={page} flash={flash} />
         </div>
     );

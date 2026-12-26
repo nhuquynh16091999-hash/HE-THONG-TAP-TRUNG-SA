@@ -89,4 +89,59 @@ t("bản số theo nước: tháng trong khoảng, gom mess Nhật theo người
     assert.deepStrictEqual(B.sumMessByPerson([report], "2026-10-11", "2026-10-12", ["Japan"]), { tong: 96, theoNguoi: { SAnh: 66, Thang: 30 } });
     assert.deepStrictEqual(B.sumMessByPerson([report], "2026-10-11", "2026-10-12", []), { tong: 0, theoNguoi: {} }, "người xem không thấy Nhật → 0");
 });
+console.log("── Số từng người: một bộ tính cho mọi tab (23/12/2026) ──");
+// Bản số theo nước × người của vòng báo cáo, dạng ghi từ 23/12/2026 (có ads_tiktok + chuyen_so).
+const DEC = { thang: "2026-12", ghi_luc: "2026-12-22T09:20:00Z", khong_gan: "(không gán)", nuoc: {
+    Japan: {
+        "2026-12-05": { SAnh: { ads: 3000000, ads_tiktok: 500000, mess: 40, don: 12, doanh_so: 14000000, ds_giao_tc: 4000000 },
+                        "(không gán)": { ads: 0, ads_tiktok: 0, mess: 0, don: 2, doanh_so: 1800000, ds_giao_tc: 0 } },
+        "2026-12-06": { SAnh: { ads: 2000000, ads_tiktok: 0, mess: 25, don: 9, doanh_so: 9000000, ds_giao_tc: 0 } },
+    },
+    Saudi: { "2026-12-06": { SAnh: { ads: 1000000, ads_tiktok: 1000000, mess: 0, don: 5, doanh_so: 7000000, ds_giao_tc: 700000 },
+                             Loc: { ads: 0, ads_tiktok: 0, mess: 0, don: 1, doanh_so: 1100000, ds_giao_tc: 0 } } },
+    Singapore: { "2026-12-06": { Thai: { ads: 800000, ads_tiktok: 0, mess: 9, don: 3, doanh_so: 2400000, ds_giao_tc: 0 } } },
+}, chuyen_so: {
+    Japan: { "2026-12-05": [{ tu: "Thuong", sang: "SAnh", ads: 2500000, mess: 30, don: 10, doanh_so: 12000000, ds_giao_tc: 4000000 }],
+             "2026-12-06": [{ tu: "Thuong", sang: "SAnh", ads: 1500000, mess: 20, don: 7, doanh_so: 7000000, ds_giao_tc: 0 }] },
+    Singapore: { "2026-12-06": [{ tu: "Thuong", sang: "Thai", ads: 800000, mess: 9, don: 3, doanh_so: 2400000, ds_giao_tc: 0 }] },
+} };
+t("cộng mọi nước = tab từng người của bảng TỔNG TEAM; ô (không gán) tách riêng", () => {
+    const r = B.sumByPerson([DEC], "2026-12-01", "2026-12-31", ["Japan", "Saudi", "Singapore"]);
+    assert.deepStrictEqual(r.people.SAnh, { ads: 6000000, ads_tiktok: 1500000, mess: 65, don: 26, doanh_so: 30000000, ds_giao_tc: 4700000 });
+    assert.deepStrictEqual(r.people.Thai, { ads: 800000, ads_tiktok: 0, mess: 9, don: 3, doanh_so: 2400000, ds_giao_tc: 0 });
+    assert.deepStrictEqual(r.people.Loc, { ads: 0, ads_tiktok: 0, mess: 0, don: 1, doanh_so: 1100000, ds_giao_tc: 0 });
+    assert.deepStrictEqual(r.unassigned, { ads: 0, ads_tiktok: 0, mess: 0, don: 2, doanh_so: 1800000, ds_giao_tc: 0 });
+    assert.ok(!("(không gán)" in r.people) && !("Thuong" in r.people), "người đã ngừng chạy không có dòng riêng — số đã về người cầm nước");
+    assert.strictEqual(r.tiktok_split, true);
+});
+t("xem theo team: chỉ cộng nước của team, lọc theo khoảng ngày", () => {
+    const saudi = B.sumByPerson([DEC], "2026-12-01", "2026-12-31", ["Saudi"]);
+    assert.deepStrictEqual(Object.keys(saudi.people).sort(), ["Loc", "SAnh"]);
+    assert.strictEqual(saudi.people.SAnh.don, 5);
+    assert.strictEqual(saudi.unassigned, null);
+    assert.deepStrictEqual(saudi.transfers, []);
+    const day5 = B.sumByPerson([DEC], "2026-12-05", "2026-12-05", ["Japan", "Saudi", "Singapore"]);
+    assert.deepStrictEqual(Object.keys(day5.people), ["SAnh"]);
+    assert.strictEqual(day5.people.SAnh.ads, 3000000);
+    assert.deepStrictEqual(B.sumByPerson([DEC], "2026-12-01", "2026-12-31", []).people, {}, "không thấy nước nào → không có số");
+});
+t("phần số đã chuyển tên: gom theo (từ, sang, nước), không cộng thêm vào số của người nhận", () => {
+    const r = B.sumByPerson([DEC], "2026-12-01", "2026-12-31", ["Japan", "Saudi", "Singapore"]);
+    assert.deepStrictEqual(r.transfers, [
+        { tu: "Thuong", sang: "SAnh", market: "Japan", ads: 4000000, mess: 50, don: 17, doanh_so: 19000000, ds_giao_tc: 4000000 },
+        { tu: "Thuong", sang: "Thai", market: "Singapore", ads: 800000, mess: 9, don: 3, doanh_so: 2400000, ds_giao_tc: 0 },
+    ]);
+    assert.strictEqual(r.people.SAnh.ads, 6000000, "số của Sỹ Anh không đổi khi có dòng chuyển số");
+    assert.deepStrictEqual(B.sumByPerson([DEC], "2026-12-06", "2026-12-06", ["Japan"]).transfers.map((x) => x.ads), [1500000]);
+});
+t("bản ghi trước 23/12/2026 (chưa có ads_tiktok, chuyen_so): vẫn cộng đủ, báo không tách được TikTok", () => {
+    const old = { thang: "2026-11", nuoc: { Taiwan: { "2026-11-03": { SAnh: { ads: 900000, mess: 12, don: 4, doanh_so: 3200000, ds_giao_tc: 800000 } } } } };
+    const r = B.sumByPerson([old, DEC], "2026-11-01", "2026-12-31", ["Taiwan", "Japan"]);
+    assert.strictEqual(r.people.SAnh.ads, 900000 + 5000000);
+    assert.strictEqual(r.tiktok_split, false);
+    assert.strictEqual(r.transfers.length, 1);
+    // Ô không tiêu tiền thiếu ads_tiktok thì không làm mất phần tách (đơn của sale, 0đ ads).
+    const noSpend = { thang: "2026-12", nuoc: { Saudi: { "2026-12-01": { Loc: { ads: 0, mess: 0, don: 2, doanh_so: 100, ds_giao_tc: 0 } } } } };
+    assert.strictEqual(B.sumByPerson([noSpend], "2026-12-01", "2026-12-31", ["Saudi"]).tiktok_split, true);
+});
 console.log(`${ok} phép thử Pancake qua.`);

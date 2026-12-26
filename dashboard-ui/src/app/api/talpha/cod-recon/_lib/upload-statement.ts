@@ -3,14 +3,26 @@ import { parseStatement, MATCH_KEY, type StatementRow } from "@/lib/talpha/cod-r
 import { isSgFile, parseNazaStatement } from "@/lib/talpha/naza-statement";
 import { updateStore } from "@/lib/talpha/store";
 import {
-    STORE, emptyStore, normalizeFileName, replaceSameFile, SG_STATEMENT_REJECTED, type Statement,
+    STORE, emptyStore, normalizeFileName, addStatement, statementPeriod, SG_STATEMENT_REJECTED, type Statement,
 } from "./statement-store";
+import { isJpFile, JP_STATEMENT_REJECTED } from "@/lib/talpha/statement-batch";
 import { warnings } from "./statement-warnings";
 
 // Hai đường nhận file của POST — route.ts đã soát có file và cỡ file trước khi gọi vào đây.
 
+async function saveStatement(statement: Statement): Promise<string[]> {
+    let replaced: string[] = [];
+    await updateStore(STORE, emptyStore(), (cur) => {
+        const r = addStatement(cur.statements, statement);
+        replaced = r.replaced;
+        return { statements: r.statements };
+    });
+    return replaced;
+}
+
 /** Sao kê NAZA (.xlsx) — đọc cả phép quyết toán lẫn phí từng đơn. */
 export async function saveNazaStatement(file: File, mkId: () => string) {
+    if (isJpFile(file.name)) return NextResponse.json({ error: JP_STATEMENT_REJECTED }, { status: 422 });
     const buf = Buffer.from(await file.arrayBuffer());
     let naza;
     try {
@@ -61,25 +73,25 @@ export async function saveNazaStatement(file: File, mkId: () => string) {
         },
     };
 
-    await updateStore(STORE, emptyStore(), (cur) => ({
-        statements: [...replaceSameFile(cur.statements, file.name), statement].slice(-20),
-    }));
+    const replaced = await saveStatement(statement);
 
     return NextResponse.json({
         ok: true,
         statement: {
             id: statement.id, filename: statement.filename,
-            uploaded_at: statement.uploaded_at, row_count: statement.row_count,
+            uploaded_at: statement.uploaded_at, row_count: statement.row_count, ngay: statementPeriod(statement),
             detected_columns: statement.detected_columns,
             missing_columns: statement.missing_columns,
             naza: statement.naza,
         },
+        thay: replaced,
         warnings: warnings(statement),
     });
 }
 
 /** Đường lui .csv — chỉ có tiền COD. */
 export async function saveCsvStatement(file: File, mkId: () => string) {
+    if (isJpFile(file.name)) return NextResponse.json({ error: JP_STATEMENT_REJECTED }, { status: 422 });
     if (isSgFile(file.name, null)) {
         return NextResponse.json({ error: SG_STATEMENT_REJECTED }, { status: 422 });
     }
@@ -117,19 +129,17 @@ export async function saveCsvStatement(file: File, mkId: () => string) {
         rows,
     };
 
-    // Giữ tối đa 20 bản gần nhất — sao kê cũ hơn thì đối soát lại từ file gốc.
-    await updateStore(STORE, emptyStore(), (cur) => ({
-        statements: [...replaceSameFile(cur.statements, file.name), statement].slice(-20),
-    }));
+    const replaced = await saveStatement(statement);
 
     return NextResponse.json({
         ok: true,
         statement: {
             id: statement.id, filename: statement.filename,
-            uploaded_at: statement.uploaded_at, row_count: statement.row_count,
+            uploaded_at: statement.uploaded_at, row_count: statement.row_count, ngay: statementPeriod(statement),
             detected_columns: statement.detected_columns,
             missing_columns: statement.missing_columns,
         },
+        thay: replaced,
         warnings: warnings(),
     });
 }

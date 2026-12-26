@@ -221,8 +221,10 @@ t("Sổ đơn nước đọc POS: không tag thì gán người theo quảng cá
         { ad_id: "120255440789130450", campaign_name: "VN/S.ANH/VN/HOA CÁT TƯỜNG/Tổng Kho Hạt Giống/15-11" },
     ]);
     const f = R.posOrderMarketerDisplay;
-    // Tag POS thắng mọi thứ khác.
-    assert.strictEqual(f("Thái Ngô Xuân", ["120255440789130450"], "VN/S.ANH/VN/x/y/1-1", owner), "Thái");
+    // 23/12/2026 — mã quảng cáo của đơn thắng tag POS (tag = người thao tác đơn); đơn không có mã mới theo tag.
+    assert.strictEqual(f("Thái Ngô Xuân", ["120255440789130450"], "VN/S.ANH/VN/x/y/1-1", owner), "Sỹ Anh");
+    assert.strictEqual(f("Thái Ngô Xuân", [null, ""], null, owner), "Thái");
+    assert.strictEqual(f("Thái Ngô Xuân", ["999"], "VN/S.ANH/VN/x/y/1-1", owner), "Sỹ Anh");   // tên camp ở UTM cũng thắng tag
     // Không tag (view trả 'unknown'): chủ quảng cáo theo mã — mã quảng cáo trước, mã nhóm sau.
     assert.strictEqual(f("unknown", ["52513604828001", null], null, owner), "Thái");
     assert.strictEqual(f("unknown", [null, "52513604827801"], null, owner), "Thái");
@@ -232,6 +234,50 @@ t("Sổ đơn nước đọc POS: không tag thì gán người theo quảng cá
     assert.strictEqual(f("unknown", [], "THÁI/PHI/NHẪN", owner), null);             // ô đầu không phải nước → không đoán
     assert.strictEqual(f("unknown", [], "52513604828201", owner), null);            // utm_campaign là mã số
     assert.strictEqual(f("", [undefined, ""], "", owner), null);
+});
+t("đơn có mã quảng cáo → chủ camp, không có mã mới theo tag POS (Sỹ Anh chốt 23/12/2026)", () => {
+    const ads = [
+        { ad_id: "120200000000001", campaign_name: "SAUDI LDP/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12" },
+        { ad_id: "120200000000002", campaign_name: "UAE/LỘC/PHI/NHẪN/Elzaria Jewelry/1-12" },
+        { ad_id: "120200000000003", campaign_name: "SAUDI LDP/NGUOIMOI/PHI/SET 30/Wellora Health Store/15-12" },
+    ];
+    const owner = R.buildAdidOwner(ads), adidMarket = R.buildAdidMarket(ads);
+    assert.deepStrictEqual(adidMarket, { "120200000000001": "Saudi", "120200000000002": "UAE", "120200000000003": "Saudi" });
+    const saudi = { market: "Saudi", adidMarket };
+    // Ca thật tháng 12/2026: 39 đơn Saudi từ camp của Sỹ Anh mang tag 'Tô Lâm' (tài khoản người chốt đơn = Lộc).
+    assert.deepStrictEqual(R.attributeOrder("Tô Lâm", "120200000000001", owner, saudi), { key: "SAnh", source: "ad_id" });
+    // Sale tự lên đơn, không mã quảng cáo → tag POS vẫn là căn cứ.
+    assert.deepStrictEqual(R.attributeOrder("Tô Lâm", null, owner, saudi), { key: "Loc", source: "pos_tag" });
+    // Mã trỏ về camp nước KHÁC với shop của đơn → coi như không có mã.
+    assert.deepStrictEqual(R.attributeOrder("Sỹ Anh Hồ", "120200000000002", owner, saudi), { key: "SAnh", source: "pos_tag" });
+    assert.deepStrictEqual(R.attributeOrder(null, "120200000000002", owner, saudi), { key: R.UNASSIGNED, source: "unassigned" });
+    // Ô người chạy của camp chưa khai → mã không ra người: có tag thì theo tag, không thì "(không gán)".
+    assert.deepStrictEqual(R.attributeOrder("Tô Lâm", "120200000000003", owner, saudi), { key: "Loc", source: "pos_tag" });
+    assert.deepStrictEqual(R.attributeOrder("unknown", "120200000000003", owner, saudi), { key: R.UNASSIGNED, source: "unassigned" });
+    // Nhãn Sổ đơn cùng thứ tự; tên camp ở UTM của nước khác không được tính.
+    const f = R.posOrderMarketerDisplay;
+    assert.strictEqual(f("Tô Lâm", ["120200000000001", null], null, owner, saudi), "Sỹ Anh");
+    assert.strictEqual(f("Tô Lâm", ["120200000000002", null], "UAE/THÁI/PHI/NHẪN UAE/Elzaria Jewelry/24-11 01", owner, saudi), "Lộc");
+    assert.strictEqual(f(null, [], "SAUDI LDP/S.ANH/PHI/x/y/1-12", owner, saudi), "Sỹ Anh");
+});
+t("người đã ngừng chạy → số về người cầm nước; lấn nước chỉ còn áp tới hết 30/11/2026 (≡ credited_marketer)", () => {
+    const c = R.creditedMarketer;
+    assert.strictEqual(c("Thuong", "Japan", "2026-12-06"), "SAnh");
+    assert.strictEqual(c("Thuong", "Singapore", "2026-12-06"), "Thai");
+    assert.strictEqual(c("Thuong", "UAE", "2026-11-03"), "Loc");
+    assert.strictEqual(c("Thuong", "Taiwan", "2026-09-30"), "Thuong");
+    assert.strictEqual(c("Thuong", "Singapore", "2026-09-30"), "Thai");      // lấn nước (luật cũ) vẫn như cũ
+    assert.strictEqual(c("Thuong", "Taiwan"), "SAnh");                       // không ngày = số hiện tại
+    assert.strictEqual(c("Thuong", "Vietnam", "2026-12-06"), "Thuong");      // nước chưa có người cầm → giữ tên
+    for (const [nv, mkt] of [["Loc", "Taiwan"], ["Thai", "UAE"], ["SAnh", "Singapore"], ["Huong", "Saudi"]]) {
+        assert.strictEqual(c(nv, mkt, "2026-12-01"), nv);
+        assert.strictEqual(c(nv, mkt), nv);
+    }
+    assert.strictEqual(c("Loc", "Taiwan", "2026-11-30"), "SAnh");
+    assert.strictEqual(c("Thai", "UAE", "2026-11-30"), "Loc");
+    assert.strictEqual(c("Loc", "UAE", "2026-11-30"), "Loc");
+    assert.strictEqual(c(R.UNASSIGNED, "Taiwan", "2026-11-30"), R.UNASSIGNED);
+    assert.strictEqual(c("Loc", "UAE", "2026-11-30T17:00:00Z"), "Loc");     // nhận cả chuỗi ngày giờ
 });
 t("camp JP/… tính về Nhật, không rơi về Đài", () => {
     assert.deepStrictEqual(R.campaignMarket("JP/THANG/PHI/002-ATTL/Lucky Charm JP/08-10"), { market: "Japan", source: "o_dau" });

@@ -59,9 +59,9 @@ File tải lên   ────────► /api/talpha/{cod-recon, ads-recon,
    markets.*.rate_vnd`; sửa / thêm nước trên `/admin` → Thị trường (bảng `market_overrides` phủ lên file).
 3. **Chi phí quảng cáo ĐÃ là VND** (không ÷100, không quy đổi). Cột `date`, không phải `date_start`.
    Chi tiêu gán về nước bằng **ô đầu tên campaign** (`TW` · `SG` · `AE` · `JP`).
-4. **Marketer của đơn** — rule 3 bậc: (a) tag POS (`marketer.$.name`);
-   (b) không tag/ngoài team → camp nối theo nguồn đơn / `ad_id` → chủ campaign; (c) vẫn không →
-   "(không gán)". KHÔNG bỏ đơn lặng lẽ. Chạy nước nào số cũng giữ tên người chạy (từ 01/12/2026; trước đó lấn nước → người cầm nước).
+4. **Marketer của đơn** — rule 3 bậc, thứ tự mới 23/12/2026: (a) đơn có MÃ QUẢNG CÁO (`ad_id` / `adset_id` / UTM) nối về camp
+   cùng nước → chủ campaign; (b) không có mã → tag POS (`marketer.$.name`); (c) không tag → camp nối theo nguồn đơn (tên page) →
+   vẫn không → "(không gán)". KHÔNG bỏ đơn lặng lẽ. Chỉ vòng báo cáo gán người; bảng theo người của mọi tab đọc số của nó. Chạy nước nào số cũng giữ tên người chạy (từ 01/12/2026; trước đó lấn nước → người cầm nước).
 5. **Đếm đơn bằng `order_uid`** (shop + id) — POS đánh số riêng từng shop.
 6. **Timezone**: `inserted_at` là UTC. Báo cáo gom đơn theo VN+7; spend theo tz từng TKQC
    → **từng ngày lệch, cả tháng khớp**. Không phải bug.
@@ -77,7 +77,8 @@ Văn bản đầy đủ: `docs/TALPHA_METRIC_RULES.md`.
    Ground truth: spend = Meta API trực tiếp (`ops/talpha_reports/check_meta_token.py`);
    đơn = POS API live.
 2. **Sheet lệch dashboard là CỐ HỮU** ở những màn còn tự tính từ kho số — sync theo giờ vs gọi
-   live; tag POS vs `ad_id`; timezone từng TKQC vs ngày VN. Đừng "fix cho khớp" từng ngày.
+   live; timezone từng TKQC vs ngày VN. Đừng "fix cho khớp" từng ngày. (Bảng theo người của Marketing / Chi phí quảng cáo đọc
+   thẳng số vòng báo cáo từ 23/12/2026 — lệch theo người giữa các tab là LỖI, không còn là cố hữu.)
 3. **Ads Command Center dùng doanh thu ĐẶT, tab đọc kho số dùng GIAO THÀNH CÔNG** →
    ROAS hai nơi khác bản chất, không so trực tiếp.
 4. **Không bao giờ xoá-trước-rồi-mới-fetch** — fetch chết giữa chừng là mất trắng (đã xảy ra
@@ -92,7 +93,8 @@ Văn bản đầy đủ: `docs/TALPHA_METRIC_RULES.md`.
    được = thiếu spend âm thầm. (Production BigQuery vẫn theo danh sách khai tay.)
 7. **Luật thị trường có BA bản đọc** (TS `lib/talpha/market-config.ts`, Python `sync/core/market_config.py`,
    bot `ops/zalo-alerts/market_config.js`) chạy chung fixture `tests/fixtures/market_overrides.json` —
-   sửa luật phủ thì sửa cả ba.
+   sửa luật phủ thì sửa cả ba. Danh bạ Nhân sự (`/admin` → Nhân sự, 23/12/2026) cũng ba bản: `staff-directory.ts` ·
+   `sync/core/staff_directory.py` · `ops/zalo-alerts/staff_directory.js`, fixture `tests/fixtures/staff_directory.json`.
 8. **Bẫy Unicode tên**: POS lưu "Chu Thuý" (sắc trên Y) ≠ "Thúy" — match bằng `"THU"`.
 9. **Nhật không có số tin nhắn trên Meta** (luật Nhật) — mess Nhật đếm từ Pancake.
 10. Chi tiết đầy đủ: `references/landmines.md`.

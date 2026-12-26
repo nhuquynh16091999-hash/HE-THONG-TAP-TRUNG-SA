@@ -1,0 +1,113 @@
+{
+  "_note": "Một bộ dữ liệu cho CẢ BA bản phủ danh bạ Nhân sự (/admin → Nhân sự, 23/12/2026) lên talpha_rules.json: TypeScript (dashboard-ui/src/lib/talpha/staff-directory.ts), Python (sync/core/staff_directory.py), bot (ops/zalo-alerts/staff_directory.js). Ba bản phải ra CÙNG kết quả — sửa luật phủ ở một bản thì sửa cả ba và chạy cả ba bộ test.",
+  "luat": {
+    "markets": {
+      "Taiwan": { "shop_label": "TW", "display": "Đài Loan" },
+      "Japan": { "shop_label": "JP", "display": "Nhật Bản" }
+    },
+    "market_aliases": { "_note": "ghi chú", "TW": "Taiwan", "JP": "Japan", "JAPAN": "Japan" },
+    "camp_market_tokens": ["TW", "JP", "JAPAN"],
+    "marketers": {
+      "_note": "ghi chú — không phải người",
+      "Loc": { "display": "Lộc", "full": "Lộc" },
+      "Thuong": { "display": "Thương", "full": "Thương", "also_sale": true, "inactive_from": "2026-10-01" },
+      "Huong": { "display": "Hường", "full": "Hường" }
+    },
+    "sales": {
+      "Thuong": { "display": "Thương", "full": "Thương", "also_marketer": true }
+    },
+    "camp_marketer_tokens": {
+      "_note": "ghi chú",
+      "LỘC": "Loc", "LOC": "Loc", "LÂM": "Loc", "LAM": "Loc",
+      "THƯƠNG": "Thuong", "THUONG": "Thuong",
+      "HƯỜNG": "Huong", "HUONG": "Huong"
+    },
+    "camp_scan_rules": [
+      { "key": "Loc", "substrings": ["LÂM", "LỘC"], "word_tokens": ["LAM", "LOC"] },
+      { "key": "Thuong", "substrings": ["THƯƠNG"], "word_tokens": ["THUONG"] },
+      { "key": "Huong", "substrings": ["HƯỜNG"], "word_tokens": ["HUONG"] }
+    ],
+    "pos_marketer_rules": [
+      { "contains": "LÂM", "key": "Loc" },
+      { "contains": "LAM", "key": "Loc" },
+      { "contains": "THƯƠNG", "key": "Thuong" },
+      { "contains": "THUONG", "key": "Thuong" }
+    ]
+  },
+  "danh_ba": {
+    "people": {
+      "_note": "ghi chú trong danh bạ — bỏ qua",
+      "Xuyen": {
+        "display": "Xuyến", "full": "Lê Xuyến Nguyên", "roles": ["sale"],
+        "pos_names": ["Lê Xuyến Nguyên", "  tô   lâm "], "joined": "2026-11-01"
+      },
+      "Minh": {
+        "display": "Minh", "roles": ["mkt"],
+        "camp_tokens": ["minh", "M.Inh", "LOC", "TW", "x", "MI-NH"],
+        "pos_names": ["Tuân Lưu Minh", "Toasty's Weird"], "joined": "2026-12-20"
+      },
+      "Huong": {
+        "display": "Hường (mới)", "pos_names": ["Huong Huong"],
+        "camp_tokens": ["HƯƠNG", "HUONG"], "inactive_from": "2026-12-22"
+      },
+      "Thuong": { "roles": ["mkt"], "inactive_from": null },
+      "Loc": { "roles": ["sale"], "pos_names": ["Huong Huong"] },
+      "An": { "display": "An", "roles": [] },
+      "Binh": { "roles": ["mkt"], "camp_tokens": ["BINH"] },
+      "khong hop le": { "display": "X", "roles": ["mkt"] },
+      "Hong": "không phải khối — bỏ qua"
+    },
+    "updated_at": "2026-12-23T03:00:00.000Z",
+    "updated_by": "giam.doc@example.com"
+  },
+  "mong_doi": {
+    "_marketers_note": "Thứ tự khoá = thứ tự tab từng người: người có sẵn giữ chỗ, người thêm trên trang nối đuôi theo thứ tự khoá. Lộc là marketer trong config nên bỏ tích MKT trên trang không gỡ được (dừng một người thì nhập ngày ngừng chạy). Thương: bỏ tích Sale + xoá ngày ngừng chạy. An không có vai, Bình thiếu tên, khoá có dấu cách: bỏ.",
+    "marketers_order": ["Loc", "Thuong", "Huong", "Minh"],
+    "marketers": {
+      "Loc": { "display": "Lộc", "full": "Lộc", "also_sale": true },
+      "Thuong": { "display": "Thương", "full": "Thương" },
+      "Huong": { "display": "Hường (mới)", "full": "Hường", "inactive_from": "2026-12-22" },
+      "Minh": { "display": "Minh", "full": "Minh", "joined": "2026-12-20" }
+    },
+    "sales": {
+      "Loc": { "display": "Lộc", "full": "Lộc", "also_marketer": true },
+      "Xuyen": { "display": "Xuyến", "full": "Lê Xuyến Nguyên", "aliases": ["Lê Xuyến Nguyên", "tô lâm"], "joined": "2026-11-01" }
+    },
+    "_tokens_note": "LOC đang của Lộc → Minh KHÔNG giành; TW là mã nước, X quá ngắn, MI-NH có ký tự lạ → bỏ; M.Inh trùng MINH. HƯƠNG (khác HƯỜNG) thêm cho Hường.",
+    "camp_marketer_tokens": {
+      "LỘC": "Loc", "LOC": "Loc", "LÂM": "Loc", "LAM": "Loc",
+      "THƯƠNG": "Thuong", "THUONG": "Thuong",
+      "HƯỜNG": "Huong", "HUONG": "Huong", "HƯƠNG": "Huong",
+      "MINH": "Minh"
+    },
+    "camp_scan_rules": [
+      { "key": "Loc", "substrings": ["LÂM", "LỘC"], "word_tokens": ["LAM", "LOC"] },
+      { "key": "Thuong", "substrings": ["THƯƠNG"], "word_tokens": ["THUONG"] },
+      { "key": "Huong", "substrings": ["HƯỜNG", "HƯƠNG"], "word_tokens": ["HUONG"] },
+      { "key": "Minh", "word_tokens": ["MINH"] }
+    ],
+    "_pos_note": "Tên tài khoản POS khớp NGUYÊN tên (viết hoa, gộp khoảng trắng). 'Huong Huong' khai ở cả Hường lẫn Lộc: người đứng trước theo thứ tự khoá (Huong) giữ.",
+    "pos_account_names": {
+      "HUONG HUONG": "Huong",
+      "TUÂN LƯU MINH": "Minh",
+      "TOASTY'S WEIRD": "Minh",
+      "LÊ XUYẾN NGUYÊN": "Xuyen",
+      "TÔ LÂM": "Xuyen"
+    },
+    "_tag_note": "Tag người chạy trên đơn POS → khoá marketer (null = không tính cho ai ở bậc tag). Tài khoản đã khai của người CHỈ làm sale ('Tô Lâm') không còn rơi vào luật chữ 'LÂM' của Lộc.",
+    "tag_pos": {
+      "Huong Huong": "Huong",
+      "  huong   HUONG ": "Huong",
+      "Thuong Thuong": "Thuong",
+      "Tô Lâm": null,
+      "tô lâm": null,
+      "Lâm": "Loc",
+      "Nguyễn Lâm": "Loc",
+      "Tuân Lưu Minh": "Minh",
+      "Toasty's Weird": "Minh",
+      "Lê Xuyến Nguyên": null,
+      "Ai Đó": null,
+      "": null
+    }
+  }
+}

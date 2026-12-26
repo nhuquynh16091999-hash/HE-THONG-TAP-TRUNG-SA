@@ -11,6 +11,7 @@ import { normalizeText } from "./text";
 import { parseOrderProducts, type OrderProduct } from "./order-rules";
 import { parseNurture } from "./nurture";
 import { parsePosFill } from "./pos-fill";
+import { ownerRulesBlock, parseTakeover, type Takeover } from "./takeover";
 
 /** Giọng của page. Rỗng = AI tự chọn theo khách (ngôn ngữ: theo câu khách hỏi). */
 export type Voice = {
@@ -50,7 +51,7 @@ export type PageSettings = Partial<{
     forbidden_topics: string[];
     images: ImageRules;
     /** AI lên đơn ở page này: bật, phí ship riêng, sản phẩm page bán + tên gọi với khách. */
-    orders: { enabled?: boolean; shipping_fee?: number; products?: OrderProduct[] };
+    orders: { enabled?: boolean; shipping_fee?: number; free_ship_qty?: number; products?: OrderProduct[] };
     /**
      * Chat theo SẢN PHẨM (21/12/2026): key = món mặc định của page (khoá productKey() — khách không đến từ camp đã nối món);
      * greeting = AI tự gửi tin chào hàng soạn sẵn của món (hồ sơ sản phẩm, phần riêng nước) ở tin đầu của khách — Botcake tắt chào hàng.
@@ -60,14 +61,22 @@ export type PageSettings = Partial<{
     nurture: { enabled: boolean; mode: "shadow" | "live" };
     /** Điền đơn POS tạo từ chat (22/12/2026): bật ở page này + chế độ (thử / ghi thật) — Cài đặt theo page → AI tự lên đơn. */
     pos_fill: { enabled: boolean; mode: "shadow" | "live" };
+    /** Chatbot Sỹ Anh: AI làm thay Botcake ở page này + sản phẩm chính của page (takeover.ts). */
+    takeover: Partial<Pick<Takeover, "opening" | "followup" | "comments" | "product_key">>;
+    /** Luật RIÊNG của page — nối sau luật chat chung. */
+    house_rules: string;
 }>;
 
 export type ProductSettings = { key: string; greeting: boolean };
 export const DEFAULT_PRODUCT: ProductSettings = { key: "", greeting: false };
 
+/** Khoá do mục Chatbot Sỹ Anh lưu — form "Cài đặt theo page" cũ không gửi hai khoá này lên thì giữ nguyên, không xoá. */
+export const TAKEOVER_PAGE_KEYS = ["takeover", "house_rules"] as const;
+export const PAGE_RULES_MAX = 4000;
+
 export const PAGE_SETTING_KEYS = [
     "mode", "live_test_conversations", "persona", "voice", "active_hours", "handoff_enabled", "handoff_message", "tag_answered", "tag_needs_help",
-    "forbidden_topics", "images", "orders", "product", "nurture", "pos_fill",
+    "forbidden_topics", "images", "orders", "product", "nurture", "pos_fill", "takeover", "house_rules",
 ] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -153,12 +162,16 @@ export function normalizePageSettings(raw: unknown): { value: PageSettings; erro
     if ("forbidden_topics" in o) v.forbidden_topics = strList(o.forbidden_topics, 100, 120);
     if (isObj(o.images)) v.images = parseImageRules(o.images, DEFAULT_IMAGES, errors);
     if (isObj(o.orders)) {
-        const ord: { enabled?: boolean; shipping_fee?: number; products?: OrderProduct[] } = {};
+        const ord: { enabled?: boolean; shipping_fee?: number; free_ship_qty?: number; products?: OrderProduct[] } = {};
         if (Array.isArray(o.orders.products)) ord.products = parseOrderProducts(o.orders.products, errors);
         if (typeof o.orders.enabled === "boolean") ord.enabled = o.orders.enabled;
         if (o.orders.shipping_fee !== undefined && o.orders.shipping_fee !== null && o.orders.shipping_fee !== "") {
             const f = Number(o.orders.shipping_fee);
             if (Number.isFinite(f) && f >= 0 && f <= 1_000_000) ord.shipping_fee = f; else errors.push("orders.shipping_fee: số ≥ 0");
+        }
+        if (o.orders.free_ship_qty !== undefined && o.orders.free_ship_qty !== null && o.orders.free_ship_qty !== "") {
+            const q = Number(o.orders.free_ship_qty);
+            if (Number.isInteger(q) && q >= 0 && q <= 99) ord.free_ship_qty = q; else errors.push("orders.free_ship_qty: số nguyên 0–99");
         }
         // Bật lên đơn thì PHẢI chọn sản phẩm page bán: không thì bản đọc lại chỉ hiện mã POS, khách không soát được AI chọn đúng món chưa.
         // Chưa chọn sản phẩm / chưa đặt tên gọi KHÔNG chặn lưu: AI vẫn hỏi thông tin khách rồi gửi Sale lên đơn tay (order-flow.ts → manual).
@@ -176,6 +189,16 @@ export function normalizePageSettings(raw: unknown): { value: PageSettings; erro
     if (isObj(o.pos_fill)) {
         const n = parsePosFill({ enabled: o.pos_fill.enabled, mode: o.pos_fill.mode }, undefined, errors);
         v.pos_fill = { enabled: o.pos_fill.enabled === true, mode: n.mode };
+    }
+    if (isObj(o.takeover)) {
+        const t: NonNullable<PageSettings["takeover"]> = {};
+        const full = parseTakeover(o.takeover, undefined, errors);
+        for (const k of ["opening", "followup", "comments"] as const) if (typeof o.takeover[k] === "boolean") t[k] = full[k];
+        if (typeof o.takeover.product_key === "string" && full.product_key) t.product_key = full.product_key;
+        if (Object.keys(t).length) v.takeover = t;
+    }
+    if (typeof o.house_rules === "string" && o.house_rules.trim()) {
+        if (o.house_rules.length > PAGE_RULES_MAX) errors.push(`Luật riêng của page tối đa ${PAGE_RULES_MAX} ký tự`); else v.house_rules = o.house_rules.trim();
     }
     if (v.tag_answered && v.tag_needs_help && v.tag_answered === v.tag_needs_help) errors.push("tag_answered và tag_needs_help phải khác nhau");
     return { value: v, errors };
@@ -200,6 +223,11 @@ export function applyPageSettings(S: AiSettings, raw: unknown): AiSettings {
     if (p.product) out.product = p.product;
     if (p.nurture) out.nurture = { ...S.nurture, ...p.nurture };
     if (p.pos_fill) out.pos_fill = { ...S.pos_fill, ...p.pos_fill };
+    if (p.takeover) out.takeover = { ...S.takeover, ...p.takeover };
+    // Luật chat của chủ shop đi cùng mô tả shop → mọi lời nhắc (trả lời, chào, nhắc, lên đơn) đều có. Hàm này luôn chạy trên cài đặt CHUNG
+    // đọc từ kho, không chạy chồng lên kết quả của chính nó.
+    out.house_rules = [S.house_rules, p.house_rules].map((x) => (x || "").trim()).filter(Boolean).join("\n\n");
+    out.persona = [out.persona, ownerRulesBlock(out.house_rules)].filter(Boolean).join("\n\n");
     if (out.tag_answered === out.tag_needs_help) { out.tag_answered = S.tag_answered; out.tag_needs_help = S.tag_needs_help; }
     return out;
 }

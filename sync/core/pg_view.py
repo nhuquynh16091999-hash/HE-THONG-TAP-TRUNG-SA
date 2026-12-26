@@ -31,6 +31,10 @@ PRIVATE_TABLES = ("app_documents", "market_overrides", "market_monthly_reports",
               "attendance_settings", "attendance_punches",
               # Sổ đơn hàng: cột "Xử lý" + "Ghi chú xử lý" người dùng nhập (migration 0016, 01/12/2026).
               "order_handling",
+              # Cảnh báo rủi ro (migration 0019, 22/12/2026) — tiền COD, lãi lỗ, tên người chạy.
+              "risk_alerts", "risk_alert_runs",
+              # Quân sư (migration 0020, 22/12/2026) — bản tham mưu: lãi lỗ, tiền COD, tên người chạy.
+              "advisor_briefs",
               # AI Chatbot (migration 0009, 25/11/2026) — nội dung chat, câu trả lời, cài đặt, hàng đợi.
               "ai_bot_settings", "ai_bot_pages", "ai_kb_entries", "ai_kb_revisions", "ai_bot_pos_rules", "ai_bot_jobs",
               "ai_bot_locks", "ai_bot_conversation_state", "ai_bot_runs", "ai_bot_provider_calls", "ai_bot_outbox",
@@ -38,6 +42,8 @@ PRIVATE_TABLES = ("app_documents", "market_overrides", "market_monthly_reports",
               "ai_learning_history", "ai_kb_images", "ai_test_cases", "ai_order_drafts",
               # Nối camp → sản phẩm cho AI Chatbot (migration 0019, 21/12/2026).
               "ai_camp_products",
+              # Chatbot Sỹ Anh (migration 0018, 22/12/2026): hàng chờ sale, lịch nhắc khách, bình luận đã trả lời.
+              "sale_queue", "ai_bot_followups", "ai_bot_comments",
               # Hồ sơ chi tiết sản phẩm (migration 0017, 20/12/2026).
               "product_profiles",
               # Combo sản phẩm chỉ có trên dashboard (migration 0020, 21/12/2026).
@@ -136,7 +142,14 @@ def marketer_group_sql(col: str = "_mk_name") -> str:
     external = like(r.get("pos_external_rules", []), "external")
     if not team:
         raise SystemExit("❌ rules file thiếu `pos_marketer_rules` — không sinh được phân loại.")
-    return "CASE\n" + "\n".join(team + external) + "\n        ELSE 'unknown'\n    END"
+    # Tên TÀI KHOẢN POS khai ở /admin → Nhân sự (pos_account_names, 23/12/2026) — khớp NGUYÊN tên, đứng TRƯỚC
+    # luật chữ, cùng thứ tự với norm_pos_nv. Người trong danh bạ (marketer lẫn sale) đều là người của team.
+    # Tên có dấu nháy ("Toasty's Weird") là tên thật trên POS → nhân đôi dấu nháy, không từ chối.
+    names = sorted(k for k in (r.get("pos_account_names") or {}) if isinstance(k, str) and k and not k.startswith("_"))
+    account_sql = ", ".join("'" + n.replace("'", "''") + "'" for n in names)
+    exact = ([f"        WHEN UPPER(BTRIM(REGEXP_REPLACE(NORMALIZE({col}, NFC), '\\s+', ' ', 'g'))) IN ({account_sql}) THEN 'team'"]
+             if names else [])
+    return "CASE\n" + "\n".join(exact + team + external) + "\n        ELSE 'unknown'\n    END"
 
 
 def product_costs_sql() -> str:

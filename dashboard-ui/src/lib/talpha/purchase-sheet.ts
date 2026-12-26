@@ -20,6 +20,7 @@
 // Module chỉ ĐỌC, không tính luồng tiền — việc đó ở api/talpha/order-ledger.
 // ═══════════════════════════════════════════════════════════════════
 
+import { statementDateFromName } from "./statement-date";
 import { RULES } from "./rules";
 import { fetchSheetCsv } from "./sheet-source";
 
@@ -34,6 +35,7 @@ export type PurchasePayment = {
     con_thieu_vnd: number | null;  // "CÒN THIẾU" nếu file ghi rõ
     dong: number;                  // số dòng trong Sheet — để người đọc tra lại
     nguyen_van: string;            // chữ gốc của ô, đã gộp khoảng trắng
+    loi_go?: string;               // ô gõ nhầm ngày / số tiền → không ghép vào kỳ nào
 };
 
 type Cfg = { sheet_id?: string; sheet_gid?: string; match_window_days?: number };
@@ -73,8 +75,8 @@ function parseVnd(s: string): number {
 // sao kê 05/10 báo "không có đợt nào" dù NAZA trừ đúng 420.325đ. Cách mà không có
 // dấu ngăn thì không nối ("2026 6.185.790" vẫn là hai số).
 const NUM_RE = String.raw`\d+(?:[.,]\s?\d+)*`;
-const RE_DATE = /THANH\s*TOÁN\s*NGÀY\s*(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{4}))?/;
-const RE_TOTAL = new RegExp(String.raw`TỔNG\s*:?\s*(${NUM_RE})\s*VN`);
+const RE_DATE = /THANH\s*TOÁN\s*NGÀY\s*(\d{1,3})\s*\/\s*(\d{1,3})(?:\s*\/\s*(\d{4}))?/;
+const RE_TOTAL = new RegExp(String.raw`TỔNG\s*[:：]?\s*(${NUM_RE})\s*VN`);
 const RE_SUM = new RegExp(String.raw`(${NUM_RE})\s*\+\s*(${NUM_RE})`);
 const RE_PAID_AMOUNT = new RegExp(String.raw`ĐÃ\s*THANH\s*TOÁN\s*(${NUM_RE})`);
 const RE_PAID = /ĐÃ\s*THANH\s*TOÁN/;
@@ -108,9 +110,15 @@ export function parsePurchasePayments(grid: string[][]): PurchasePayment[] {
             if (!mt) continue;          // ô nói "thanh toán ngày…" mà không có tổng → không phải đợt
 
             const day = Number(mn[1]), month = Number(mn[2]);
+            // Ô gõ nhầm (thật, 12/2026): "11/112", "18/112" (thừa số) và "3.705.00" (thiếu số — đọc ra 370.500đ thay
+            // vì 3.705.000đ). Không đoán thay người: gắn cờ, auditPaymentDates đưa sang `nghi_ngo`.
+            const badDate = day < 1 || day > 31 || month < 1 || month > 12;
+            const badAmount = !/^\d+$/.test(mt[1]) && !/^\d{1,3}(?:[.,]\s?\d{3})+$/.test(mt[1]);
+            const typo = badDate ? `ghi ngày “${mn[1]}/${mn[2]}” — không có ngày này`
+                : badAmount ? `ghi tổng “${mt[1]}” — thiếu hoặc thừa chữ số` : null;
             if (mn[3]) year = Number(mn[3]);
-            else if (prevMonth && month < prevMonth - 6) year += 1;
-            prevMonth = month;
+            else if (!badDate && prevMonth && month < prevMonth - 6) year += 1;
+            if (!badDate) prevMonth = month;
 
             const total = parseVnd(mt[1]);
             // "6.185.790 + 1.405.597 TỔNG: 7.591.387" — phần cộng nằm TRƯỚC chữ TỔNG.
@@ -122,7 +130,8 @@ export function parsePurchasePayments(grid: string[][]): PurchasePayment[] {
             const paidMatch = upper.match(RE_PAID_AMOUNT);
             const outstandingMatch = upper.match(RE_OUTSTANDING);
             payments.push({
-                ngay: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+                ngay: badDate ? "" : `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+                ...(typo ? { loi_go: typo } : {}),
                 tong_vnd: total,
                 moi_vnd: newAmount,
                 no_ky_truoc_vnd: no,
@@ -138,22 +147,7 @@ export function parsePurchasePayments(grid: string[][]): PurchasePayment[] {
     return payments;
 }
 
-/**
- * Ngày NAZA gửi sao kê, đọc từ TÊN FILE: "2026.9.11" · "2026-7-24" · "14.08.2026" ·
- * "20261012" (viết liền — kỳ 12/10/2026 tên "TAIWAN 20261012.xlsx", trước đây đọc ra rỗng nên
- * kỳ đó không ghép được đợt nào trong file tiền hàng).
- */
-export function statementDateFromName(filename: string): string | null {
-    const ymd = filename.match(/(20\d{2})[.\-_/](\d{1,2})[.\-_/](\d{1,2})/);
-    const dmy = filename.match(/(\d{1,2})[.\-_/](\d{1,2})[.\-_/](20\d{2})/);
-    const compact = filename.match(/(?<!\d)(20\d{2})(\d{2})(\d{2})(?!\d)/);
-    const [y, m, d] = ymd ? [ymd[1], ymd[2], ymd[3]] : dmy ? [dmy[3], dmy[2], dmy[1]]
-        : compact ? [compact[1], compact[2], compact[3]] : [];
-    if (!y) return null;
-    const mm = Number(m), dd = Number(d);
-    if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
-    return `${y}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
-}
+export { statementDateFromName };
 
 const daysApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 
@@ -200,9 +194,11 @@ export type SuspectPayment = { dot: PurchasePayment; ly_do: string };
 const dmyIso = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
 export function auditPaymentDates(
-    payments: PurchasePayment[],
+    allPayments: PurchasePayment[],
     today = new Date().toISOString().slice(0, 10), futureDays = 7,
 ): SuspectPayment[] {
+    const typos = allPayments.filter((x) => x.loi_go).map((x) => ({ dot: x, ly_do: `Đợt dòng ${x.dong} ${x.loi_go}.` }));
+    const payments = allPayments.filter((x) => x.ngay);      // ô hỏng ngày không đem so thứ tự
     const limit = new Date(Date.parse(today) + futureDays * 86_400_000).toISOString().slice(0, 10);
     const reasons = new Map<number, string>();
     // Hai đợt liền nhau đi ngược thứ tự: chỉ MỘT trong hai gõ nhầm. Đợt nhầm là đợt
@@ -220,10 +216,11 @@ export function auditPaymentDates(
     payments.forEach((x, i) => {
         if (!reasons.has(i) && x.ngay > limit) reasons.set(i, `ở tương lai (hôm nay ${dmyIso(today)}) — có thể gõ nhầm ngày`);
     });
-    return [...reasons.keys()].sort((a, b) => a - b).map((i) => ({
+    const byOrder = [...reasons.keys()].filter((i) => !payments[i].loi_go).sort((a, b) => a - b).map((i) => ({
         dot: payments[i],
         ly_do: `Đợt dòng ${payments[i].dong} ghi ngày ${dmyIso(payments[i].ngay)} (${String(payments[i].tong_vnd).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}đ) ${reasons.get(i)}.`,
     }));
+    return [...byOrder, ...typos].sort((a, b) => a.dot.dong - b.dot.dong);
 }
 
 // ─────────────────────────────────────────────────────────────────────────

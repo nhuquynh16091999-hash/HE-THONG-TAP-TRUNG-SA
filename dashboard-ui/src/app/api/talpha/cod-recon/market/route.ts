@@ -9,14 +9,15 @@ import {
 } from "@/lib/talpha/cod-market";
 import { parseNazaStatement, xlsxToTables } from "@/lib/talpha/naza-statement";
 import {
-    pickNazaRows, pickStatementSheet, parseStatementCsv, matchMarketStatements, periodDate, statementStoreName, actionStoreName, replaceSamePeriod,
-    withPayableFromSummary,
+    isNazaStatement, pickNazaRows, pickStatementSheet, parseStatementCsv, matchMarketStatements, periodDate, statementStoreName, actionStoreName, replaceSamePeriod,
+    withCleanFees, withPayableFromSummary,
     type StatementColumns, type MarketStatement,
 } from "@/lib/talpha/cod-statement-market";
 import { buildCodMarketLedger } from "@/lib/talpha/cod-market-ledger";
 import { emptyActions, type CodActions } from "@/lib/talpha/cod-actions";
 import { statementDateFromName } from "@/lib/talpha/purchase-sheet";
 import { readStoreFresh, updateStore } from "@/lib/talpha/store";
+import { isJpFile, JP_STATEMENT_REJECTED } from "@/lib/talpha/statement-batch";
 import { MAX_UPLOAD_BYTES, tooBigMessage } from "@/lib/talpha/upload-limit";
 
 export const dynamic = "force-dynamic";
@@ -126,7 +127,7 @@ export async function GET(req: NextRequest) {
         const twMergedDates = (twStatementStore?.statements || []).filter((s) => s.naza?.sg_gop)
             .map((s) => statementDateFromName(s.filename.normalize("NFC"))).filter((d): d is string => !!d);
         // Kỳ lưu trước 01/12/2026 với nhãn phải nhận lạ ('本期应退金额 USD') → đọc lại số từ dòng sheet TỔNG đã lưu.
-        const statements = statementStore.statements.map(withPayableFromSummary);
+        const statements = statementStore.statements.map((s) => withCleanFees(withPayableFromSummary(s), m.code));
         const k = matchMarketStatements(orders, statements, m.rate_vnd, twMergedDates);
         // Sổ dựng đúng các khối của màn Đài (08/10/2026): tiền về · việc hôm nay · các kỳ + ngân hàng ·
         // luồng tiền + máy soát · tỷ giá. Mốc "hôm nay" theo ?to= như màn Đài, mặc định hôm nay.
@@ -172,6 +173,7 @@ export async function POST(req: NextRequest) {
         }
 
         const fileName = file.name.normalize("NFC").trim();
+        if (m.code !== "JP" && isJpFile(fileName)) return NextResponse.json({ error: JP_STATEMENT_REJECTED }, { status: 422 });
         const warnings: string[] = [];
         let st: Omit<MarketStatement, "id" | "uploaded_at" | "ngay">;
 
@@ -188,7 +190,7 @@ export async function POST(req: NextRequest) {
             }
             // Sao kê kiểu NAZA — chỉ lấy dòng của nước đang mở. Kỳ chưa thu được COD nào thì file
             // chỉ có sheet TỔNG + PHÍ (Sing 24/09/2026) — vẫn là sao kê NAZA.
-            if (naza.cod_lines.length || naza.fee_lines.length) {
+            if (isNazaStatement(naza)) {
                 const c = pickNazaRows(naza, m.code, fileName);
                 if ("loi" in c) return NextResponse.json({ error: c.loi }, { status: 422 });
                 warnings.push(...c.canh_bao);
@@ -227,7 +229,7 @@ export async function POST(req: NextRequest) {
         });
         return NextResponse.json({
             ok: true,
-            statement: { id: newStatement.id, filename: newStatement.filename, kieu: newStatement.kieu, so_dong: newStatement.rows.length, cot: newStatement.cot },
+            statement: { id: newStatement.id, filename: newStatement.filename, kieu: newStatement.kieu, ngay: newStatement.ngay, so_dong: newStatement.rows.length, cot: newStatement.cot },
             thay: replaced,
             canh_bao: warnings,
         });

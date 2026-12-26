@@ -1,7 +1,7 @@
 import { query } from "@/lib/db";
 import {
-    DISPLAY, UNASSIGNED, SALE_DISPLAY, SALE_UNASSIGNED,
-    attributeOrder, buildAdidOwner, resolveSale,
+    DISPLAY, UNASSIGNED, SALE_DISPLAY, SALE_UNASSIGNED, SHOP2MKT,
+    attributeOrder, buildAdidOwner, buildAdidMarket, resolveSale,
 } from "@/lib/talpha/rules";
 import { trackingFromLink, type PosOrder } from "@/lib/talpha/cod-recon";
 import { readStoreFresh } from "@/lib/talpha/store";
@@ -14,10 +14,11 @@ export async function loadDeliveredOrders(from: string, to: string): Promise<Pos
          WHERE ad_id IS NOT NULL AND campaign_name IS NOT NULL`,
     );
     const adidOwner = buildAdidOwner(adRows);
+    const adidMarket = buildAdidMarket(adRows);
 
     const rows = await query<Record<string, unknown>>(
         `SELECT
-             v.order_uid, v.order_id, v.order_date,
+             v.order_uid, v.order_id, v.order_date, v.market,
              v.status_category, v.status_name, v.pos_money_divisor,
              v.marketer_name, v.resolved_ad_id,
              o.cod, o.tracking_link, o.page_id, o.tags, o.seller_name
@@ -33,10 +34,12 @@ export async function loadDeliveredOrders(from: string, to: string): Promise<Pos
 
     return rows.map((r) => {
         const divisor = Number(r.pos_money_divisor) || 1;
+        // Chủ camp của mã quảng cáo (camp cùng nước với shop) → tag POS → "(không gán)" — rules.ts, 23/12/2026.
         const { key } = attributeOrder(
             r.marketer_name as string | null,
             r.resolved_ad_id as string | null,
             adidOwner,
+            { market: SHOP2MKT[String(r.market ?? "")], adidMarket },
         );
         const saleKey = resolveSale({
             order_uid: r.order_uid as string,

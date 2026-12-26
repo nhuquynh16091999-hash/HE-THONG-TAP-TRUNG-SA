@@ -119,4 +119,22 @@ t("file đúng thứ tự (5 đợt mẫu) không gắn cờ đợt nào", () =>
     assert.strictEqual(P.auditPaymentDates(DOT, "2026-11-13").length, 0);
 });
 
+console.log("── Ô gõ nhầm (thật, tháng 12/2026) ──");
+const T12 = P.parsePurchasePayments([
+    ["16/7/2026"],
+    ["27/11", "x", "THANH TOÁN NGÀY 27/11\nTỔNG : 500.000 VND"],
+    ["4/12", "097 - SET 30", "50", "THANH TOÁN NGÀY 4/12\nTỔNG : 3.705.00 VND"],
+    ["7/12", "046 - SET4", "1", "THANH TOÁN NGÀY 11/112\nTỔNG： 30.523.350 VND"],
+    ["12/12", "011-ATTL", "5", "THANH TOÁN NGÀY 18/112\nTỔNG：8.026.200  VND"],
+    ["19/12", "x", "1", "THANH TOÁN NGÀY 25/12\nTỔNG：1.200.000 VND"],
+]);
+t("số tiền thiếu chữ số, ngày 11/112 → nêu ra, không lẳng lặng bỏ ô hay đọc thành 370.500đ", () => {
+    const n = P.auditPaymentDates(T12, "2026-12-23");
+    assert.deepStrictEqual(n.map((x) => x.dot.dong), [3, 4, 5]);
+    assert.ok(n[0].ly_do.includes("3.705.00") && n[1].ly_do.includes("11/112") && n[2].ly_do.includes("18/112"));
+});
+t("ô hỏng không làm sai năm hay kéo đợt lành bên cạnh vào diện nghi", () => {
+    assert.deepStrictEqual(T12.filter((x) => !x.loi_go).map((x) => [x.ngay, x.tong_vnd]), [["2026-11-27", 500000], ["2026-12-25", 1200000]]);
+});
+
 console.log(`\n${pass} phép thử — tất cả đạt.`);

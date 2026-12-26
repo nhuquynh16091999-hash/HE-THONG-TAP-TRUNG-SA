@@ -1,0 +1,121 @@
+// ═══════════════════════════════════════════════════════════════════
+// Chatbot Sỹ Anh — truy vấn cho nhóm mục "Chatbot Sỹ Anh" (22/12/2026): lưu công tắc từng page, số hôm nay, sản phẩm nào AI dùng được.
+// Hàm `query` TIÊM VÀO (không import "@/…") để test tích hợp gọi thẳng được. Mọi tham số qua @tên.
+// ═══════════════════════════════════════════════════════════════════
+import type { QueryFn } from "./store-pg";
+import type { Scope } from "./admin-store";
+import { normalizePageSettings } from "./page-settings";
+
+const marketCond = (col: string) => `(@full OR ${col} = ANY(@codes::text[]))`;
+const DAY_START = `((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')`;
+
+/** Ba nấc của một page trên màn Page: tắt · nghe thử (soạn, không gửi) · gửi thật. */
+export type PageLevel = "off" | "shadow" | "live";
+export const PAGE_LEVELS: PageLevel[] = ["off", "shadow", "live"];
+
+export type TakeoverPatch = {
+    level?: PageLevel;
+    takeover?: { opening?: boolean; followup?: boolean; comments?: boolean; product_key?: string };
+    house_rules?: string;
+};
+
+/** Kiểm phần gửi lên. Khoá không có = không đổi (khác `save_settings`: thay cả phần riêng). */
+export function parseTakeoverPatch(raw: unknown): { value: TakeoverPatch; errors: string[] } {
+    const o = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    const errors: string[] = [];
+    const v: TakeoverPatch = {};
+    if (o.level !== undefined) {
+        if (PAGE_LEVELS.includes(o.level as PageLevel)) v.level = o.level as PageLevel; else errors.push("Chế độ phải là tắt, nghe thử hoặc gửi thật");
+    }
+    const n = normalizePageSettings({ takeover: o.takeover, house_rules: o.house_rules });
+    errors.push(...n.errors);
+    if (o.takeover && typeof o.takeover === "object") {
+        const t = { ...n.value.takeover };
+        // Chuỗi rỗng = bỏ chọn sản phẩm (normalize bỏ khoá rỗng nên phải giữ ở đây).
+        if ((o.takeover as Record<string, unknown>).product_key === "") t.product_key = "";
+        if (Object.keys(t).length) v.takeover = t;
+    }
+    if (typeof o.house_rules === "string") v.house_rules = n.value.house_rules || "";
+    if (!errors.length && !Object.keys(v).length) errors.push("Không có gì để lưu");
+    return { value: v, errors };
+}
+
+/** Lưu cho một hoặc nhiều page ĐÃ CHỌN; chỉ đụng khoá được gửi, cài đặt khác của page giữ nguyên. Trả các page đã lưu. */
+export async function savePageTakeover(q: QueryFn, scope: Scope, pageIds: string[], p: TakeoverPatch): Promise<string[]> {
+    const set: Record<string, unknown> = {};
+    // Tắt page không xoá chế độ đang chọn: bật lại là về đúng nấc người dùng bấm (level luôn gửi kèm nấc mới).
+    if (p.level === "shadow" || p.level === "live") set.mode = p.level;
+    if (p.house_rules) set.house_rules = p.house_rules;
+    const drop = p.house_rules === "" ? ["house_rules"] : [];
+    const rows = await q<{ page_id: string }>(`UPDATE ai_bot_pages SET
+            mode = COALESCE(@pageMode, mode),
+            settings = ((COALESCE(settings, '{}'::jsonb) - @drop::text[]) || @set::jsonb)
+                || CASE WHEN @takeover::jsonb = '{}'::jsonb THEN '{}'::jsonb
+                        ELSE jsonb_build_object('takeover', COALESCE(settings->'takeover', '{}'::jsonb) || @takeover::jsonb) END,
+            updated_at = now(), updated_by = @actor
+        WHERE page_id = ANY(@pageIds::text[]) AND selected RETURNING page_id`, {
+        pageIds, drop, set: JSON.stringify(set), takeover: JSON.stringify(p.takeover || {}), actor: scope.actor,
+        pageMode: p.level === undefined ? null : p.level === "off" ? "off" : "on",
+    });
+    return rows.map((r) => String(r.page_id));
+}
+
+/** Sản phẩm AI ĐANG dùng được: hồ sơ duyệt đã ghép vào kiến thức POS (kb-sync). Khoá sản phẩm → các nước có. */
+export async function readyProducts(q: QueryFn): Promise<Map<string, string[]>> {
+    const rows = await q<{ key: string; markets: string[] }>(`SELECT metadata->>'product_key' AS key, array_agg(DISTINCT market) AS markets
+        FROM ai_kb_entries WHERE kind = 'product' AND enabled AND deleted_at IS NULL AND metadata->>'has_profile' = 'true' AND market IS NOT NULL
+        GROUP BY 1`);
+    return new Map(rows.map((r) => [String(r.key), r.markets]));
+}
+
+export type TodayStats = {
+    openings: number; replies: number; followups: number; comments: number; to_sale: number; orders: number; cost_usd: number;
+    /** Đã gửi thật (không tính Nghe thử). */
+    sent: number; errors: number;
+};
+
+/** Số hôm nay (giờ Việt Nam) cho các ô đầu trang Tổng quan. Đếm cả Nghe thử — `sent` là phần đã gửi khách. */
+/** Lượt chào khách mới: gửi thật ghi lý do "opening"; nghe thử ghi "shadow_mode" nên nhận ra bằng bước "opening" trong dấu vết. */
+const OPENING = `(reason = 'opening' OR (decision = 'shadow' AND trace @> '[{"step":"opening","ok":true}]'::jsonb))`;
+
+export async function todayStats(q: QueryFn, scope: Pick<Scope, "full" | "codes">): Promise<TodayStats> {
+    const p = { full: scope.full, codes: scope.codes };
+    const [[r], [c], [o]] = await Promise.all([
+        q(`SELECT count(*) FILTER (WHERE decision IN ('answered', 'shadow') AND ${OPENING})::int AS openings,
+                count(*) FILTER (WHERE decision IN ('answered', 'shadow') AND NOT ${OPENING} AND COALESCE(reason, '') <> 'followup')::int AS replies,
+                count(*) FILTER (WHERE decision IN ('answered', 'shadow') AND reason = 'followup')::int AS followups,
+                count(*) FILTER (WHERE decision = 'escalated')::int AS to_sale,
+                count(*) FILTER (WHERE decision = 'answered')::int AS sent,
+                count(*) FILTER (WHERE decision = 'error')::int AS errors,
+                COALESCE(sum(cost_usd), 0) AS cost_usd
+            FROM ai_bot_runs r WHERE r.created_at >= ${DAY_START} AND ${marketCond("r.market")}`, p),
+        q(`SELECT count(*)::int AS n FROM ai_bot_comments c LEFT JOIN pancake_pages pp ON pp.page_id = c.page_id
+            WHERE c.created_at >= ${DAY_START} AND (c.private_status = 'sent' OR c.public_status = 'sent') AND ${marketCond("pp.market")}`, p),
+        q(`SELECT count(*)::int AS n FROM ai_order_drafts d WHERE d.status = 'created' AND d.updated_at >= ${DAY_START} AND ${marketCond("d.market")}`, p),
+    ]);
+    return {
+        openings: Number(r?.openings || 0), replies: Number(r?.replies || 0), followups: Number(r?.followups || 0), to_sale: Number(r?.to_sale || 0),
+        sent: Number(r?.sent || 0), errors: Number(r?.errors || 0), cost_usd: Number(r?.cost_usd || 0), comments: Number(c?.n || 0), orders: Number(o?.n || 0),
+    };
+}
+
+/**
+ * Page còn thấy tin của Botcake / tin tự động Pancake trong 24 giờ qua (AI nhường nên khách không được AI trả lời) → nhắc người dùng tắt
+ * kịch bản cũ bên đó. Trả page → số lượt AI phải nhường.
+ */
+export async function oldBotTurns(q: QueryFn, pageIds: string[]): Promise<Map<string, number>> {
+    if (!pageIds.length) return new Map();
+    const rows = await q<{ page_id: string; n: number }>(`SELECT page_id, count(*)::int AS n FROM ai_bot_runs
+        WHERE page_id = ANY(@pageIds::text[]) AND created_at >= now() - interval '24 hours'
+          AND (reason LIKE 'already_handled:botcake%' OR reason LIKE 'already_handled:pos_auto%' OR reason LIKE 'handled_during_processing:botcake%'
+               OR reason LIKE 'handled_during_processing:pos_auto%') GROUP BY 1`, { pageIds });
+    return new Map(rows.map((r) => [String(r.page_id), Number(r.n)]));
+}
+
+/** Lịch nhắc đang chờ của các page (màn Page + Tổng quan). */
+export async function waitingFollowups(q: QueryFn, pageIds: string[]): Promise<Map<string, number>> {
+    if (!pageIds.length) return new Map();
+    const rows = await q<{ page_id: string; n: number }>(`SELECT page_id, count(*)::int AS n FROM ai_bot_followups
+        WHERE status = 'waiting' AND page_id = ANY(@pageIds::text[]) GROUP BY 1`, { pageIds });
+    return new Map(rows.map((r) => [String(r.page_id), Number(r.n)]));
+}

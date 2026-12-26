@@ -75,6 +75,9 @@ def _print_final_warnings(n: int, data, LOST_FILES: list, MISSING_FILES: list, _
     """Dòng ALL DONE + các CANH BAO cuối log (report_health đọc tail log → bot thấy được)."""
     print("ALL DONE", n)
     print("NOI NGUON DON: " + " · ".join(f"{k} {v}" for k,v in sorted(data.match_counts.items())))
+    # Luật 23/12/2026: đơn có mã quảng cáo tính cho chủ camp. In số đơn mà tag POS chỉ người KHÁC chủ camp —
+    # đúng phần số đổi chủ so với luật "tag POS thắng" — để soát được mỗi vòng.
+    print(f"GAN THEO MA QUANG CAO: {data.match_counts.get('ma_qc',0)} don ve chu camp · trong do {data.match_counts.get('ma_qc_khac_tag',0)} don tag POS ghi nguoi khac")
     # DS giao TC lấy theo hãng vận chuyển (carrier_delivery.py) — in để soát: bao nhiêu đơn nối được với kiện của
     # hãng, bao nhiêu đơn tính đã giao theo hãng / theo POS, và chỗ hai bên lệch nhau.
     for _shop,_c in sorted(data.delivery_stats.items()):
@@ -167,7 +170,7 @@ def main() -> int:
         write_summary_tabs(pg, _T.year, _T.month, SUMMARY_TABS)
     if WRITE_SHEET and GRAND_KEY and not GRAND_KEY.endswith("placeholder"):
         writer.write_file(GRAND_KEY,SUMMARY_TABS,title=f"TỔNG TEAM THÁNG {_T.month}"); n+=1; print(f"[{n}] GRAND TỔNG THÁNG: {len(SUMMARY_TABS)} tab")
-    write_market_report(pg, _T.year, _T.month, cell)
+    write_market_report(pg, _T.year, _T.month, cell, data.transfers)
     n=write_test_files(writer, FILE_SET, data.cell_test, DAYS, WRITE_SHEET, _T.month, n)
     _print_final_warnings(n, data, LOST_FILES, MISSING_FILES, _T, WRITE_SHEET, GRAND_KEY)
     return 0

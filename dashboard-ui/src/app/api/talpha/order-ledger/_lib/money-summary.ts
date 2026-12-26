@@ -8,13 +8,19 @@ import type { LedgerRows, Period } from "./periods";
 //
 // "Đã gửi về" = cộng số "phải trả" NAZA ghi trên sao kê từng kỳ — đó là
 // tiền họ thật sự chuyển. "Phải nhận" tính lại theo file tiền hàng; hai
-// số chỉ khác nhau khi NAZA trừ tiền hàng lệch file. Kỳ âm không có
-// số phải trả: NAZA đã trừ nó vào kỳ sau nên cộng là đủ, không sót.
+// số chỉ khác nhau khi NAZA trừ tiền hàng lệch file. Kỳ ÂM (sao kê ghi phải nhận
+// dưới 0 — tháng 12/2026 ba kỳ liền) KHÔNG trừ vào "đã gửi về": NAZA không lấy lại
+// tiền đã chuyển, khoản âm nêu riêng ở `am_vnd`. Trước 23/12/2026 cộng
+// lẫn vào nên ô "đã gửi về" hụt 37,7 triệu.
 // Chưa kỳ nào đối chiếu ngân hàng thì đó vẫn là số NAZA CAM KẾT.
 export function buildMoneyBack(byPeriod: Period[], rows: LedgerRows, purchaseSheet: PurchaseSheetResult, asOf: string) {
     const periodsWithPayable = byPeriod.filter((p) => p.settlement?.payable_vnd != null);
-    const remitted = periodsWithPayable.reduce((a, p) => a + (p.settlement?.payable_vnd ?? 0), 0);
-    const receivableByFile = byPeriod.reduce((a, p) => a + (p.luong?.phai_nhan_vnd ?? 0), 0);
+    const payableOf = (p: Period) => p.settlement?.payable_vnd ?? 0;
+    const netPayable = periodsWithPayable.reduce((a, p) => a + payableOf(p), 0);
+    const negativePeriods = periodsWithPayable.filter((p) => payableOf(p) < 0);
+    const negativeVnd = negativePeriods.reduce((a, p) => a + payableOf(p), 0);
+    const remitted = netPayable - negativeVnd;
+    const receivableByFile = remitted + periodsWithPayable.reduce((a, p) => a + ((p.luong?.phai_nhan_vnd ?? payableOf(p)) - payableOf(p)), 0);
     const reconciledPeriods = byPeriod.filter((p) => p.bank?.thuc_nhan_vnd != null);
 
     // Dự tính theo đúng luồng NAZA, dùng tỷ giá của kỳ mới nhất có đủ hai
@@ -75,7 +81,7 @@ export function buildMoneyBack(byPeriod: Period[], rows: LedgerRows, purchaseShe
     }
     const composition: CodComposition | null = countedPeriods === periodsWithPayable.length && codVnd > 0 ? {
         so_ky: countedPeriods, cod_quy_vnd: codVnd, phi_vnd: feesVnd, tien_hang_vnd: goodsDeducted,
-        ve_tay_vnd: remitted, ty_le_ve_tay: remitted / codVnd,
+        ve_tay_vnd: netPayable, ty_le_ve_tay: netPayable / codVnd,
     } : null;
 
     return {
@@ -84,6 +90,8 @@ export function buildMoneyBack(byPeriod: Period[], rows: LedgerRows, purchaseShe
         da_gui_ve_vnd: remitted,
         phai_nhan_theo_file_vnd: receivableByFile,
         so_ky: periodsWithPayable.length,
+        ky_am: negativePeriods.length,
+        am_vnd: negativeVnd,
         ky_da_doi_chieu_bank: reconciledPeriods.length,
         thuc_nhan_vnd: reconciledPeriods.reduce((a, p) => a + (p.bank?.thuc_nhan_vnd ?? 0), 0),
         ty_gia: { twd_rmb: tw, rmb_vnd: rv, ngay_sao_ke: ratePeriod?.ngay_sao_ke ?? null },
