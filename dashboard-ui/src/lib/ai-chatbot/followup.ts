@@ -71,7 +71,7 @@ export async function composeFollowup(c: ComposeCtx, step: number): Promise<{ an
     const p = buildGeneratorPrompt({
         pageName: page.name, persona: S.persona, language, maxChars: 300, knowledge, history, turn: turnLines(turn.turnMessages),
         questions: [{ text: "(no new question — write the follow-up message)", intent: "general" }], voice: { ...S.voice, greeting: "", closing: "" }, greet: false,
-        followup: { round: step + 1, last: step + 1 >= S.takeover.followup_hours.length, hours },
+        followup: { round: step + 1, last: step + 1 >= S.takeover.followup_hours.length, hours }, detailIcons: S.order_detail_icons,
     });
     const gen = await callJson(deps, c.usage, "generate", p.system, p.user, S.max_tokens, S.temperature, parseGenerated);
     if (!gen) { c.trace.push({ step: "generate", ok: false, detail: "JSON không hợp lệ (2 lần)" }); return null; }

@@ -362,7 +362,7 @@ async function composeMessage(deps: NurtureDeps, S: AiSettings, page: PageConfig
     const p = buildNurturePrompt({
         pageName: page.name, persona: S.persona, kind, language, maxChars: N.max_chars, knowledge, lines: chatLines(ctx.snap.messages, ctx.tz),
         customerName: firstName(row.customerName), missing: row.missing || "", localNow: ANY_TIME_KINDS.has(kind) ? "" : localTimeLabel(deps.now(), ctx.tz), addressForm: S.voice.address, emoji: S.voice.emoji,
-        previous, chaseNo: chaseIdx >= 0 ? chaseIdx + 1 : undefined, chaseLast: chaseIdx >= 0 && chaseIdx === chases.length - 1,
+        previous, chaseNo: chaseIdx >= 0 ? chaseIdx + 1 : undefined, chaseLast: chaseIdx >= 0 && chaseIdx === chases.length - 1, detailIcons: S.order_detail_icons,
     });
     const ai = deps.ai(page.pageId);
     const shopText = ctx.snap.messages.filter((m) => m.kind !== "customer").map((m) => m.text).join("\n");

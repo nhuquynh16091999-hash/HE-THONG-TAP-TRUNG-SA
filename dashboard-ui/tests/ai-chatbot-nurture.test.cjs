@@ -358,6 +358,10 @@ t("mỗi tin nhắc một ý khác (Tuân 25/12/2026: \"các lời nhắc khác 
     const p = N.buildNurturePrompt({ ...base, chaseNo: 2, previous: ["Hi Mire, still waiting for your name 💛"] });
     assert.ok(p.user.includes("<sent>\n1. Hi Mire, still waiting for your name 💛") && /MUST read clearly different/.test(p.system));
     assert.ok(!N.buildNurturePrompt(base).user.includes("<sent>"));
+    // xin thông tin: mỗi mục một dòng có icon, không dồn vào một câu (Tuân 27/12/2026); tắt emoji → không icon
+    const form = N.buildNurturePrompt({ ...base, detailIcons: ["👤 full name"] }).system;
+    assert.ok(form.includes("EACH detail still needed on its own line") && form.includes("👤 full name"));
+    assert.ok(N.buildNurturePrompt({ ...base, emoji: false, detailIcons: ["👤 full name"] }).system.includes("without icons"));
     assert.ok(N.tooSimilar("Hi Mire 😊 still waiting for your name and WhatsApp number 💛", ["Hi Mire, still waiting for your name and number!"]));
     assert.ok(!N.tooSimilar("Hi Eilreg, I'm still keeping your May set for you 💛 Just send your building or a landmark and it's on its way.",
         ["Hi Eilreg 😊 I'm still waiting for your building number or a landmark so I can send your May set 💛"]), "cùng chào \"Hi Eilreg, I'm\" chưa phải trùng");

@@ -684,6 +684,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
                 selling: S.selling_style && syAnh, objectionRound, opening,
                 alreadySent: greeted?.text || undefined,
                 localNow: localTimeLabel(now, customerTimeZone()) || undefined, sticker: stickerOnly, media, thanks, singleProduct: !!focus?.approved,
+                detailIcons: S.order_detail_icons,
             });
             const p = prompt(addrCountry ? { parts: addrParts, houseGiven } : null);
             genPrompt = p;

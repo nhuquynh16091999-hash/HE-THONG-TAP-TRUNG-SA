@@ -90,6 +90,9 @@ export type AiSettings = {
     /** Khách hỏi có phải vàng / vàng thật không ("is it real gold", "totoo po ba", "18k") → chat theo món kèm ảnh tag Giấy chứng nhận,
      *  gửi lại cả khi tin chào đã gửi (focus-step.ts → addCertificateImages; so như image_request_keywords). */
     certificate_keywords: string[];
+    /** Icon mặc định của các mục khi xin thông tin đặt hàng ("👤 full name", "📱 phone / WhatsApp number"…) — mỗi mục một dòng, icon đi
+     *  đầu (text.ts → detailFormRule); hồ sơ món ghi icon riêng thì theo hồ sơ. */
+    order_detail_icons: string[];
     /** Khách CHỈ hỏi chuyện ngoài luồng (giải toán, thời sự…) → AI từ chối khéo bằng câu này (theo ngôn ngữ khách), không chuyển Sale. */
     off_topic_messages: Record<string, string>;
     /** Câu ngắn gửi kèm ảnh khi khách xin ảnh mà kiến thức không có gì để nói thêm — theo ngôn ngữ khách. */
@@ -431,6 +434,7 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         feedback_doubt_keywords: strList(b.feedback_doubt_keywords, 200),
         image_request_keywords: strList(b.image_request_keywords, 200),
         certificate_keywords: strList(b.certificate_keywords, 200),
+        order_detail_icons: strList(b.order_detail_icons, 30),
         image_request_messages: langMessages(b.image_request_messages),
         off_topic_messages: langMessages(b.off_topic_messages),
         kanji_language: isObj(b.kanji_language)

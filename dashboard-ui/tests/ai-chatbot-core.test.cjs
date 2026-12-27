@@ -320,6 +320,21 @@ t("ẢNH + GIỌNG trong prompt: chỉ có khối <images> khi có ảnh; lời 
     assert.ok(p.system.includes("image_ids") && p.system.includes("up to 2 photos") && !p.system.includes("Dạ em chào chị"));
     assert.ok(G.buildGeneratorPrompt({ ...base, voice, greet: true }).system.includes("Dạ em chào chị"));
 });
+t("XIN THÔNG TIN: mỗi mục một dòng, icon đi đầu (icon hồ sơ thắng bộ mặc định); page tắt emoji → chỉ xuống dòng (Tuân 27/12/2026)", () => {
+    const base = { pageName: "Shop", persona: "", language: "en", maxChars: 600, knowledge: "[#1] X", history: [], turn: ["khách: ok"], questions: [{ text: "ok", intent: "order" }] };
+    const voice = (emoji) => ({ address: "", language: "en", greeting: "", closing: "", emoji });
+    const icons = ["👤 full name", "📱 WhatsApp or phone number"];
+    const on = G.buildGeneratorPrompt({ ...base, voice: voice(true), detailIcons: icons }).system;
+    assert.ok(on.includes("EACH detail still needed on its own line") && on.includes("👤 full name · 📱 WhatsApp or phone number"));
+    assert.ok(on.includes("Use the icons <knowledge> gives") && on.includes("do not count toward the emoji limit"));
+    // địa chỉ MỘT dòng, không tách emirate / area / building (Tuân 27/12/2026: "address là được, tách như vậy khách nhập lâu")
+    assert.ok(on.includes("The delivery address is ONE line") && on.includes("never split it into separate lines"));
+    const off = G.buildGeneratorPrompt({ ...base, voice: voice(false), detailIcons: icons }).system;
+    assert.ok(off.includes("EACH detail still needed on its own line") && off.includes("without icons") && !off.includes("👤 full name"));
+    // luật thật có đủ bộ icon mặc định
+    const rules = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../../config/talpha_rules.json"), "utf8")).ai_chatbot;
+    assert.ok(S.normalizeSettings(rules).settings.order_detail_icons.some((x) => x.startsWith("📱")));
+});
 
 console.log("── Độ tin cậy ──");
 const cls = { language: "vi", primaryIntent: "product_usage", questions: [], productMentions: [], searchQueries: [], isFollowUp: false, topicChanged: false, needsHuman: false, injectionSuspected: false, confidence: 0.9, source: "model" };

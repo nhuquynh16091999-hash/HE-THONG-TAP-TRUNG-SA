@@ -174,6 +174,21 @@ const VI_STRONG = /[ăâđêôơưạảãầấậẩẫằắặẳẵẹẻ�
 const NON_LATIN = new Set(["ja", "ko", "zh", "th", "ar"]);
 
 /**
+ * Cách bày phần XIN THÔNG TIN đặt hàng trong tin gửi khách (27/12/2026 — Tuân: "tin nhắn nó bị dồn quá, đọc 1 lần hơi mệt… mỗi trường sẽ
+ * xuống 1 dòng và có icon kèm theo"): một dòng dẫn, rồi MỖI mục còn thiếu một dòng, icon đi đầu — như mẫu khách chép rồi điền. Icon theo
+ * <knowledge> (hồ sơ món — sửa trên web); mục hồ sơ không ghi icon thì lấy bộ mặc định `icons` (talpha_rules.json →
+ * ai_chatbot.order_detail_icons). Icon của mục không tính vào trần emoji. Page tắt emoji → chỉ xuống dòng, không icon.
+ * Dùng chung cho câu trả lời (generator.ts) và tin chăm khách (nurture.ts).
+ */
+export function detailFormRule(icons: string[], emoji: boolean): string {
+    // Địa chỉ xin MỘT dòng (Tuân 27/12/2026: "address là được, tách như vậy khách nhập lâu") — thiếu phần nào thì luật địa chỉ hỏi sau.
+    const base = "When you ask the customer for order details (name, phone, address, how many…), never squeeze them into one sentence: write one short line that leads in, then put EACH detail still needed on its own line, like a short form they can copy and fill in. The delivery address is ONE line (e.g. \"Delivery address:\") — never split it into separate lines for city / emirate, area, building or landmark; if the address they send later misses a part, ask for that part then";
+    if (!emoji) return `${base} (e.g. "Full name:"), without icons.`;
+    const fallback = icons.length ? ` For a detail <knowledge> gives no icon for, use: ${icons.join(" · ")}.` : "";
+    return `${base}, each line starting with its icon (e.g. "👤 Full name:"). Use the icons <knowledge> gives for those details.${fallback} These detail icons do not count toward the emoji limit.`;
+}
+
+/**
  * Câu có cụm nào trong danh sách không — trả cụm khớp đầu tiên. Cụm có DẤU / chữ không-Latin ("ảnh", "hình ảnh", "写真") so trên chữ
  * GỐC hạ thường (chuỗi con) — "ảnh" không khớp "anh ơi"; cụm ASCII ("pic", "gui hinh") so không dấu, NGUYÊN TỪ.
  */
