@@ -2205,8 +2205,10 @@ t("SP 23b. khách chỉ cảm ơn giữa chừng ('Thanks Po Maam' sau bảng gi
     assert.ok(r.trace.some((x) => x.step === "thanks" && x.ok));
     const gen = s.ai.calls.find((c) => c.purpose === "generate");
     assert.ok(gen.system.includes("only said thanks / a greeting") && JSON.stringify(gen).includes("only said thanks / a greeting after the shop"));
-    // đã chọn món → xin thông tin lên đơn (SĐT trước), không để câu "no rush / let me know anytime" cho khách im
-    assert.ok(gen.system.includes("ask for their name and phone number (WhatsApp is fine)") && gen.system.includes('Never write "no rush"') && gen.system.includes("MUST end with that question"));
+    // đã chọn món → xin thông tin lên đơn, không để câu "no rush / let me know anytime" cho khách im. Xin đủ tên + SĐT + địa chỉ
+    // trong MỘT tin (27/12/2026 — Tuân: "xin thông tin khách hàng 1 tin nhắn thôi, đừng xin sđt xong mới xin địa chỉ").
+    assert.ok(gen.system.includes("name, phone number (WhatsApp is fine) and full delivery address") && gen.system.includes('Never write "no rush"') && gen.system.includes("MUST end with that question"));
+    assert.ok(gen.system.includes("never in steps (phone first, address later)"));
     assert.strictEqual(s.store.states.get("P1|C1").lastIntent, "greeting");
     // lượt AI trước cũng là đáp câu cảm ơn → không đáp tiếp (không cảm ơn qua lại mãi)
     const again = mk();
