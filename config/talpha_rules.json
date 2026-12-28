@@ -72,22 +72,22 @@
           "barcode": "3-1"
         },
         "JEWELRY - 03": {
-          "hang": 25500,
-          "hop": 15000,
-          "barcode": "4-1",
-          "_ghi_chu": "Bộ trang sức 2. Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá). Nối mã POS ↔ tên hàng theo ngày lô về + giá bán, Sỹ Anh xác nhận 13/11/2026."
-        },
-        "JEWELRY - 04": {
-          "hang": 27500,
-          "hop": 15000,
-          "barcode": "5-1",
-          "_ghi_chu": "Bộ trang sức 3. Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá). Nối mã POS ↔ tên hàng theo ngày lô về + giá bán, Sỹ Anh xác nhận 13/11/2026."
-        },
-        "JEWELRY - 05": {
           "hang": 39800,
           "hop": 15000,
+          "barcode": "4-1",
+          "_ghi_chu": "Set trang sức — dây chuyền tim + khoen xoắn (STT 6). Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá UAE). Sửa 28/12/2026 (trước là 25500): khớp lại bằng ảnh POS ↔ ảnh báo giá, Sỹ Anh đồng ý."
+        },
+        "JEWELRY - 04": {
+          "hang": 25500,
+          "hop": 15000,
+          "barcode": "5-1",
+          "_ghi_chu": "Bộ trang sức 2 — bộ nút thắt (STT 12). Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá UAE). Sửa 28/12/2026 (trước là 27500): khớp lại bằng ảnh POS ↔ ảnh báo giá, Sỹ Anh đồng ý."
+        },
+        "JEWELRY - 05": {
+          "hang": 27500,
+          "hop": 15000,
           "barcode": "6-1",
-          "_ghi_chu": "Set trang sức (dây chuyền + hoa tai). Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá). Nối mã POS ↔ tên hàng theo ngày lô về + giá bán, Sỹ Anh xác nhận 13/11/2026."
+          "_ghi_chu": "Bộ trang sức 3 — bộ ngọc trai (STT 13). Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá UAE). Sửa 28/12/2026 (trước là 39800): khớp lại bằng ảnh POS ↔ ảnh báo giá, Sỹ Anh đồng ý."
         },
         "JEWELRY - 06": {
           "hang": 15200,
@@ -102,14 +102,14 @@
           "_ghi_chu": "Set 4 món trang sức. Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá). Nối mã POS ↔ tên hàng theo ngày lô về + giá bán, Sỹ Anh xác nhận 13/11/2026."
         },
         "HEALTH PRODUCT - 02": {
-          "hang": 13800,
+          "hang": 23800,
           "barcode": "8-1",
-          "_ghi_chu": "Kem trị mụn. Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá). Nối mã POS ↔ tên hàng theo ngày lô về + giá bán, Sỹ Anh xác nhận 13/11/2026."
+          "_ghi_chu": "Kem dưỡng mã 17 — Oxyelle (STT 17, mức mua 200). Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá UAE). Sửa 28/12/2026 (trước là 13800): khớp lại bằng ảnh POS ↔ ảnh báo giá, Sỹ Anh đồng ý."
         },
         "HEALTH PRODUCT - 03": {
-          "hang": 23800,
+          "hang": 13800,
           "barcode": "9-1",
-          "_ghi_chu": "Kem dưỡng (dòng 23,8k). Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá). Nối mã POS ↔ tên hàng theo ngày lô về + giá bán, Sỹ Anh xác nhận 13/11/2026."
+          "_ghi_chu": "Kem trị mụn — Kreain Neture (STT 14). Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá UAE). Sửa 28/12/2026 (trước là 23800): khớp lại bằng ảnh POS ↔ ảnh báo giá, Sỹ Anh đồng ý."
         },
         "HEALTH PRODUCT - 04": {
           "hang": 48800,
