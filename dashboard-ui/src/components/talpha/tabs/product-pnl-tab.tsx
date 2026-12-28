@@ -29,6 +29,7 @@ interface Data {
     total: { orders: number; units: number; doanh_so: number; ads: number; ship: number; cogs: number; lai: number; ads_khong_ma: number; ads_ngoai_team: number };
     missing_costs: { ma: string; ten: string; qty: number; orders: number }[];
     ship_basis: Record<string, string>;
+    cogs_basis?: Record<string, { kho: number; pos: number }>;
 }
 
 const formatDmy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
@@ -81,8 +82,8 @@ export default function TALPHAProductPnLTab({ dateRange }: Props) {
                 subtitle={
                     <>
                         Đơn đã chốt trên POS (trừ huỷ, nháp, đơn trống) — cùng nền với tab P&L. Doanh số một sản phẩm là tiền
-                        đơn chia theo số lượng từng dòng hàng; tiền ads theo ô mã sản phẩm trong tên campaign; giá vốn theo
-                        bảng &ldquo;Giá tới Taiwan&rdquo; và bảng giá UAE; phí ship ước tính.
+                        đơn chia theo số lượng từng dòng hàng; tiền ads theo ô mã sản phẩm trong tên campaign; giá vốn
+                        Đài, Singapore, Nhật theo hàng kho thực gửi, nước khác theo đơn POS; phí ship ước tính.
                     </>
                 }
             />
@@ -150,6 +151,10 @@ export default function TALPHAProductPnLTab({ dateRange }: Props) {
                 notes={[
                     <>Doanh số một sản phẩm: POS để giá bán từng dòng hàng = 0, nên tiền đơn được chia theo số lượng. Đơn ghép nhiều sản phẩm giá lệch nhau thì phần chia chỉ là gần đúng; tổng vẫn khớp tab P&L.</>,
                     <>Tiền ads: campaign có ô mã sản phẩm (&ldquo;…/040/…&rdquo;), chỉ campaign của người trong team như file TỔNG TEAM{t.ads_ngoai_team > 0 ? ` (${formatVNDCompact(t.ads_ngoai_team)} của campaign không nhận ra người trong team không tính)` : ""}.</>,
+                    ...Object.entries(data.cogs_basis || {}).map(([code, b]) => (
+                        <>Giá vốn {marketName(code)}: {formatNumber(b.kho)} đơn tính theo mã và số cái trên bảng gửi kho
+                            {b.pos > 0 ? `, ${formatNumber(b.pos)} đơn chưa thấy ở bảng kho tính theo POS` : ""}.</>
+                    )),
                     ...Object.entries(data.ship_basis).map(([code, description]) => <>Phí ship {marketName(code)}: {description}</>),
                 ]}
             />
@@ -182,14 +187,14 @@ const COLUMNS: Column<Row>[] = [
         ),
     },
     { key: "orders", label: "Đơn", align: "right", render: r => formatNumber(r.orders) },
-    { key: "units", label: "Số cái", align: "right", render: r => formatNumber(r.units) },
+    { key: "units", label: "Số cái", align: "right", title: "Đài, Singapore, Nhật: số cái kho gửi. Nước khác: số cái trên POS", render: r => formatNumber(r.units) },
     { key: "doanh_so", label: "Doanh số", align: "right", render: r => (r.doanh_so > 0 ? formatMoney(r.doanh_so) : DASH) },
     { key: "ads", label: "Tiền ads", align: "right", render: r => (r.ads > 0 ? formatMoney(r.ads) : DASH) },
     { key: "ads_pct", label: "% Ads/DT", align: "right", render: r => (r.ads > 0 ? pctText(r.ads, r.doanh_so) : DASH) },
     { key: "ship", label: "Phí ship", align: "right", render: r => (r.ship > 0 ? formatMoney(r.ship) : DASH) },
     {
         key: "cogs", label: "Giá vốn", align: "right",
-        title: "Số cái × giá vốn một cái",
+        title: "Đài, Singapore, Nhật: tiền hàng kho thực gửi cho đơn của món này (kho có thể gửi mã khác). Nước khác: số cái × giá vốn một cái",
         render: r => (r.thieu_gia ? "thiếu giá" : r.cogs > 0 ? formatMoney(r.cogs) : DASH),
     },
     { key: "lai", label: "Lãi gộp", align: "right", cellClassName: r => cn("font-semibold", profitClass(r.lai)), render: r => signed(r.lai) },

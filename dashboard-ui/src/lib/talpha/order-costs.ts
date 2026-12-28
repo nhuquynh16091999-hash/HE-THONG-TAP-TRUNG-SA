@@ -13,6 +13,9 @@
 // (markets.UAE.product_costs_vnd, bằng đồng). Không đi qua vw_orders_std: view nối qua bảng
 // product_catalog, mà bảng đó 0 dòng từ ngày dựng dự án nên cogs_vnd của view luôn 0.
 // Mã chưa khai giá KHÔNG coi là 0 — trả ra danh sách thiếu.
+// Đài, Singapore, Nhật (28/12/2026): mã và số cái lấy ở BẢNG GỬI KHO, ghép đơn POS theo số điện thoại
+// (lib/talpha/shipped-goods.ts) — kho gửi mã khác và nhiều cái hơn POS ghi. Đơn chưa có ở bảng kho mới
+// tính theo POS như trên.
 //
 // PHÍ SHIP — ƯỚC TÍNH, vì phí từng đơn chỉ có khi 3PL gửi sao kê:
 //   • Đài (TW): phí trung bình một kiện trong các kỳ sao kê NAZA đã tải lên.
@@ -39,6 +42,8 @@ import {
 import { productCodes } from "@/lib/talpha/order-ledger";
 import { ALIASES, CODE_IN_NAME_BY_SHOP, COST_BY_BARCODE, COST_BY_NAME, nameKey } from "@/lib/talpha/product-key";
 import { JP_FEE_SCHEDULE, jpFreightRmb, jpShippingFeeVnd } from "@/lib/talpha/jp-shipping-fee";
+import { matchShipped, parcelCost, toParcel, type Parcel } from "@/lib/talpha/shipped-goods";
+import type { TrackingStore } from "@/lib/talpha/tw-order-ledger";
 import { dntDeliveredFee, dntFeeText, dntReturnText, type DntFees } from "@/lib/talpha/dnt-fees";
 import { readStoreFresh } from "@/lib/talpha/store";
 
@@ -89,6 +94,52 @@ function flatShipLocal(shop: string, local: number): number | null {
     const f = FEES[shop] as FlatFee | undefined;
     if (!f || typeof f.packing !== "number" || typeof f.delivery !== "number") return null;
     return f.packing + f.delivery + (f.cod_flat || 0) + (f.cod_pct || 0) * local;
+}
+
+/** Nước có bảng gửi kho: Đài (kho "tracking", nạp từ bảng đối tác) + các nước ở partner_orders.sheets. */
+const TRACKING = (RULES as unknown as { tracking?: { partner_file?: { sheet_id?: string }; order_match?: { phone_digits?: number; max_gap_days?: number } } }).tracking;
+const PARTNER_SHEETS = (RULES as unknown as { partner_orders?: { sheets?: { shop_label?: string }[] } }).partner_orders?.sheets || [];
+const WAREHOUSE_SHOPS = [
+    ...(TRACKING?.partner_file?.sheet_id ? ["TW"] : []),
+    ...PARTNER_SHEETS.map((x) => String(x.shop_label || "").toUpperCase()).filter(Boolean),
+];
+
+/**
+ * Đơn POS ("<SHOP>-<id>") → kiện kho đã gửi. Ghép trên MỌI đơn của shop chứ không chỉ trong kỳ: ghép một-một mà
+ * chỉ nhìn trong kỳ thì cùng một đơn, xem 7 ngày và xem 30 ngày có thể ra hai kiện khác nhau.
+ */
+async function loadShipped(shops: string[]): Promise<Map<string, Parcel>> {
+    const out = new Map<string, Parcel>();
+    if (!shops.length) return out;
+    const [pos, partner, tw] = await Promise.all([
+        query<{ id: string; shop: string; phone: string | null; day: string }>(
+            `SELECT id, UPPER(shop_label) AS shop, bill_phone_number AS phone,
+                    to_char(date_in_tz(inserted_at, @tz), 'YYYY-MM-DD') AS day
+             FROM sale_order
+             WHERE UPPER(shop_label) = ANY(@shops) AND status_category NOT IN ('HUY', 'DON_THO')
+             ORDER BY shop_label, id`,
+            { shops, tz: POS_TIMEZONE },
+        ),
+        query<{ shop: string; order_no: string | null; phone: string | null; order_date: string | null; ship_date: string | null; sku: string | null; quantity: string | number | null; status: string | null }>(
+            `SELECT UPPER(shop_label) AS shop, order_no, phone, sku, quantity, status,
+                    to_char(order_date, 'YYYY-MM-DD') AS order_date, to_char(ship_date, 'YYYY-MM-DD') AS ship_date
+             FROM partner_orders WHERE UPPER(shop_label) = ANY(@shops)
+             ORDER BY shop_label, row_no`,
+            { shops },
+        ),
+        shops.includes("TW") ? readStoreFresh<TrackingStore>("tracking", { statuses: {}, partner: {} }) : null,
+    ]);
+    const twRows = Object.entries(tw?.partner || {}).map(([k, p]) => ({
+        shop: "TW", order_no: p.order_no || k, phone: p.phone, sku: p.sku, quantity: p.quantity,
+        order_date: tw!.statuses[k]?.order_date || p.order_date, ship_date: p.ship_date, status: tw!.statuses[k]?.status,
+    }));
+    const opt = { digits: TRACKING?.order_match?.phone_digits || 8, maxGapDays: TRACKING?.order_match?.max_gap_days || 7 };
+    for (const shop of shops) {
+        const parcels = [...partner, ...twRows].filter((r) => r.shop === shop).map(toParcel).filter((p): p is Parcel => !!p);
+        const orders = pos.filter((o) => o.shop === shop).map((o) => ({ key: `${shop}-${o.id}`, phone: String(o.phone || ""), day: o.day }));
+        for (const [k, p] of matchShipped(orders, parcels, opt)) out.set(k, p);
+    }
+    return out;
 }
 
 /** Đọc kho sao kê NAZA (Đài): phí trung bình một kiện + cân tính phí trung bình. */
@@ -160,6 +211,8 @@ export type MissingCost = { ma: string; ten: string; qty: number; orders: number
  */
 export async function computeOrderCosts(from: string, to: string, shopFilter?: (shop: string) => boolean): Promise<{
     don: OrderCost[]; thieu: MissingCost[]; ship_basis: Record<string, string>;
+    /** Nước tính giá vốn theo bảng gửi kho: mấy đơn đã có ở bảng kho, mấy đơn còn phải tính theo POS. */
+    cogs_basis: Record<string, { kho: number; pos: number }>;
 }> {
     const rows = await query(
         `
@@ -187,6 +240,8 @@ export async function computeOrderCosts(from: string, to: string, shopFilter?: (
         { from, to, tz: POS_TIMEZONE },
     );
 
+    const shipped = await loadShipped(WAREHOUSE_SHOPS.filter((s) => (!shopFilter || shopFilter(s)) && (rows as any[]).some((r) => r.shop === s)));
+
     const orderMap = new Map<string, OrderCost>();
     const missing = new Map<string, { ma: string; ten: string; qty: number; don: Set<string> }>();
     for (const r of rows as any[]) {
@@ -198,7 +253,10 @@ export async function computeOrderCosts(from: string, to: string, shopFilter?: (
             o = { key, shop: r.shop, d: r.d, vnd: local * (EXCHANGE_RATES[SHOP2MKT[r.shop]] || 0), cogs: 0, du: true, ship: null, dong: [] };
             orderMap.set(key, o);
         }
-        if (r.product_name == null && r.variation_name == null) { o.du = false; continue; }  // đơn không có dòng hàng
+        if (r.product_name == null && r.variation_name == null) {   // đơn không có dòng hàng
+            if (!shipped.has(key)) o.du = false;
+            continue;
+        }
         const name = `${r.product_name || ""} ${r.variation_name || ""}`.trim();
         const qty = Number(r.qty || 0);
         if (COST_PER_ORDER[r.shop] !== undefined) {   // giá theo đơn — chia đều cho từng cái ở vòng sau
@@ -227,12 +285,40 @@ export async function computeOrderCosts(from: string, to: string, shopFilter?: (
             continue;
         }
         const codes = biDanh ? [biDanh] : CODE_IN_NAME_BY_SHOP[r.shop] === false ? [] : productCodes(name);
+        if (shipped.has(key)) {   // giá theo hàng kho gửi — tính cho cả đơn ở vòng sau; dòng vẫn mang sản phẩm ĐÃ BÁN
+            for (const sp of codes.length ? codes : [`${r.shop}:${nameKey(name) || "(KHÔNG TÊN)"}`]) o.dong.push({ sp, ten: name, qty, gia_vnd: null });
+            continue;
+        }
         if (!codes.length) { recordMissing(name || "(không tên)"); continue; }
         for (const c of codes) {
             const unitCost = costPriceVnd(c);
             if (unitCost === null) { recordMissing(c); continue; }
             o.cogs += unitCost * qty;
             o.dong.push({ sp: c, ten: name, qty, gia_vnd: unitCost });
+        }
+    }
+
+    // Đơn đã có ở bảng gửi kho: tiền hàng = mã × số cái kho gửi. Số cái chia cho các dòng POS theo tỷ lệ số lượng
+    // trên POS, giá một cái lấy trung bình cả kiện — P&L theo SP vẫn gom theo món đã bán (khớp với tiền ads của camp).
+    const cogs_basis: Record<string, { kho: number; pos: number }> = {};
+    for (const o of orderMap.values()) {
+        if (!WAREHOUSE_SHOPS.includes(o.shop)) continue;
+        const b = (cogs_basis[o.shop] ||= { kho: 0, pos: 0 });
+        const p = shipped.get(o.key);
+        if (!p) { b.pos += 1; continue; }
+        b.kho += 1;
+        const c = parcelCost(p, costPriceVnd);
+        for (const x of c.missing) {
+            const t = missing.get(x.ma) || { ma: x.ma, ten: x.ma, qty: 0, don: new Set<string>() };
+            t.qty += x.qty; t.don.add(o.key); missing.set(x.ma, t);
+        }
+        o.du = !c.missing.length;
+        o.cogs = o.du ? c.cost : 0;
+        if (!o.dong.length) o.dong.push({ sp: `${o.shop}:(KHÔNG TÊN)`, ten: "(đơn không có dòng hàng)", qty: 1, gia_vnd: null });
+        const posQty = o.dong.reduce((s, x) => s + (x.qty || 0), 0);
+        for (const x of o.dong) {
+            x.qty = c.units * (posQty > 0 ? (x.qty || 0) / posQty : 1 / o.dong.length);
+            x.gia_vnd = o.du ? c.cost / c.units : null;
         }
     }
 
@@ -320,5 +406,6 @@ export async function computeOrderCosts(from: string, to: string, shopFilter?: (
             .map((t) => ({ ma: t.ma, ten: t.ten, qty: t.qty, orders: t.don.size }))
             .sort((a, b) => b.orders - a.orders),
         ship_basis,
+        cogs_basis,
     };
 }

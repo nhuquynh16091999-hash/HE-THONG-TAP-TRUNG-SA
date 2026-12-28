@@ -46,6 +46,7 @@ interface Costs {
     restock_markets?: string[];
     /** Mã shop → câu giải thích phí ship của nước đó được ước tính từ đâu. */
     ship_basis: Record<string, string>;
+    cogs_basis?: Record<string, { kho: number; pos: number }>;
     missing_costs: { ma: string; ten: string; qty: number; orders: number }[];
     cost_rate_rmb_vnd: number;
 }
@@ -173,7 +174,7 @@ export default function TALPHAPnLTab({ dateRange }: Props) {
                 subtitle={
                     <>
                         Doanh số, tiền ads, số đơn lấy thẳng từ file <strong>TỔNG TEAM</strong> (khớp tab Tổng quan).
-                        Giá vốn tính theo mã sản phẩm trên đơn POS × bảng &ldquo;Giá tới Taiwan&rdquo;; phí ship ước tính — Đài theo
+                        Giá vốn Đài, Singapore, Nhật tính theo hàng kho thực gửi, nước khác theo đơn POS; phí ship ước tính — Đài theo
                         trung bình các kỳ sao kê NAZA, Singapore theo bảng giá 3PL
                         {sheet.start_date && <> · tính từ <strong>{formatDmy(sheet.start_date)}</strong></>}.
                         {" "}Doanh thu dự kiến = doanh số × <strong>tỉ lệ giao thành công</strong> thật của từng nước (đo theo tiền COD trên
@@ -349,7 +350,11 @@ export default function TALPHAPnLTab({ dateRange }: Props) {
                     ...(Object.keys(costs?.ship_basis || {}).length
                         ? Object.entries(costs!.ship_basis).map(([code, description]) => <>Phí ship {marketName(code)}: {description}</>)
                         : [<>Phí ship: chưa có sao kê hay bảng giá 3PL nào nên chưa ước tính được.</>]),
-                    <>Giá vốn: mã 3 số trong tên sản phẩm POS × giá tệ trong <code className="rounded bg-muted px-1 py-0.5 text-[11px]">talpha_rules.json → products</code>,
+                    ...Object.entries(costs?.cogs_basis || {}).map(([code, b]) => (
+                        <>Giá vốn {marketName(code)}: {formatNumber(b.kho)} đơn tính theo mã và số cái trên bảng gửi kho
+                            {b.pos > 0 ? `, ${formatNumber(b.pos)} đơn chưa thấy ở bảng kho tính theo POS` : ""}.</>
+                    )),
+                    <>Giá vốn: mã 3 số × giá tệ trong <code className="rounded bg-muted px-1 py-0.5 text-[11px]">talpha_rules.json → products</code>,
                         quy VND theo {formatMoney(costs?.cost_rate_rmb_vnd ?? 0)}đ/tệ. Mã chưa khai giá không được coi là 0 — liệt kê ở khung &ldquo;Còn thiếu&rdquo;.</>,
                 ]}
             />

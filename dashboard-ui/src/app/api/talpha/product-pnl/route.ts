@@ -36,7 +36,8 @@ function productName(sp: string, rawName: string): string {
 type ProductRow = {
     sp: string; ten: string; shops: Set<string>; don: Set<string>;
     units: number; doanh_so: number; ship: number; cogs: number; ads: number; mess: number;
-    gia_vnd: number | null;
+    /** Số cái đã có giá — giá một cái là trung bình (kho gửi mã khác nhau cho cùng một món bán). */
+    priced: number;
 };
 
 export async function GET(req: NextRequest) {
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
     const canSee = (m: string | null | undefined) => !!a && !!m && canMarket(a, m);
 
     try {
-        const [{ don: orders, thieu: missingCosts, ship_basis }, campRows] = await Promise.all([
+        const [{ don: orders, thieu: missingCosts, ship_basis, cogs_basis }, campRows] = await Promise.all([
             computeOrderCosts(from, to, restricted ? (shop) => canSee(shop) : undefined),
             query(
                 `SELECT campaign_name, SUM(spend) AS spend, SUM(messages) AS messages
@@ -69,7 +70,7 @@ export async function GET(req: NextRequest) {
         const rowFor = (sp: string, name: string) => {
             let d = map.get(sp);
             if (!d) {
-                d = { sp, ten: productName(sp, name), shops: new Set(), don: new Set(), units: 0, doanh_so: 0, ship: 0, cogs: 0, ads: 0, mess: 0, gia_vnd: null };
+                d = { sp, ten: productName(sp, name), shops: new Set(), don: new Set(), units: 0, doanh_so: 0, ship: 0, cogs: 0, ads: 0, mess: 0, priced: 0 };
                 map.set(sp, d);
             }
             return d;
@@ -87,7 +88,7 @@ export async function GET(req: NextRequest) {
                 d.units += x.qty || 0;
                 d.doanh_so += o.vnd * share;
                 d.ship += (o.ship || 0) * share;
-                if (x.gia_vnd !== null) { d.cogs += x.gia_vnd * (x.qty || 0); d.gia_vnd = x.gia_vnd; }
+                if (x.gia_vnd !== null) { d.cogs += x.gia_vnd * (x.qty || 0); d.priced += x.qty || 0; }
             }
         }
 
@@ -118,7 +119,7 @@ export async function GET(req: NextRequest) {
             mess: d.mess,
             ship: d.ship,
             cogs: d.cogs,
-            gia_vnd: d.gia_vnd,
+            gia_vnd: d.priced > 0 ? d.cogs / d.priced : null,
             lai: d.doanh_so - d.ads - d.ship - d.cogs,
         })).sort((a, b) => b.doanh_so - a.doanh_so || b.ads - a.ads);
 
@@ -133,6 +134,7 @@ export async function GET(req: NextRequest) {
                 lai: total.doanh_so - total.ads - adsWithoutCode - total.ship - total.cogs },
             missing_costs: missingCosts,
             ship_basis,
+            cogs_basis,
         });
     } catch (e: any) {
         console.error("product-pnl:", e?.message || e);

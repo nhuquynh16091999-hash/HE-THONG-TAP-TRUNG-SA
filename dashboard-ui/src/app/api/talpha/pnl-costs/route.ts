@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
     const restricted = !a || !seesAllMarkets(a);
 
     try {
-        const { don: orders, thieu: missingCosts, ship_basis } = await computeOrderCosts(from, to, restricted ? (shop) => !!a && canMarket(a, shop) : undefined);
+        const { don: orders, thieu: missingCosts, ship_basis, cogs_basis } = await computeOrderCosts(from, to, restricted ? (shop) => !!a && canMarket(a, shop) : undefined);
 
         type Bucket = { orders: number; cogs_vnd: number; orders_cogs_full: number; ship_vnd: number; orders_no_ship: number };
         const emptyBucket = (): Bucket => ({ orders: 0, cogs_vnd: 0, orders_cogs_full: 0, ship_vnd: 0, orders_no_ship: 0 });
@@ -92,6 +92,7 @@ export async function GET(req: NextRequest) {
             // Nước mà hàng hoàn quay về kho bán tiếp → đơn hoàn KHÔNG mất giá vốn (UAE — kho D&T).
             restock_markets: (INCOME_RULES.returns?.restock_markets || ["AE"]).map((x) => x.toUpperCase()),
             ship_basis,
+            cogs_basis,
             missing_costs: missingCosts,
             cost_rate_rmb_vnd: COST_RATE_RMB_VND,
         });
