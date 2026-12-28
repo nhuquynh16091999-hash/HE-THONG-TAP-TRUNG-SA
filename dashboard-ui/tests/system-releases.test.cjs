@@ -67,4 +67,24 @@ t("lượt cài đang dở: dưới 40 phút là đang cài, quá thì là chế
     assert.strictEqual(R.pendingState(1000, 1000 + 39 * 60), "installing");
     assert.strictEqual(R.pendingState(1000, 1000 + 41 * 60), "stuck");
 });
+t("đề xuất của agent: chờ duyệt lâu nhất lên đầu, đã đóng mới nhất trước, dòng hỏng bị bỏ", () => {
+    const P = require("../.test-build/releases/proposals.js");
+    const base = { kind: "ban-va", title: "Sổ đơn: lọc ngày", why: "a", what: "b", tests: "c", commit: "abc1234" };
+    const got = P.buildProposals([
+        { ...base, id: "agent/va-moi", status: "cho-duyet", at: 500 },
+        { ...base, id: "agent/va-cu", status: "cho-duyet", at: 100 },
+        { ...base, id: "agent/tn-xong", kind: "tinh-nang", status: "da-len", at: 50, closed_at: 300 },
+        { ...base, id: "agent/va-tu-choi", status: "tu-choi", at: 60, closed_at: 400 },
+        { ...base, id: "agent/la", status: "dang-lam", at: 1 },
+        { ...base, id: "agent/sai-loai", kind: "so-lieu", status: "cho-duyet", at: 1 },
+        null, "chữ",
+    ]);
+    assert.deepStrictEqual(got.waiting.map((p) => p.id), ["agent/va-cu", "agent/va-moi"]);
+    assert.deepStrictEqual(got.recent.map((p) => p.id), ["agent/va-tu-choi", "agent/tn-xong"]);
+    assert.deepStrictEqual(P.buildProposals({ khong: "phải mảng" }), { waiting: [], recent: [] });
+    assert.strictEqual(P.approveLine(got.waiting[0]), "duyệt agent/va-cu");
+    assert.strictEqual(P.waitingFor(0, 3 * 86400), "chờ 3 ngày");
+    assert.strictEqual(P.waitingFor(0, 5 * 3600), "chờ 5 giờ");
+    assert.strictEqual(P.waitingFor(0, 60), "vừa đề xuất");
+});
 console.log(`system-releases: ${pass} phép thử qua`);

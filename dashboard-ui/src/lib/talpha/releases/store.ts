@@ -33,3 +33,14 @@ export function readPendingStart(): number | null {
         return null;
     }
 }
+
+/** Sổ đề xuất chờ duyệt của agent (ops/agent/proposals.py). Chưa có file = agent chưa đề xuất gì. */
+const AGENT_DIR = process.env.TALPHA_AGENT_DIR || path.join(REPO_ROOT, "data", "agent");
+
+export function readProposalsRaw(): unknown {
+    try {
+        return JSON.parse(fs.readFileSync(path.join(AGENT_DIR, "proposals.json"), "utf8"));
+    } catch {
+        return [];
+    }
+}

@@ -320,6 +320,14 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   dùng đọc trên màn này** — viết "Mảng: việc gì" bằng tiếng Việt. Máy đoán loại theo câu chữ; muốn chắc thì thêm dòng cuối commit
   `Loai: tinh-nang | giao-dien | ban-va | he-thong | so-lieu`; bản vá thay cho một thay đổi sai thì thêm `Sua-cho: <mã commit sai>` (màn
   nối hai đầu: "thay cho thay đổi ở bản …" / "bị sai, đã vá ở bản …").
+* **Agent tự vá lỗi + tự build tính năng** (28/12/2026 — Sỹ Anh: "1 agent độc lập tự động vá các lỗi hệ thống và tự động build thêm
+  các tính năng hữu ích" · "cả 2 đều phải tao duyệt mới đẩy lên"): tác vụ định kỳ `antalo-agent-va-loi-va-build` chạy mỗi đêm trên máy
+  Mac theo `ops/agent/BUILDER_PROMPT.md` — tự đọc nhật ký lỗi máy chủ, chạy phép thử, đọc lại code mới; vá (tối đa 2 / đêm) và build tính
+  năng có căn cứ (tối đa 1 / đêm) ở nhánh `agent/va-*` / `agent/tn-*`, KHÔNG push, KHÔNG deploy. Mỗi nhánh một dòng trong sổ
+  `ops/agent/proposals.py` (`data/agent/proposals.json`, ngoài git; đủ 5 đề xuất đang chờ thì agent ngừng làm thêm) → mục "Agent làm sẵn,
+  chờ mày duyệt" đầu tab `system-updates` (`lib/talpha/releases/proposals.ts` thuần, `/api/talpha/system-releases → proposals`). Lời
+  duyệt là câu "duyệt agent/<tên>" Sỹ Anh nói trong Claude — thẻ chỉ có nút CHÉP câu đó; **đừng thêm nút duyệt gọi API**. Vùng cấm của
+  agent (luật tính số, ghi đơn POS, kho số, khoá, phân quyền, script deploy) ghi trong file hướng dẫn. Test `tests/test_agent_proposals.py`.
 * **AI Chatbot** (25/11/2026, `docs/ai-chatbot/` — đọc ARCHITECTURE.md trước khi sửa): AI trả lời tin nhắn Pancake mà luật
   POS không xử lý, chỉ khi có dữ liệu (Knowledge Base). Code `dashboard-ui/src/lib/ai-chatbot/` (`router.ts` thuần, test
   `tests/ai-chatbot-*.test.cjs`; `npm run test:ai-pg` cần Postgres), bảng `ai_*` (migration 0009, `PRIVATE_TABLES`), luật

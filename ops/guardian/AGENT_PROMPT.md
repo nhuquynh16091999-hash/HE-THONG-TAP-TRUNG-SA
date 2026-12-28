@@ -47,6 +47,9 @@ lặp lại vô hại — `systemctl restart/start/reset-failed` cho unit `talph
 bot: `cd ops/zalo-alerts && node --test`). Máy Mac thiếu Postgres / Node 22 — phép thử đỏ sẵn vì môi trường thì ghi rõ, đừng tính là lỗi của mình.
 Commit trên nhánh `guardian/fix-…` (chỉ `git add` đúng file đã sửa). Rồi:
 `$G --agent-mark '<key>' proposed --branch guardian/fix-<tên> --note "<nguyên nhân gốc · sửa gì ở file nào · phép thử nào xanh · rủi ro · cách duyệt: mở Claude nói 'duyệt bản sửa guardian/fix-<tên>'>"`.
+Ghi thêm vào sổ đề xuất để bản sửa hiện ở mục "Agent làm sẵn, chờ mày duyệt" (cách viết từng ô: `ops/agent/BUILDER_PROMPT.md` Bước 3):
+`/opt/talpha/.venv/bin/python /opt/talpha/ops/agent/proposals.py add --id guardian/fix-<tên> --kind ban-va --commit <mã> --title … --why … --what … --tests … --risk …`
+(máy chủ chưa có file đó thì bỏ qua bước này).
 
 ## Giới hạn cứng — không có ngoại lệ trong lượt tự chạy
 

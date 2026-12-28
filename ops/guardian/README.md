@@ -11,6 +11,11 @@ với nội dung "Cập nhật hệ thống: …" (Sỹ Anh đổi ý cùng ngà
 | **Canh gác** `guardian.py` | Máy chủ, `talpha-guardian.timer`, 5 phút/lượt | Soát → tự sửa lỗi vận hành → ghi mục 🔔 Thông báo → xếp hàng cho agent | Khởi động lại tiến trình, chạy lại việc nền, bật lại lịch, dọn nhật ký. Không đụng code / dữ liệu |
 | **Agent AI** `AGENT_PROMPT.md` | Máy Mac, tác vụ định kỳ của Claude Code (`antalo-agent-sua-loi`, mỗi giờ) | Nhận sự cố canh gác không sửa được: đọc log + code, tìm nguyên nhân gốc, sửa ở nhánh `guardian/fix-*`, chạy phép thử, ghi tiến độ lên mục Thông báo | Sửa code ở worktree riêng. **Không** push `main`, **không** deploy khi Sỹ Anh chưa duyệt trong Claude |
 
+**Tầng thứ ba (28/12/2026): agent tự vá lỗi + tự build tính năng** — `ops/agent/BUILDER_PROMPT.md`, tác vụ định kỳ
+`antalo-agent-va-loi-va-build` chạy mỗi đêm trên Mac: tự đọc nhật ký lỗi, chạy phép thử, đọc lại code mới, tự vá và tự build ở nhánh
+`agent/va-*` / `agent/tn-*`, ghi sổ `ops/agent/proposals.py` (`data/agent/proposals.json`) → mục "Agent làm sẵn, chờ mày duyệt" của tab
+Cập nhật hệ thống. Sỹ Anh chốt: bản vá và tính năng ĐỀU phải duyệt trong Claude mới lên.
+
 Mac tắt / ngủ: canh gác vẫn soát + tự sửa + báo; lỗi cần agent chờ tới khi Mac mở.
 
 ## Canh gác soát gì (`checks.py`)
