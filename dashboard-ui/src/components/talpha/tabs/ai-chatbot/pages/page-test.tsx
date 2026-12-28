@@ -61,7 +61,7 @@ function ResultView({ res }: { res: Res }) {
                 </div>
             )}
             <OrderBox d={res.order_draft} simulated={res.order_simulated} manual={res.order_manual} />
-            {res.sale_queue && <p className="text-xs text-muted-foreground">Khách thật thì việc này vào Hàng chờ sale{res.sale_queue.note ? `, kèm: ${res.sale_queue.note}` : ""}.</p>}
+            {res.sale_queue && <p className="text-xs text-muted-foreground">Khách thật thì bot chuyển hội thoại này cho sale{res.sale_queue.note ? `, kèm ghi chú: ${res.sale_queue.note}` : ""}.</p>}
             {res.images?.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                     {res.images.map((im) => (
