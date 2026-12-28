@@ -6,8 +6,9 @@ import { formatVNDCompact, formatMoney, formatNumber, marketName, cn } from "../
 import { useMarkets } from "../markets-context";
 import { scopeLabel, useAccess } from "../access-context";
 import TabSkeleton from "@/components/ui/tab-skeleton";
+import { TrendCharts } from "./ceo-overview/trend-charts";
 import {
-    ReportHero, KpiRow, KpiTile, BarStrip,
+    ReportHero, KpiRow, KpiTile,
     ReportTable, FootNotes, LightEmoji, LightLegend,
     lightForAdsPct, DASH,
     type Column,
@@ -219,25 +220,14 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
             {/* Lãi gộp (dự kiến) → Kế toán → Lãi lỗ; CEO Smart Insights → Sản phẩm & Kho (28/12/2026, Sỹ Anh). */}
             {/* Hỏi AI đã thành trang riêng /talpha/ask-ai (menu 🤖 Hỏi AI, 15/11/2026). */}
 
-            {/* ═══ 3. Xu hướng theo ngày ═══ */}
-            <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
-                <h3 className="section-header mb-1">📈 Xu hướng theo ngày</h3>
-                <BarStrip
-                    hint="Tầng trên là doanh số đơn đã chốt, tầng dưới là doanh số trừ tiền ads của ngày đó. Cột mờ có gạch chéo = hôm nay, chưa hết ngày."
-                    items={data.days.map(d => ({
-                        label: `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`,
-                        top: d.doanh_so,
-                        bottom: d.doanh_so - d.ads,
-                        inProgress: d.date === today,
-                        title: `${formatDmy(d.date)} · ads ${formatMoney(d.ads)} · ${formatNumber(d.don)} đơn · DS ${formatMoney(d.doanh_so)}`,
-                    }))}
-                    legend={[
-                        { color: "bg-emerald-500/70", label: "doanh số" },
-                        { color: "bg-sky-500/70", label: "doanh số − ads" },
-                        { color: "bg-rose-500/70", label: "ads vượt doanh số" },
-                    ]}
-                />
-            </section>
+            {/* ═══ 3. Biểu đồ: theo ngày, theo nhân viên, theo thị trường ═══ */}
+            <TrendCharts
+                days={data.days}
+                today={today}
+                totals={{ sales: t.doanh_so, ads: t.ads, adsTiktok: t.ads_tiktok, orders: t.don }}
+                marketers={data.scoped ? [] : marketerRows.map(m => ({ label: m.display, sales: m.doanh_so, ads: m.ads }))}
+                markets={data.markets.map(m => ({ label: marketLabel(m), sales: m.doanh_so, ads: m.ads }))}
+            />
 
             {/* ═══ 4. Theo nhân viên ═══
                 Tab từng người trong Sheet gộp MỌI nước của người đó — xem theo team thì không hiện. */}

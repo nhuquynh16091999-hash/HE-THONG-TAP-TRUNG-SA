@@ -338,7 +338,7 @@ người ta đã gửi nhau hết mở được.**
 
 | Nhóm | Tab | Component | Số từ đâu |
 |:--|:--|:--|:--|
-| 📋 Báo cáo | Tổng quan | `tabs/ceo-overview-tab.tsx` | `/api/talpha/sheet-report?from&to` (đọc thẳng file TỔNG TEAM) + `targets`. Khối Lãi gộp (dự kiến) dời sang Kế toán → Lãi lỗ, CEO Smart Insights dời sang Sản phẩm & Kho (28/12/2026) |
+| 📋 Báo cáo | Tổng quan | `tabs/ceo-overview-tab.tsx` | `/api/talpha/sheet-report?from&to` (đọc thẳng file TỔNG TEAM) + `targets`. Khối Lãi gộp (dự kiến) dời sang Kế toán → Lãi lỗ, CEO Smart Insights dời sang Sản phẩm & Kho (28/12/2026). Cụm biểu đồ (28/12/2026): `tabs/ceo-overview/trend-charts.tsx` — doanh số, tiền ads Facebook / TikTok, % Ads/DT, số đơn, CPO theo ngày; doanh số + ads theo nhân viên và theo thị trường; khoảng trên 62 ngày gộp theo tuần (`lib/talpha/trend-series.ts`) |
 | | P&L | `tabs/pnl-tab.tsx` | `sheet-report?from&to` + `pnl-costs` |
 | | P&L theo SP | `tabs/product-pnl-tab.tsx` | `/api/talpha/product-pnl` (đơn đã chốt × giá vốn × ads theo mã SP trong tên camp) |
 | 🧾 Đơn hàng | Sổ đơn hàng (+ khung Đòi tiền NAZA) | `tabs/order-ledger-tab.tsx` · `tabs/order-ledger-market.tsx` | `/api/talpha/order-ledger` + `cod-actions` (Đài) · `order-ledger/market` (Singapore, UAE) · `order-handling` (hai cột nhập tay, mọi nước). Ô **lọc theo marketer** (26/12/2026, Tuân — `order-ledger-shared-ui.tsx → MarketerFilter`): lọc ngay trên trình duyệt theo nhãn cột MKT của các đơn trong kỳ (có mục "Chưa gán marketer"); bảng, thẻ, CSV và ô đếm theo chặng cùng lọc |
