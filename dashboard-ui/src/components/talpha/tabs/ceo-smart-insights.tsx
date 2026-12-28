@@ -1,17 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import type { InventoryPayload } from "./products/types";
+import { useExpectedProfit } from "./expected-profit";
 import {
     AlertTriangle, TrendingDown, PackageX, CheckCircle2,
     Lightbulb, ListChecks, Clock, ArrowRight,
 } from "lucide-react";
 
-// ─── Props: nhận tổng hợp P&L từ tab CEO để khỏi query lại ───
+// Dời từ Tổng quan sang Sản phẩm & Kho 28/12/2026 (Sỹ Anh). Tồn kho nhận từ tab Sản phẩm để khỏi gọi POS lần hai;
+// ROAS + biên đọc theo khoảng ngày đang chọn. Người không có quyền xem số đó (hoặc đọc lỗi) thì chỉ thấy phần tồn kho.
 interface Props {
-    roas: number;
-    margin: number;        // %
-    net: number;           // VND
-    revenue: number;       // VND
+    inventory: InventoryPayload;
+    dateRange?: { from: Date; to: Date };
     roasTarget?: number;   // mặc định 4.0 (KPI)
 }
 
@@ -26,81 +26,68 @@ interface ChecklistItem { done: boolean; label: string; note?: string }
 interface TimelineEvent { when: string; label: string; tone: "ok" | "warn" }
 
 // Suy ra alert/decision/checklist từ inventory + P&L — KHÔNG bịa số.
-export default function CeoSmartInsights({ roas, margin, net, roasTarget = 4.0 }: Props) {
-    const [alerts, setAlerts] = useState<Alert[]>([]);
-    const [decisions, setDecisions] = useState<Decision[]>([]);
-    const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
-    const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        (async () => {
-            setLoading(true);
-            try {
-                const inv = await fetch("/api/talpha/inventory").then(r => r.json()).catch(() => ({}));
-                const skus: any[] = inv.skuMatrix || [];
-
-                // ─── Phân loại SKU theo độ rủi ro tồn kho ───
-                const urgent = skus.filter(s => s.status === "CẦN NHẬP GẤP" || (s.days != null && s.days >= 0 && s.days < 7));
-                const negative = skus.filter(s => (s.total ?? 0) < 0);
-                const lowStock = skus.filter(s => s.days != null && s.days >= 7 && s.days < 30);
-
-                // ─── D2: Smart alerts ───
-                const a: Alert[] = [];
-                if (urgent.length)
-                    a.push({ level: "danger", icon: AlertTriangle, title: `${urgent.length} SKU cần nhập GẤP`, detail: urgent.slice(0, 4).map(s => s.code).join(", ") + (urgent.length > 4 ? "…" : "") });
-                if (negative.length)
-                    a.push({ level: "danger", icon: PackageX, title: `${negative.length} SKU tồn ÂM (bán vượt kho/lỗi sổ)`, detail: negative.slice(0, 4).map(s => s.code).join(", ") + (negative.length > 4 ? "…" : "") });
-                if (roas > 0 && roas < roasTarget)
-                    a.push({ level: roas < roasTarget * 0.6 ? "danger" : "warning", icon: TrendingDown, title: `ROAS ${roas.toFixed(2)}x dưới mục tiêu ${roasTarget}x`, detail: `Cần tối ưu campaign hoặc cắt ad lỗ` });
-                if (margin < 0)
-                    a.push({ level: "danger", icon: TrendingDown, title: `Biên lợi nhuận âm (${margin.toFixed(1)}%)`, detail: `Đang lỗ ròng — soát chi phí ads & vận chuyển` });
-                if (lowStock.length)
-                    a.push({ level: "warning", icon: AlertTriangle, title: `${lowStock.length} SKU sắp thiếu (<30 ngày)`, detail: `Lên kế hoạch nhập trong 2 tuần` });
-                if (!a.length)
-                    a.push({ level: "info", icon: CheckCircle2, title: "Không có cảnh báo nghiêm trọng", detail: "Tồn kho & hiệu quả ads trong ngưỡng an toàn" });
-
-                // ─── D3: Decision support (ưu tiên theo độ khẩn) ───
-                const d: Decision[] = [];
-                if (urgent.length) d.push({ priority: 1, action: `Đặt nhập ${urgent.length} SKU cần gấp`, reason: `Hết hàng <7 ngày → mất doanh thu & gián đoạn ads` });
-                if (roas > 0 && roas < roasTarget) d.push({ priority: 2, action: "Soát & cắt campaign ROAS thấp", reason: `ROAS tổng ${roas.toFixed(2)}x < ${roasTarget}x mục tiêu` });
-                if (negative.length) d.push({ priority: 1, action: `Đối soát ${negative.length} SKU tồn âm`, reason: "Tồn âm = bán vượt kho hoặc sai sổ → rủi ro huỷ đơn" });
-                if (lowStock.length) d.push({ priority: 3, action: `Lập kế hoạch nhập ${lowStock.length} SKU sắp thiếu`, reason: "Đủ bán 7–30 ngày → cần đặt trước lead time" });
-                if (net > 0 && roas >= roasTarget) d.push({ priority: 4, action: "Scale campaign hiệu quả", reason: `ROAS ${roas.toFixed(2)}x ≥ mục tiêu & đang lãi ròng` });
-                d.sort((x, y) => x.priority - y.priority);
-
-                // ─── D4: Ops checklist (việc trong ngày) ───
-                // Tồn kho có phải số SỐNG không. Trước đây dòng này đọc
-                // `inv.sources.saudi.ok` — khoá đó không còn ai sinh ra từ khi bỏ
-                // sheet thủ công, nên nó LUÔN false: checklist ngày nào cũng báo
-                // "POS Saudi lỗi 500" và timeline ngày nào cũng có một cảnh báo
-                // vàng, cho một shop đã ngừng bán. Cảnh báo luôn đỏ thì không ai
-                // đọc nữa — và cảnh báo thật cũng chìm theo.
-                const posLive = inv._source === "pos-live" && (inv.sources?.pos?.ok ?? false);
-                const cl: ChecklistItem[] = [
-                    { done: urgent.length === 0, label: "Tồn kho: không có SKU cần nhập gấp", note: urgent.length ? `${urgent.length} SKU cần xử lý` : undefined },
-                    { done: negative.length === 0, label: "Đối soát SKU tồn âm", note: negative.length ? `${negative.length} SKU` : undefined },
-                    { done: roas >= roasTarget, label: `ROAS đạt mục tiêu ≥ ${roasTarget}x`, note: roas > 0 ? `hiện ${roas.toFixed(2)}x` : undefined },
-                    { done: posLive, label: "Tồn kho đọc thẳng từ POS", note: posLive ? undefined : "đang dùng snapshot dự phòng trong kho số — số có thể cũ" },
-                ];
-
-                // ─── D5: Timeline (data freshness — mốc thật) ───
-                const tl: TimelineEvent[] = [];
-                if (inv.asOf?.label) tl.push({ when: "Tồn kho", label: inv.asOf.label, tone: "ok" });
-                if (inv._snapshotTime) tl.push({ when: "Snapshot kho số", label: String(inv._snapshotTime).slice(0, 16).replace("T", " "), tone: "ok" });
-                (inv.marketOverview || []).slice(0, 3).forEach((m: any) => {
-                    tl.push({ when: m.market, label: m.source || "—", tone: "ok" });
-                });
-                if (!posLive) tl.push({ when: "POS Poscake", label: "Không gọi được — tồn kho đang lấy từ snapshot cũ", tone: "warn" });
-
-                setAlerts(a); setDecisions(d); setChecklist(cl); setTimeline(tl);
-            } finally {
-                setLoading(false);
-            }
-        })();
-    }, [roas, margin, net, roasTarget]);
-
+export default function CeoSmartInsights({ inventory: inv, dateRange, roasTarget = 4.0 }: Props) {
+    const { loading, data: pnl } = useExpectedProfit(dateRange);
     if (loading) return null;
+    const roas = pnl?.roas ?? 0;
+    // Không đọc được chi phí thì không kết luận lãi / lỗ.
+    const margin = pnl?.costs ? pnl.margin : null;
+    const net = pnl?.costs ? pnl.profit : null;
+
+    const skus = inv.skuMatrix || [];
+
+    // ─── Phân loại SKU theo độ rủi ro tồn kho ───
+    const urgent = skus.filter(s => s.status === "CẦN NHẬP GẤP" || (s.days != null && s.days >= 0 && s.days < 7));
+    const negative = skus.filter(s => (s.total ?? 0) < 0);
+    const lowStock = skus.filter(s => s.days != null && s.days >= 7 && s.days < 30);
+
+    // ─── D2: Smart alerts ───
+    const a: Alert[] = [];
+    if (urgent.length)
+        a.push({ level: "danger", icon: AlertTriangle, title: `${urgent.length} SKU cần nhập GẤP`, detail: urgent.slice(0, 4).map(s => s.code).join(", ") + (urgent.length > 4 ? "…" : "") });
+    if (negative.length)
+        a.push({ level: "danger", icon: PackageX, title: `${negative.length} SKU tồn ÂM (bán vượt kho/lỗi sổ)`, detail: negative.slice(0, 4).map(s => s.code).join(", ") + (negative.length > 4 ? "…" : "") });
+    if (roas > 0 && roas < roasTarget)
+        a.push({ level: roas < roasTarget * 0.6 ? "danger" : "warning", icon: TrendingDown, title: `ROAS ${roas.toFixed(2)}x dưới mục tiêu ${roasTarget}x`, detail: `Cần tối ưu campaign hoặc cắt ad lỗ` });
+    if (margin !== null && margin < 0)
+        a.push({ level: "danger", icon: TrendingDown, title: `Biên lợi nhuận âm (${margin.toFixed(1)}%)`, detail: `Đang lỗ ròng — soát chi phí ads & vận chuyển` });
+    if (lowStock.length)
+        a.push({ level: "warning", icon: AlertTriangle, title: `${lowStock.length} SKU sắp thiếu (<30 ngày)`, detail: `Lên kế hoạch nhập trong 2 tuần` });
+    if (!a.length)
+        a.push({ level: "info", icon: CheckCircle2, title: "Không có cảnh báo nghiêm trọng", detail: "Tồn kho & hiệu quả ads trong ngưỡng an toàn" });
+
+    // ─── D3: Decision support (ưu tiên theo độ khẩn) ───
+    const d: Decision[] = [];
+    if (urgent.length) d.push({ priority: 1, action: `Đặt nhập ${urgent.length} SKU cần gấp`, reason: `Hết hàng <7 ngày → mất doanh thu & gián đoạn ads` });
+    if (roas > 0 && roas < roasTarget) d.push({ priority: 2, action: "Soát & cắt campaign ROAS thấp", reason: `ROAS tổng ${roas.toFixed(2)}x < ${roasTarget}x mục tiêu` });
+    if (negative.length) d.push({ priority: 1, action: `Đối soát ${negative.length} SKU tồn âm`, reason: "Tồn âm = bán vượt kho hoặc sai sổ → rủi ro huỷ đơn" });
+    if (lowStock.length) d.push({ priority: 3, action: `Lập kế hoạch nhập ${lowStock.length} SKU sắp thiếu`, reason: "Đủ bán 7–30 ngày → cần đặt trước lead time" });
+    if (net !== null && net > 0 && roas >= roasTarget) d.push({ priority: 4, action: "Scale campaign hiệu quả", reason: `ROAS ${roas.toFixed(2)}x ≥ mục tiêu & đang lãi ròng` });
+    d.sort((x, y) => x.priority - y.priority);
+
+    // ─── D4: Ops checklist (việc trong ngày) ───
+    // Tồn kho có phải số SỐNG không. Trước đây dòng này đọc
+    // `inv.sources.saudi.ok` — khoá đó không còn ai sinh ra từ khi bỏ
+    // sheet thủ công, nên nó LUÔN false: checklist ngày nào cũng báo
+    // "POS Saudi lỗi 500" và timeline ngày nào cũng có một cảnh báo
+    // vàng, cho một shop đã ngừng bán. Cảnh báo luôn đỏ thì không ai
+    // đọc nữa — và cảnh báo thật cũng chìm theo.
+    const posLive = inv._source === "pos-live" && (inv.sources?.pos?.ok ?? false);
+    const cl: ChecklistItem[] = [
+        { done: urgent.length === 0, label: "Tồn kho: không có SKU cần nhập gấp", note: urgent.length ? `${urgent.length} SKU cần xử lý` : undefined },
+        { done: negative.length === 0, label: "Đối soát SKU tồn âm", note: negative.length ? `${negative.length} SKU` : undefined },
+        ...(pnl ? [{ done: roas >= roasTarget, label: `ROAS đạt mục tiêu ≥ ${roasTarget}x`, note: roas > 0 ? `hiện ${roas.toFixed(2)}x` : undefined }] : []),
+        { done: posLive, label: "Tồn kho đọc thẳng từ POS", note: posLive ? undefined : "đang dùng snapshot dự phòng trong kho số — số có thể cũ" },
+    ];
+
+    // ─── D5: Timeline (data freshness — mốc thật) ───
+    const tl: TimelineEvent[] = [];
+    if (inv.asOf?.label) tl.push({ when: "Tồn kho", label: inv.asOf.label, tone: "ok" });
+    if (inv._snapshotTime) tl.push({ when: "Snapshot kho số", label: String(inv._snapshotTime).slice(0, 16).replace("T", " "), tone: "ok" });
+    (inv.marketOverview || []).slice(0, 3).forEach(m => {
+        tl.push({ when: m.market, label: m.source || "—", tone: "ok" });
+    });
+    if (!posLive) tl.push({ when: "POS Poscake", label: "Không gọi được — tồn kho đang lấy từ snapshot cũ", tone: "warn" });
 
     const levelStyle = {
         danger: "border-rose-200 bg-rose-50 dark:border-rose-500/20 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300",
@@ -121,7 +108,7 @@ export default function CeoSmartInsights({ roas, margin, net, roasTarget = 4.0 }
                 <div>
                     <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase text-muted-foreground"><AlertTriangle className="h-3.5 w-3.5" /> Cảnh báo</div>
                     <div className="space-y-2">
-                        {alerts.map((al, i) => (
+                        {a.map((al, i) => (
                             <div key={i} className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${levelStyle[al.level]}`}>
                                 <al.icon className="mt-0.5 h-4 w-4 shrink-0" />
                                 <div>
@@ -137,8 +124,8 @@ export default function CeoSmartInsights({ roas, margin, net, roasTarget = 4.0 }
                 <div>
                     <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase text-muted-foreground"><Lightbulb className="h-3.5 w-3.5" /> Hành động đề xuất</div>
                     <div className="space-y-2">
-                        {decisions.length === 0 && <p className="text-sm text-muted-foreground">Chưa có hành động ưu tiên.</p>}
-                        {decisions.map((dc, i) => (
+                        {d.length === 0 && <p className="text-sm text-muted-foreground">Chưa có hành động ưu tiên.</p>}
+                        {d.map((dc, i) => (
                             <div key={i} className="flex items-start gap-2 rounded-lg border border-border bg-background px-3 py-2">
                                 <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${dc.priority === 1 ? "bg-rose-500" : dc.priority === 2 ? "bg-amber-500" : "bg-slate-400"}`}>{dc.priority}</span>
                                 <div>
@@ -154,7 +141,7 @@ export default function CeoSmartInsights({ roas, margin, net, roasTarget = 4.0 }
                 <div>
                     <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase text-muted-foreground"><ListChecks className="h-3.5 w-3.5" /> Checklist vận hành</div>
                     <div className="space-y-1.5">
-                        {checklist.map((c, i) => (
+                        {cl.map((c, i) => (
                             <div key={i} className="flex items-center gap-2 text-sm">
                                 {c.done
                                     ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
@@ -170,7 +157,7 @@ export default function CeoSmartInsights({ roas, margin, net, roasTarget = 4.0 }
                 <div>
                     <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase text-muted-foreground"><Clock className="h-3.5 w-3.5" /> Độ mới dữ liệu</div>
                     <div className="space-y-1.5">
-                        {timeline.map((t, i) => (
+                        {tl.map((t, i) => (
                             <div key={i} className="flex items-start gap-2 text-sm">
                                 <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${t.tone === "ok" ? "bg-emerald-500" : "bg-amber-500"}`} />
                                 <div>

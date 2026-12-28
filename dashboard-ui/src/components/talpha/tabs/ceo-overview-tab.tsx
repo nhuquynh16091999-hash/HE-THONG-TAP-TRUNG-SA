@@ -6,12 +6,8 @@ import { formatVNDCompact, formatMoney, formatNumber, marketName, cn } from "../
 import { useMarkets } from "../markets-context";
 import { scopeLabel, useAccess } from "../access-context";
 import TabSkeleton from "@/components/ui/tab-skeleton";
-import CeoSmartInsights from "./ceo-smart-insights";
 import {
-    expectedByDeliveryRate, type MarketDayCogs, type MarketDaySales, type MarketDeliveryRate,
-} from "@/lib/talpha/pnl-expected";
-import {
-    ReportHero, KpiRow, KpiTile, ResultCard, WaterfallList, BarStrip,
+    ReportHero, KpiRow, KpiTile, BarStrip,
     ReportTable, FootNotes, LightEmoji, LightLegend,
     lightForAdsPct, DASH,
     type Column,
@@ -47,7 +43,6 @@ interface Report {
     unassigned: Metrics | null;
     markets: MarketRow[];
     days: DayRow[];
-    market_days?: MarketDaySales[];
     months: (Metrics & { month: string })[];
 }
 
@@ -63,13 +58,6 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
     const [loading, setLoading] = useState(true);
     const [data, setData] = useState<Report | null>(null);
     const [error, setError] = useState<string | null>(null);
-    // Giá vốn + phí ship ước tính — CÙNG route với tab P&L để hai tab ra một con số lãi.
-    const [costs, setCosts] = useState<{ cogs_vnd: number; ship_vnd: number; orders: number; orders_cogs_full: number; orders_no_ship: number } | null>(null);
-    // Nguyên phản hồi pnl-costs — để tính doanh thu dự kiến theo tỉ lệ giao (chung với tab P&L).
-    const [costDetail, setCostDetail] = useState<{
-        days?: { date: string; cogs_vnd: number }[]; market_days?: MarketDayCogs[];
-        delivery_rates?: Record<string, MarketDeliveryRate>; restock_markets?: string[];
-    } | null>(null);
     // KPI doanh số/tháng (VND) từ talpha_rules.json — tháng nào không khai thì không có khoá.
     const [targets, setTargets] = useState<Record<string, number>>({});
     const { loaded: marketsLoaded } = useMarkets();
@@ -96,21 +84,14 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
             if (!r.ok || d.error) throw new Error(d.error || `HTTP ${r.status}`);
             return d;
         };
-        Promise.allSettled([
-            fetchJson(`/api/talpha/sheet-report?from=${from}&to=${to}`),
-            fetchJson(`/api/talpha/pnl-costs?from=${from}&to=${to}&delivery_rate=1`),
-        ]).then(([s, c]) => {
-            if (cancelled) return;
-            if (s.status === "fulfilled") setData(s.value as Report);
-            else { setData(null); setError(String(s.reason?.message || s.reason)); }
-            // Chi phí hỏng thì vẫn hiện số Sheet — ô lãi ghi rõ là thiếu, không coi là 0.
-            setCosts(c.status === "fulfilled" ? c.value.total : null);
-            setCostDetail(c.status === "fulfilled" ? c.value : null);
-        }).finally(() => { if (!cancelled) setLoading(false); });
+        fetchJson(`/api/talpha/sheet-report?from=${from}&to=${to}`)
+            .then(s => { if (!cancelled) setData(s as Report); })
+            .catch(e => { if (!cancelled) { setData(null); setError(String(e?.message || e)); } })
+            .finally(() => { if (!cancelled) setLoading(false); });
         return () => { cancelled = true; };
     }, [dateRange]);
 
-    // Chờ danh sách nước để đổi mã "SG" ra tên và tính phí ship theo bảng 3PL.
+    // Chờ danh sách nước để đổi mã "SG" ra tên.
     if (loading || !marketsLoaded) return <TabSkeleton cards={6} showChart={true} rows={5} />;
 
     if (error || !data) {
@@ -131,20 +112,6 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
     const today = format(new Date(), "yyyy-MM-dd");
     const runningMonth = today.slice(0, 7);
 
-    // Phí ship + giá vốn: /api/talpha/pnl-costs, cùng số với tab P&L (Sỹ Anh chốt 25/09/2026:
-    // "Tổng quan khớp P&L"). Đài = trung bình sao kê NAZA, Singapore = bảng giá 3PL.
-    // 11/11/2026: trừ đơn hoàn theo tỉ lệ giao thành công từng nước — lib/talpha/pnl-expected.ts.
-    const ship = costs?.ship_vnd ?? 0;
-    const expected = expectedByDeliveryRate({
-        markets: data.markets, days: data.days, market_days: data.market_days,
-        cost_days: costDetail?.days, cost_market_days: costDetail?.market_days,
-        delivery_rates: costDetail?.delivery_rates, restock_markets: costDetail?.restock_markets,
-    });
-    const revenue = expected.revenue;
-    const cogs = costDetail ? expected.cogs : 0;
-    const hasRates = !!costDetail?.delivery_rates && expected.avgRate != null;
-    const profit = revenue - t.ads - ship - cogs;
-    const margin = pct(profit, revenue);
     const roas = t.ads > 0 ? t.doanh_so / t.ads : 0;
     const pAds = adsPct(t);
     const pAdsDelivered = adsPctOfDelivered(t);
@@ -162,7 +129,6 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
         }
         : undefined;
 
-    const signed = (n: number) => `${n >= 0 ? "+" : ""}${formatMoney(n)}`;
     const marketerRows: MarketerRow[] = [
         ...data.marketers,
         ...(data.unassigned ? [{ ...data.unassigned, tab: "(không gán)", display: "(không gán)", ngoaiTong: true }] : []),
@@ -250,57 +216,10 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 />
             </KpiRow>
 
-            {/* ═══ 3. Lãi dự kiến (trừ hoàn theo tỉ lệ giao) ═══ */}
-            <ResultCard
-                emoji="📊"
-                title="Lãi gộp (dự kiến)"
-                note="Doanh số × tỉ lệ giao thành công từng nước − tiền ads − phí ship ước tính − giá vốn, cùng số với tab P&L. Đơn hoàn vẫn mất phí ship và giá vốn (trừ UAE: hàng hoàn về kho D&T bán tiếp). Chưa trừ chi phí vận hành."
-                value={signed(profit)}
-                caption={margin === null ? "chưa có doanh số" : `biên ${margin.toFixed(1)}% trên doanh thu dự kiến`}
-                tone={profit >= 0 ? "good" : "bad"}
-                segments={[
-                    { color: "bg-slate-400", value: Math.max(0, t.doanh_so - revenue), label: "Hoàn dự kiến" },
-                    { color: "bg-rose-400", value: t.ads - t.ads_tiktok, label: "Ads Facebook" },
-                    { color: "bg-violet-400", value: t.ads_tiktok, label: "Ads TikTok" },
-                    { color: "bg-amber-400", value: ship, label: "Phí ship" },
-                    { color: "bg-sky-400", value: cogs, label: "Giá vốn" },
-                    { color: "bg-emerald-500", value: Math.max(0, profit), label: "Lãi gộp" },
-                ]}
-                subStats={[
-                    { label: "ROAS", value: `${roas.toFixed(2)}×`, hint: "doanh số ÷ tiền ads" },
-                    { label: "% Ads/DT", value: pctText(pAds), hint: "cột % Ads/DT của Sheet" },
-                    {
-                        label: "Đã giao xong",
-                        value: formatVNDCompact(t.ds_giao_tc),
-                        hint: `${pctText(pct(t.ds_giao_tc, t.doanh_so))} doanh số đã thành tiền giao TC`,
-                    },
-                ]}
-            >
-                <WaterfallList
-                    rows={[
-                        { label: "Doanh số (đơn đã chốt)", value: formatMoney(t.doanh_so), kind: "base" },
-                        hasRates
-                            ? { label: "Đơn hoàn dự kiến", hint: `giao thành công ${((expected.periodRate ?? 1) * 100).toFixed(1)}%${expected.marketsMissingRate.length ? ` · ${expected.marketsMissingRate.map(c => marketName(c)).join(", ")} lấy bình quân` : ""}`, value: formatMoney(t.doanh_so - revenue), kind: "minus" }
-                            : { label: "Đơn hoàn dự kiến", hint: "chưa đo được tỉ lệ giao — đang coi giao hết", value: DASH, kind: "minus", missing: true },
-                        { label: "Ads Facebook", value: formatMoney(t.ads - t.ads_tiktok), kind: "minus" },
-                        { label: "Ads TikTok", value: formatMoney(t.ads_tiktok), kind: "minus" },
-                        costs && costs.orders_no_ship < costs.orders
-                            ? { label: "Phí ship", hint: costs.orders_no_ship ? `ước tính · ${costs.orders_no_ship} đơn chưa có bảng giá` : "ước tính — xem tab P&L", value: formatMoney(ship), kind: "minus" }
-                            : { label: "Phí ship", hint: costs ? "chưa có bảng giá 3PL" : "không đọc được", value: DASH, kind: "minus", missing: true },
-                        costs
-                            ? { label: "Giá vốn", hint: costs.orders_cogs_full < costs.orders ? `thiếu giá ${costs.orders - costs.orders_cogs_full} đơn` : "đơn hoàn vẫn mất, trừ UAE", value: formatMoney(cogs), kind: "minus" }
-                            : { label: "Giá vốn", hint: "không đọc được", value: DASH, kind: "minus", missing: true },
-                        { label: "Chi phí vận hành", hint: "chưa tính", value: DASH, kind: "minus", missing: true },
-                        { label: "Lãi gộp (dự kiến)", value: signed(profit), kind: "total" },
-                    ]}
-                />
-            </ResultCard>
-
-            {/* ═══ 4. Cảnh báo & trợ lý — giữ nguyên module cũ ═══ */}
-            <CeoSmartInsights roas={roas} margin={margin ?? 0} net={profit} revenue={revenue} />
+            {/* Lãi gộp (dự kiến) → Kế toán → Lãi lỗ; CEO Smart Insights → Sản phẩm & Kho (28/12/2026, Sỹ Anh). */}
             {/* Hỏi AI đã thành trang riêng /talpha/ask-ai (menu 🤖 Hỏi AI, 15/11/2026). */}
 
-            {/* ═══ 5. Xu hướng theo ngày ═══ */}
+            {/* ═══ 3. Xu hướng theo ngày ═══ */}
             <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
                 <h3 className="section-header mb-1">📈 Xu hướng theo ngày</h3>
                 <BarStrip
@@ -320,7 +239,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 />
             </section>
 
-            {/* ═══ 6. Theo nhân viên ═══
+            {/* ═══ 4. Theo nhân viên ═══
                 Tab từng người trong Sheet gộp MỌI nước của người đó — xem theo team thì không hiện. */}
             {!data.scoped && <ReportTable
                 emoji="👥"
@@ -336,7 +255,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 ]} />}
             />}
 
-            {/* ═══ 7. Theo thị trường ═══ */}
+            {/* ═══ 5. Theo thị trường ═══ */}
             <ReportTable
                 emoji="🌍"
                 title="Theo thị trường"
@@ -349,7 +268,7 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 empty="Kỳ này chỉ một nước có số — Sheet không tách tab theo nước"
             />
 
-            {/* ═══ 8. Chi tiết theo ngày — cùng hàng với tab Tổng của Sheet ═══ */}
+            {/* ═══ 6. Chi tiết theo ngày — cùng hàng với tab Tổng của Sheet ═══ */}
             <ReportTable
                 emoji="📅"
                 title="Chi tiết theo ngày"
@@ -366,14 +285,8 @@ export default function TALPHACeoOverviewTab({ dateRange }: Props) {
                 ]} />}
             />
 
-            {/* ═══ 9. Chân tab — định nghĩa số và nguồn ═══ */}
+            {/* ═══ 7. Chân tab — định nghĩa số và nguồn ═══ */}
             <FootNotes
-                warning={
-                    <>
-                        <strong>Lãi ở đây là dự kiến.</strong> Doanh số đơn đã chốt nhân tỉ lệ giao thành công từng nước (đơn hoàn ước theo
-                        tỉ lệ thật), đã trừ phí ship ước tính và giá vốn (cùng số với tab P&L), chưa trừ chi phí vận hành. Tiền đã thật sự giao xong xem ở ô DS giao TC.
-                    </>
-                }
                 notes={[
                     <>Mọi số đọc từ Sheet &ldquo;TỔNG TEAM THÁNG n&rdquo; (ID khai ở <code className="rounded bg-muted px-1 py-0.5 text-[11px]">talpha_rules.json → report_sheets</code>), do <code className="rounded bg-muted px-1 py-0.5 text-[11px]">format_all.py</code> ghi mỗi giờ. Sync hỏng thì Sheet đứng số cũ, tab này đứng theo. Muốn đổi cách tính thì sửa format_all.py — Sheet, bot Zalo và tab này đổi theo cùng lúc; đừng vá riêng ở tab.</>,
                     <>Doanh số = đơn đã chốt trên POS, trừ huỷ, đơn nháp và đơn trống (0 sản phẩm, 0 tiền); ngày tính theo giờ Việt Nam.</>,

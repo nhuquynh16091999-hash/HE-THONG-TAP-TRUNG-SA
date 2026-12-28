@@ -12,6 +12,7 @@ import {
 import type { Data } from "./income-statement/types";
 import { totalFees, formatDmy, pct, signed, fetchJson, salesBridge } from "./income-statement/helpers";
 import { MarketTable, ParcelTable, FeeTable } from "./income-statement/market-tables";
+import { ExpectedProfitCard } from "./expected-profit";
 import { OpexSection } from "./income-statement/opex-section";
 
 /*
@@ -185,6 +186,9 @@ export default function IncomeStatementTab({ dateRange }: Props) {
             >
                 <WaterfallList rows={waterfallRows} />
             </ResultCard>
+
+            {/* Bản tính nhanh cùng số tab P&L — dời từ Tổng quan 28/12/2026 (Sỹ Anh). */}
+            <ExpectedProfitCard dateRange={dateRange} />
 
             <MarketTable data={data} />
             <ParcelTable data={data} />

@@ -14,6 +14,7 @@ import { formatNumber } from "../utils";
 import TabSkeleton from "@/components/ui/tab-skeleton";
 import type { InventoryPayload, SortKey } from "./products/types";
 import { ProductDetail, STATUS_PILL } from "./products/product-detail";
+import CeoSmartInsights from "./ceo-smart-insights";
 import { ComboList } from "./products/combo-list";
 import { Pill, useApi } from "./ai-chatbot/shared";
 import type { SkuRow } from "../data/inventory";
@@ -25,7 +26,7 @@ import { Thumb, CHART_COLORS, STATUS_STYLE, SortTh, daysColor } from "./products
 
 interface Props { dateRange?: { from: Date; to: Date }; projectId?: string }
 
-export default function TALPHAProductsTab(_props: Props) {
+export default function TALPHAProductsTab({ dateRange }: Props) {
     const [statusFilter, setStatusFilter] = useState<string>("all");
     const [mktFilter, setMktFilter] = useState<string>("all");
     const [search, setSearch] = useState("");
@@ -239,6 +240,8 @@ export default function TALPHAProductsTab(_props: Props) {
                 <KpiTile emoji="🔥" label="Đẩy ads được" value={formatNumber(kpi.hot)} tone="good" sub="bán tốt · đủ hàng" tooltip="SKU bán chạy và còn ≥20 ngày hàng → an toàn đổ mạnh ads." />
                 <KpiTile emoji="🐌" label="Tồn đọng — cần xả" value={`${kpi.deadPct}%`} tone="warn" sub={`${formatNumber(kpi.deadCount)} SKU · ${formatNumber(kpi.deadPcs)} pcs`} tooltip="Tồn nhiều nhưng 30 ngày không bán → nên chạy ads/khuyến mãi để xả." />
             </KpiRow>
+
+            <CeoSmartInsights inventory={data} dateRange={dateRange} />
 
             {/* Tổng quan theo kho */}
             <div className="rounded-lg border border-border bg-card p-4">
