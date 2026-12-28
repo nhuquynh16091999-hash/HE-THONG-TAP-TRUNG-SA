@@ -222,6 +222,14 @@ class TestNewMarketers13Dec:
         assert norm_pos_nv("Tran Thuong") == "Thuong" and norm_pos_nv("Nguyen Thi Huong") is None and norm_pos_nv("Le Anh Tuan") is None
         assert norm_pos_nv("Tuân Lưu Minh") == "Tuan" and norm_pos_nv("Tuan Luu Minh") == "Tuan" and norm_pos_nv("Tuấn") is None
 
+    def test_lam_is_not_loc(self):
+        """Sỹ Anh chốt 28/12/2026 'Tách LAM riêng': 'LAM' / 'Lam Nguyen' là Lam, 'LÂM' / 'Tô Lâm' vẫn là Lộc."""
+        assert norm_nv("LAM") == "Lam" and norm_nv("LÂM") == "Loc" and norm_nv("LOC") == "Loc"
+        assert norm_pos_nv("Lam Nguyen") == "Lam" and norm_pos_nv("Tô Lâm") == "Loc" and norm_pos_nv("To Lam") == "Loc"
+        # Không xếp team (Sỹ Anh chốt 28/12/2026) — số vẫn giữ tên Lam ở mọi nước.
+        assert all("Lam" not in (t.get("members") or []) for t in RULES["access"]["teams"].values() if isinstance(t, dict))
+        assert credited_marketer("Lam", "UAELDP") == "Lam" and credited_marketer("Lam", "Saudi") == "Lam"
+
     def test_team_membership_keeps_their_numbers(self):
         teams = RULES["access"]["teams"]
         assert "Huong" in teams["dong_a"]["members"] and "Tuan" in teams["dong_a"]["members"] and teams["viet_nam"]["members"] == ["Chinh"]

@@ -14,14 +14,14 @@ const R = require("../.test-build/rules.js");
 let pass = 0;
 const t = (name, fn) => { fn(); pass++; console.log("  ✓", name); };
 
-const ROSTER = ["Loc", "SAnh", "Thai", "Thuong", "Quynh", "Thang", "Huong", "Chinh", "Tuan"];
+const ROSTER = ["Loc", "SAnh", "Thai", "Thuong", "Quynh", "Thang", "Huong", "Chinh", "Tuan", "Lam"];
 // Ba người chạy mới (Sỹ Anh chốt 13/12/2026) CHƯA có luật tag POS: đơn Đài / Việt Nam trên POS không gắn tên nhân
 // viên, đơn về đúng người nhờ mã quảng cáo / UTM → tên camp. Khai 'HUONG' / 'TUAN' trần là vơ nhầm Thương, Hương, Tuấn.
 const NO_POS_TAG = ["Huong", "Chinh", "Tuan"];
 const ROSTER_POS = ROSTER.filter((k) => !NO_POS_TAG.includes(k));
 
 console.log("── Danh sách đội ──");
-t("đúng 9 marketer — Hường, Chinh, Tuân thêm 13/12/2026", () => {
+t("đúng 10 marketer — Hường, Chinh, Tuân thêm 13/12/2026, Lam 28/12/2026", () => {
     assert.deepStrictEqual(Object.keys(R.RULES.marketers), ROSTER);
 });
 t("Thương có mặt ở cả marketer và sale", () => {
@@ -330,8 +330,16 @@ console.log("── Tên gọi khác ──");
 t("Lâm là Lộc — tên xuất hiện NHIỀU NHẤT trong file đối tác", () => {
     // Sỹ Anh xác nhận 07/09/2026. Không khai thì 35 đơn của Lộc rơi vào ô trống.
     assert.strictEqual(pos("Lâm"), "Loc");
-    assert.strictEqual(pos("Lam"), "Loc");
     assert.strictEqual(pos("Nguyễn Văn Lâm"), "Loc");
+    assert.strictEqual(pos("Tô Lâm"), "Loc");
+    assert.strictEqual(pos("To Lam"), "Loc");
+});
+t("LAM không dấu là người KHÁC (Sỹ Anh chốt 28/12/2026 'Tách LAM riêng')", () => {
+    assert.strictEqual(pos("Lam Nguyen"), "Lam");
+    assert.deepStrictEqual(R.parseCampaign("UAE LDP/LAM/PHI/Magnesium 12 In 1 Complex/Jamal Care/26-12"), ["UAELDP", "Lam"]);
+    assert.deepStrictEqual(R.parseCampaign("SAUDI/LOC/Malabar JWR Shop/25-12/Birstone"), ["Saudi", "Loc"]);
+    assert.strictEqual(R.scanCampaignMarketer("UAE LDP/LAM/PHI/Corn Soup/Jamal Care/25-12"), "Lam");
+    assert.strictEqual(R.scanCampaignMarketer("LADI/SAUDI/LOC/Jewelry - 04/Riyadh Jewelry Shop/25-12/Birstone"), "Loc");
 });
 t("khai tên gọi khác không làm hỏng người khác", () => {
     for (const key of ROSTER_POS) {

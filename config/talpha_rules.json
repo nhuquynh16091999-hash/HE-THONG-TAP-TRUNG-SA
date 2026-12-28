@@ -455,6 +455,11 @@
     "Tuan": {
       "display": "Tuân",
       "full": "Tuân"
+    },
+    "Lam": {
+      "display": "Lam",
+      "full": "Lam",
+      "_note": "Sỹ Anh chốt 28/12/2026 'Tách LAM riêng': LAM (camp 'UAE LDP/LAM/…' từ 12/12/2026, tài khoản POS 'Lam Nguyen') là NGƯỜI KHÁC Lộc. Trước đó 'LAM' khai là tên gọi khác của Lộc nên số của Lam cộng vào dòng Lộc. RANH GIỚI: viết KHÔNG dấu 'LAM' = Lam; viết CÓ dấu 'LÂM' và tài khoản POS 'Tô Lâm' vẫn là Lộc (xác nhận 07/09/2026 — tài khoản này đi với camp LOC từ tháng 9). KHÔNG xếp Lam vào team nào (Sỹ Anh chốt cùng ngày: 'không xếp theo team nữa') — số giữ tên Lam ở mọi nước."
     }
   },
   "sales": {
@@ -579,8 +584,14 @@
       "_note": "Lâm là tên gọi khác của Lộc (Sỹ Anh xác nhận 07/09/2026). Trong file đối tác \"Lâm\" là tên xuất hiện NHIỀU NHẤT — không khai thì đơn của Lộc rơi hết vào ô trống."
     },
     {
+      "contains": "TO LAM",
+      "key": "Loc",
+      "_note": "Tài khoản 'Tô Lâm' viết không dấu — vẫn là Lộc. Phải đứng TRƯỚC 'LAM' trần (28/12/2026)."
+    },
+    {
       "contains": "LAM",
-      "key": "Loc"
+      "key": "Lam",
+      "_note": "28/12/2026: tài khoản POS 'Lam Nguyen' là Lam, người chạy riêng — xem marketers.Lam. Chữ hoa vẫn còn dấu nên 'TÔ LÂM' không chứa 'LAM'."
     },
     {
       "contains": "THÁI",
@@ -637,7 +648,6 @@
         "LỘC"
       ],
       "word_tokens": [
-        "LAM",
         "LOC"
       ]
     },
@@ -703,6 +713,12 @@
       "word_tokens": [
         "TUAN"
       ]
+    },
+    {
+      "key": "Lam",
+      "word_tokens": [
+        "LAM"
+      ]
     }
   ],
   "camp_marketer_tokens": {
@@ -710,7 +726,8 @@
     "LỘC": "Loc",
     "LOC": "Loc",
     "LÂM": "Loc",
-    "LAM": "Loc",
+    "LAM": "Lam",
+    "_LAM_note": "28/12/2026: ô 'LAM' (không dấu) là Lam, người chạy riêng; ô 'LÂM' (có dấu) vẫn là Lộc — xem marketers.Lam.",
     "SỸANH": "SAnh",
     "SYANH": "SAnh",
     "SANH": "SAnh",

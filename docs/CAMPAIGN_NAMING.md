@@ -112,6 +112,7 @@ ROAS Đài xấu đi, Singapore trông như không tiêu đồng nào.
 | Hường (từ 13/12/2026) | `HUONG` |
 | Chinh (từ 13/12/2026) | `CHINH` |
 | Tuân (từ 13/12/2026) | `TUAN` |
+| Lam (tách khỏi Lộc 28/12/2026) | `LAM` — không dấu; `LÂM` có dấu máy hiểu là Lộc |
 
 Người mới chạy mà CHƯA có mã (từ 23/12/2026 khai ở `/admin` → Nhân sự, khỏi sửa `talpha_rules.json`; bảng trên là phần có sẵn
 trong file luật) thì máy

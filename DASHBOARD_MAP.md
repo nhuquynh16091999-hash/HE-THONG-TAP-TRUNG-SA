@@ -103,6 +103,10 @@ thật 01–13/12: camp bị bỏ 12 → 0, tiền ads vào báo cáo 77,32tr �
 (7 về Hường), Việt Nam 146 → 12 đơn (134 về Chinh); bộ file Drive tháng 12 không đổi. Gặp lại kiểu lệch này: log vòng
 báo cáo có dòng `CANH BAO: N campaign KHONG VAO BAO CAO`.
 
+**LAM tách khỏi Lộc** (28/12/2026 — Sỹ Anh: "Tách LAM riêng"). Trước đó `LAM` khai là tên gọi khác của Lộc nên số của Lam
+(camp `UAE LDP/LAM/…` từ 12/12, tài khoản POS "Lam Nguyen") cộng vào dòng Lộc. Ranh giới: viết KHÔNG dấu `LAM` = Lam; có dấu
+`LÂM` và tài khoản POS "Tô Lâm" vẫn là Lộc. Lam KHÔNG xếp team nào (Sỹ Anh: "không xếp theo team nữa").
+
 **Số theo người về MỘT mối + danh bạ Nhân sự trên trang** (23/12/2026 — Sỹ Anh: "có nhiều thay đổi từ nhân sự, nền tảng… ra
 soát lại số liệu sao cho chuẩn, dễ nhìn", rồi duyệt ba việc dưới). Rà trên số thật 01–22/12 thấy cùng một người mà mỗi màn
 một số: tab Chi phí quảng cáo ghi Sỹ Anh 7,9tr ads trong khi Tổng quan + Telegram ghi 57,9tr (tab tự gán theo tên camp gốc,
