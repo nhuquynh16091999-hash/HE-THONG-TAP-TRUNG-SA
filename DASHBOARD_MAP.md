@@ -49,8 +49,8 @@ tách thành 1 team riêng" — không nằm trong Đông Á), thành viên + le
 khác ở `/admin` → Người dùng → team Saudi. **Camp ghi ô đầu `SAUDI`** (nhận thêm `KSA`, `SA`) — camp đầu tiên
 `SAUDI/S.ANH/PHI/VÒNG THÁNH GIÁ 1/Zahra Gold Jewelry/1-12` trước khi khai mã rơi về Đài Loan. Nút WhatsApp bật (+966,
 số trên đơn dạng 05xxxxxxxx). Giá vốn (28/12/2026): bảng RIÊNG `markets.Saudi.product_costs_vnd`, không
-mượn bảng UAE vì cùng tên / mã vạch mà là món khác. Còn thiếu 'Health Product - 01' (kem Oxyelle, mã vạch `5-1`) vì chưa có
-báo giá Saudi → P&L / Lãi lỗ vẫn ghi "thiếu giá vốn" cho món này. Màn 📦 Vận đơn của bot mở cho Saudi 14/12/2026 (`ops/zalo-alerts/config.json →
+mượn bảng UAE vì cùng tên / mã vạch mà là món khác. 'Health Product - 01' (kem Oxyelle, mã vạch `5-1`) dùng
+GIÁ TẠM 23.800đ theo giá về UAE, chờ báo giá Saudi. Màn 📦 Vận đơn của bot mở cho Saudi 14/12/2026 (`ops/zalo-alerts/config.json →
 vanDon.markets` có `SA`; câu nhắn khách dùng bộ câu tiếng Anh theo lý do của UAE).
 **Vận đơn Saudi tra thẳng hãng như UAE từ 14/12/2026** (Sỹ Anh: "chỗ bên saudi … tao muốn lấy theo bên vận chuyển giống như
 UAE đang làm luôn", gửi trang tra `weship.dispatchex.com/home/tracking`): `tracking.markets.SA` = `provider: "weship"`, đơn

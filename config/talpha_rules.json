@@ -255,7 +255,7 @@
       "_orders_from_note": "Đơn đầu tiên của shop tạo ngày 01/12/2026 — không có đơn nào trước bị bỏ.",
       "_sample_price_note": "Giá bán mẫu điền sẵn ở tab 🧮 Tính biên lợi nhuận (99 SAR — bảng ước tính D&T 28/11/2026); trước khi mở shop số này nằm ở margin_calculator.extra_markets.SA.",
       "product_costs_vnd": {
-        "_note": "Giá vốn shop Saudi, bằng ĐỒNG, bảng RIÊNG: cùng tên / mã vạch với shop UAE nhưng là món khác, nên không mượn bảng UAE. Giá theo báo giá line bay Saudi. Chưa cộng hộp: lô hộp đầu tiên (đơn ĐTPT-0912-1) tới 28/12/2026 vẫn đang thông quan. CÒN THIẾU 'Health Product - 01' (mã vạch 5-1, kem Oxyelle, đơn ĐTPT-0611-2, 300 hũ): báo giá Saudi không có dòng này, không lấy giá UAE thay.",
+        "_note": "Giá vốn shop Saudi, bằng ĐỒNG, bảng RIÊNG: cùng tên / mã vạch với shop UAE nhưng là món khác, nên không mượn bảng UAE. Giá theo báo giá line bay Saudi. Chưa cộng hộp: lô hộp đầu tiên (đơn ĐTPT-0912-1) tới 28/12/2026 vẫn đang thông quan. 'Health Product - 01' (kem Oxyelle) đang dùng GIÁ TẠM — xem ghi chú của mã.",
         "JEWELRY - 01": {
           "hang": 16900,
           "barcode": "1-1",
@@ -270,6 +270,11 @@
           "hang": 20100,
           "barcode": "4-1",
           "_ghi_chu": "Set vòng — bộ đá trắng 4 món (tab BÁO GIÁ SAUDI, STT 3; đơn ĐTPT-2010-6, 100 bộ). Khớp bằng ảnh POS ↔ ảnh trong file 'Theo dõi đơn anh Hoàng' (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU), 28/12/2026."
+        },
+        "HEALTH PRODUCT - 01": {
+          "hang": 23800,
+          "barcode": "5-1",
+          "_ghi_chu": "GIÁ TẠM — Sỹ Anh chốt 28/12/2026: lấy giá về UAE của kem Oxyelle (tab Báo giá UAE, STT 17, mức mua 200) vì chưa có báo giá bay Saudi; giá thật có thể cao hơn. Có đơn giá lô ĐTPT-0611-2 (300 hũ, đặt 06/11/2026) thì thay."
         }
       },
       "_tracking_note": "Vận đơn: Sổ đơn hàng + Theo dõi vận đơn đọc đơn thẳng từ POS, trạng thái tra mỗi giờ ở cổng WeShip Saudi (tracking.markets.SA: provider weship, cổng dispatchex — đổi 14/12/2026, trước đó lấy trạng thái đơn trên POS). Nhờ vậy Lãi lỗ Saudi có nguồn kiện (phí ship theo shipping_fees.SA). Bot Telegram có màn 📦 Vận đơn cho Saudi từ 14/12/2026 (ops/zalo-alerts/config.json → vanDon.markets có 'SA'; Sỹ Anh: 'Mở cho Saudi').",
