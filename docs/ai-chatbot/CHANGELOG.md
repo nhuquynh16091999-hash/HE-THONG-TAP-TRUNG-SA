@@ -1,5 +1,27 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 28/12/2026 — Chatbot Sỹ Anh gọn còn hai tab
+
+Sỹ Anh: "làm lại giao diện sao cho dễ nhìn — bỏ đi: hàng chờ sale, nhật kí, page tích hợp vào tổng quan, các mục còn lại vào mục mới
+là cài đặt chung". Chỉ đổi giao diện + đường dẫn + luật quyền của route; bộ máy trả lời khách KHÔNG đổi.
+
+* Menu 💁 Chatbot Sỹ Anh: **Tổng quan** (`chatbot-overview`) + **Cài đặt chung** (`chatbot-settings`, tab mới). Bỏ các tab
+  `chatbot-queue`, `chatbot-pages`, `chatbot-rules`, `chatbot-test`, `chatbot-learning`, `chatbot-logs`; đường dẫn cũ vẫn mở đúng chỗ
+  (`TAB_BY_SLUG`).
+* Tổng quan gộp phần quản lý page (`pages-section.tsx`): mỗi page một dòng gọn, bấm để mở phần chỉnh; lọc theo chế độ / nước / tên.
+  Các bước trước khi chạy thật chỉ liệt kê bước CHƯA xong; đủ bước thì thu lại một dòng. Số "Đang chờ sale" đổi thành "Đã chuyển
+  cho sale" hôm nay.
+* Cài đặt chung (`settings-tab.tsx`): Luật chat chung · Chạy thử · Dạy AI trong một tab, phần đang mở ở `?muc=`. Phần đã mở thì giữ
+  nguyên khi sang phần khác (luật gõ dở, đoạn chat thử không mất). Tab không khoá riêng giám đốc; luật chat chung vẫn chỉ giám đốc
+  đọc / lưu (route tự chặn).
+* Tắt / Nghe thử / Gửi thật phân biệt bằng độ đậm (xám nhạt / nền nhạt có viền / nền đặc) vì bảng màu của dashboard gộp xanh lam
+  vào xanh lá.
+* Bỏ màn Hàng chờ sale (`queue-tab.tsx`) và tab Nhật ký của nhóm này. Bảng `sale_queue` vẫn được ghi, việc vẫn tự đóng khi sale trả
+  lời trong Pancake; route `queue` chuyển về chỉ giám đốc. Nhật ký đầy đủ: 🧠 AI Chatbot → Nhật ký AI.
+* Quyền route (`access-rules.ts`): `sy-anh` → hai tab mới; `pages`, `images`, `tests`, `sandbox`, `learning` → `chatbot-settings`
+  (thay `chatbot-test` / `chatbot-learning`); `logs`, `conversation` không còn đi theo tab của nhóm này.
+* Phép thử: `tests/nav-config.test.cjs` (hai tab, link cũ), `tests/access.test.cjs` (route theo tab mới).
+
 ## 28/12/2026 — Luật chat chung của chủ shop vào Chatbot Sỹ Anh
 
 Chủ shop (Sỹ Anh) gửi bộ luật chat của bot AI Sale cũ. Viết lại cho bộ máy này và đặt làm bộ luật GỐC

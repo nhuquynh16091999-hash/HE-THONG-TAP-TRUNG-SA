@@ -36,13 +36,27 @@ t("Tin nhắn + Chatbot Sỹ Anh + AI Chatbot là MỘT mục, ba thư mục con
     const g = group("tin-nhan");
     assert.deepStrictEqual(g.sections.map((s) => s.label), ["Tin nhắn", "Chatbot Sỹ Anh", "AI Chatbot"]);
     assert.deepStrictEqual(ids(g.sections[0].tabs), ["messages"]);
-    assert.deepStrictEqual(ids(g.sections[1].tabs), ["chatbot-overview", "chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning", "chatbot-logs"]);
+    // Gọn còn 2 tab 28/12/2026 (Sỹ Anh: bỏ Hàng chờ sale + Nhật ký, Page vào Tổng quan, phần còn lại vào Cài đặt chung).
+    assert.deepStrictEqual(ids(g.sections[1].tabs), ["chatbot-overview", "chatbot-settings"]);
+    assert.deepStrictEqual(g.sections[1].tabs.map((x) => x.label), ["Tổng quan", "Cài đặt chung"]);
     // AI Learning bỏ khỏi 🧠 21/12/2026 (câu chưa trả lời xem ở Nhật ký AI); Khách hẹn 21/12 + Chăm khách 22/12 (nhánh AI theo camp, gộp 26/12/2026).
     assert.deepStrictEqual(ids(g.sections[2].tabs), ["ai-overview", "ai-knowledge", "ai-logs", "ai-settings", "ai-reservations", "ai-nurture"]);
     assert.ok(!group("chatbot-sy-anh") && !group("ai-chatbot"));
-    assert.strictEqual(N.sectionOf(g, "chatbot-queue").id, "chatbot-sy-anh");
+    assert.strictEqual(N.sectionOf(g, "chatbot-settings").id, "chatbot-sy-anh");
     assert.strictEqual(N.sectionOf(g, "ai-logs").id, "ai-chatbot");
     assert.strictEqual(N.sectionOf(group("bao-cao"), "overview"), null);
+});
+t("Chatbot Sỹ Anh: link cũ của các tab đã gộp vẫn mở đúng chỗ; Cài đặt chung không khoá cả tab cho giám đốc", () => {
+    for (const slug of ["chatbot-pages", "chatbot-queue"]) assert.strictEqual(N.TAB_BY_SLUG[slug], "chatbot-overview", slug);
+    for (const slug of ["chatbot-rules", "chatbot-test", "chatbot-learning"]) assert.strictEqual(N.TAB_BY_SLUG[slug], "chatbot-settings", slug);
+    assert.strictEqual(N.TAB_BY_SLUG["chatbot-logs"], "ai-logs");
+    // Link cũ chỉ là bí danh của đường dẫn — không phải tab (không lên menu, không vào trang Phân quyền).
+    for (const id of ["chatbot-pages", "chatbot-queue", "chatbot-rules", "chatbot-test", "chatbot-learning", "chatbot-logs"]) assert.ok(!N.TAB_INFO[id], id);
+    // Chạy thử + Dạy AI vẫn tích được cho nhân viên; riêng luật chat chung route chỉ trả cho giám đốc.
+    assert.strictEqual(N.TAB_INFO["chatbot-settings"].access, undefined);
+    // "Cài đặt chung" của AI Chatbot là tab khác, vẫn chỉ giám đốc.
+    assert.strictEqual(N.TAB_INFO["ai-settings"].access, "director");
+    assert.strictEqual(N.tabTitle("chatbot-test"), "Cài đặt chung · ANTALO");
 });
 t("Cơ chế MKT nằm trong Kế toán, vẫn ai đăng nhập cũng đọc; không còn mục Quy chế riêng", () => {
     assert.deepStrictEqual(ids(group("ke-toan").tabs), ["income-statement", "cod-recon", "ads-recon", "margin-calc", "mkt-policy"]);
@@ -57,13 +71,13 @@ t("Tính biên lợi nhuận nằm trong Kế toán, vẫn chỉ giám đốc; k
     assert.strictEqual(N.TAB_BY_SLUG["margin-calc"], "margin-calc");
 });
 t("menu của một người: bỏ tab không được xem, bỏ thư mục con và mục trống", () => {
-    const g = N.visibleGroups(["messages", "chatbot-queue", "mkt-policy", "attendance", "products"]);
+    const g = N.visibleGroups(["messages", "chatbot-settings", "mkt-policy", "attendance", "products"]);
     assert.deepStrictEqual(g.map((x) => x.id), ["ke-toan", "san-pham", "tin-nhan", "cham-cong"]);
     assert.deepStrictEqual(ids(g[0].tabs), ["mkt-policy"]);
     const chat = g[2];
     assert.deepStrictEqual(chat.sections.map((s) => s.id), ["tin-nhan", "chatbot-sy-anh"]);
-    assert.deepStrictEqual(ids(chat.tabs), ["messages", "chatbot-queue"]);
-    assert.deepStrictEqual(ids(chat.sections[1].tabs), ["chatbot-queue"]);
+    assert.deepStrictEqual(ids(chat.tabs), ["messages", "chatbot-settings"]);
+    assert.deepStrictEqual(ids(chat.sections[1].tabs), ["chatbot-settings"]);
     // Giám đốc thấy hết: đúng các mục gốc, không mục nào rỗng.
     assert.deepStrictEqual(N.visibleGroups(ALL).map((x) => x.id), N.NAV_GROUPS.map((x) => x.id));
 });

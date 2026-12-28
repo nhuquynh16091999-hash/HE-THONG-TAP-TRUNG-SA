@@ -1,4 +1,4 @@
-// Kiểu dữ liệu nhóm mục "Chatbot Sỹ Anh" — khớp GET /api/talpha/ai-chatbot/sy-anh và /queue.
+// Kiểu dữ liệu nhóm mục "Chatbot Sỹ Anh" — khớp GET /api/talpha/ai-chatbot/sy-anh.
 
 export type Level = "off" | "shadow" | "live";
 export const LEVEL_LABELS: Record<Level, string> = { off: "Tắt", shadow: "Nghe thử", live: "Gửi thật" };
@@ -11,6 +11,7 @@ export type BotPage = {
 
 export type BotProduct = { key: string; name: string; shops: string[]; status: "draft" | "approved" | "seed" | "empty"; ready: string[]; images: number };
 
+/** Một bước trước khi chạy thật. `href` bắt đầu bằng "#" = cuộn tới một phần ngay trong Tổng quan. */
 export type Step = { key: string; ok: boolean; optional?: boolean; label: string; detail: string; tab?: string; href?: string };
 
 export type BotData = {
@@ -21,22 +22,15 @@ export type BotData = {
     worker: { started: boolean; last_tick_at?: string | null; last_error?: string | null };
 };
 
-export type QueueItem = {
-    id: number; page_id: string; page_name: string; conversation_id: string; market: string | null; customer_name: string | null;
-    status: "open" | "claimed" | "done"; reason: string; customer_text: string; draft: string | null; note: string | null; mode: string | null;
-    hits: number; claimed_by: string | null; claimed_at: string | null; closed_by: string | null; closed_at: string | null; created_at: string; updated_at: string;
-    pancake_url: string | null;
-};
+export type Flash = { ok: (text: string) => void; err: (e: unknown) => void };
 
 export const BOT_API = "/api/talpha/ai-chatbot/sy-anh";
-export const QUEUE_API = "/api/talpha/ai-chatbot/queue";
 export const SETTINGS_API = "/api/talpha/ai-chatbot/settings";
 
-/** "3 phút", "2 giờ", "1 ngày" kể từ `iso`. */
-export function since(iso: string | null | undefined, now = Date.now()): string {
-    if (!iso) return "—";
-    const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
-    if (m < 1) return "vừa xong";
-    if (m < 60) return `${m} phút`;
-    return m < 1440 ? `${Math.floor(m / 60)} giờ` : `${Math.floor(m / 1440)} ngày`;
-}
+/** Các phần trong tab Cài đặt chung — giá trị của tham số ?muc= trên địa chỉ trang. */
+export type SettingsSection = "luat" | "chay-thu" | "day-ai";
+export const settingsHref = (muc: SettingsSection, pageId?: string) =>
+    `/talpha/chatbot-settings?muc=${muc}${pageId ? `&page_id=${encodeURIComponent(pageId)}` : ""}`;
+/** Phần "Các page" trong Tổng quan. */
+export const PAGES_ANCHOR = "cac-page";
+export const PAGES_HREF = `/talpha/chatbot-overview#${PAGES_ANCHOR}`;

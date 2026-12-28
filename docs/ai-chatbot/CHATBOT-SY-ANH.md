@@ -1,8 +1,8 @@
 # Chatbot Sỹ Anh — AI chat thay Botcake (22/12/2026)
 
 Nhóm menu **💁 Chatbot Sỹ Anh** trong dashboard. Dùng CHUNG bộ máy với 🧠 AI Chatbot (`lib/ai-chatbot/`, đọc `ARCHITECTURE.md`
-trước) — đây là lớp "bán hàng" đặt lên trên: AI tự chào khách mới, tự nhắc khách chưa chốt, trả lời bình luận, và một chỗ để
-sale nhận việc. Kịch bản Botcake và luật tự động Pancake không còn cần.
+trước) — đây là lớp "bán hàng" đặt lên trên: AI tự chào khách mới, tự nhắc khách chưa chốt, trả lời bình luận. Kịch bản Botcake và
+luật tự động Pancake không còn cần. Từ 28/12/2026 nhóm này gọn còn HAI tab (xem "Hai tab" bên dưới).
 
 **Pancake vẫn là đường ống.** Tin vẫn đi qua Pancake (nối Facebook, hộp thư của sale, POS). Thứ bỏ đi là phần TỰ ĐỘNG của
 Pancake / Botcake. Nối thẳng Messenger cần app Meta được duyệt — chưa làm.
@@ -10,31 +10,38 @@ Pancake / Botcake. Nối thẳng Messenger cần app Meta được duyệt — c
 ## Đưa vào chạy (đúng thứ tự trên màn Tổng quan)
 
 1. Khoá AI + token Pancake ở `/admin` → Khoá kết nối.
-2. **Luật chat chung**: đã có sẵn bộ luật gốc của chủ shop (28/12/2026, `config/talpha_rules.json → ai_chatbot.house_rules`). Sửa ở tab
+2. **Luật chat chung**: đã có sẵn bộ luật gốc của chủ shop (28/12/2026, `config/talpha_rules.json → ai_chatbot.house_rules`). Sửa ở Cài đặt chung →
    Luật chat chung (`ai_bot_settings.settings.house_rules`, tối đa 30.000 ký tự) thì bản sửa THAY bản gốc; lưu trống = quay về bản gốc.
 3. **Duyệt hồ sơ sản phẩm** ở Sản phẩm & Kho. AI chỉ đọc hồ sơ ĐÃ DUYỆT; ảnh trong hồ sơ là ảnh AI gửi khách.
-4. **Thêm page** ở tab Page (page mới thêm luôn TẮT).
+4. **Thêm page** ở phần Các page của Tổng quan (page mới thêm luôn TẮT).
 5. **Chọn sản phẩm chính** cho từng page. Chưa chọn / hồ sơ chưa duyệt → bot chỉ trả lời câu hỏi, không tự báo sản phẩm + giá.
 6. **Tắt kịch bản Botcake + luật tự động Pancake** của page đó. Còn bật thì AI nhường (ghi `already_handled:botcake`) và
    Tổng quan báo page nào còn tin tự động cũ trong 24 giờ.
-7. Bật **Nghe thử** (bot soạn + ghi nhật ký, khách không nhận gì) → xem Nhật ký / Chạy thử → chuyển **Gửi thật**.
+7. Bật **Nghe thử** (bot soạn + ghi nhật ký, khách không nhận gì) → xem 🧠 AI Chatbot → Nhật ký AI / Cài đặt chung → Chạy thử →
+   chuyển **Gửi thật**.
 
-Công tắc tổng "Bật tất cả" ở Tổng quan = `settings.enabled`. Tắt là dừng mọi page ngay.
+Công tắc tổng ở đầu Tổng quan = `settings.enabled`. Tắt là dừng mọi page ngay.
 
-## Bảy tab
+## Hai tab
 
-| Tab | Slug | File | Ai xem |
-|---|---|---|---|
-| Tổng quan | `chatbot-overview` | `tabs/chatbot-sy-anh/overview-tab.tsx` | giám đốc (mặc định) |
-| Hàng chờ sale | `chatbot-queue` | `queue-tab.tsx` | giám đốc; cho nhân viên: tích tab này ở `/admin` → Phân quyền |
-| Page | `chatbot-pages` | `pages-tab.tsx` | giám đốc |
-| Luật chat chung | `chatbot-rules` | `rules-tab.tsx` | CHỈ giám đốc (`DIRECTOR_ONLY_TABS`) |
-| Chạy thử | `chatbot-test` | `test-tab.tsx` (dùng `ai-chatbot/pages/page-test.tsx`) | giám đốc |
-| Dạy AI | `chatbot-learning` | dùng lại `AiLearningTab` | giám đốc |
-| Nhật ký | `chatbot-logs` | dùng lại `AiLogsTab` | giám đốc |
+Gọn từ bảy tab còn hai ngày 28/12/2026 (Sỹ Anh: "bỏ đi: hàng chờ sale, nhật kí, page tích hợp vào tổng quan, các mục còn lại vào mục
+mới là cài đặt chung").
 
-API: `GET/POST /api/talpha/ai-chatbot/sy-anh` (một lượt gọi cho Tổng quan + Page; lưu chỉ giám đốc ĐĂNG NHẬP) ·
-`GET/POST /api/talpha/ai-chatbot/queue` (nhận / trả / xong, cắt theo nước). Nhóm 🧠 AI Chatbot cũ giữ lại cho cài đặt sâu.
+| Tab | Slug | File | Có gì | Ai xem |
+|---|---|---|---|---|
+| Tổng quan | `chatbot-overview` | `tabs/chatbot-sy-anh/overview-tab.tsx` + `pages-section.tsx` | Công tắc tổng · bước còn thiếu trước khi chạy thật (chỉ liệt kê bước chưa xong) · số hôm nay · **Các page**: mỗi page một dòng, đổi Tắt / Nghe thử / Gửi thật ngay trên dòng, bấm dòng để chỉnh sản phẩm chính, chào / nhắc / bình luận, luật riêng | giám đốc (mặc định) |
+| Cài đặt chung | `chatbot-settings` | `settings-tab.tsx` + `rules-section.tsx`, `test-section.tsx`, dùng lại `AiLearningTab` | Ba phần chọn bằng ba ô đầu trang, phần đang mở nằm ở `?muc=luat \| chay-thu \| day-ai`: **Luật chat chung** · **Chạy thử** (`?page_id=`) · **Dạy AI** | giám đốc (mặc định). Tab KHÔNG khoá riêng giám đốc để còn tích Chạy thử + Dạy AI cho nhân viên; phần Luật chat chung thì route chỉ trả luật cho giám đốc (`house_rules: null` → ô đó ẩn), lưu luật qua `settings` (chỉ giám đốc) |
+
+* **Bỏ màn Hàng chờ sale**: sale xử lý ngay trong Pancake (bot tích chưa đọc sau mỗi câu và khi chuyển người). Bộ máy vẫn ghi bảng
+  `sale_queue` và tự đóng việc khi sale trả lời trong Pancake; không còn ai bấm "Tôi xử lý" nên không hội thoại nào bị AI im vì
+  hàng chờ. Tổng quan chỉ còn số "Đã chuyển cho sale" hôm nay. Route `queue` còn đó (chỉ giám đốc) — muốn dựng lại màn thì lấy
+  `queue-tab.tsx` từ lịch sử git.
+* **Bỏ tab Nhật ký riêng**: nhật ký đầy đủ vẫn ở 🧠 AI Chatbot → Nhật ký AI (`ai-logs`).
+* **Link cũ vẫn chạy** (`nav-config.ts → TAB_BY_SLUG`): `/talpha/chatbot-pages`, `chatbot-queue` → Tổng quan; `chatbot-rules`,
+  `chatbot-test`, `chatbot-learning` → Cài đặt chung (mở đúng phần); `chatbot-logs` → Nhật ký AI.
+
+API: `GET/POST /api/talpha/ai-chatbot/sy-anh` (một lượt gọi cho cả hai tab; lưu chỉ giám đốc ĐĂNG NHẬP). Nhóm 🧠 AI Chatbot cũ giữ lại
+cho cài đặt sâu và nhật ký.
 
 ## Bộ máy thêm gì
 
@@ -43,7 +50,7 @@ API: `GET/POST /api/talpha/ai-chatbot/sy-anh` (một lượt gọi cho Tổng qu
 | Chào khách mới | `takeover.ts`, `router.ts` (nhánh `opening`) | Khách nhắn lần đầu, chưa ai của page nói → tin chào + mọi gói giá trong hồ sơ + ảnh (tối đa `opening_images`). Hồ sơ không có giá thì không nói giá |
 | Nhắc khách im | `followup.ts`, `store-followups.ts`, bảng `ai_bot_followups` | Sau câu trả lời của AI đặt lịch `followup_hours` (1 · 4 · 20 giờ). Chỉ trong 24 giờ Facebook cho phép, tránh `quiet_start`–`quiet_end` theo giờ của khách, tối đa `followup_max_per_week`. Dừng khi: khách nhắn lại, sale nhắn, có tag trong `stop_tags`, AI đã lên đơn |
 | Trả lời bình luận | `comments.ts`, bảng `ai_bot_comments` | Mỗi khách một lần / bài: 1 tin riêng (KHÔNG giá) + 1 câu dưới bài. **Chưa thử trên Pancake thật** — mặc định tắt |
-| Hàng chờ sale | `store-sale-queue.ts`, bảng `sale_queue` | Mọi lượt AI chuyển người vào đây (gộp theo hội thoại). "Tôi xử lý" → AI im; "Xong" → trả AI. Sale trả lời thẳng trong Pancake thì việc tự đóng; nhận rồi bỏ quên quá `claim_stale_hours` thì trả lại |
+| Hàng chờ sale | `store-sale-queue.ts`, bảng `sale_queue` | Mọi lượt AI chuyển người vào đây (gộp theo hội thoại). Sale trả lời thẳng trong Pancake thì việc tự đóng. **Màn Hàng chờ sale đã bỏ 28/12/2026** — nút "Tôi xử lý" (AI im) / "Xong" (trả AI) không còn chỗ bấm; route và bảng giữ nguyên |
 | Luật chat | `settings.ts` (`house_rules`), `page-settings.ts` (luật riêng page, 4.000 ký tự), `takeover.ts` (`rulesForMarket`) | Đưa vào prompt trong `<owner_rules>`; luật cứng của bộ máy (không bịa giá, không lộ là AI…) vẫn thắng. Luật CHUNG chỉ vào page bật một công tắc của Sỹ Anh. Đoạn dưới dòng thẻ `=== CHỈ THỊ TRƯỜNG: US, AU ===` / `=== TRỪ THỊ TRƯỜNG: … ===` chỉ áp cho page nước đó, `=== MỌI THỊ TRƯỜNG ===` là hết đoạn riêng |
 | Cách bán | `sales.ts` | Khách chê đắt / trì hoãn / "không mua nữa" / cảm ơn-tạm biệt ngay sau khi từ chối: thuyết phục tối đa `objection_max_rounds` lượt (3), mỗi lượt một góc khác, rồi chuyển sale; "ok po" thì im |
 | Chuyển sale theo luật | `generator.ts` (`sale_note`), `router.ts` | Luật ghi "CHUYỂN SALE" → AI viết ghi chú nội bộ vào `sale_note`: có câu trả lời thì gửi rồi báo sale + dừng bot (`answered_sale_requested`); không có câu thì im, báo sale (`sale_requested`) |
@@ -73,9 +80,9 @@ không sửa bảng cũ.
 
 ## Chưa có / chưa đo
 
-* Chưa lượt nào chạy với Pancake + AI THẬT. Bật page đầu ở Nghe thử, đọc Nhật ký một buổi rồi mới Gửi thật.
+* Chưa lượt nào chạy với Pancake + AI THẬT. Bật page đầu ở Nghe thử, đọc Nhật ký AI một buổi rồi mới Gửi thật.
 * Bộ luật chat gốc (28/12/2026) mới thử bằng AI giả: máy đưa đúng luật vào lời nhắc và làm đúng các bước, còn AI thật viết có giống
-  giọng chủ shop không thì phải đọc Nhật ký ở Nghe thử.
+  giọng chủ shop không thì phải đọc Nhật ký AI ở Nghe thử.
 * Luật cũ của chủ shop có ba việc bộ máy này KHÔNG tự làm, luật gốc ghi là chuyển sale: tự tính giá cho số lượng không có trong bảng
   giá; giảm xuống giá sàn (chỉ giảm khi hồ sơ sản phẩm ghi rõ mức thấp hơn); tra đơn cũ của khách.
 * Luồng Mỹ / Úc (xác minh nhà, cọc, trả sau khi nhận) chỉ có ở dạng luật chữ + chuyển sale, chưa có page Mỹ / Úc nào để thử.

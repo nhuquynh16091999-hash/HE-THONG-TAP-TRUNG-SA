@@ -175,6 +175,29 @@ t("mọi vai dùng AI Chatbot (trừ Cài đặt chung) và chọn món cho camp
     }
     assert.ok(!A.canTab(thai, "ai-camps"));
 });
+// Chatbot Sỹ Anh gọn còn 2 tab (Sỹ Anh 28/12/2026): Page vào Tổng quan; Luật chat chung + Chạy thử + Dạy AI vào Cài đặt chung;
+// bỏ màn Hàng chờ sale và Nhật ký. Mặc định chỉ giám đốc — nhân viên chỉ thấy khi được tích ở /admin → Phân quyền.
+t("Chatbot Sỹ Anh 2 tab: route đi theo đúng tab mới; cài đặt + hàng chờ sale chỉ giám đốc", () => {
+    for (const tab of ["chatbot-overview", "chatbot-settings"]) assert.ok(A.GRANTABLE_TABS.includes(tab) && !A.DIRECTOR_ONLY_TABS.has(tab), tab);
+    for (const tab of ["chatbot-queue", "chatbot-pages", "chatbot-rules", "chatbot-test", "chatbot-learning", "chatbot-logs"]) assert.ok(!A.ALL_TABS.includes(tab), tab);
+    for (const a of [loc, thai, thuong]) for (const tab of ["chatbot-overview", "chatbot-settings"]) assert.ok(!A.canTab(a, tab), `${a.name} ${tab}`);
+    const them = A.normalizeRoles({ xem_bot: { label: "Xem bot", tabs: ["chatbot-overview"] }, thu_bot: { label: "Thử bot", tabs: ["chatbot-settings"] } });
+    assert.ok(them.ok, them.error);
+    A.setRoleOverrides({ ...VAI_NHIEU_CAP.roles, ...them.roles });
+    try {
+        const xem = A.accessForUser({ id: "81", name: "Xem bot", role: "xem_bot", teams: ["trung_dong"] });
+        const thu = A.accessForUser({ id: "82", name: "Thử bot", role: "thu_bot", teams: ["trung_dong"] });
+        const api = (a, r) => A.checkApi(a, `/api/talpha/ai-chatbot/${r}`, q("")).ok;
+        // Tổng quan: số hôm nay + danh sách page, đọc qua một route (thêm / sửa page chỉ giám đốc — route tự chặn).
+        assert.ok(api(xem, "sy-anh"));
+        for (const r of ["pages", "sandbox", "tests", "learning", "images"]) assert.ok(!api(xem, r), `xem ${r}`);
+        // Cài đặt chung: Chạy thử + Dạy AI.
+        for (const r of ["sy-anh", "pages", "sandbox", "tests", "learning", "images"]) assert.ok(api(thu, r), `thu ${r}`);
+        // Lưu luật chat chung / công tắc tổng, hàng chờ sale, nhật ký: không đi theo hai tab này.
+        for (const a of [xem, thu]) for (const r of ["settings", "queue", "logs", "conversation", "worker"]) assert.ok(!api(a, r), `${a.name} ${r}`);
+        assert.ok(A.checkApi(sanh, "/api/talpha/ai-chatbot/queue", q("")).ok && A.checkApi(sanh, "/api/talpha/ai-chatbot/settings", q("")).ok);
+    } finally { A.setRoleOverrides(VAI_NHIEU_CAP.roles); }
+});
 // Sỹ Anh chốt 18/12/2026: "phần tính biên độ lợi nhuận, kế toán chỉ có giám đốc mới có quyền truy cập" — thay
 // hai lần chốt cũ (07/10: leader xem Tiền COD về của nước mình; 04/11: mọi vai xem Lãi lỗ).
 const KE_TOAN_VA_BIEN = ["income-statement", "cod-recon", "ads-recon", "margin-calc"];

@@ -303,25 +303,27 @@ export const API_RULES: Record<string, ApiRule> = {
     // (có tab Tổng quan không có nghĩa là sửa được Kiến thức). Tiền tố trần + cài đặt + worker: giám đốc.
     "/api/talpha/ai-chatbot": { full: true },
     "/api/talpha/ai-chatbot/stats": { tabs: ["ai-overview"] },
-    "/api/talpha/ai-chatbot/logs": { tabs: ["ai-logs", "chatbot-logs"] },
+    "/api/talpha/ai-chatbot/logs": { tabs: ["ai-logs"] },
     "/api/talpha/ai-chatbot/reservations": { tabs: ["ai-reservations"] },
     "/api/talpha/ai-chatbot/nurture": { tabs: ["ai-nurture"] },
     "/api/talpha/ai-chatbot/knowledge": { tabs: ["ai-knowledge"] },
     // Cài đặt theo page (29/11/2026): xem = có tab; chọn / xoá / bật tắt / token — route tự chặn, chỉ giám đốc.
-    "/api/talpha/ai-chatbot/pages": { tabs: ["ai-knowledge", "chatbot-pages", "chatbot-test"] },
-    "/api/talpha/ai-chatbot/images": { tabs: ["ai-knowledge", "chatbot-test", "chatbot-logs"] },
-    "/api/talpha/ai-chatbot/tests": { tabs: ["ai-knowledge", "chatbot-test"] },
+    "/api/talpha/ai-chatbot/pages": { tabs: ["ai-knowledge", "chatbot-settings"] },
+    "/api/talpha/ai-chatbot/images": { tabs: ["ai-knowledge", "chatbot-settings"] },
+    "/api/talpha/ai-chatbot/tests": { tabs: ["ai-knowledge", "chatbot-settings"] },
     // Nút "Tải camp mới" + chọn món cho camp ở tab Sản phẩm & camp của page (25/12/2026).
     "/api/talpha/ai-camps": { tabs: ["ai-knowledge"] },
-    // AI Learning của 🧠 AI Chatbot bỏ 21/12/2026 (Tuân); màn + route vẫn dùng cho 💁 Chatbot Sỹ Anh → Dạy AI.
-    "/api/talpha/ai-chatbot/learning": { tabs: ["chatbot-learning"] },
-    "/api/talpha/ai-chatbot/sandbox": { tabs: ["ai-knowledge", "chatbot-test", "chatbot-learning"] },
-    "/api/talpha/ai-chatbot/conversation": { tabs: ["ai-logs", "chatbot-logs", "messages"] },
+    // AI Learning của 🧠 AI Chatbot bỏ 21/12/2026 (Tuân); màn + route vẫn dùng cho 💁 Chatbot Sỹ Anh → Cài đặt chung → Dạy AI.
+    "/api/talpha/ai-chatbot/learning": { tabs: ["chatbot-settings"] },
+    "/api/talpha/ai-chatbot/sandbox": { tabs: ["ai-knowledge", "chatbot-settings"] },
+    "/api/talpha/ai-chatbot/conversation": { tabs: ["ai-logs", "messages"] },
     "/api/talpha/ai-chatbot/settings": { full: true },
     "/api/talpha/ai-chatbot/worker": { full: true },
-    // Chatbot Sỹ Anh (22/12/2026): Tổng quan + Page đọc chung một route (sửa: route tự chặn, chỉ giám đốc); Hàng chờ sale tự cắt theo nước.
-    "/api/talpha/ai-chatbot/sy-anh": { tabs: ["chatbot-overview", "chatbot-pages", "chatbot-test"] },
-    "/api/talpha/ai-chatbot/queue": { tabs: ["chatbot-queue"] },
+    // Chatbot Sỹ Anh (22/12/2026; gọn còn 2 tab 28/12/2026): Tổng quan (có quản lý page) + Cài đặt chung đọc chung một route
+    // (sửa: route tự chặn, chỉ giám đốc; luật chat chung route chỉ trả cho giám đốc). Màn Hàng chờ sale đã bỏ — bộ máy vẫn
+    // ghi bảng sale_queue, route còn đó cho giám đốc.
+    "/api/talpha/ai-chatbot/sy-anh": { tabs: ["chatbot-overview", "chatbot-settings"] },
+    "/api/talpha/ai-chatbot/queue": { full: true },
     "/api/query": { tabs: ["marketing", "ad-health", "customers", "market-intel"] },
 
     // Sổ đơn / vận đơn — mỗi lượt gọi là MỘT nước. cod-actions mở cho Sổ đơn

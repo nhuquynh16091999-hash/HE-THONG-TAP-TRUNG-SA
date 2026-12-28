@@ -161,18 +161,16 @@ export const NAV_GROUPS: NavGroup[] = [
             // Tin nhắn (17/11/2026): hộp thư Pancake kéo về database 5 phút một lần — chỉ đọc; leader + giám đốc.
             { id: "tin-nhan", emoji: "💬", label: "Tin nhắn", tabs: [{ id: "messages", label: "Tin nhắn", slug: "messages" }] },
             // Chatbot Sỹ Anh (22/12/2026, docs/ai-chatbot/CHATBOT-SY-ANH.md): AI chat thay Botcake — chào khách mới, trả lời, nhắc
-            // khách, bình luận, hàng chờ sale. Dùng chung bộ máy với AI Chatbot bên dưới (nơi chỉnh sâu). Mặc định chỉ giám đốc —
-            // muốn nhân viên xem Hàng chờ thì tích ở /admin → Phân quyền (route tự cắt theo nước).
+            // khách, bình luận. Dùng chung bộ máy với AI Chatbot bên dưới (nơi chỉnh sâu). Mặc định chỉ giám đốc.
+            // Gọn còn HAI tab 28/12/2026 (Sỹ Anh: "bỏ đi: hàng chờ sale, nhật kí, page tích hợp vào tổng quan, các mục còn lại
+            // vào mục mới là cài đặt chung"): Tổng quan = số hôm nay + quản lý page; Cài đặt chung = Luật chat chung (phần này
+            // route chỉ trả cho giám đốc) + Chạy thử + Dạy AI. Nhật ký đầy đủ vẫn ở 🧠 AI Chatbot → Nhật ký AI. Đường dẫn cũ
+            // (/talpha/chatbot-pages, chatbot-rules…) vẫn mở đúng chỗ — xem TAB_BY_SLUG.
             {
                 id: "chatbot-sy-anh", emoji: "💁", label: "Chatbot Sỹ Anh",
                 tabs: [
                     { id: "chatbot-overview", label: "Tổng quan", slug: "chatbot-overview" },
-                    { id: "chatbot-queue", label: "Hàng chờ sale", slug: "chatbot-queue" },
-                    { id: "chatbot-pages", label: "Page", slug: "chatbot-pages" },
-                    { id: "chatbot-rules", label: "Luật chat chung", slug: "chatbot-rules", access: "director", lockNote: "Có thể ghi điều nội bộ (giá sàn, cách xử lý khách)" },
-                    { id: "chatbot-test", label: "Chạy thử", slug: "chatbot-test" },
-                    { id: "chatbot-learning", label: "Dạy AI", slug: "chatbot-learning" },
-                    { id: "chatbot-logs", label: "Nhật ký", slug: "chatbot-logs" },
+                    { id: "chatbot-settings", label: "Cài đặt chung", slug: "chatbot-settings" },
                 ],
             },
             // AI Chatbot (25/11/2026, docs/ai-chatbot/): AI trả lời tin nhắn Pancake mà luật POS không xử lý — chỉ khi có dữ liệu.
@@ -203,6 +201,10 @@ export const NAV_GROUPS: NavGroup[] = [
 export const TAB_BY_SLUG: Record<string, string> = {
     ...Object.fromEntries(NAV_GROUPS.flatMap(g => g.tabs.map(t => [t.slug, t.id]))),
     tracking: "product-delivery",   // link cũ của tab Theo dõi vận đơn (bỏ 17/12/2026)
+    // Link cũ của Chatbot Sỹ Anh trước khi gọn còn 2 tab (28/12/2026) — màn Cài đặt chung đọc đường dẫn để mở đúng phần.
+    "chatbot-pages": "chatbot-overview", "chatbot-queue": "chatbot-overview",
+    "chatbot-rules": "chatbot-settings", "chatbot-test": "chatbot-settings", "chatbot-learning": "chatbot-settings",
+    "chatbot-logs": "ai-logs",
 };
 export const TAB_INFO: Record<string, NavTab & { nhom: string }> = Object.fromEntries(
     NAV_GROUPS.flatMap(g => g.tabs.map(t => [t.id, { ...t, nhom: g.id }])));

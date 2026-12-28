@@ -17,11 +17,13 @@ import { workerStatus } from "@/lib/ai-chatbot/worker";
 
 export const dynamic = "force-dynamic";
 
-// Nhóm mục "Chatbot Sỹ Anh" (22/12/2026) — Tổng quan, Page, Luật chat chung cùng đọc một chỗ.
+// Nhóm mục "Chatbot Sỹ Anh" (22/12/2026; gọn còn 2 tab 28/12/2026) — Tổng quan (có quản lý page) và Cài đặt chung cùng đọc một chỗ.
 //   GET  → công tắc tổng, các bước còn thiếu, số hôm nay, mọi page đã chọn (chế độ, sản phẩm chính, chào / nhắc / bình luận), sản phẩm chọn được
 //   POST {action: "save", page_ids: [...], level?, takeover?: {opening, followup, comments, product_key}, house_rules?} → lưu cho một / nhiều page
 // Luật chat chung + công tắc tổng lưu qua PUT /api/talpha/ai-chatbot/settings. Sửa: chỉ giám đốc đăng nhập.
 const PAGE_ID = /^[\w.:-]{1,80}$/;
+/** Phần "Các page" nằm ngay trong Tổng quan — bước nào cần sửa page thì cuộn tới đó. */
+const PAGES_ANCHOR = "#cac-page";
 
 export async function GET(req: NextRequest) {
     const a = await getAccess(req);
@@ -67,18 +69,18 @@ export async function GET(req: NextRequest) {
         const steps = [
             { key: "keys", ok: usedProviders.every((p) => !!providerKey(p)) && PANCAKE_TOKEN_VARS.some((v) => !!getCredential(v)),
                 label: "Nối AI và Pancake", detail: `Khoá ${usedProviders.map((p) => PROVIDER_LABELS[p]).join(" + ")} và token Pancake`, href: "/admin" },
-            { key: "rules", ok: !!S.house_rules.trim(), label: "Dán luật chat chung", detail: S.house_rules.trim() ? `${S.house_rules.trim().length.toLocaleString("vi-VN")} ký tự` : "Chưa có luật nào", tab: "chatbot-rules" },
+            { key: "rules", ok: !!S.house_rules.trim(), label: "Dán luật chat chung", detail: S.house_rules.trim() ? `${S.house_rules.trim().length.toLocaleString("vi-VN")} ký tự` : "Chưa có luật nào", href: "/talpha/chatbot-settings?muc=luat" },
             { key: "profiles", ok: approved > 0, label: "Duyệt hồ sơ sản phẩm", detail: `${approved} trên ${products.length} sản phẩm đã duyệt. AI chỉ đọc hồ sơ đã duyệt`, tab: "products" },
-            { key: "pages", ok: pages.length > 0, label: "Thêm page", detail: pages.length ? `${pages.length} page, ${on.length} đang bật` : "Chưa thêm page nào", tab: "chatbot-pages" },
+            { key: "pages", ok: pages.length > 0, label: "Thêm page", detail: pages.length ? `${pages.length} page, ${on.length} đang bật` : "Chưa thêm page nào", href: PAGES_ANCHOR },
             { key: "products", ok: on.length > 0 && greetable === on.length, label: "Chọn sản phẩm chính cho từng page",
-                detail: on.length ? `${greetable} trên ${on.length} page đang bật có sản phẩm AI chào được` : "Bật page trước", tab: "chatbot-pages" },
+                detail: on.length ? `${greetable} trên ${on.length} page đang bật có sản phẩm AI chào được` : "Bật page trước", href: PAGES_ANCHOR },
             { key: "oldbot", ok: on.length > 0 && !oldBotPages.length, label: "Tắt kịch bản cũ bên Botcake và Pancake",
                 detail: oldBotPages.length ? `Hôm qua tới nay còn thấy tin tự động cũ ở ${names(oldBotPages)}. AI đang nhường những khách đó`
-                    : !on.length ? "Bật page trước, bot mới soi được page nào còn tin tự động cũ" : "24 giờ qua chưa thấy tin tự động cũ nào. Bot cũ và AI cùng bật thì khách nhận hai tin", tab: "chatbot-pages" },
+                    : !on.length ? "Bật page trước, bot mới soi được page nào còn tin tự động cũ" : "24 giờ qua chưa thấy tin tự động cũ nào. Bot cũ và AI cùng bật thì khách nhận hai tin", href: PAGES_ANCHOR },
             { key: "telegram", ok: S.telegram.enabled && !!S.telegram.chat_id && !!getCredential(TELEGRAM_TOKEN_VAR), optional: true, label: "Báo sale qua Telegram",
-                detail: "Không có vẫn chạy, sale xem ở Hàng chờ sale", tab: "ai-settings" },
+                detail: "Không có vẫn chạy, sale thấy hội thoại chưa đọc trên Pancake", tab: "ai-settings" },
             { key: "live", ok: S.enabled && live.length > 0, label: "Bật bot và chuyển page sang Gửi thật",
-                detail: !S.enabled ? "Bot đang tắt toàn bộ" : live.length ? `${live.length} page đang gửi thật` : `${on.length} page đang nghe thử, chưa gửi khách`, tab: "chatbot-pages" },
+                detail: !S.enabled ? "Bot đang tắt toàn bộ" : live.length ? `${live.length} page đang gửi thật` : `${on.length} page đang nghe thử, chưa gửi khách`, href: PAGES_ANCHOR },
         ];
         return ok({
             enabled: S.enabled, can_manage: scope.full && a.kind === "user", steps, today, queue, pages, products,
