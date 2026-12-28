@@ -20,6 +20,7 @@ import type { ChatMessage, ChatPort, NotifierPort } from "./types";
 import { addressLookupPort, aiPort, loadSettings, posPort, postalPort, runtime, telegramNotifier } from "./runtime";
 import { createPgFocus } from "./focus-pg";
 import { ADDRESS_PARTS, newDraft, type OrderDraft } from "./order-rules";
+import { readbackTitles } from "./readback";
 
 /** Đơn nháp trình duyệt gửi lại (chạy thử) → chỉ giữ trường đúng kiểu. Không ảnh hưởng gì thật: chạy thử không tạo đơn, không gửi tin. */
 function cleanDraft(raw: unknown, pageId: string, market: string | null): OrderDraft {
@@ -97,9 +98,12 @@ export async function runSandbox(o: { pageId: string; market: string | null; pag
     // Trí nhớ giữa các lượt thử (máy chủ không lưu — trình duyệt giữ rồi gửi lại): đã thuyết phục mấy lượt, đang bàn sản phẩm nào.
     store.objectionRounds = Math.max(0, Math.min(10, Number(o.objectionRounds) || 0));
     const lastProducts = (o.lastProducts || []).map(Number).filter(Number.isInteger).slice(0, 10);
-    if (lastProducts.length) {
+    // Tin cuối phía page là tin ĐỌC LẠI ĐƠN (readback.ts) → hội thoại đang chờ khách xác nhận, như máy thật nhớ ở trạng thái hội thoại.
+    const lastPage = [...o.messages].reverse().find((m) => m.from === "page");
+    const readbackWaiting = !!lastPage && readbackTitles(S.order_readback).some((t) => String(lastPage.text).includes(t));
+    if (lastProducts.length || readbackWaiting) {
         await store.saveConversationState({ pageId: pid, conversationId: "sandbox", pausedUntil: null, pausedReason: null, language: null,
-            lastProducts, lastIntent: null, lastAiReplyAt: now - 120_000 });
+            lastProducts, lastIntent: readbackWaiting ? "order_readback" : null, lastAiReplyAt: now - 120_000 });
     }
     // Tin phía page trong hội thoại thử = câu AI đã trả lời ở lượt trước (ai_self) — gắn "human" thì router tưởng Sale vừa nhắn
     // và im (sale_active), không thử được câu hỏi nối.

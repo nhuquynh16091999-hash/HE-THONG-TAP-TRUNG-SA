@@ -408,6 +408,11 @@ async function runStep(deps: NurtureDeps, S: AiSettings, page: PageConfig, row: 
     if (doneTag) { Object.assign(row, taggedStop(doneTag)); return log("skipped", { detail: row.stopReason || "" }); }
     const confirmed = orderConfirmedBy(ctx.snap.messages, N.ordered_phrases);
     if (confirmed) { Object.assign(row, orderedStop(confirmed)); return log("skipped", { detail: row.stopReason || "" }); }
+    // Khách đã đồng ý tin AI đọc lại đơn (router.ts → readback.ts, 28/12/2026) → đã chốt, Sale lên đơn: không nhắn chăm nữa.
+    if (state?.lastIntent === "order_confirmed") {
+        Object.assign(row, { stage: "ordered", status: "stopped", stopReason: "Khách đã xác nhận đơn AI đọc lại", plan: [] });
+        return log("skipped", { detail: row.stopReason || "" });
+    }
     const order = await deps.store.lastSettledOrder(pageId, conversationId, now - 7 * DAY);
     if (order?.status === "created") { row.status = "stopped"; row.stopReason = "AI đã lên đơn cho khách"; return log("skipped", { detail: row.stopReason }); }
     const week = await deps.nurture.sentSince(pageId, conversationId, now - 7 * DAY);

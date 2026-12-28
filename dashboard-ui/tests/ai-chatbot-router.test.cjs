@@ -2700,6 +2700,146 @@ t("Chỗ trống #{FULL_NAME} trong câu mẫu không bao giờ tới khách; lu
     assert.doesNotMatch(off.ai.calls.find((c) => c.purpose === "generate").system, /\nSELLING\n/);
 });
 
+// ═══ Đọc lại đơn (28/12/2026 — Tuân): đủ thông tin → tin đọc lại (tên, SĐT, địa chỉ, số set, giá); khách ok → cảm ơn ═══
+const RB = require(B + "readback.js");
+const REAL_RB = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../../config/talpha_rules.json"), "utf8")).ai_chatbot;
+const RB_SETTINGS = { order_readback: REAL_RB.order_readback, closing_phrases: REAL_RB.closing_phrases, handoff_mark_unread: true, tags_enabled: false };
+const RB_ORDER = { name: "Maria Santos", address: "Villa 12, Al Barsha, Dubai", items: [{ what: "", sets: 2, price: "AED 249" }] };
+const RB_INFO = "Maria Santos 0501234567 villa 12 al barsha dubai, 2 sets po";
+
+t("RB 1. soát tin đọc lại: giá đúng cặp số set trong hồ sơ, không tự tính giá, số nhà phải có trong hội thoại, phải có SĐT", () => {
+    const k = FOCUS().knowledge;
+    const conv = RB_INFO;
+    const ok = RB.checkReadback(RB_ORDER, { knowledge: k, conversation: conv, phone: "0501234567" });
+    assert.ok(ok.ok, JSON.stringify(ok));
+    assert.strictEqual(ok.value.total, "AED 249");
+    const bad = (o, phone = "0501234567") => RB.checkReadback({ ...RB_ORDER, ...o }, { knowledge: k, conversation: conv, phone }).problems;
+    assert.deepStrictEqual(bad({ items: [{ what: "", sets: 1, price: "AED 249" }] }), ["price_mismatch:1=249"]);      // giá 2 set gắn cho 1 set
+    assert.deepStrictEqual(bad({ items: [{ what: "", sets: 4, price: "AED 249" }] }), ["price_unlisted:4"]);          // hồ sơ không có giá 4 set
+    assert.deepStrictEqual(bad({ items: [{ what: "", sets: 2, price: "AED 199" }] }), ["price:AED 199"]);             // giá bịa
+    assert.deepStrictEqual(bad({ address: "Villa 99, Al Barsha, Dubai" }), ["address_number:99"]);
+    assert.deepStrictEqual(bad({}, null), ["no_phone"]);
+    assert.deepStrictEqual(bad({ name: "" }), ["name"]);
+    // page bán hai món: mỗi món một dòng, máy cộng tổng (giữ kiểu viết "NT$2,298")
+    const tw = "Birthstone: 1 Set = NT$1,299 · 2 Sets = NT$2,199\nClover: 1 Set = NT$999 · 2 Sets = NT$1,499";
+    const two = RB.checkReadback({ name: "Ana", address: "7-11 Zhongshan store 123456", items: [{ what: "January", sets: 1, price: "NT$1,299" }, { what: "Clover", sets: 1, price: "NT$999" }] },
+        { knowledge: tw, conversation: "Ana 0912345678 7-11 Zhongshan store 123456", phone: "0912345678" });
+    assert.ok(two.ok, JSON.stringify(two));
+    assert.strictEqual(two.value.total, "NT$2,298");
+    const msg = RB.readbackMessage(two.value, RB.readbackLabels(RB.parseReadbackSettings(REAL_RB.order_readback), "tl"));
+    assert.ok(msg.startsWith("📋 Please check your order details:"), msg);
+    for (const line of ["👤 Name: Ana", "📱 Phone / WhatsApp: 0912345678", "🏡 Address: 7-11 Zhongshan store 123456", "🛍️ Sets: 1 (January) — NT$1,299",
+        "🛍️ Sets: 1 (Clover) — NT$999", "💰 Total (pay on delivery): NT$2,298", "Is everything correct? 💛"]) assert.ok(msg.includes(line), `${line}\n${msg}`);
+    const zh = RB.readbackMessage(ok.value, RB.readbackLabels(RB.parseReadbackSettings(REAL_RB.order_readback), "zh"), false);
+    assert.ok(zh.startsWith("請確認您的訂單資料：") && zh.includes("組數: 2"), zh);
+});
+t("RB 2. nhận tin đọc lại đang chờ + câu khách chỉ đồng ý", () => {
+    const R0 = RB.parseReadbackSettings(REAL_RB.order_readback);
+    const titles = RB.readbackTitles(R0);
+    const rbMsg = { id: "a1", kind: "ai_self", at: 1, text: "📋 Please check your order details:\n👤 Name: Ana" };
+    assert.strictEqual(RB.pendingReadback([rbMsg, { id: "a2", kind: "ai_self", at: 2, text: "Hi dear, just checking 💛" }], titles), rbMsg);
+    assert.strictEqual(RB.pendingReadback([rbMsg, { id: "h1", kind: "human", at: 2, text: "Sale đây" }], titles), null);   // Sale đã vào
+    assert.strictEqual(RB.pendingReadback([{ id: "a3", kind: "ai_self", at: 1, text: "Please send your address" }], titles), null);
+    const yes = [...R0.yes_phrases, ...REAL_RB.closing_phrases];
+    for (const x of ["ok po", "Yes po", "correct!", "tama po", "👍", "ok thank you", "對"]) assert.ok(RB.isPlainYes(x, yes, false), x);
+    for (const x of ["yes but change my address to Sharjah", "how many days delivery?", "wait, 3 sets pala"]) assert.ok(!RB.isPlainYes(x, yes, false), x);
+});
+t("RB 3. khách gửi đủ thông tin → AI cảm ơn + máy gửi tin đọc lại (SĐT máy lấy, AI không thấy số); báo Sale, chờ khách xác nhận", async () => {
+    const s = setup({ messages: AE_TURN(RB_INFO), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings: RB_SETTINGS });
+    s.chat.uniqueIds = true;
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "order", needs_human: true, questions: [{ text: "Order details", intent: "order" }] });
+    s.ai.queue.generate.push({ answer: "Thank you so much, dear 💛", language: "en", used_source_ids: [1], confidence: 0.9, unanswered: [], order_readback: RB_ORDER });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, r.reason], ["answered", "answered_order_readback"], JSON.stringify(r.trace));
+    assert.strictEqual(s.chat.sends.length, 2);
+    assert.strictEqual(s.chat.sends[0], "Thank you so much, dear 💛");
+    for (const line of ["📋 Please check your order details:", "👤 Name: Maria Santos", "📱 Phone / WhatsApp: 0501234567", "🏡 Address: Villa 12, Al Barsha, Dubai",
+        "🛍️ Sets: 2", "💰 Total (pay on delivery): AED 249"]) assert.ok(s.chat.sends[1].includes(line), `${line}\n${s.chat.sends[1]}`);
+    const gen = s.ai.calls.find((c) => c.purpose === "generate");
+    assert.match(gen.system, /ORDER READ-BACK/);
+    assert.ok(!s.ai.calls.some((c) => JSON.stringify(c).includes("0501234567")), "SĐT không gửi cho AI");
+    assert.deepStrictEqual(s.chat.unread, ["C1"]);
+    assert.strictEqual(s.store.saleQueue[0].reason, "answered_order_readback");
+    assert.strictEqual((await s.store.getConversationState("P1", "C1")).lastIntent, "order_readback");
+    return s;
+});
+/** Hội thoại đã có tin đọc lại (lượt RB 3) → khách nhắn tiếp `text`. */
+async function afterReadback(text, extra = {}) {
+    const s = setup({ messages: AE_TURN(RB_INFO), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings: { ...RB_SETTINGS, ...extra } });
+    s.chat.uniqueIds = true;
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "order", needs_human: true, questions: [{ text: "Order details", intent: "order" }] });
+    s.ai.queue.generate.push({ answer: "Thank you so much, dear 💛", language: "en", used_source_ids: [1], confidence: 0.9, unanswered: [], order_readback: RB_ORDER });
+    assert.strictEqual((await s.run()).reason, "answered_order_readback");
+    s.setNow(NOW0 + 10 * MIN);
+    s.conv.messages.push({ id: "m9", kind: "customer", at: NOW0 + 9 * MIN, text });
+    s.store.saleQueue.length = 0; s.chat.unread.length = 0;
+    return s;
+}
+t("RB 4. khách 'ok po' với tin đọc lại → AI cảm ơn (order_confirmed), báo Sale lên đơn kèm tin đọc lại, hội thoại thành 'đã chốt'", async () => {
+    const s = await afterReadback("ok po");
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "greeting", questions: [{ text: "ok", intent: "greeting" }] });
+    s.ai.queue.generate.push({ answer: "Thank you so much for your order, dear 💛 We'll prepare it and send it soon 🚚 Have a lovely evening!", language: "en",
+        used_source_ids: [1], confidence: 0.9, unanswered: [], order_confirmed: true });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, r.reason], ["answered", "answered_order_confirmed"], JSON.stringify(r.trace));
+    const gen = s.ai.calls.filter((c) => c.purpose === "generate").pop();
+    assert.match(gen.system, /"order_confirmed": true only as ORDER READ-BACK says/);
+    assert.ok(gen.messages.map((m) => m.content).join("\n").includes("order read-back"), "câu hỏi thay cho 'ok' là trả lời tin đọc lại");
+    assert.strictEqual(s.chat.sends.length, 3);
+    assert.deepStrictEqual(s.chat.unread, ["C1"]);
+    assert.strictEqual(s.store.saleQueue[0].reason, "answered_order_confirmed");
+    assert.ok(s.store.saleQueue[0].note.includes("Maria Santos"), s.store.saleQueue[0].note);
+    assert.strictEqual((await s.store.getConversationState("P1", "C1")).lastIntent, "order_confirmed");
+});
+t("RB 5. khách sửa địa chỉ sau tin đọc lại → đọc lại bản mới; AI hỏng khi khách chỉ 'yes' → câu cảm ơn soạn sẵn", async () => {
+    const fix = await afterReadback("change address pls villa 12 jumeirah dubai");
+    fix.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "order", questions: [{ text: "Change address", intent: "order" }] });
+    fix.ai.queue.generate.push({ answer: "Sure, updated 💛", language: "en", used_source_ids: [1], confidence: 0.9, unanswered: [],
+        order_readback: { ...RB_ORDER, address: "Villa 12, Jumeirah, Dubai" } });
+    const r = await fix.run();
+    assert.strictEqual(r.reason, "answered_order_readback", JSON.stringify(r.trace));
+    assert.ok(fix.chat.sends[fix.chat.sends.length - 1].includes("🏡 Address: Villa 12, Jumeirah, Dubai"));
+    const fail = await afterReadback("yes po");
+    fail.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "greeting", questions: [{ text: "yes", intent: "greeting" }] });
+    fail.ai.queue.generate.push("không phải JSON", "không phải JSON");
+    const r2 = await fail.run();
+    assert.deepStrictEqual([r2.decision, r2.reason], ["answered", "answered_order_confirmed"], JSON.stringify(r2.trace));
+    // "yes po" → khách viết Taglish → câu cảm ơn soạn sẵn tiếng Tagalog
+    assert.strictEqual(fail.chat.sends[fail.chat.sends.length - 1], REAL_RB.order_readback.thanks_messages.tl);
+    assert.strictEqual(fail.store.saleQueue[0].reason, "answered_order_confirmed");
+});
+t("RB 6. đơn CHƯA đủ (có SĐT, thiếu địa chỉ) mà khách 'ok' → AI vẫn hỏi tiếp phần thiếu; tắt đọc lại đơn thì như cũ (im)", async () => {
+    const msgs = () => [
+        { id: "c1", kind: "customer", at: NOW0 - 6 * MIN, text: "Maria Santos 0501234567, 2 sets" },
+        { id: "a1", kind: "ai_self", at: NOW0 - 5 * MIN, text: "Thank you dear 💛 Please send your delivery address 🏡" },
+        { id: "c2", kind: "customer", at: NOW0 - MIN, text: "ok" },
+    ];
+    const s = setup({ messages: msgs(), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings: RB_SETTINGS });
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "greeting", questions: [{ text: "ok", intent: "greeting" }] });
+    s.ai.queue.generate.push({ answer: "Great 💛 Please send your delivery address so we can send your 2 sets 🏡", language: "en", used_source_ids: [1], confidence: 0.9, unanswered: [] });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, r.reason], ["answered", "answered"], JSON.stringify(r.trace));
+    assert.ok(r.trace.some((x) => x.step === "thanks" && x.ok), "khách 'ok' khi đơn chưa đủ → hỏi tiếp");
+    assert.deepStrictEqual(s.chat.sends, ["Great 💛 Please send your delivery address so we can send your 2 sets 🏡"]);
+    // AI ghi order_readback khi đơn chưa đủ mà máy không thấy số nhà trong hội thoại → bỏ tin đọc lại, chỉ gửi câu AI, Sale soát
+    const off = setup({ messages: msgs(), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings: { ...RB_SETTINGS, order_readback: { enabled: false } } });
+    off.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "greeting", questions: [{ text: "ok", intent: "greeting" }] });
+    const r2 = await off.run();
+    assert.strictEqual(r2.reason, "greeting_only");
+    assert.strictEqual(off.chat.sends.length, 0);
+});
+t("RB 7. tin đọc lại bị bỏ (giá AI tự tính) → chỉ gửi câu AI, Sale soát thông tin (answered_order_info)", async () => {
+    const s = setup({ messages: AE_TURN("Maria Santos 0501234567 villa 12 al barsha dubai, 4 sets"), rules: [], kb: [], page: { market: "AE" }, focus: focusPort(FOCUS()), settings: RB_SETTINGS });
+    s.ai.queue.classify.push({ ...CLASSIFY_OK, language: "en", primary_intent: "order", questions: [{ text: "Order 4 sets", intent: "order" }] });
+    s.ai.queue.generate.push({ answer: "Thank you so much, dear 💛", language: "en", used_source_ids: [1], confidence: 0.9, unanswered: [],
+        order_readback: { ...RB_ORDER, items: [{ what: "", sets: 4, price: "AED 498" }] } });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, r.reason], ["answered", "answered_order_info"], JSON.stringify(r.trace));
+    assert.deepStrictEqual(s.chat.sends, ["Thank you so much, dear 💛"]);
+    assert.ok(r.trace.some((x) => x.step === "order_readback" && !x.ok && /price/.test(x.detail)), JSON.stringify(r.trace));
+    assert.ok(s.store.saleQueue[0].note.includes("AI định đọc lại đơn nhưng bị bỏ"), s.store.saleQueue[0].note);
+});
+
 (async () => {
     console.log("── AI Chatbot: Message Router ──");
     for (const [name, fn] of tests) {

@@ -169,7 +169,15 @@ export type GeneratedAnswer = {
     addressMissing?: string[];
     /** Chatbot Sỹ Anh: luật chat của chủ shop bảo ca này phải có NGƯỜI xử lý → ghi chú nội bộ cho Sale (router báo Sale, tích chưa đọc, AI tạm dừng). */
     saleNote?: string;
+    /** Khách vừa gửi ĐỦ thông tin đặt hàng (mua ngay): đơn AI đọc lại — router soát rồi dựng tin đọc lại cho khách xác nhận (readback.ts). */
+    orderReadback?: RawReadback;
+    /** Khách vừa đồng ý tin đọc lại đơn — AI đã viết câu cảm ơn; router báo Sale lên đơn. */
+    orderConfirmed?: boolean;
 };
+
+/** Đơn AI đọc lại (readback.ts): tên + địa chỉ khách đưa, từng món: mô tả ngắn (tháng / mẫu), số set, giá CHÉP từ hồ sơ. Không có SĐT. */
+export type ReadbackItem = { what: string; sets: number; price: string };
+export type RawReadback = { name: string; address: string; items: ReadbackItem[] };
 
 /** Thông tin đặt hàng của khách hẹn mua sau, AI tóm từ hội thoại (nguyên lời khách; không có SĐT — SĐT code tự lấy). */
 export type LaterOrder = { name?: string; address?: string; items?: string; wanted?: string; date?: string };

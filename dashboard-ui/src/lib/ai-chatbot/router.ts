@@ -30,11 +30,12 @@ import { buildClassifierPrompt, fallbackClassify, parseClassification } from "./
 import { inScope, isPriceStale, rankKnowledge, renderKnowledge } from "./retrieval";
 import { buildGeneratorPrompt, checkAnswer, MESSAGE_BREAK, parseGenerated, rewriteNote, type AddressContext, hasHouseNumber } from "./generator";
 import { evaluateConfidence } from "./confidence";
-import { annotateShorthand, conversationLanguage, detectLanguage, dominantLanguage, keywordHit, redactPii, resolveTurnLanguage, truncate } from "./text";
+import { annotateShorthand, conversationLanguage, detectLanguage, dominantLanguage, extractPhones, keywordHit, redactPii, resolveTurnLanguage, truncate } from "./text";
 import {
-    callJson, doEscalate, errText, markUnreadForSale, mergeRetrieved, MIN, notifySale, offerImages, pickImages, questionQueries, readSnapshot, reservationFor,
+    callJson, customerPhone, doEscalate, errText, markUnreadForSale, mergeRetrieved, MIN, notifySale, offerImages, pickImages, questionQueries, readSnapshot, reservationFor,
     recordLearning, round3, saleGuards, saveState, sendTurnImages, thanksNudgeOk, type Usage,
 } from "./router-support";
+import { checkReadback, isPlainYes, pendingReadback, readbackLabels, readbackMessage, readbackThanks, readbackTitles } from "./readback";
 
 // Hàm thuần dùng ở test / trang khác — giữ đường import cũ.
 export { offerImages, pickImages, questionQueries };
@@ -108,6 +109,8 @@ export const MEDIA_QUESTION = "The customer sent a photo / voice message without
 export const STICKER_QUESTION = "The customer replied with a sticker / like to the shop's last message.";
 /** Câu "hỏi" thay cho lượt khách chỉ cảm ơn / chào giữa cuộc chat (router-support.ts → thanksNudgeOk). */
 export const THANKS_QUESTION = "The customer only said thanks / a greeting after the shop's last message — thank them back and ask for the next order step (see SALES).";
+/** Câu "hỏi" thay cho lượt khách chỉ "ok" / cảm ơn / 👍 ngay sau tin ĐỌC LẠI ĐƠN (readback.ts) — AI xét như câu trả lời cho tin đọc lại. */
+export const READBACK_QUESTION = "The customer answered the shop's order read-back (see ORDER READ-BACK).";
 
 export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<RouterOutcome> {
     const deps: RouterDeps = depsIn.settings().tags_enabled ? depsIn : { ...depsIn, chat: withoutTags(depsIn.chat) };
@@ -489,6 +492,15 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
 
         // ── 8. Phân loại (model nhẹ; lỗi → bộ dự phòng không cần AI) ──
         const state = await deps.store.getConversationState(pageId, conversationId);
+        // ── Đọc lại đơn (readback.ts, 28/12/2026 — Tuân): chat theo sản phẩm, khách gửi ĐỦ thông tin mua ngay → tin đọc lại (tên, SĐT, địa chỉ,
+        // số set, tổng tiền); khách "ok" với tin đó → cảm ơn + báo Sale. "Ok" khi đơn CHƯA đủ thì AI hỏi tiếp phần thiếu, không phải chốt.
+        const rbOn = !!focus?.approved && S.order_readback.enabled;
+        const rbTitles = rbOn ? readbackTitles(S.order_readback) : [];
+        const rbSent = rbOn && turn.priorMessages.some((m) => m.kind === "ai_self" && !!m.text && rbTitles.some((t) => m.text.includes(t)));
+        // Tin đọc lại đang chờ khách trả lời: trạng thái hội thoại "order_readback" + tin đọc lại của AI là tin shop gần nhất (Sale chưa vào).
+        const rbWaiting = rbOn && state?.lastIntent === "order_readback" ? pendingReadback(turn.priorMessages, rbTitles) : null;
+        if (rbWaiting) step("order_readback", true, "khách trả lời tin đọc lại đơn");
+        const plainYes = !!rbWaiting && isPlainYes(text, [...S.order_readback.yes_phrases, ...S.closing_phrases], stickerOnly);
         // Ngôn ngữ quen của page = ngôn ngữ chủ đạo của kiến thức RIÊNG page (trả lời nhanh Pancake, mục tự học) — để câu rất ngắn
         // như "cod ba?" không bị AI phân loại đoán thành tiếng Việt (28/11/2026).
         // Page đặt ngôn ngữ chính (Cài đặt theo page → giọng) thì dùng luôn.
@@ -587,16 +599,19 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         // Sau tin chào: câu không rõ ý ("Hm", "?") coi như chỉ chào — tin chào đã đủ, không trả lời thêm một tin cho có.
         const asked = questions.filter((q) => q.intent !== "greeting" && q.intent !== "off_topic" && !(greeted && q.intent === "unknown"));
         // Khách chỉ cảm ơn / chào giữa cuộc chat ("Thanks Po Maam" sau bảng giá) → đáp một câu ngắn giữ nhịp về đơn (như sticker).
-        const thanks = !asked.length && thanksNudgeOk({
+        const thanks = !asked.length && !rbWaiting && thanksNudgeOk({
             focus: !!focus?.approved, greeted: !!greeted, intents: questions.map((q) => q.intent), lastIntent: state?.lastIntent,
             reserved: !!state?.reservationLoggedAt,
             customerTexts: [...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind === "customer").map((m) => m.text),
+            readback: rbOn, readbackSent: rbSent,
         });
         if (thanks) {
             step("thanks", true, "khách chỉ cảm ơn / chào giữa chừng — đáp một câu ngắn giữ nhịp về đơn");
             classification = { ...classification, primaryIntent: "greeting" };
         }
         let real: Question[] = thanks ? [{ text: THANKS_QUESTION, intent: "general" as const }] : asked;
+        // Khách chỉ "ok" / cảm ơn sau tin đọc lại đơn → lượt này là câu trả lời cho tin đọc lại (đồng ý → cảm ơn).
+        if (rbWaiting && !real.length) real = [{ text: READBACK_QUESTION, intent: "order" as const }];
         // Câu cảm ơn không phải việc của Sale: AI không viết được / câu bị loại thì im, không chuyển Sale.
         const quiet = (why: string) => { step("thanks", false, `${why} — câu cảm ơn, không chuyển Sale`); return finish("skipped", "greeting_only"); };
         if (greeted && !real.length) return finish("skipped", "greeting_only");
@@ -609,7 +624,29 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         // Chatbot Sỹ Anh — chỉ "hi" / sticker / "I want to order": chào hàng; soạn không xong thì chào bằng câu mẫu, không làm phiền Sale vì một chữ "hi".
         const introOnly = opening && (!real.length || openingOrder);
         if (introOnly) real = [INTRO_QUESTION];
+        /** Khách "ok" với tin đọc lại mà AI không viết được câu cảm ơn → câu soạn sẵn (`order_readback.thanks_messages`), báo Sale lên đơn. */
+        const readbackThanksReply = async (why: string): Promise<RouterOutcome | null> => {
+            const w = rbWaiting;
+            const msg = readbackThanks(S.order_readback, classification?.language);
+            if (!w || !plainYes || !msg) return null;
+            step("order_readback", true, `AI không viết được câu cảm ơn (${why}) — gửi câu soạn sẵn`);
+            const checked = await preSend(msg, null, questions);
+            if ("stop" in checked) return checked.stop;
+            const { S2, page2, snap2, turn2 } = checked;
+            if (!canSendLive(S2, conversationId)) return finish("shadow", S2.mode === "live" ? "not_in_live_test_list" : "shadow_mode", { answer: msg });
+            if (!page2.canSend) return null;
+            const paced = greeted ? null : await pace(S2);
+            if (paced) return paced;
+            const d = await send(msg, questions, msg, greeted ? `${turnId}#a` : turnId);
+            if ("stop" in d) return d.stop;
+            await saveState(deps, pageId, conversationId, state, { language: classification?.language || "", products: [], intent: "order_confirmed", replied: true });
+            await notifySale(deps, S2, page, snap2, turn2, base, "answered_order_confirmed", truncate(w.text, 900), trace);
+            await markUnreadForSale(deps, S2, base, trace);
+            return finish("answered", "answered_order_confirmed", { answer: msg, sentMessageId: d.sent.messageId || null });
+        };
         const giveUp = async (reason: string, o: Parameters<typeof escalate>[1] = {}) => {
+            const thanked = await readbackThanksReply(reason);
+            if (thanked) return thanked;
             if (!introOnly) return escalate(reason, o);
             step("opening", false, `không soạn được tin chào hàng (${reason}) — chào bằng câu mẫu`);
             return (await runGreetingReply({ deps, S, page, pageId, conversationId, turnId, state, classification: classification!, questions, trace, base,
@@ -716,6 +753,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
                 alreadySent: greeted?.text || undefined,
                 localNow: localTimeLabel(now, customerTimeZone()) || undefined, sticker: stickerOnly, media, thanks, singleProduct: !!focus?.approved,
                 detailIcons: S.order_detail_icons,
+                readback: rbOn ? (rbWaiting ? "pending" : "offer") : null,
             });
             const p = prompt(addrCountry ? { parts: addrParts, houseGiven } : null);
             genPrompt = p;
@@ -742,13 +780,22 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         if (introOnly) gen = { ...gen, unanswered: [] };            // "hi" không có câu hỏi nào để ghi "chưa trả lời được"
         // Lượt cảm ơn không có câu hỏi nào để "chưa trả lời được" (không ghi Learning, không báo Sale).
         const unansweredAll = thanks ? [] : [...unanswerable.map((q) => q.text), ...gen.unanswered];
+        // Đọc lại đơn: AI ghi "order_readback" → code soát (giá theo hồ sơ, SĐT code lấy) rồi dựng tin đọc lại. Khách hẹn mua sau thì không.
+        const customerTexts = [...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind === "customer" && m.text).map((m) => m.text);
+        const readbackOf = (g: GeneratedAnswer) => !rbOn || !g.orderReadback || g.callbackDate || g.laterOrder ? null
+            : checkReadback(g.orderReadback, {
+                knowledge: focus?.knowledge || "",
+                conversation: `${[...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind !== "system").map((m) => m.text).join("\n")}\n${lookupBlock}`,
+                phone: customerPhone(S, languageMarket || page.market, turn).phone || [...customerTexts].reverse().flatMap((t) => extractPhones(t).reverse())[0] || null,
+            });
+        let rb = readbackOf(gen);
         // Tin chào đã trả lời hết câu khách hỏi (vd "price?") → AI trả "" — không gửi thêm.
-        if (!gen.answer && greeted && !unansweredAll.length) return finish("skipped", "greeting_only");
+        if (!gen.answer && greeted && !unansweredAll.length && !rb?.ok) return finish("skipped", "greeting_only");
         // Chatbot Sỹ Anh — luật chat của chủ shop bảo ca này phải có NGƯỜI xử lý: AI ghi "sale_note" (generator.ts). Không kèm câu nào → chuyển Sale luôn.
         const noteFirst = syAnh && !introOnly ? gen.saleNote || "" : "";
         if (noteFirst) step("sale_note", true, noteFirst);
         if (!gen.answer && noteFirst) return escalate("sale_requested", { questions: real, note: noteFirst });
-        if (!gen.answer) return thanks ? quiet("AI không viết câu nào") : giveUp("no_knowledge", { questions: real });
+        if (!gen.answer && !rb?.ok) return thanks ? quiet("AI không viết câu nào") : giveUp("no_knowledge", { questions: real });
         const ownScript = !!syAnh && hasOwnScript(classification.language);
         const checkOpts = {
             // Lời chào / câu kết của page cũng là căn cứ (hotline, link trong câu kết).
@@ -765,6 +812,8 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             vietnameseAllowed: vietnameseOk(),
         };
         const runCheck = (g: GeneratedAnswer) => {
+            // AI chỉ ghi order_readback, không viết câu nào → chỉ gửi tin đọc lại (code dựng, đã soát riêng).
+            if (!g.answer && readbackOf(g)?.ok) return { ok: true, problems: [] as string[] };
             const c = checkAnswer(g, checkOpts);
             return ownScript && g.answer && !writtenInScript(g.answer, classification!.language) && !c.problems.includes("language_mismatch")
                 ? { ok: false, problems: [...c.problems, "language_mismatch"] } : c;
@@ -776,13 +825,25 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         if (note) {
             step("check_answer", false, `${check.problems.join(", ")} → viết lại`);
             const again = await regenerate(note);
-            if (again) { gen = again; check = runCheck(gen); }
+            if (again) {
+                gen = again; check = runCheck(gen);
+                // Bản viết lại làm rơi / hỏng tin đọc lại mà bản đầu đúng → giữ bản đầu (lời nhắc viết lại chỉ nói về câu chữ).
+                const r2 = readbackOf(gen);
+                if (r2?.ok || !rb?.ok) rb = r2 ?? rb;
+            }
         }
+        if (rb && "problems" in rb) step("order_readback", false, `bỏ tin đọc lại đơn: ${rb.problems.join(", ")}`);
         // Sai NGÔN NGỮ không phải lý do chuyển Sale (30/11/2026, user: "vẫn trao đổi bình thường"): viết lại rồi vẫn lệch thì vẫn gửi câu đó
         // (chỉ ghi lại), các lỗi khác (số bịa, link lạ, lộ AI…) vẫn chặn như cũ.
         if (check.problems.includes("language_mismatch")) {
             step("language", false, `câu trả lời chưa đúng ngôn ngữ ${classification.language} — vẫn gửi`);
             check = { ok: check.problems.length === 1, problems: check.problems.filter((x) => x !== "language_mismatch") };
+        }
+        // Câu AI viết kèm tin đọc lại vẫn hỏng sau khi viết lại → bỏ câu đó, chỉ gửi tin đọc lại (code dựng, đã soát riêng).
+        if (!check.ok && rb?.ok) {
+            step("check_answer", false, `${check.problems.join(", ")} — bỏ câu AI, chỉ gửi tin đọc lại`);
+            gen = { ...gen, answer: "", parts: [] };
+            check = { ok: true, problems: [] };
         }
         step("check_answer", check.ok, check.problems.join(", ") || "đạt");
         if (check.ok && gen.addressGuess) step("address_guess", true, `đọc lại địa chỉ để khách xác nhận: ${truncate(gen.addressGuess, 200)}`);
@@ -796,8 +857,8 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             classification, generated: gen, retrievalScores: answerable.map((x) => x.best), checkProblems: check.problems,
             answeredQuestions: Math.max(0, answerable.length - gen.unanswered.length), totalQuestions: real.length,
         });
-        step("confidence", conf.score >= S.confidence_threshold, `${conf.score} (ngưỡng ${S.confidence_threshold})`);
-        if (conf.score < S.confidence_threshold) {
+        step("confidence", conf.score >= S.confidence_threshold || !!rb?.ok, `${conf.score} (ngưỡng ${S.confidence_threshold})${rb?.ok && conf.score < S.confidence_threshold ? " — vẫn gửi tin đọc lại đơn (code soát, khách tự kiểm)" : ""}`);
+        if (conf.score < S.confidence_threshold && !rb?.ok) {
             if (thanks) return quiet(`độ tin ${conf.score}`);
             return giveUp("low_confidence", { questions: real, draft: gen.answer, confidence: conf.score });
         }
@@ -826,14 +887,27 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         if (gen.imageIds.length || chosenImages.length) step("images", true, `chọn ${chosenImages.map((im) => `#${im.id}`).join(", ") || "—"}${gen.imageIds.length > chosenImages.length ? ` (bỏ ${gen.imageIds.length - chosenImages.length} ảnh ngoài danh sách / quá số)` : ""}`);
         const imageIds = chosenImages.map((im) => im.id);
 
+        // Tin đọc lại đơn (code dựng, nhãn theo ngôn ngữ khách) gửi SAU câu AI. Khách đồng ý tin đọc lại → AI cảm ơn, báo Sale lên đơn.
+        const rbText = rb?.ok ? readbackMessage(rb.value, readbackLabels(S.order_readback, classification.language), S.voice.emoji) : "";
+        if (rb?.ok) step("order_readback", true, `đọc lại đơn: ${rb.value.items.map((it) => `${it.sets} set${it.what ? ` (${it.what})` : ""}`).join(" + ")} · ${rb.value.total}`);
+        const confirmed = !!rbWaiting && !rbText && (!!gen.orderConfirmed || plainYes);
+        if (confirmed) step("order_readback", true, "khách đồng ý tin đọc lại — cảm ơn, báo Sale lên đơn");
+        const rbReason = rbText ? "answered_order_readback" : confirmed ? "answered_order_confirmed" : "";
+        // AI định đọc lại đơn mà tin đọc lại bị bỏ (giá lệch hồ sơ, chưa thấy SĐT…) → Sale xem giúp như khách vừa gửi thông tin.
+        const rbDropped = !!rb && !rb.ok;
+        // Ý định lưu cho lượt sau: tin đọc lại đang chờ khách trả lời giữ "order_readback" (khách hỏi thêm rồi mới "ok" vẫn là chốt).
+        const savedIntent = rbText ? "order_readback" : confirmed ? "order_confirmed"
+            : rbWaiting && classification.primaryIntent !== "decline" ? "order_readback" : classification.primaryIntent;
+
         // ── 12. Đọc lại NGAY TRƯỚC KHI GỬI: khách nhắn thêm / page vừa trả lời / sale vừa nhận / AI bị tắt ──
-        const checked = await preSend(gen.answer, conf.score, real);
+        const checked = await preSend(gen.answer || rbText, conf.score, real);
         if ("stop" in checked) return checked.stop;
         const { S2, page2, snap2, turn2 } = checked;
 
         const partial = unansweredAll.length > 0;
         // Mỗi câu hỏi một tin (21/12/2026 — Tuân: "khách hỏi 3 câu 1 lần thì mình cũng nên tách thành 3 tin nhắn để rep khách").
-        const parts = gen.parts?.length ? gen.parts : [gen.answer];
+        const aiParts = gen.answer ? (gen.parts?.length ? gen.parts : [gen.answer]) : [];
+        const parts = rbText ? [...aiParts, rbText] : aiParts;
         const logged = parts.join(MESSAGE_BREAK);
         const usedIds = gen.usedSourceIds.filter((id) => merged.find((it) => it.entry.id === id)?.entry.kind === "product");
         const usedProducts = usedIds.length || !opening ? usedIds : [main!.id];
@@ -850,7 +924,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         if (!canSendLive(S2, conversationId)) {
             if (partial) await recordLearning(deps, base, page, unansweredAll.map((t) => ({ text: t, intent: "unknown" })), classification, "answered_partial");
             if (resv) step("reservation", true, "chỉ soạn thử — gửi thật mới ghi Khách hẹn");
-            await saveState(deps, pageId, conversationId, state, { language: classification.language, products: usedProducts, intent: classification.primaryIntent, replied: false });
+            await saveState(deps, pageId, conversationId, state, { language: classification.language, products: usedProducts, intent: savedIntent, replied: false });
             return finish("shadow", S2.mode === "live" ? "not_in_live_test_list" : "shadow_mode", { answer: logged, confidence: conf.score, imageIds });
         }
         if (!page2.canSend) return escalate("no_page_token", { questions: real, draft: gen.answer });
@@ -859,12 +933,12 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         if (paced) return paced;
         // Khoá outbox: tin đầu "<lượt>" (sau tin chào: "<lượt>#a"), tin sau "<khoá>#m<n>", ảnh "<lượt>#img" (sau tin chào "<lượt>#a#img").
         const key = greeted ? `${turnId}#a` : turnId;
-        const delivered = await send(parts[0], real, gen.answer, key);
+        const delivered = await send(parts[0], real, parts[0], key);
         if ("stop" in delivered) return delivered.stop;
         const sent = delivered.sent;
         // Ảnh: MỘT tin riêng (API cấm gửi chung chữ + ảnh), ngay sau tin AI chọn (`photoAfter`, mặc định tin cuối). Ảnh / tin sau lỗi không
         // làm hỏng lượt (khách đã có tin đầu); tin sau lỗi thì ảnh vẫn gửi.
-        const photoAfter = Math.min(Math.max(1, gen.photoAfter || parts.length), parts.length);
+        const photoAfter = Math.min(Math.max(1, gen.photoAfter || aiParts.length || parts.length), parts.length);
         let sentImageIds: number[] = [];
         let imagesTried = false;
         const sendImages = async () => {
@@ -884,7 +958,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         const tag: { ok: boolean; error?: string; skipped?: boolean } = !S2.tags_enabled ? { ok: true, skipped: true, error: "không gắn tag (tags_enabled tắt)" }
             : await deps.chat.addTag(pageId, conversationId, S2.tag_answered).catch((e) => ({ ok: false, error: errText(e) }));
         step("tag", tag.ok, tag.skipped ? tag.error : tag.ok ? S2.tag_answered : tag.error);
-        await saveState(deps, pageId, conversationId, state, { language: classification.language, products: usedProducts, intent: classification.primaryIntent, replied: true });
+        await saveState(deps, pageId, conversationId, state, { language: classification.language, products: usedProducts, intent: savedIntent, replied: true });
         if (resv) {
             const saved = await deps.store.saveReservation({ ...resv.input, customerName: snap2.conversation?.customerName || resv.input.customerName }, resv.allowCreate)
                 .catch((e) => `lỗi: ${errText(e)}`);
@@ -908,19 +982,25 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             await notifySale(deps, S2, page, snap2, turn2, base, "answered_sale_requested", saleNote, trace);
             await markUnreadForSale(deps, S2, base, trace);
             if (S2.escalation_pause_minutes > 0) await deps.store.pauseConversation(pageId, conversationId, deps.now() + S2.escalation_pause_minutes * MIN, "escalated");
-        } else if (callback || orderInfo) {
+        } else if (rbReason && sentParts === parts.length) {
+            // Đã đọc lại đơn (chờ khách xác nhận) / khách đã đồng ý tin đọc lại → Sale thấy đơn (Hàng chờ + Telegram + chưa đọc), lên đơn.
+            await notifySale(deps, S2, page, snap2, turn2, base, rbReason, confirmed ? truncate(rbWaiting!.text, 900) : rbText, trace);
+            await markUnreadForSale(deps, S2, base, trace);
+        } else if (callback || orderInfo || rbDropped) {
             // Khách gửi thông tin đặt hàng (hoặc hẹn mua sau): AI đã cảm ơn / hẹn bước tiếp → Sale lên đơn / liên hệ đúng ngày hẹn.
-            await notifySale(deps, S2, page, snap2, turn2, base, callback ? "answered_order_later" : "answered_order_info", callbackText, trace);
+            await notifySale(deps, S2, page, snap2, turn2, base, callback ? "answered_order_later" : "answered_order_info",
+                callbackText || (rb && "problems" in rb ? `AI định đọc lại đơn nhưng bị bỏ (${rb.problems.join(", ")}) — Sale soát thông tin giúp` : ""), trace);
             await markUnreadForSale(deps, S2, base, trace);
         }
         // Khách gửi ảnh: AI đã hỏi lại, nhưng chỉ người xem được ảnh → hội thoại nổi lên cho Sale.
-        if (media && !partial && !callback && !orderInfo) await markUnreadForSale(deps, S2, base, trace);
+        if (media && !partial && !callback && !orderInfo && !rbReason) await markUnreadForSale(deps, S2, base, trace);
         // Tin sau gửi lỗi: nhật ký chỉ ghi phần khách ĐÃ nhận, hội thoại nổi lên cho Sale (câu còn lại khách chưa được trả lời).
         if (sentParts < parts.length) {
             step("delivery", false, `khách mới nhận ${sentParts}/${parts.length} tin`);
             if (!partial && !callback && !orderInfo && !media) await markUnreadForSale(deps, S2, base, trace);
         }
-        return finish("answered", partial ? "answered_partial" : callback ? "answered_order_later" : orderInfo ? "answered_order_info"
+        return finish("answered", partial ? "answered_partial" : callback ? "answered_order_later"
+            : rbReason && sentParts === parts.length ? rbReason : orderInfo || rbDropped ? "answered_order_info"
             : saleNote ? "answered_sale_requested" : opening ? "opening" : "answered", {
             answer: sentParts < parts.length ? parts.slice(0, sentParts).join(MESSAGE_BREAK) : logged, confidence: conf.score, sentMessageId: sent.messageId || null, imageIds: sentImageIds,
             tagStatus: tag.skipped ? "skipped: page chưa tạo tag" : tag.ok ? "ok" : `failed: ${truncate(tag.error || "", 120)}`,

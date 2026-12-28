@@ -13,6 +13,7 @@ import { DEFAULT_ORDERS, parseOrderProducts, type CountryRule, type OrderSetting
 import { DEFAULT_NURTURE, parseNurture, type NurtureSettings } from "./nurture";
 import { DEFAULT_POS_FILL, parsePosFill, type PosFillSettings } from "./pos-fill";
 import { DEFAULT_ADDRESS_LOOKUP, parseAddressLookup, type AddressLookupSettings } from "./address-lookup";
+import { parseReadbackSettings, type ReadbackSettings } from "./readback";
 
 export const PROVIDERS = ["deepseek", "openai", "gemini"] as const;
 export type ProviderName = (typeof PROVIDERS)[number];
@@ -93,6 +94,8 @@ export type AiSettings = {
     /** Icon mặc định của các mục khi xin thông tin đặt hàng ("👤 full name", "📱 phone / WhatsApp number"…) — mỗi mục một dòng, icon đi
      *  đầu (text.ts → detailFormRule); hồ sơ món ghi icon riêng thì theo hồ sơ. */
     order_detail_icons: string[];
+    /** Đọc lại đơn cho khách xác nhận (tên, SĐT, địa chỉ, số set, tổng tiền) rồi cảm ơn khi khách đồng ý — chat theo sản phẩm (readback.ts). */
+    order_readback: ReadbackSettings;
     /** Khách CHỈ hỏi chuyện ngoài luồng (giải toán, thời sự…) → AI từ chối khéo bằng câu này (theo ngôn ngữ khách), không chuyển Sale. */
     off_topic_messages: Record<string, string>;
     /** Câu ngắn gửi kèm ảnh khi khách xin ảnh mà kiến thức không có gì để nói thêm — theo ngôn ngữ khách. */
@@ -445,6 +448,7 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         image_request_keywords: strList(b.image_request_keywords, 200),
         certificate_keywords: strList(b.certificate_keywords, 200),
         order_detail_icons: strList(b.order_detail_icons, 30),
+        order_readback: parseReadbackSettings(b.order_readback),
         image_request_messages: langMessages(b.image_request_messages),
         off_topic_messages: langMessages(b.off_topic_messages),
         kanji_language: isObj(b.kanji_language)

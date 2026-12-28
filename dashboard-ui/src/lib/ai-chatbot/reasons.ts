@@ -8,6 +8,8 @@ export const REASON_LABELS: Record<string, string> = {
     answered_partial: "Trả lời được một phần, phần còn lại nhờ sale",
     answered_order_info: "Khách gửi thông tin đặt hàng, bot cảm ơn, sale lên đơn",
     answered_order_later: "Khách hẹn mua sau, bot đã xin đủ thông tin, sale liên hệ lại đúng ngày hẹn",
+    answered_order_readback: "Khách gửi đủ thông tin, bot đã đọc lại đơn, chờ khách xác nhận",
+    answered_order_confirmed: "Khách đã xác nhận đơn bot đọc lại, bot cảm ơn — sale lên đơn",
     off_topic: "Khách hỏi chuyện ngoài lề, bot từ chối khéo",
     answered_images: "Khách xin ảnh, bot đã gửi ảnh",
     shadow_mode: "Nghe thử, không gửi khách",

@@ -189,10 +189,15 @@ export async function sendTurnImages(deps: RouterDeps, pageId: string, conversat
  */
 export function thanksNudgeOk(o: {
     focus: boolean; greeted: boolean; intents: string[]; lastIntent: string | null | undefined; reserved: boolean; customerTexts: string[];
+    /** Đọc lại đơn bật (readback.ts): đơn XONG = shop đã gửi tin đọc lại (`readbackSent`), không phải "khách đã gửi SĐT". */
+    readback?: boolean; readbackSent?: boolean;
 }): boolean {
     if (!o.focus || o.greeted || o.reserved || !o.intents.length || !o.intents.every((i) => i === "greeting")) return false;
     // Lượt AI trước là đáp câu cảm ơn, hoặc khách vừa báo không cần nữa (AI đã chào kết) → "ok thanks" sau đó không kéo về đơn.
     if (o.lastIntent === "greeting" || o.lastIntent === "decline") return false;
+    // Có SĐT mà đơn chưa đủ (thiếu địa chỉ / số set…) → "ok" vẫn được hỏi tiếp phần thiếu (Tuân 28/12/2026: "đơn chưa chốt xong mà ok thì
+    // vẫn cần hỏi lại"); đã đọc lại đơn thì thôi (tin đọc lại đang chờ khách trả lời: router lo riêng).
+    if (o.readback) return !o.readbackSent && o.lastIntent !== "order_confirmed";
     return !o.customerTexts.some((t) => redactPii(t).includes("[sđt]"));
 }
 
