@@ -55,8 +55,9 @@ export const NAV_GROUPS: NavGroup[] = [
         id: "thong-bao", emoji: "🔔", label: "Thông báo", folder: true,
         // Tách 2 tab 23/12/2026 (Sỹ Anh: "phân thành 2 tab là cập nhật hệ thống và cảnh báo"): cùng sổ risk_alerts —
         // Cập nhật hệ thống = dòng của bộ canh gác máy chủ (agent guardian), Cảnh báo = dòng của 7 agent quét mỗi giờ.
+        // 28/12/2026: Cập nhật hệ thống mở đầu bằng ghi chú BẢN CẬP NHẬT từng lượt deploy (tabs/system-updates-tab.tsx); sổ canh gác là màn thứ hai.
         tabs: [
-            { id: "system-updates", label: "Cập nhật hệ thống", slug: "system-updates", access: "director", lockNote: "Tình trạng máy chủ và việc nền, chỉ giám đốc" },
+            { id: "system-updates", label: "Cập nhật hệ thống", slug: "system-updates", access: "director", lockNote: "Bản cập nhật và tình trạng máy chủ, chỉ giám đốc" },
             { id: "risk-alerts", label: "Cảnh báo", slug: "risk-alerts", access: "director", lockNote: "Một màn gộp tiền COD, lãi lỗ, ads của mọi nước, chưa cắt theo team" },
         ],
     },

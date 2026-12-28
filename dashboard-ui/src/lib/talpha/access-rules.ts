@@ -293,6 +293,8 @@ export const API_RULES: Record<string, ApiRule> = {
     "/api/talpha/margin-calc": { full: true },
     // Cảnh báo rủi ro (22/12/2026) — sổ cảnh báo, "Đã nắm", "Quét ngay"; lịch mỗi giờ gọi bằng chìa nội bộ.
     "/api/talpha/risk-alerts": { full: true },
+    // Bản cập nhật hệ thống (28/12/2026) — ghi chú phát hành từng lượt deploy, đọc sổ data/releases/.
+    "/api/talpha/system-releases": { full: true },
     // Soát "người" trong số liệu (23/12/2026) — tên lạ trên camp / đơn, TKQC mất dấu, TikTok im: nguồn của agent Hệ thống.
     "/api/talpha/people-health": { full: true },
     // Quân sư (22/12/2026) — bản tham mưu AI lập mỗi sáng; lịch gọi bằng chìa nội bộ.

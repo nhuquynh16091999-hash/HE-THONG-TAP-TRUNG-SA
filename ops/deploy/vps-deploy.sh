@@ -16,6 +16,7 @@ APP_DIR="${APP_DIR:-/opt/talpha}"
 say() { printf '\n\033[1;33m▸ %s\033[0m\n' "$*"; }
 
 say "Kéo code mới"
+[ -f "$APP_DIR/ops/releases/record.py" ] && TALPHA_APP_DIR="$APP_DIR" python3 "$APP_DIR/ops/releases/record.py" start || true
 git -C "$APP_DIR" fetch --all --prune
 BEFORE=$(git -C "$APP_DIR" rev-parse --short HEAD)
 git -C "$APP_DIR" reset --hard origin/main
@@ -44,4 +45,5 @@ say "Kiểm tra"
 code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login || echo 000)
 echo "   GET /login → HTTP $code"
 [ "$code" = "200" ] || { echo "!! Dashboard không trả 200 — xem: pm2 logs talpha-dashboard" >&2; exit 1; }
+TALPHA_APP_DIR="$APP_DIR" python3 "$APP_DIR/ops/releases/record.py" finish || true
 say "XONG"

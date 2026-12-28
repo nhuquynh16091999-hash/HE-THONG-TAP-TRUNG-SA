@@ -311,6 +311,15 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   cho agent AI trên máy Mac (`AGENT_PROMPT.md`, tác vụ định kỳ `antalo-agent-sua-loi`) — agent sửa code ở nhánh `guardian/fix-*`, **chờ Sỹ Anh
   duyệt mới deploy**. Thông báo ghi thẳng vào `risk_alerts` với agent `guardian`, tiêu đề "Cập nhật hệ thống: …" (`board.py` ↔
   `risk/types.ts → EXTERNAL_AGENTS`); Telegram là tuỳ chọn. Sổ ở `data/guardian/` (ngoài git). Docker không chạy.
+* **Bản cập nhật hệ thống** (28/12/2026 — Sỹ Anh: "thay đổi kiểu như các bản vá cập nhật hệ thống giống với android, ios"): tab
+  `system-updates` mở đầu bằng ghi chú phát hành (`tabs/system-updates-tab.tsx`); màn sự cố của bộ canh gác thành màn thứ hai "Sự cố & tự
+  sửa". Mỗi lượt deploy THÀNH CÔNG là một bản (số bản năm.tháng.ngày[.lần]); `ops/releases/record.py` ghi sổ `data/releases/` (file, ngoài
+  git) — `start` trước khi kéo code, `finish` sau khi chuyển bản (gọi trong `vps-setup.sh`, `vps-deploy.sh`); lượt cài chết dở thành bản
+  "cài hỏng"; lần đầu dựng lại bản cũ từ `git reflog`. Sổ chỉ lưu commit thô, xếp loại lúc ĐỌC ở `lib/talpha/releases/notes.ts` (thuần,
+  test `tests/system-releases.test.cjs`, `tests/test_releases_record.py`) → `/api/talpha/system-releases`. **Dòng đầu commit là câu người
+  dùng đọc trên màn này** — viết "Mảng: việc gì" bằng tiếng Việt. Máy đoán loại theo câu chữ; muốn chắc thì thêm dòng cuối commit
+  `Loai: tinh-nang | giao-dien | ban-va | he-thong | so-lieu`; bản vá thay cho một thay đổi sai thì thêm `Sua-cho: <mã commit sai>` (màn
+  nối hai đầu: "thay cho thay đổi ở bản …" / "bị sai, đã vá ở bản …").
 * **AI Chatbot** (25/11/2026, `docs/ai-chatbot/` — đọc ARCHITECTURE.md trước khi sửa): AI trả lời tin nhắn Pancake mà luật
   POS không xử lý, chỉ khi có dữ liệu (Knowledge Base). Code `dashboard-ui/src/lib/ai-chatbot/` (`router.ts` thuần, test
   `tests/ai-chatbot-*.test.cjs`; `npm run test:ai-pg` cần Postgres), bảng `ai_*` (migration 0009, `PRIVATE_TABLES`), luật

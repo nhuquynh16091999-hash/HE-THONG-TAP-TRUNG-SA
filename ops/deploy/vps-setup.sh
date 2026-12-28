@@ -92,6 +92,8 @@ mkdir -p /var/log/talpha
 say "5/8 · Mã nguồn → $APP_DIR"
 # Khoá deploy phải cài trước; from-mac.sh lo việc đó và dừng lại nếu chưa có.
 if [ -d "$APP_DIR/.git" ]; then
+    # Sổ bản cập nhật (ops/releases/record.py): đánh dấu "đang cài" TRƯỚC khi kéo code — lượt này chết dở thì dấu còn đó.
+    [ -f "$APP_DIR/ops/releases/record.py" ] && TALPHA_APP_DIR="$APP_DIR" python3 "$APP_DIR/ops/releases/record.py" start || true
     git -C "$APP_DIR" fetch --all --prune
     git -C "$APP_DIR" reset --hard origin/main
 else
@@ -121,6 +123,8 @@ dung_ban_moi
 # ─────────────────────────────────────────────────────────────────────────
 say "7/8 · pm2 khởi chạy + bật lại khi máy reboot"
 chuyen_sang_ban_moi
+# Dashboard đã chạy bản mới → ghi một "bản cập nhật" (🔔 Thông báo → Cập nhật hệ thống). Hỏng ở đây không làm hỏng deploy.
+TALPHA_APP_DIR="$APP_DIR" python3 "$APP_DIR/ops/releases/record.py" finish || true
 cd "$APP_DIR"
 
 # Bot báo cáo (ops/zalo-alerts — gửi qua Telegram từ 30/11/2026, thư mục + tên pm2 giữ như cũ): code vừa kéo về,

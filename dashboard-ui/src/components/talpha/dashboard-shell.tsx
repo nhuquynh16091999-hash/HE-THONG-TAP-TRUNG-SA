@@ -41,6 +41,7 @@ import AttendanceTab from "./tabs/attendance-tab";
 import MarginCalcTab from "./tabs/margin-calc-tab";
 import MktPolicyTab from "./tabs/mkt-policy-tab";
 import RiskAlertsTab from "./tabs/risk-alerts-tab";
+import SystemUpdatesTab from "./tabs/system-updates-tab";
 import AdvisorTab from "./tabs/advisor-tab";
 import AccountingAuditTab from "./tabs/accounting-audit-tab";
 import AiOverviewTab from "./tabs/ai-chatbot/ai-overview-tab";
@@ -431,7 +432,7 @@ export default function TALPHADashboardShell() {
                     {isTabShown("attendance") && <AttendanceTab />}
                     {isTabShown("margin-calc") && <MarginCalcTab />}
                     {isTabShown("mkt-policy") && <MktPolicyTab />}
-                    {isTabShown("system-updates") && <RiskAlertsTab scope="system" />}
+                    {isTabShown("system-updates") && <SystemUpdatesTab />}
                     {isTabShown("risk-alerts") && <RiskAlertsTab scope="alerts" />}
                     {isTabShown("advisor") && <AdvisorTab />}
                     {isTabShown("accounting-audit") && <AccountingAuditTab />}

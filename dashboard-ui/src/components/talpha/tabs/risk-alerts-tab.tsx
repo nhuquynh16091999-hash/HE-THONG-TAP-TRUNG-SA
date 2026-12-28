@@ -15,7 +15,8 @@ import { ADMIN_SECTIONS } from "@/components/admin/admin-sections";
  * để xử lý; "Đã nắm" đẩy nó xuống dưới (rủi ro nặng lên thì tự nổi lại); rủi ro hết thì tự đóng ở lượt quét sau.
  *
  * Tách 2 tab 23/12/2026 (Sỹ Anh: "phân thành 2 tab là cập nhật hệ thống và cảnh báo") — cùng một sổ, cùng component này:
- *   • scope "system" = tab Cập nhật hệ thống: chỉ dòng của bộ canh gác máy chủ (agent "guardian", ops/guardian/board.py).
+ *   • scope "system" = màn "Sự cố & tự sửa" của tab Cập nhật hệ thống (28/12/2026: tab đó mở đầu bằng ghi chú bản cập nhật —
+ *     system-updates-tab.tsx): chỉ dòng của bộ canh gác máy chủ (agent "guardian", ops/guardian/board.py).
  *   • scope "alerts" = tab Cảnh báo: dòng của 7 agent quét mỗi giờ.
  */
 
@@ -189,7 +190,7 @@ export default function RiskAlertsTab({ scope }: { scope: RiskScope }) {
             {/* ── Đầu màn: lượt quét gần nhất + nút quét ── */}
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                    <h2 className="text-base font-semibold text-foreground">{isSystem ? "Cập nhật hệ thống" : "Cảnh báo"}</h2>
+                    <h2 className="text-base font-semibold text-foreground">{isSystem ? "Sự cố & tự sửa" : "Cảnh báo"}</h2>
                     {isSystem ? (
                         <p className="mt-0.5 text-sm text-muted-foreground">
                             Bộ canh gác máy chủ soát 5 phút một lần: việc nền, vòng kéo số, dashboard, bot. Lỗi nào tự sửa được thì sửa rồi ghi lại ở đây; lỗi còn lại ghi kèm tiến độ xử lý.
