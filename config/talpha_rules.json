@@ -115,6 +115,40 @@
           "hang": 48800,
           "barcode": "10-1",
           "_ghi_chu": "Trà (dòng 48,8k — mua 100). Giá từ file báo giá UAE (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU, tab Báo giá). Nối mã POS ↔ tên hàng theo ngày lô về + giá bán, Sỹ Anh xác nhận 13/11/2026."
+        },
+        "JEWELRY - 08": {
+          "hang": 20700,
+          "hop": 15000,
+          "barcode": "12-1",
+          "_ghi_chu": "Vòng cổ (tab Báo giá UAE, STT 27 dòng 2, giá đi ghép; đơn ĐTPT-1510-4, 100 cái). Khớp bằng ảnh POS ↔ ảnh trong file 'Theo dõi đơn anh Hoàng' (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU), 28/12/2026."
+        },
+        "JEWELRY - 09": {
+          "hang": 9800,
+          "hop": 15000,
+          "barcode": "18-1",
+          "_ghi_chu": "Dây chuyền mặt 4 lá (tab Báo giá UAE, STT 35 + bill; đơn ĐTPT-0712-4, 400 cái). Khớp bằng ảnh POS ↔ ảnh trong file 'Theo dõi đơn anh Hoàng' (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU), 28/12/2026."
+        },
+        "GOLD CROSS NECKLACE": {
+          "hang": 15300,
+          "hop": 15000,
+          "barcode": "140-1",
+          "_ghi_chu": "Vòng thánh giá (tab Báo giá UAE, STT 32 + bill; đơn ĐTPT-2811-3, 300 cái). Khớp bằng ảnh POS ↔ ảnh trong file 'Theo dõi đơn anh Hoàng' (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU), 28/12/2026."
+        },
+        "RING - 01": {
+          "hang": 31600,
+          "hop": 15000,
+          "barcode": "16-1",
+          "_ghi_chu": "Nhẫn trơn (tab Báo giá UAE, STT 31; đơn ĐTPT-2711-4, 100 cái). Khớp bằng ảnh POS ↔ ảnh trong file 'Theo dõi đơn anh Hoàng' (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU), 28/12/2026."
+        },
+        "BAGS - 02": {
+          "hang": 51000,
+          "barcode": "17-1",
+          "_ghi_chu": "Ví (tab Báo giá UAE, STT 34 + bill; đơn ĐTPT-0712-5, 100 cái). Khớp bằng ảnh POS ↔ ảnh trong file 'Theo dõi đơn anh Hoàng' (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU), 28/12/2026."
+        },
+        "BEAUTY PRODUCTS 01": {
+          "hang": 30300,
+          "barcode": "65-1",
+          "_ghi_chu": "Kem dưỡng mã 25 (tab Báo giá UAE, STT 25 mức mua 100; đơn ĐTPT-2711-2, 100 hũ). Khớp bằng ảnh POS ↔ ảnh trong file 'Theo dõi đơn anh Hoàng' (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU), 28/12/2026."
         }
       },
       "_product_code_note": "Shop UAE đánh số sản phẩm RIÊNG ('Oralhoe Dental 002', 'Gold Bracelet 001') — số cuối tên KHÔNG phải mã 3 số của bảng giá (002 là vòng phong thuỷ). Giá vốn đơn UAE chỉ tra qua product_name_aliases; tên chưa khai thì hiện ở khung 'Còn thiếu' của tab P&L, không lấy nhầm giá.",
@@ -220,7 +254,24 @@
       "_divisor_note": "ĐO 01/12/2026 trên đơn đầu tiên của shop: cod = total_price = 14900, giá bán lẻ của món cũng 14900 → 149 SAR (≈ 1,05 triệu đồng), cùng kiểu hai shop UAE (chia 100). Chia 1 thì một chiếc vòng thành 14.900 SAR ≈ 105 triệu đồng — vô lý. Soát lại khi shop có vài chục đơn.",
       "_orders_from_note": "Đơn đầu tiên của shop tạo ngày 01/12/2026 — không có đơn nào trước bị bỏ.",
       "_sample_price_note": "Giá bán mẫu điền sẵn ở tab 🧮 Tính biên lợi nhuận (99 SAR — bảng ước tính D&T 28/11/2026); trước khi mở shop số này nằm ở margin_calculator.extra_markets.SA.",
-      "_product_costs_note": "CHƯA khai giá vốn: món đầu tiên của shop tên 'Jewelry - 01' nhưng mang mã vạch '1-1' — ở shop UAE mã vạch 1-1 là 'Jewelry - 02' (Gold Bracelet 001) còn tên 'Jewelry - 01' là Lucky Bracelet 003 (mã vạch 3-1). Tên và mã vạch chỉ sang hai món khác nhau nên KHÔNG mượn bảng UAE (product_costs_same_as) — chờ Sỹ Anh xác nhận từng món của shop Saudi rồi khai product_costs_vnd ở đây. Trong lúc đó P&L ghi thiếu giá vốn cho đơn Saudi.",
+      "product_costs_vnd": {
+        "_note": "Giá vốn shop Saudi, bằng ĐỒNG, bảng RIÊNG: cùng tên / mã vạch với shop UAE nhưng là món khác, nên không mượn bảng UAE. Giá theo báo giá line bay Saudi. Chưa cộng hộp: lô hộp đầu tiên (đơn ĐTPT-0912-1) tới 28/12/2026 vẫn đang thông quan. CÒN THIẾU 'Health Product - 01' (mã vạch 5-1, kem Oxyelle, đơn ĐTPT-0611-2, 300 hũ): báo giá Saudi không có dòng này, không lấy giá UAE thay.",
+        "JEWELRY - 01": {
+          "hang": 16900,
+          "barcode": "1-1",
+          "_ghi_chu": "Bộ trang sức 3 — bộ ngọc trai (tab BÁO GIÁ SAUDI, STT 2; đơn ĐTPT-2010-5, 100 bộ). Khớp bằng ảnh POS ↔ ảnh trong file 'Theo dõi đơn anh Hoàng' (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU), 28/12/2026."
+        },
+        "JEWELRY - 03": {
+          "hang": 25000,
+          "barcode": "3-1",
+          "_ghi_chu": "Vòng cổ mắt dập tia (tab BÁO GIÁ SAUDI, STT 4; đơn ĐTPT-2010-7, 100 cái). Khớp bằng ảnh POS ↔ ảnh trong file 'Theo dõi đơn anh Hoàng' (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU), 28/12/2026."
+        },
+        "JEWELRY - 04": {
+          "hang": 20100,
+          "barcode": "4-1",
+          "_ghi_chu": "Set vòng — bộ đá trắng 4 món (tab BÁO GIÁ SAUDI, STT 3; đơn ĐTPT-2010-6, 100 bộ). Khớp bằng ảnh POS ↔ ảnh trong file 'Theo dõi đơn anh Hoàng' (1D1MoXTeh2ZT2zDtYWuw-OZoA3b8VoLAaboTu5KufWaU), 28/12/2026."
+        }
+      },
       "_tracking_note": "Vận đơn: Sổ đơn hàng + Theo dõi vận đơn đọc đơn thẳng từ POS, trạng thái tra mỗi giờ ở cổng WeShip Saudi (tracking.markets.SA: provider weship, cổng dispatchex — đổi 14/12/2026, trước đó lấy trạng thái đơn trên POS). Nhờ vậy Lãi lỗ Saudi có nguồn kiện (phí ship theo shipping_fees.SA). Bot Telegram có màn 📦 Vận đơn cho Saudi từ 14/12/2026 (ops/zalo-alerts/config.json → vanDon.markets có 'SA'; Sỹ Anh: 'Mở cho Saudi').",
       "_camp_note": "Camp Saudi ghi Ô ĐẦU là SAUDI (nhận thêm KSA, SA). Trước khi khai mục này camp 'SAUDI/…' không có ô nào là nước nên tiền ads rơi về Đài Loan (primary_market): 01/12/2026 khoảng 215 nghìn đồng."
     }
