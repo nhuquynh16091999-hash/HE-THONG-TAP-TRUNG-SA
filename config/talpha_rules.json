@@ -2393,6 +2393,31 @@
       "cost_price_rmb": 5,
       "_ghi_chu": "Giá 5 tệ / 1 sp — lấy từ file tiền hàng Đài (tab PHÍ MUA HÀNG COD ĐÀI, dòng 351, mua 23/10/2026). Sỹ Anh duyệt khai 13/11/2026."
     },
+    "091": {
+      "name": "091 - TUONG PHAT",
+      "cost_price_rmb": 11.5,
+      "_ghi_chu": "Giá 11,5 tệ / 1 sp, chưa gồm hộp — file tiền hàng Đài/Sing/Nhật (tab NHẬT dòng 31, mua 24/10/2026). Khai 28/12/2026."
+    },
+    "092": {
+      "name": "092 - KINHUV",
+      "cost_price_rmb": 7,
+      "_ghi_chu": "Giá 7 tệ / 1 sp, chưa gồm hộp — file tiền hàng Đài/Sing/Nhật (tab SIG dòng 78–79, mua 26/10/2026, hai màu cùng giá). Khai 28/12/2026."
+    },
+    "096": {
+      "name": "096 - MANOIL",
+      "cost_price_rmb": 7,
+      "_ghi_chu": "Giá 7 tệ / 1 sp, chưa gồm hộp — file tiền hàng Đài/Sing/Nhật (tab ĐÀI dòng 377, mua 29/10/2026). Khai 28/12/2026."
+    },
+    "097": {
+      "name": "097 - SET 30",
+      "cost_price_rmb": 14,
+      "_ghi_chu": "Giá 14 tệ / 1 sp, chưa gồm hộp — file tiền hàng Đài/Sing/Nhật (tab ĐÀI dòng 418, 422, 424: ba lần mua 500 cái từ 04/12 đến 08/12/2026, cùng một giá). Khai 28/12/2026."
+    },
+    "099": {
+      "name": "099 - SET 31",
+      "cost_price_rmb": 19,
+      "_ghi_chu": "Giá 19 tệ / 1 sp, chưa gồm hộp — file tiền hàng Đài/Sing/Nhật (tab ĐÀI dòng 431 mua 100 cái 15/12/2026; tab SIG dòng 153 mua 2 cái 20/12/2026, cùng giá). Khai 28/12/2026."
+    },
     "_note_ten": "Giá lấy từ bảng 'Giá tới Taiwan' của Sỹ Anh (10/09/2026). Bảng đó không có cột tên sản phẩm, chỉ có nhãn kiểu '053 - SET10', nên tên tiếng Anh cũ được giữ lại để màn hình còn đọc được; nhãn gốc trong bảng lưu ở _nhan_bang_gia. Tên là tên, giá là giá — KHÔNG lấy giá cũ của hệ thống GCC."
   },
   "product_name_aliases": {
@@ -2402,7 +2427,9 @@
     "TW-LO-01": "075",
     "AA": "075",
     "MỌC TÓC VN": "075",
-    "_tinh_tam_note": "Sỹ Anh chốt 25/09/2026: ba tên gõ tay này (đơn TW-428, 429, 436 · TW-380 · TW-402) chưa rõ là hàng gì nên TÍNH TẠM theo giá 075 - DEGO. Biết mã thật thì đổi sang mã đó, và sửa tên trên POS cho có mã."
+    "_tinh_tam_note": "Sỹ Anh chốt 25/09/2026: ba tên gõ tay này (đơn TW-428, 429, 436 · TW-380 · TW-402) chưa rõ là hàng gì nên TÍNH TẠM theo giá 075 - DEGO. Biết mã thật thì đổi sang mã đó, và sửa tên trên POS cho có mã.",
+    "HEART NECKLACE & EARRINGS": "052",
+    "_HEART_NECKLACE_EARRINGS_note": "28/12/2026: chỉ shop Nhật dùng tên này (12–14/12). Đối chiếu số điện thoại với bảng gửi kho Nhật: cả 41 đơn đều được gửi mã 052 - SET9."
   },
   "product_profiles": {
     "_note": "Hồ sơ sản phẩm cho AI Chatbot (20/12/2026, lib/talpha/product-profile.ts). shop_groups: shop bán chung kho hàng → dùng chung một hồ sơ (UAE LDP = UAE, cùng ảnh cùng mã trên POS). Saudi KHÔNG chung: 'Jewelry - 01' của Saudi là món khác. landing_hosts: tên miền landing page của mình — máy chủ chỉ đọc ảnh từ các tên miền này. image_hosts: máy chủ ảnh được phép tải về. country_names (21/12/2026): tên gọi THÊM của từng nước (ngoài tên hiện, khoá và mã shop ở markets) — chỉ dùng để chuyển hồ sơ 17 ô cũ sang khuôn mới: dòng giá / giao hàng mở đầu bằng tên nước ('Nhật: 1 bộ 7.499 yên') về đúng phần riêng nước đó.",
