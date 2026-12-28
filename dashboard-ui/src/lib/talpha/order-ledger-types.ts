@@ -20,7 +20,8 @@ export type OrderSource = {
     phone?: string;
     cod_twd: number;
     status?: string | null;        // mã trạng thái chuẩn (Delivered, InTransit…)
-    status_raw?: string;           // chữ đối tác ghi
+    status_raw?: string;           // chữ trạng thái hiện trên sổ (twLedgerStatus)
+    status_note?: string;          // NAZA và 17TRACK nói khác nhau kiểu mất tiền → câu giải thích
     recon_manual?: string;         // cột "Đối soát" người gõ tay
     marketer?: string;
 };

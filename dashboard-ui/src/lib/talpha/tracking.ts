@@ -342,7 +342,7 @@ export function planRegister(
  * hỏi nữa cũng thế, mà trạng thái 17TRACK trả về có thể kéo lùi trạng thái kết thúc
  * đối tác đã báo (hoàn, huỷ — 17TRACK không có).
  */
-export function planTrack(shipments: Shipment[], justRegistered: ReadonlySet<string> = new Set()): string[] {
+export function planTrack(shipments: Shipment[], justRegistered: ReadonlySet<string> = new Set(), now: Date = new Date()): string[] {
     const out = new Set<string>();
     for (const s of shipments) {
         const n = s.track17_code;
@@ -350,7 +350,14 @@ export function planTrack(shipments: Shipment[], justRegistered: ReadonlySet<str
         if (!s.registered && !justRegistered.has(n)) continue;
         // Đơn đã kết thúc: 17TRACK đã tự báo kết thúc thì thôi hỏi; đối tác ghi kết thúc
         // thì vẫn hỏi (miễn phí) để đối chiếu — nếu đang bật register_terminal.
-        if (s.status && TERMINAL.has(s.status) && (s.source === "17track" || !TRACK_CFG.register_terminal)) continue;
+        // NGOẠI LỆ "Delivered" của 17TRACK (28/12/2026): hãng báo giao xong vẫn đổi thành trả về được (T1670A, T1722
+        // hoàn 1–2 tuần sau mà sổ vẫn ghi đã giao) → hỏi lại trong recheck_delivered_days ngày kể từ lúc giao.
+        if (s.status && TERMINAL.has(s.status)) {
+            if (s.source === "17track") {
+                const age = s.status === "Delivered" ? daysBetween(s.status_since, now) : null;
+                if (age === null || age > TRACK_CFG.recheck_delivered_days) continue;
+            } else if (!TRACK_CFG.register_terminal) continue;
+        }
         out.add(n);
     }
     return [...out];

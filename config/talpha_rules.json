@@ -1324,6 +1324,8 @@
     "register_reserve_pct": 0.1,
     "register_from_date": "2026-08-20",
     "register_terminal": true,
+    "recheck_delivered_days": 120,
+    "_recheck_delivered_note": "28/12/2026: đơn 17TRACK báo đã giao vẫn hỏi lại (miễn phí, không tốn quota) trong ngần ấy ngày — hãng có khi đổi thành trả về sau 1–2 tuần (Đài T1670A, T1722).",
     "_register_window_note": "Sỹ Anh chốt 25/09/2026: theo dõi MỌI đơn có NGÀY TẠO (order_date, không có thì ngày xuất kho) từ register_from_date trở đi — thay cho luật tuổi register_max_age_days (chỉ dùng khi để trống ngày này). register_terminal = true: đăng ký CẢ đơn đối tác đã ghi kết thúc (đã giao, hoàn, huỷ, tiêu huỷ) để ĐỐI CHIẾU — trạng thái 17TRACK không đè trạng thái đối tác, chỉ cảnh báo khi lệch kiểu mất tiền: đối tác ghi đã giao mà 17TRACK ghi sự cố/đang hoàn, hoặc đối tác ghi hoàn/huỷ mà 17TRACK ghi khách đã nhận. Các đơn này đứng CUỐI hàng ưu tiên và đi theo nhịp chia quota (quota tháng không dùng hết là mất khi reset ngày 1).",
     "order_match": {
       "phone_digits": 8,

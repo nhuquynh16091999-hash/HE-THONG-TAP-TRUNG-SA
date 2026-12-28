@@ -346,6 +346,10 @@ export function buildLedger(
                 : "Đã giao, tiền chưa về — còn trong nhịp thanh toán bình thường.";
         }
 
+        // 17TRACK báo hoàn (mã Exception, không phải Returned): đừng nói "chưa giao xong" như thể còn đang đi.
+        if (light === "xam" && !dead && /hoàn/i.test(o.status_raw || "")) note = "Hãng báo hàng đang/đã hoàn về kho.";
+        if (o.status_note) note = `${note} ${o.status_note}`;
+
         rows.push({
             order_no: o.order_no,
             tracking: o.tracking,

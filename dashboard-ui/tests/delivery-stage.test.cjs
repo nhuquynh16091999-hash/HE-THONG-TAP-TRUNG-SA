@@ -150,4 +150,26 @@ t("tên bên giao hàng của bảng đối tác khai ở talpha_rules.json → 
     assert.ok(W);   // weship.js biên dịch cùng lượt — luật chữ WeShip ở trên đọc qua tracking.js
 });
 
+// ── Chữ trạng thái Sổ đơn Đài (28/12/2026): chữ NAZA đứng lại từ lúc 17TRACK nhận đơn ──
+const TW = require("../.test-build/tw-ledger-status.js");
+const twStage = (st) => { const l = TW.twLedgerStatus(st, "73N1"); return [l.text, D.deliveryStage(st.status, l.text)]; };
+t("Đài: nguồn 17TRACK thì chữ theo mã 17TRACK, không theo chữ NAZA cũ", () => {
+    const s17 = (status, sub_status) => ({ source: "17track", status, sub_status, raw_status: "Đang trung chuyển" });
+    assert.deepStrictEqual(twStage(s17("Delivered", "Delivered_Other")), ["Giao thành công", "da_nhan"]);
+    assert.deepStrictEqual(twStage(s17("AvailableForPickup")), ["Đợi khách lấy", "cho_lay"]);
+    assert.deepStrictEqual(twStage(s17("Exception", "Exception_Returned")), ["Đã hoàn về kho", "hoan"]);
+    assert.deepStrictEqual(twStage(s17("Exception", "Exception_Returning")), ["Đang hoàn", "hoan"]);
+    assert.deepStrictEqual(twStage(s17("Exception", "Exception_Other")), ["Sự cố, chờ xử lý", "su_co"]);
+});
+t("Đài: nguồn NAZA giữ chữ NAZA; 17TRACK nói ngược thì ghi rõ mà không đổi ô", () => {
+    const naza = (x) => ({ source: "doi_tac", status: "Delivered", raw_status: "Đã giao thành công", ...x });
+    assert.deepStrictEqual(TW.twLedgerStatus(naza({}), "x"), { text: "Đã giao thành công", note: "" });
+    assert.deepStrictEqual(TW.twLedgerStatus(undefined, "x"), { text: "", note: "" });
+    const m = naza({ t17_status: "Exception", t17_sub_status: "Exception_Returned" });
+    assert.deepStrictEqual(twStage(m), ["Đã giao thành công · 17TRACK báo hàng trả về", "da_nhan"]);
+    assert.match(TW.twLedgerStatus(m, "x").note, /HOÀN/);
+    assert.deepStrictEqual(twStage({ source: "doi_tac", status: "Returned", raw_status: "Đã hoàn về kho", t17_status: "Delivered" }),
+        ["Đã hoàn về kho · 17TRACK báo khách đã nhận", "hoan"]);
+});
+
 console.log(`\n${pass} test qua`);

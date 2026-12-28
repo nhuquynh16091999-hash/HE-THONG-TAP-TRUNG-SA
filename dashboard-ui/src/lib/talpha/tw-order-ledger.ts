@@ -9,6 +9,7 @@ import { readStoreFresh } from "@/lib/talpha/store";
 import {
     buildLedger, type OrderSource, type PaidLine, type FeeLine,
 } from "@/lib/talpha/order-ledger";
+import { twLedgerStatus } from "@/lib/talpha/tw-ledger-status";
 import type { StatementRow } from "@/lib/talpha/cod-recon";
 import { fillTrackingInStatements, type NazaStatement } from "@/lib/talpha/naza-statement";
 
@@ -27,7 +28,8 @@ export type TrackingStore = {
     statuses: Record<string, { status: string | null; raw_status?: string | null;
         order_date?: string | null; ship_date?: string | null;
         /** "17track" khi trạng thái do 17TRACK báo, còn lại là chữ bảng đối tác. */
-        source?: string | null }>;
+        source?: string | null;
+        sub_status?: string | null; t17_status?: string | null; t17_sub_status?: string | null }>;
     partner?: Record<string, PartnerMeta>;
     /** Lần nạp bảng đơn đối tác gần nhất — do route tracking/import ghi. */
     partner_import?: { filename?: string; imported_at?: string; rows?: number } | null;
@@ -59,6 +61,7 @@ export async function loadTwOrderLedger(asOf: string) {
     // khoá theo mã đơn (xem khoaChoDong) — nên mã vận đơn đọc từ trường riêng.
     const orders: OrderSource[] = Object.entries(partner).map(([storeKey, p]) => {
         const st = track.statuses[storeKey];
+        const label = twLedgerStatus(st, p.track17_code || p.tracking || storeKey);
         return {
             order_no: p.order_no || storeKey,
             tracking: p.tracking ?? storeKey,
@@ -73,7 +76,8 @@ export async function loadTwOrderLedger(asOf: string) {
             phone: p.phone || "",
             cod_twd: Number(p.cod_local) || 0,
             status: st?.status || null,
-            status_raw: st?.raw_status || "",
+            status_raw: label.text,
+            status_note: label.note,
             recon_manual: p.recon || "",
             marketer: p.marketer || "",
         };

@@ -368,7 +368,7 @@ t("buildAlerts nêu đơn lệch ở mức Cảnh báo", () => {
 t("đơn đối tác ghi kết thúc đã đăng ký vẫn được hỏi trạng thái (để đối chiếu)", () => {
     const xs = [
         reg({ registered: true, track17_code: "73N00000001", status: "Delivered", source: "doi_tac" }),
-        reg({ registered: true, track17_code: "73N00000002", status: "Delivered", source: "17track" }),
+        reg({ registered: true, track17_code: "73N00000002", status: "Expired", source: "17track" }),
     ];
     assert.deepStrictEqual(T.planTrack(xs), ["73N00000001"]);
 });
@@ -395,10 +395,18 @@ console.log("── 17TRACK: chọn mã hỏi trạng thái (miễn phí) ──
 t("chỉ hỏi mã đã đăng ký, bỏ mã 17TRACK đã tự báo kết thúc", () => {
     const xs = [
         reg({ registered: true, track17_code: "73N00000001", status: "InTransit" }),
-        reg({ registered: true, track17_code: "73N00000002", status: "Delivered", source: "17track" }),
+        reg({ registered: true, track17_code: "73N00000002", status: "Expired", source: "17track" }),
         reg({ registered: false, track17_code: "73N00000003", status: "InTransit" }),
     ];
     assert.deepStrictEqual(T.planTrack(xs), ["73N00000001"]);
+});
+t("17TRACK báo đã giao vẫn hỏi lại trong recheck_delivered_days ngày (T1670A, T1722 bị trả về sau khi giao)", () => {
+    const max = T.TRACK_CFG.recheck_delivered_days;
+    const x = (n, days, status = "Delivered") =>
+        reg({ registered: true, track17_code: n, status, source: "17track", status_since: daysAgo(days) });
+    assert.deepStrictEqual(T.planTrack([
+        x("73N00000011", 5), x("73N00000012", max), x("73N00000013", max + 1), x("73N00000014", 5, "Expired"),
+    ], new Set(), NOW), ["73N00000011", "73N00000012"]);
 });
 t("mã vừa đăng ký lượt này thì hỏi luôn", () => {
     const s = reg({ track17_code: "73N00000003", status: "InTransit" });

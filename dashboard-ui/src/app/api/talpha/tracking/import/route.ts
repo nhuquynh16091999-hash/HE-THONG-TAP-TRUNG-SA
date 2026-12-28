@@ -29,6 +29,7 @@ type Saved = {
     last_event_time: string | null; last_event: string | null;
     source?: "doi_tac" | "17track"; raw_status?: string | null;
     ship_date?: string | null; order_date?: string | null;
+    t17_status?: string | null; t17_sub_status?: string | null; t17_event?: string | null; t17_at?: string;
 };
 type PartnerMeta = {
     /** Mã vận đơn đúng như Sheet ghi. Khác khoá khi hai dòng dùng chung một mã. */
@@ -189,6 +190,11 @@ export async function POST(req: NextRequest) {
                     // dòng thiếu cột đó. Ngày lên đơn sớm hơn nên cảnh báo nổ sớm,
                     // mà nổ sớm còn hơn để hàng bị trả về.
                     order_date: r.order_date,
+                    // Giữ tin 17TRACK bên cạnh để đối chiếu — bỏ đi là cảnh báo "hai bên nói khác nhau"
+                    // tắt cho tới lượt hỏi 17TRACK kế tiếp.
+                    ...(prev?.source === "17track"
+                        ? { t17_status: prev.status, t17_sub_status: prev.sub_status, t17_event: prev.last_event }
+                        : { t17_status: prev?.t17_status, t17_sub_status: prev?.t17_sub_status, t17_event: prev?.t17_event, t17_at: prev?.t17_at }),
                 };
             }
             cur.partner_import = {

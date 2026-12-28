@@ -24,6 +24,7 @@ export type TrackingConfig = {
     register_reserve_pct?: number;
     register_from_date?: string | null;
     register_terminal?: boolean;
+    recheck_delivered_days?: number;
     /** Tên bên giao hàng nắm bảng đối tác (NAZA) — hiện ở hàng ô "Theo hãng vận chuyển" của Sổ đơn hàng. */
     partner_label?: string;
     code_fixes?: { match: string; prefix: string }[];
@@ -117,6 +118,7 @@ export const TRACK_CFG: Required<Omit<TrackingConfig, "carrier" | "register_scop
         // Ngày khai sai dạng thì bỏ, quay về luật tuổi — hỏng về phía tốn ÍT quota.
         register_from_date: /^\d{4}-\d{2}-\d{2}$/.test(String(c.register_from_date || "")) ? String(c.register_from_date) : null,
         register_terminal: c.register_terminal === true,
+        recheck_delivered_days: Math.max(0, Number(c.recheck_delivered_days ?? 120)),
         partner_label: String(c.partner_label || "").trim() || "đối tác",
         code_fixes: (c.code_fixes || [])
             .filter((r) => r && r.match && r.prefix)
