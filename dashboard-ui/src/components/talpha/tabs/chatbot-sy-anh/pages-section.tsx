@@ -1,12 +1,14 @@
 "use client";
 
 // Chatbot Sỹ Anh → Tổng quan → phần "Các page" (gộp từ tab Page 28/12/2026 — Sỹ Anh: "page tích hợp vào tổng quan").
-// Mỗi page một dòng gọn: tên, nước, sản phẩm chính, việc đang bật, và nút Tắt / Nghe thử / Gửi thật đổi ngay trên dòng.
-// Bấm vào dòng để mở phần chỉnh: sản phẩm chính, chào khách mới, nhắc khách, bình luận, luật riêng. Đổi là lưu ngay.
+// Mỗi page một dòng gọn: tên, nước, kịch bản, việc đang bật, và nút Tắt / Nghe thử / Gửi thật đổi ngay trên dòng.
+// Bấm vào dòng để mở phần chỉnh: tải kịch bản Pancake, sản phẩm chính (tuỳ chọn), chào khách mới, nhắc khách, bình luận, luật riêng.
+// Đổi là lưu ngay. Kịch bản = file "Trả lời nhanh" xuất từ Pancake (POST /api/talpha/ai-chatbot/knowledge/import) — 28/12/2026
+// Sỹ Anh: "mỗi page tao sẽ có thao tác tải kịch bản pancake lên để mày lấy thông tin chat sale".
 // Cài đặt sâu (giọng, giờ làm, thẻ, ảnh, lên đơn) vẫn ở AI Chatbot → Cài đặt theo page.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Plus, Search } from "lucide-react";
+import { ChevronRight, Plus, Search, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import SearchableSelect, { fold } from "@/components/ui/searchable-select";
 import { ActionButton, Empty, Notice, Pill, api, btnCls, btnPrimary, inputCls } from "../ai-chatbot/shared";
@@ -15,6 +17,9 @@ import { BOT_API, LEVEL_LABELS, PAGES_ANCHOR, settingsHref, type BotData, type B
 
 type Patch = { level?: Level; takeover?: Partial<Pick<BotPage, "opening" | "followup" | "comments" | "product_key">>; house_rules?: string };
 type Save = (ids: string[], patch: Patch, done: string) => Promise<void>;
+
+const IMPORT_API = "/api/talpha/ai-chatbot/knowledge/import";
+const fmtWhen = (iso: string) => new Date(iso).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 const LEVELS = ["live", "shadow", "off"] as const;
 
@@ -46,7 +51,7 @@ const STATUS_HINT: Record<BotProduct["status"], string> = { approved: "đã duy�
 
 /** Dòng dưới ô sản phẩm: AI dùng được chưa, còn thiếu gì, bấm vào đâu để làm. */
 function ProductNote({ p, product }: { p: BotPage; product: BotProduct | null }) {
-    if (!p.product_key) return <p className="text-xs text-muted-foreground">Chưa chọn thì bot chỉ chào chung, không tự báo sản phẩm và giá.</p>;
+    if (!p.product_key) return <p className="text-xs text-muted-foreground">Không chọn cũng được: bot trả lời theo kịch bản đã tải, khách hỏi tới đâu đáp tới đó, không tự giới thiệu giá ở tin đầu.</p>;
     if (!product) return <p className="text-xs text-rose-600 dark:text-rose-400">Sản phẩm này không còn trong kho, chọn lại.</p>;
     const link = <Link className="font-medium underline" href={`/talpha/products?sp=${encodeURIComponent(product.key)}`}>Mở hồ sơ</Link>;
     if (product.status !== "approved") return <p className="text-xs text-amber-700 dark:text-amber-400">Hồ sơ {STATUS_HINT[product.status]} nên bot chưa được đọc. {link}</p>;
@@ -66,10 +71,58 @@ function Toggle({ on, label, hint, onChange, disabled }: { on: boolean; label: s
 /** Một dòng chữ nói page đang làm gì — đọc lướt cả danh sách không cần mở từng page. */
 function summaryOf(p: BotPage, product: BotProduct | null): string {
     const jobs = [p.opening && "chào khách mới", p.followup && "nhắc khách", p.comments && "trả lời bình luận"].filter(Boolean);
-    return [p.market || "Chưa gán nước", product ? product.name : "Chưa chọn sản phẩm chính", jobs.length ? `Bật: ${jobs.join(", ")}` : "Chưa bật việc nào"].join(" · ");
+    return [p.market || "Chưa gán nước", p.script.count ? `Kịch bản ${p.script.count} câu` : "Chưa tải kịch bản", product?.name,
+        jobs.length ? `Bật: ${jobs.join(", ")}` : "Chưa bật việc nào"].filter(Boolean).join(" · ");
 }
 
-function PageCard({ p, products, data, save, canEdit, startOpen }: { p: BotPage; products: BotProduct[]; data: BotData; save: Save; canEdit: boolean; startOpen: boolean }) {
+/** Tải file Trả lời nhanh của Pancake làm kịch bản cho một page. Tải lại = cập nhật theo file mới (câu không còn trong file thì tắt). */
+function ScriptBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean; flash: Flash; reload: () => Promise<void> }) {
+    const input = useRef<HTMLInputElement>(null);
+    const [busy, setBusy] = useState(false);
+    const send = async (file: File, force: boolean): Promise<void> => {
+        const body = new FormData();
+        body.append("file", file);
+        body.append("page_id", p.page_id);
+        if (force) body.append("force", "1");
+        const r = await fetch(IMPORT_API, { method: "POST", body });
+        const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+        // 409 = tên file trùng tên một page khác (dễ tải nhầm) — hỏi lại rồi mới ghi.
+        if (r.status === 409 && !force) {
+            if (window.confirm(`${j.error}\n\nVẫn tải file này vào "${p.name}"?`)) await send(file, true);
+            return;
+        }
+        if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
+        const parts = [j.inserted && `${j.inserted} câu mới`, j.updated && `${j.updated} câu sửa`, j.unchanged && `${j.unchanged} câu giữ nguyên`,
+            j.disabled && `tắt ${j.disabled} câu không còn trong file`, j.skipped?.length && `bỏ qua ${j.skipped.length} câu không dùng được`].filter(Boolean);
+        flash.ok(`Đã tải kịch bản cho ${p.name}: ${parts.join(", ") || "không có gì đổi"}`);
+        await reload();
+    };
+    const pick = async (file: File | undefined) => {
+        if (!file) return;
+        setBusy(true);
+        try { await send(file, false); } catch (e) { flash.err(e); } finally { setBusy(false); if (input.current) input.current.value = ""; }
+    };
+    const s = p.script;
+    return (
+        <div className="min-w-0 space-y-1">
+            <p className="text-sm font-medium">Kịch bản Pancake</p>
+            <div className="flex flex-wrap items-center gap-2">
+                <input ref={input} type="file" accept=".xlsx" className="hidden" aria-label={`File kịch bản Pancake của ${p.name}`} onChange={(e) => void pick(e.target.files?.[0])} />
+                <button type="button" className={btnCls} disabled={!canEdit || busy} onClick={() => input.current?.click()}>
+                    <Upload className="mr-1.5 inline h-4 w-4" aria-hidden />{busy ? "Đang tải lên" : s.count || s.uploaded_at ? "Tải lại kịch bản" : "Tải kịch bản lên"}
+                </button>
+                {s.count > 0 && <span className="text-sm text-emerald-700 dark:text-emerald-400">Bot đang dùng {s.count} câu</span>}
+            </div>
+            {s.uploaded_at
+                ? <p className="truncate text-xs text-muted-foreground">Tải lần cuối {fmtWhen(s.uploaded_at)}{s.file ? `, file ${s.file}` : ""}</p>
+                : <p className="text-xs text-muted-foreground">Chưa tải. Trên Pancake vào Cài đặt page, Trả lời nhanh, bấm Xuất rồi tải file .xlsx đó lên đây. Bot lấy chữ trong file để trả lời khách.</p>}
+        </div>
+    );
+}
+
+function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }: {
+    p: BotPage; products: BotProduct[]; data: BotData; save: Save; canEdit: boolean; startOpen: boolean; flash: Flash; reload: () => Promise<void>;
+}) {
     const [open, setOpen] = useState(startOpen);
     const [rulesOpen, setRulesOpen] = useState(false);
     const [rules, setRules] = useState(p.house_rules || "");
@@ -85,7 +138,8 @@ function PageCard({ p, products, data, save, canEdit, startOpen }: { p: BotPage;
         if (l === "live") {
             const warn = [
                 p.old_bot_turns ? "Page này vẫn còn tin tự động cũ (Botcake / Pancake). Tắt bên đó trước, không thì bot sẽ nhường những khách đó." : "Nhớ tắt kịch bản Botcake của page này trước, không thì khách nhận hai tin.",
-                p.opening && !p.product_ready ? "Sản phẩm chính chưa sẵn sàng nên bot chưa báo giá được khi chào khách." : "",
+                !p.script.count && !p.product_ready ? "Page chưa có kịch bản và chưa có sản phẩm chính dùng được, bot sẽ chuyển gần hết câu hỏi cho sale." : "",
+                p.product_key && !p.product_ready ? "Sản phẩm chính đã chọn chưa sẵn sàng, bot chưa đọc được hồ sơ của nó." : "",
                 !data.enabled ? "Chatbot đang tắt toàn bộ, bật công tắc ở đầu trang thì page này mới chạy." : "",
             ].filter(Boolean).map((x) => `• ${x}`).join("\n");
             if (!window.confirm(`Gửi thật cho khách của "${p.name}"?\n\n${warn}`)) return;
@@ -115,6 +169,8 @@ function PageCard({ p, products, data, save, canEdit, startOpen }: { p: BotPage;
                 {resting && <Pill tone="red">{p.status === "no_token" ? "Chưa có token" : p.status_label}</Pill>}
                 {p.old_bot_turns > 0 && <Pill tone="amber">Còn tin tự động cũ</Pill>}
                 {p.level !== "off" && !!p.product_key && !p.product_ready && <Pill tone="amber">Sản phẩm chưa dùng được</Pill>}
+                {/* Chỉ nhắc ở page chạy lối Chatbot Sỹ Anh (bật một trong ba việc) — page chat theo món của camp không cần kịch bản. */}
+                {p.level !== "off" && (p.opening || p.followup || p.comments) && !p.script.count && !p.product_ready && <Pill tone="amber">Chưa có kịch bản</Pill>}
                 <LevelSwitch value={p.level} onChange={setLevel} disabled={locked} />
             </div>
 
@@ -127,18 +183,19 @@ function PageCard({ p, products, data, save, canEdit, startOpen }: { p: BotPage;
                     {p.live_test > 0 && <p className="text-xs text-sky-700 dark:text-sky-400">Đang thử hẹp: chỉ gửi cho {p.live_test} hội thoại trong danh sách thử. Bỏ danh sách ở Cài đặt sâu để gửi mọi khách.</p>}
                     {p.waiting_followups > 0 && <p className="text-xs text-muted-foreground">{p.waiting_followups} khách đang chờ tới giờ nhắc.</p>}
 
-                    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
+                    <div className="grid gap-4 lg:grid-cols-2">
+                        <ScriptBox p={p} canEdit={canEdit} flash={flash} reload={reload} />
                         <div className="min-w-0 space-y-1">
-                            <p className="text-sm font-medium">Sản phẩm chính</p>
+                            <p className="text-sm font-medium">Sản phẩm chính <span className="font-normal text-muted-foreground">(không bắt buộc)</span></p>
                             <SearchableSelect ariaLabel={`Sản phẩm chính của ${p.name}`} placeholder="Chưa chọn" value={p.product_key} options={options} disabled={locked}
                                 onChange={(v) => v !== p.product_key && void run({ takeover: { product_key: v } }, v ? `Đã đặt sản phẩm chính cho ${p.name}` : `Đã bỏ sản phẩm chính của ${p.name}`)} />
                             <ProductNote p={p} product={product} />
                         </div>
-                        <div className="grid gap-2 sm:grid-cols-3">
-                            <Toggle on={p.opening} disabled={locked} label="Chào khách mới" hint="Giới thiệu, báo giá, gửi ảnh ngay tin đầu" onChange={flip("opening", "Đã bật chào khách mới", "Đã tắt chào khách mới")} />
-                            <Toggle on={p.followup} disabled={locked} label="Nhắc khách" hint={`Khách im thì nhắc sau ${hours} giờ`} onChange={flip("followup", "Đã bật nhắc khách", "Đã tắt nhắc khách")} />
-                            <Toggle on={p.comments} disabled={locked} label="Trả lời bình luận" hint="Trả lời dưới bài và nhắn riêng một tin" onChange={flip("comments", "Đã bật trả lời bình luận", "Đã tắt trả lời bình luận")} />
-                        </div>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                        <Toggle on={p.opening} disabled={locked} label="Chào khách mới" hint={p.product_ready ? "Giới thiệu, báo giá, gửi ảnh ngay tin đầu" : "Chào ngay tin đầu. Có sản phẩm chính thì kèm giá và ảnh"} onChange={flip("opening", "Đã bật chào khách mới", "Đã tắt chào khách mới")} />
+                        <Toggle on={p.followup} disabled={locked} label="Nhắc khách" hint={`Khách im thì nhắc sau ${hours} giờ`} onChange={flip("followup", "Đã bật nhắc khách", "Đã tắt nhắc khách")} />
+                        <Toggle on={p.comments} disabled={locked} label="Trả lời bình luận" hint="Trả lời dưới bài và nhắn riêng một tin" onChange={flip("comments", "Đã bật trả lời bình luận", "Đã tắt trả lời bình luận")} />
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -229,7 +286,7 @@ export function PagesSection({ data, reload, flash }: { data: BotData; reload: (
                 </div>
             )}
 
-            {n ? <ul className="space-y-2">{shown.map((p) => <PageCard key={p.page_id} p={p} products={data.products} data={data} save={save} canEdit={can} startOpen={pages.length === 1 || p.page_id === added} />)}</ul>
+            {n ? <ul className="space-y-2">{shown.map((p) => <PageCard key={p.page_id} p={p} products={data.products} data={data} save={save} canEdit={can} startOpen={pages.length === 1 || p.page_id === added} flash={flash} reload={reload} />)}</ul>
                 : <Empty>{pages.length
                     ? <>Không có page nào khớp.{filtered && <button type="button" className={btnCls} onClick={() => { setQ(""); setMarket(""); setLevel(""); }}>Bỏ lọc</button>}</>
                     : <>Chưa có page nào.{can && <button type="button" className={btnCls} onClick={() => setAdding(true)}>Thêm page đầu tiên</button>}</>}</Empty>}
@@ -237,7 +294,7 @@ export function PagesSection({ data, reload, flash }: { data: BotData; reload: (
         {/* Ngoài khối space-y: lề của nó đẩy lớp phủ lệch xuống 12px */}
         {adding && <AddPageDialog onClose={() => setAdding(false)} onAdded={(id) => {
             setAdding(false); setAdded(id); setLevel(""); setMarket(""); setQ("");
-            flash.ok("Đã thêm page, đang tắt. Chọn sản phẩm chính rồi để Nghe thử trước"); void reload();
+            flash.ok("Đã thêm page, đang tắt. Tải kịch bản Pancake cho page rồi để Nghe thử trước"); void reload();
         }} />}
     </>);
 }

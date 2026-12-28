@@ -7,6 +7,8 @@ export type BotPage = {
     page_id: string; name: string; market: string | null; level: Level; enabled: boolean; status: string; status_label: string; health_detail: string | null;
     has_page_token: boolean; opening: boolean; followup: boolean; comments: boolean; product_key: string; product_ready: boolean;
     house_rules: string | null; live_test: number; old_bot_turns: number; waiting_followups: number;
+    /** Kịch bản Pancake (file Trả lời nhanh) đã tải cho page: số câu bot đang dùng, lần tải gần nhất. */
+    script: { count: number; uploaded_at: string | null; file: string | null };
 };
 
 export type BotProduct = { key: string; name: string; shops: string[]; status: "draft" | "approved" | "seed" | "empty"; ready: string[]; images: number };

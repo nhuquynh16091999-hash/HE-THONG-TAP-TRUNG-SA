@@ -112,6 +112,21 @@ export async function oldBotTurns(q: QueryFn, pageIds: string[]): Promise<Map<st
     return new Map(rows.map((r) => [String(r.page_id), Number(r.n)]));
 }
 
+export type PageScript = { count: number; uploaded_at: string | null; file: string | null };
+
+/**
+ * Kịch bản của từng page = file "Trả lời nhanh" xuất từ Pancake đã tải lên (kb-quick-replies-import.ts, khoá `pancake_qr:<page>:…`):
+ * số câu đang dùng + lần tải gần nhất. Page chưa tải lần nào thì không có trong kết quả.
+ */
+export async function pageScripts(q: QueryFn, pageIds: string[]): Promise<Map<string, PageScript>> {
+    if (!pageIds.length) return new Map();
+    const rows = await q<{ page_id: string; n: number; at: string | Date | null; file: string | null }>(`SELECT page_id,
+            count(*) FILTER (WHERE enabled)::int AS n, max(synced_at) AS at,
+            (array_agg(metadata->>'file' ORDER BY synced_at DESC NULLS LAST))[1] AS file
+        FROM ai_kb_entries WHERE source_ref LIKE 'pancake_qr:%' AND page_id = ANY(@pageIds::text[]) AND deleted_at IS NULL GROUP BY 1`, { pageIds });
+    return new Map(rows.map((r) => [String(r.page_id), { count: Number(r.n), uploaded_at: r.at ? new Date(r.at).toISOString() : null, file: r.file || null }]));
+}
+
 /** Lịch nhắc đang chờ của các page (màn Page + Tổng quan). */
 export async function waitingFollowups(q: QueryFn, pageIds: string[]): Promise<Map<string, number>> {
     if (!pageIds.length) return new Map();

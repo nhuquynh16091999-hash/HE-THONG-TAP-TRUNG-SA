@@ -495,6 +495,23 @@ t("SỐ HÔM NAY + SẢN PHẨM SẴN SÀNG + TIN TỰ ĐỘNG CŨ: đếm đún
     await store.scheduleFollowup({ pageId: PT, conversationId: "D1", turnMessageId: "2", anchorAt: Date.now(), nextAt: Date.now() + 1e6 });
     assert.strictEqual((await AT.waitingFollowups(q, [PT])).get(PT), 1);
 });
+t("KỊCH BẢN PANCAKE CỦA PAGE: đếm câu đang dùng + lần tải cuối; câu đã tắt / đã xoá không tính; page chưa tải thì không có", async () => {
+    const PS = `${P}_KB`;
+    await q("INSERT INTO pancake_pages (page_id, name, market) VALUES (@PS, 'KB', 'ZZ')", { PS });
+    const add = (n, enabled, deleted, file, at) => q(`INSERT INTO ai_kb_entries (scope, market, page_id, kind, source, source_ref, title, content, metadata, enabled, synced_at, deleted_at)
+        VALUES ('page', 'ZZ', @PS, 'faq', 'admin', @ref, @title, 'nội dung câu trả lời sẵn', @meta::jsonb, @enabled, @at, @del)`,
+    { PS, ref: `pancake_qr:${PS}:${n}`, title: `câu ${n}`, meta: JSON.stringify({ origin: "pancake_quick_reply", file }), enabled, at, del: deleted ? at : null });
+    await add(1, true, false, "cu.xlsx", "2026-12-20T03:00:00Z");
+    await add(2, true, false, "moi.xlsx", "2026-12-28T09:00:00Z");
+    await add(3, false, false, "cu.xlsx", "2026-12-20T03:00:00Z");      // không còn trong file mới → đã tắt
+    await add(4, true, true, "cu.xlsx", "2026-12-20T03:00:00Z");        // người dùng đã xoá
+    // mục kiến thức thường của page (không phải kịch bản) không được đếm
+    await q(`INSERT INTO ai_kb_entries (scope, market, page_id, kind, source, title, content) VALUES ('page', 'ZZ', @PS, 'faq', 'admin', 'tay nhập', 'x')`, { PS });
+    const m = await AT.pageScripts(q, [PS, P]);
+    assert.deepStrictEqual([...m.keys()], [PS]);
+    assert.deepStrictEqual(m.get(PS), { count: 2, uploaded_at: "2026-12-28T09:00:00.000Z", file: "moi.xlsx" });
+    assert.strictEqual((await AT.pageScripts(q, [])).size, 0);
+});
 
 (async () => {
     console.log("── AI Chatbot · Postgres thật ──");

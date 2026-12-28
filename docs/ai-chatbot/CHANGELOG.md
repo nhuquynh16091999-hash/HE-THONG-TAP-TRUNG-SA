@@ -1,5 +1,23 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 28/12/2026 chiều — Chatbot Sỹ Anh: bỏ bước "sản phẩm chính" và "Telegram", thêm nút tải kịch bản Pancake cho từng page
+
+Sỹ Anh: "bỏ bước 5 — mỗi page tao sẽ có thao tác tải kịch bản pancake lên để mày lấy thông tin chat sale; bỏ bước 7 luôn, thay vào đó
+nếu không chat được thì để lên hàng chờ pancake trạng thái là không đọc để sale vào xử lí". Bộ máy trả lời khách KHÔNG đổi.
+
+* Các bước trên Tổng quan còn 6: bỏ "Chọn sản phẩm chính cho từng page" và "Báo sale qua Telegram" (`sy-anh/route.ts`).
+* Mỗi page có ô **Kịch bản Pancake** (`pages-section.tsx → ScriptBox`): tải file Trả lời nhanh (.xlsx) qua route có sẵn
+  `POST /api/talpha/ai-chatbot/knowledge/import` (nút tải ở tab Kiến thức đã mất khi gọn AI Chatbot 21/12/2026). Dòng page ghi
+  "Kịch bản N câu" / "Chưa tải kịch bản"; `sy-anh` GET trả thêm `pages[].script` (`admin-takeover.ts → pageScripts`).
+  Tên file trùng tên page khác → hỏi lại rồi mới ghi (`force=1`).
+* Sản phẩm chính thành tuỳ chọn. Page bật lối Sỹ Anh mà chưa có kịch bản lẫn sản phẩm dùng được → nhãn "Chưa có kịch bản".
+* Quyền: `knowledge/import` mở thêm cho tab `chatbot-overview` (route vẫn tự soát quyền ghi kiến thức của page); cả kho kiến thức thì không.
+* Chuyển sale = hội thoại chưa đọc trên Pancake: đã có từ trước (`markUnreadForSale`), chỉ ghi rõ trên Tổng quan và trong tài liệu.
+* Chưa làm: tin chào hàng tự giới thiệu giá ở tin đầu (`opening`) vẫn cần sản phẩm chính đã duyệt — page chỉ có kịch bản thì bot chào
+  rồi trả lời theo câu khách hỏi.
+* Phép thử: `tests/access.test.cjs` (route tải kịch bản theo tab), `tests/ai-chatbot-pg.test.cjs` (`pageScripts`). Bộ `test:ai-pg` đang
+  dừng ở phép thử cũ "idempotency: mỗi lượt khách MỘT quyết định" (không liên quan lần sửa này) nên phép thử mới được chạy riêng.
+
 ## 28/12/2026 — Chatbot Sỹ Anh gọn còn hai tab
 
 Sỹ Anh: "làm lại giao diện sao cho dễ nhìn — bỏ đi: hàng chờ sale, nhật kí, page tích hợp vào tổng quan, các mục còn lại vào mục mới

@@ -140,7 +140,8 @@ export default function ChatbotOverviewTab() {
                     <Stat label="Đã chuyển cho sale" value={fmtNum(t.to_sale)} tone={t.to_sale ? "amber" : undefined} />
                     <Stat label="Đơn AI đã lên" value={fmtNum(t.orders)} tone={t.orders ? "green" : undefined} />
                 </div>
-                <p className={cn("mt-2 text-xs", nearLimit ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
+                <p className="mt-2 text-xs text-muted-foreground">Câu nào bot không trả lời được thì hội thoại nằm ở trạng thái chưa đọc trên Pancake, sale vào đó xử lý.</p>
+                <p className={cn("mt-1 text-xs", nearLimit ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
                     Tiền AI hôm nay {fmtUsd(t.cost_usd)}{limit ? `, mức chặn ${fmtUsd(limit)} một ngày. Chạm mức này thì bot chuyển hết cho sale` : ""}.
                     {shadowOnly > 0 && ` ${fmtNum(shadowOnly)} tin trong số trên chỉ là nghe thử, khách không nhận.`}
                     {t.errors > 0 && <> {fmtNum(t.errors)} lượt lỗi, xem ở <Link className="underline" href="/talpha/ai-logs">Nhật ký AI</Link>.</>}

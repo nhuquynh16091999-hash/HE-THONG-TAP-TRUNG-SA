@@ -14,13 +14,22 @@ Pancake / Botcake. Nối thẳng Messenger cần app Meta được duyệt — c
    Luật chat chung (`ai_bot_settings.settings.house_rules`, tối đa 30.000 ký tự) thì bản sửa THAY bản gốc; lưu trống = quay về bản gốc.
 3. **Duyệt hồ sơ sản phẩm** ở Sản phẩm & Kho. AI chỉ đọc hồ sơ ĐÃ DUYỆT; ảnh trong hồ sơ là ảnh AI gửi khách.
 4. **Thêm page** ở phần Các page của Tổng quan (page mới thêm luôn TẮT).
-5. **Chọn sản phẩm chính** cho từng page. Chưa chọn / hồ sơ chưa duyệt → bot chỉ trả lời câu hỏi, không tự báo sản phẩm + giá.
+5. **Tải kịch bản Pancake cho từng page** (Tổng quan → Các page → mở page → "Tải kịch bản lên"): file .xlsx Pancake xuất ở Cài đặt
+   page → Trả lời nhanh. Mỗi câu trả lời sẵn thành một mục kiến thức riêng của page, giữ nguyên chữ (`kb-quick-replies*.ts`, route
+   `knowledge/import`); tải lại = cập nhật theo file mới. **Sản phẩm chính là tuỳ chọn** (28/12/2026, Sỹ Anh: "mỗi page tao sẽ có thao
+   tác tải kịch bản pancake lên để mày lấy thông tin chat sale") — không còn là một bước trên Tổng quan. Không chọn → bot trả lời theo
+   kịch bản, khách hỏi tới đâu đáp tới đó, KHÔNG tự giới thiệu giá ở tin đầu (tin chào hàng `opening` vẫn cần sản phẩm chính đã duyệt).
 6. **Tắt kịch bản Botcake + luật tự động Pancake** của page đó. Còn bật thì AI nhường (ghi `already_handled:botcake`) và
    Tổng quan báo page nào còn tin tự động cũ trong 24 giờ.
 7. Bật **Nghe thử** (bot soạn + ghi nhật ký, khách không nhận gì) → xem 🧠 AI Chatbot → Nhật ký AI / Cài đặt chung → Chạy thử →
    chuyển **Gửi thật**.
 
 Công tắc tổng ở đầu Tổng quan = `settings.enabled`. Tắt là dừng mọi page ngay.
+
+**Bot không trả lời được → hội thoại CHƯA ĐỌC trên Pancake** (28/12/2026, Sỹ Anh bỏ bước "Báo sale qua Telegram": "nếu không chat được
+thì để lên hàng chờ pancake trạng thái là không đọc để sale vào xử lí"). Đã có sẵn trong bộ máy: `doEscalate` → `markUnreadForSale`
+(sau câu chờ gửi khách, nếu có), cần `handoff_mark_unread` + `mark_unread` cùng bật (mặc định bật); ở Nghe thử bot không gửi gì nên hội
+thoại vốn vẫn chưa đọc. Telegram vẫn chạy nếu ai đó bật ở Cài đặt AI, nhưng không còn là một bước của Chatbot Sỹ Anh.
 
 ## Hai tab
 

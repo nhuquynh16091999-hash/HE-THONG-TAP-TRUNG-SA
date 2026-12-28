@@ -191,6 +191,9 @@ t("Chatbot Sỹ Anh 2 tab: route đi theo đúng tab mới; cài đặt + hàng 
         // Tổng quan: số hôm nay + danh sách page, đọc qua một route (thêm / sửa page chỉ giám đốc — route tự chặn).
         assert.ok(api(xem, "sy-anh"));
         for (const r of ["pages", "sandbox", "tests", "learning", "images"]) assert.ok(!api(xem, r), `xem ${r}`);
+        // Nút "Tải kịch bản Pancake" nằm ở Tổng quan → Các page: chỉ mở đúng route tải file, không mở cả kho kiến thức.
+        assert.ok(api(xem, "knowledge/import") && !api(xem, "knowledge") && !api(xem, "knowledge/12"));
+        assert.ok(!api(thu, "knowledge/import"));
         // Cài đặt chung: Chạy thử + Dạy AI.
         for (const r of ["sy-anh", "pages", "sandbox", "tests", "learning", "images"]) assert.ok(api(thu, r), `thu ${r}`);
         // Lưu luật chat chung / công tắc tổng, hàng chờ sale, nhật ký: không đi theo hai tab này.

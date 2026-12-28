@@ -24,7 +24,8 @@ export function TestSection({ data }: { data: BotData }) {
                 <SearchableSelect className="w-full sm:w-80" ariaLabel="Page để chạy thử" placeholder="Chọn page" value={page.page_id} onChange={setParam}
                     options={pages.map((p) => ({ value: p.page_id, label: p.name, hint: `${p.market || "chưa gán nước"} · ${LEVEL_LABELS[p.level]}` }))} />
                 <p className="text-sm text-muted-foreground">
-                    {product ? `Sản phẩm chính: ${product.name}${page.product_ready ? "" : " (bot chưa dùng được)"}` : "Page chưa chọn sản phẩm chính"}
+                    {page.script.count ? `Kịch bản ${page.script.count} câu` : "Chưa tải kịch bản"}
+                    {product ? `. Sản phẩm chính: ${product.name}${page.product_ready ? "" : " (bot chưa dùng được)"}` : ""}
                     {page.opening ? "" : ". Chào khách mới đang tắt"}
                 </p>
             </div>

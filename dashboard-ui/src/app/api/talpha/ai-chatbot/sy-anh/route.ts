@@ -5,13 +5,13 @@ import { getCredential } from "@/lib/talpha/credentials";
 import { PANCAKE_TOKEN_VARS } from "@/lib/talpha/pancake";
 import { allProfiles, canSeeProduct, imageCounts, productShops } from "@/lib/talpha/product-profile-store";
 import {
-    oldBotTurns, parseTakeoverPatch, readyProducts, savePageTakeover, todayStats, waitingFollowups, type PageLevel,
+    oldBotTurns, pageScripts, parseTakeoverPatch, readyProducts, savePageTakeover, todayStats, waitingFollowups, type PageLevel,
 } from "@/lib/ai-chatbot/admin-takeover";
 import { PAGE_STATUS_LABELS } from "@/lib/ai-chatbot/page-policy";
 import { applyPageSettings, normalizePageSettings } from "@/lib/ai-chatbot/page-settings";
 import { PROVIDER_LABELS } from "@/lib/ai-chatbot/providers";
 import { bad, ok, readJson, scopeOf, serverError } from "@/lib/ai-chatbot/route-helpers";
-import { loadSettings, pageTokenVar, providerKey, runtime, syncPageTokens, TELEGRAM_TOKEN_VAR } from "@/lib/ai-chatbot/runtime";
+import { loadSettings, pageTokenVar, providerKey, runtime, syncPageTokens } from "@/lib/ai-chatbot/runtime";
 import { countSaleQueue } from "@/lib/ai-chatbot/store-sale-queue";
 import { workerStatus } from "@/lib/ai-chatbot/worker";
 
@@ -33,9 +33,9 @@ export async function GET(req: NextRequest) {
         const S = await loadSettings(true);
         const rows = (await runtime().pg.queue.selectedPages()).filter((p) => scope.full || (p.market && scope.codes.includes(p.market)));
         const ids = rows.map((p) => p.pageId);
-        const [today, queue, oldBots, waiting, ready, shops, profiles, images] = await Promise.all([
+        const [today, queue, oldBots, waiting, ready, shops, profiles, images, scripts] = await Promise.all([
             todayStats(query, scope), countSaleQueue(query, scope), oldBotTurns(query, ids), waitingFollowups(query, ids),
-            readyProducts(query), productShops(), allProfiles(), imageCounts(),
+            readyProducts(query), productShops(), allProfiles(), imageCounts(), pageScripts(query, ids),
         ]);
         const products = [...shops.entries()].filter(([k]) => scope.full || canSeeProduct(shops, k, scope.codes)).map(([key, list]) => {
             const p = profiles.get(key);
@@ -53,6 +53,8 @@ export async function GET(req: NextRequest) {
                 opening: eff.takeover.opening, followup: eff.takeover.followup, comments: eff.takeover.comments, product_key: eff.takeover.product_key,
                 // AI chào hàng bằng hồ sơ ĐÃ DUYỆT và đã vào kiến thức của đúng nước page này bán.
                 product_ready: !!product && !!p.market && product.ready.includes(p.market),
+                // Kịch bản Pancake (file Trả lời nhanh) đã tải cho page — nguồn chữ để bot trả lời khi page không chọn sản phẩm chính.
+                script: scripts.get(p.pageId) || { count: 0, uploaded_at: null, file: null },
                 house_rules: scope.full ? normalizePageSettings(p.settings).value.house_rules || "" : null,
                 live_test: eff.mode === "live" ? eff.live_test_conversations.length : 0,
                 old_bot_turns: oldBots.get(p.pageId) || 0, waiting_followups: waiting.get(p.pageId) || 0,
@@ -62,23 +64,21 @@ export async function GET(req: NextRequest) {
         const live = pages.filter((p) => p.level === "live");
         const usedProviders = [...new Set([S.classifier.provider, S.generator.provider])];
         const approved = products.filter((p) => p.status === "approved").length;
-        const greetable = on.filter((p) => p.product_ready).length;
         const oldBotPages = pages.filter((p) => p.old_bot_turns > 0);
         const names = (xs: { name: string }[]) => xs.slice(0, 3).map((x) => x.name).join(", ") + (xs.length > 3 ? ` và ${xs.length - 3} page nữa` : "");
         // Các bước tới lúc chạy thật, theo đúng thứ tự làm. `optional`: thiếu vẫn chạy được.
+        // 28/12/2026 (Sỹ Anh) bỏ hai bước: "Chọn sản phẩm chính cho từng page" — mỗi page tải kịch bản Pancake lên, bot lấy chữ ở đó
+        // (sản phẩm chính thành tuỳ chọn); "Báo sale qua Telegram" — bot không trả lời được thì hội thoại nằm CHƯA ĐỌC trên Pancake
+        // (router-support.ts → markUnreadForSale), sale xử lý ở đó.
         const steps = [
             { key: "keys", ok: usedProviders.every((p) => !!providerKey(p)) && PANCAKE_TOKEN_VARS.some((v) => !!getCredential(v)),
                 label: "Nối AI và Pancake", detail: `Khoá ${usedProviders.map((p) => PROVIDER_LABELS[p]).join(" + ")} và token Pancake`, href: "/admin" },
             { key: "rules", ok: !!S.house_rules.trim(), label: "Dán luật chat chung", detail: S.house_rules.trim() ? `${S.house_rules.trim().length.toLocaleString("vi-VN")} ký tự` : "Chưa có luật nào", href: "/talpha/chatbot-settings?muc=luat" },
             { key: "profiles", ok: approved > 0, label: "Duyệt hồ sơ sản phẩm", detail: `${approved} trên ${products.length} sản phẩm đã duyệt. AI chỉ đọc hồ sơ đã duyệt`, tab: "products" },
             { key: "pages", ok: pages.length > 0, label: "Thêm page", detail: pages.length ? `${pages.length} page, ${on.length} đang bật` : "Chưa thêm page nào", href: PAGES_ANCHOR },
-            { key: "products", ok: on.length > 0 && greetable === on.length, label: "Chọn sản phẩm chính cho từng page",
-                detail: on.length ? `${greetable} trên ${on.length} page đang bật có sản phẩm AI chào được` : "Bật page trước", href: PAGES_ANCHOR },
             { key: "oldbot", ok: on.length > 0 && !oldBotPages.length, label: "Tắt kịch bản cũ bên Botcake và Pancake",
                 detail: oldBotPages.length ? `Hôm qua tới nay còn thấy tin tự động cũ ở ${names(oldBotPages)}. AI đang nhường những khách đó`
                     : !on.length ? "Bật page trước, bot mới soi được page nào còn tin tự động cũ" : "24 giờ qua chưa thấy tin tự động cũ nào. Bot cũ và AI cùng bật thì khách nhận hai tin", href: PAGES_ANCHOR },
-            { key: "telegram", ok: S.telegram.enabled && !!S.telegram.chat_id && !!getCredential(TELEGRAM_TOKEN_VAR), optional: true, label: "Báo sale qua Telegram",
-                detail: "Không có vẫn chạy, sale thấy hội thoại chưa đọc trên Pancake", tab: "ai-settings" },
             { key: "live", ok: S.enabled && live.length > 0, label: "Bật bot và chuyển page sang Gửi thật",
                 detail: !S.enabled ? "Bot đang tắt toàn bộ" : live.length ? `${live.length} page đang gửi thật` : `${on.length} page đang nghe thử, chưa gửi khách`, href: PAGES_ANCHOR },
         ];
