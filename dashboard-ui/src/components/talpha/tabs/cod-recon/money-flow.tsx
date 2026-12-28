@@ -166,6 +166,7 @@ export function MoneyFlowPanel({ l }: { l: MoneyFlow }) {
  * thẳng từ sheet TỔNG (mẫu Sing: phí thu hộ, phí ship, phí hàng hoàn lên kệ, tiền hàng).
  */
 export function MarketMoneyFlowPanel({ l, ky: statementPeriod, m, tien: formatAmount }: { l: MarketMoneyFlow; ky: MarketPeriod; m: MarketData["market"]; tien: (n: number) => string }) {
+    if (l.phi_noi_te) return <LocalFeeMoneyFlow l={l} m={m} tien={formatAmount} />;
     const isNegative = (l.phai_nhan_vnd ?? 0) < 0;
     return (
         <div className="px-5 py-4">
@@ -194,6 +195,36 @@ export function MarketMoneyFlowPanel({ l, ky: statementPeriod, m, tien: formatAm
                         so={l.phai_nhan_vnd == null ? "—" : isNegative ? `âm ${VND(-l.phai_nhan_vnd)}` : VND(l.phai_nhan_vnd)}
                         ghi={isNegative ? (statementPeriod.tru_vao_dai ? `đã trừ vào tiền COD Đài kỳ ${dmy(statementPeriod.tru_vao_dai)} (bản gộp) — không có tiền về` : "NAZA trừ vào kỳ sau") : undefined}
                         mau={isNegative || l.phai_nhan_vnd == null ? "text-rose-600 dark:text-rose-400" : STAGES.vnd.so} />
+                </MoneyStage>
+            </div>
+        </div>
+    );
+}
+
+/** D&T (UAE): phí trừ thẳng bằng tiền nước đó rồi mới nhân tỷ giá — hai chặng, không qua tệ. */
+function LocalFeeMoneyFlow({ l, m, tien: formatAmount }: { l: MarketMoneyFlow; m: MarketData["market"]; tien: (n: number) => string }) {
+    const isNegative = (l.phai_nhan_vnd ?? 0) < 0;
+    const red = "text-rose-600 dark:text-rose-400";
+    return (
+        <div className="px-5 py-4">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h4 className="text-[12px] font-bold uppercase tracking-wider text-foreground/70">Luồng tiền kỳ này</h4>
+                <span className="text-[12px] text-muted-foreground">cộng lại từ từng đơn trong file, đặt cạnh sheet SUMMARY mà dò</span>
+            </div>
+            <div className="grid items-stretch gap-2 xl:grid-cols-[minmax(0,3fr)_auto_minmax(0,2fr)]">
+                <MoneyStage te="twd" ky={m.symbol} ten={m.display} mo="D&T thu tiền khách rồi trừ phí">
+                    <MoneyLine nhan="Tổng COD thu về" so={formatAmount(l.cod_local)} ghi={`${formatNumber(l.so_don)} đơn`} />
+                    {l.tru_rmb.map((x) => <MoneyLine key={x.nhan} nhan={`− ${x.nhan}`} so={formatAmount(-x.so)} tru ghi={x.ghi} />)}
+                    <MoneyLine nhan="= COD còn lại" so={l.rmb_rong != null ? formatAmount(l.rmb_rong) : "—"} tong
+                        mau={(l.rmb_rong ?? 0) < 0 ? red : STAGES.twd.so} />
+                </MoneyStage>
+                <RateArrow chu={`× ${l.ty_gia_vnd != null ? l.ty_gia_vnd.toLocaleString("vi-VN") : "—"}`} />
+                <MoneyStage te="vnd" ten="Việt Nam" mo="về tài khoản">
+                    <MoneyLine nhan="Quy ra tiền Việt" so={l.vnd != null ? VND(l.vnd) : "—"} />
+                    {l.chenh_vnd !== 0 && <MoneyLine nhan="± Điều chỉnh" so={VND(l.chenh_vnd)} tru={l.chenh_vnd < 0} ghi="file ghi khác số tự tính" />}
+                    <MoneyLine nhan="= Phải nhận" tong lon
+                        so={l.phai_nhan_vnd == null ? "—" : isNegative ? `âm ${VND(-l.phai_nhan_vnd)}` : VND(l.phai_nhan_vnd)}
+                        mau={isNegative || l.phai_nhan_vnd == null ? red : STAGES.vnd.so} />
                 </MoneyStage>
             </div>
         </div>

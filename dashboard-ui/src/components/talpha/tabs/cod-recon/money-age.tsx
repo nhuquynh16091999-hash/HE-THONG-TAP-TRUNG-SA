@@ -50,8 +50,8 @@ export function MoneyAgeBars({ age, format = TWD, partner = "NAZA", since = "g�
             <AgeBar title={`Tiền ${partner} đang giữ chờ bao lâu`} since={since} format={format}
                 total={d.dung_nhip.cod + d.qua_1_ky.cod + d.qua_han.cod} oldestDays={d.lau_nhat_ngay} segments={[
                     { label: byDay ? "≤14 ngày" : "đúng nhịp", bucket: d.dung_nhip, bar: "bg-emerald-500", text: "text-emerald-700 dark:text-emerald-400" },
-                    { label: byDay ? "15–30 ngày" : "qua 1 kỳ", bucket: d.qua_1_ky, bar: "bg-amber-400", text: "text-amber-700 dark:text-amber-400" },
-                    { label: byDay ? ">30 ngày" : "quá hạn ≥2 kỳ", bucket: d.qua_han, bar: "bg-rose-500", text: "text-rose-700 dark:text-rose-400" },
+                    { label: byDay ? "15–30 ngày" : `qua ${(d.han_ky ?? 2) - 1} kỳ`, bucket: d.qua_1_ky, bar: "bg-amber-400", text: "text-amber-700 dark:text-amber-400" },
+                    { label: byDay ? ">30 ngày" : `quá hạn ≥${d.han_ky ?? 2} kỳ`, bucket: d.qua_han, bar: "bg-rose-500", text: "text-rose-700 dark:text-rose-400" },
                 ]} />
             <AgeBar title="Đơn chưa giao xong nằm đường bao lâu" since={since} format={format}
                 total={u.duoi_15.cod + u.tu_15_30.cod + u.tren_30.cod} oldestDays={u.lau_nhat_ngay} segments={[

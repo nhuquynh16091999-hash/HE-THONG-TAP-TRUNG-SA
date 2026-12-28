@@ -15,7 +15,7 @@ import type { MarketCashFlow } from "./cod-market-ledger";
 export type AgeBucket = { so_don: number; cod: number; vnd_uoc: number | null };
 export type MoneyAge = {
     /** theo "ky" = số kỳ sao kê đã qua; "ngay" = chưa có kỳ nào → ≤14 / 15–30 / >30 ngày. */
-    da_giao: { theo?: "ky" | "ngay"; dung_nhip: AgeBucket; qua_1_ky: AgeBucket; qua_han: AgeBucket; lau_nhat_ngay: number | null };
+    da_giao: { theo?: "ky" | "ngay"; /** Số kỳ thành quá hạn (thiếu = 2). */ han_ky?: number; dung_nhip: AgeBucket; qua_1_ky: AgeBucket; qua_han: AgeBucket; lau_nhat_ngay: number | null };
     chua_giao: { duoi_15: AgeBucket; tu_15_30: AgeBucket; tren_30: AgeBucket; lau_nhat_ngay: number | null };
 };
 /** COD các kỳ đã có sao kê đi đâu: phí giao hàng · tiền hàng bị trừ · về tay (VND). */
@@ -54,6 +54,8 @@ export function undeliveredAge<T>(rows: T[], days: (r: T) => number | null, buck
 export function marketMoneyAge(
     remaining: CodOrder[], periodDates: string[], asOf: string,
     estimate: (ds: CodOrder[]) => { so_don: number; cod_local: number; vnd_uoc: number | null },
+    /** Qua mấy kỳ mà chưa trả thì là quá hạn. D&T trả chậm hơn NAZA (4) — `shipping_fees.<nước>.cod_overdue_periods`. */
+    overdueAt = 2,
 ): { age: MoneyAge; overdue: CodOrder[] } {
     const days = (d: CodOrder) => daysSince(d.order_date, asOf);
     const periodsPassed = (d: CodOrder) =>
@@ -62,12 +64,12 @@ export function marketMoneyAge(
     const delivered = remaining.filter((d) => d.nhom === "da_giao");
     const inTransit = remaining.filter((d) => d.nhom === "chua_giao");
     const byPeriod = periodDates.length > 0;
-    const level = (d: CodOrder) => byPeriod ? Math.min(2, periodsPassed(d))
+    const level = (d: CodOrder) => byPeriod ? (periodsPassed(d) >= overdueAt ? 2 : periodsPassed(d) === overdueAt - 1 ? 1 : 0)
         : ((n: number) => n <= 14 ? 0 : n <= 30 ? 1 : 2)(days(d) ?? 0);
     return {
         age: {
             da_giao: {
-                theo: byPeriod ? "ky" : "ngay",
+                theo: byPeriod ? "ky" : "ngay", han_ky: overdueAt,
                 dung_nhip: bucket(delivered.filter((d) => level(d) === 0)),
                 qua_1_ky: bucket(delivered.filter((d) => level(d) === 1)),
                 qua_han: bucket(delivered.filter((d) => level(d) === 2)),
@@ -75,7 +77,7 @@ export function marketMoneyAge(
             },
             chua_giao: undeliveredAge(inTransit, days, bucket),
         },
-        overdue: byPeriod ? delivered.filter((d) => periodsPassed(d) >= 2) : [],
+        overdue: byPeriod ? delivered.filter((d) => periodsPassed(d) >= overdueAt) : [],
     };
 }
 
@@ -92,7 +94,8 @@ export function marketCodComposition(periods: { so_dong: number; luong: MarketCa
     for (const x of usable) {
         const l = x.luong!;
         cod += l.rmb! * l.ty_gia_vnd!;
-        fees += l.tru_rmb.reduce((t, d) => t + d.so, 0) * l.ty_gia_vnd!;
+        // COD bị thu hồi (D&T) không phải phí — để rơi vào khúc "điều chỉnh / khác".
+        fees += l.tru_rmb.filter((d) => d.loai !== "thu_hoi").reduce((t, d) => t + d.so, 0) * l.ty_gia_vnd!;
         goods += l.tru_vnd.filter((d) => d.loai !== "ky_truoc").reduce((t, d) => t + d.so, 0);
         received += l.phai_nhan_vnd!;
     }

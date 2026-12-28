@@ -89,15 +89,17 @@ export type MarketOrder = {
 };
 export type ColumnMap = Partial<Record<"tracking" | "order_id" | "amount" | "fee" | "paid_date" | "status", string>>;
 /** `ky_truoc` = khoản âm của kỳ trước NAZA trừ vào kỳ này (mẫu Nhật) — không phải tiền hàng. */
-export type DeductionLine = { nhan: string; so: number; ghi?: string; loai?: "ky_truoc" };
+export type DeductionLine = { nhan: string; so: number; ghi?: string; loai?: "ky_truoc" | "thu_hoi" };
 /** Luồng tiền một kỳ, đi đúng thứ tự sheet TỔNG của NAZA (lib/talpha/cod-market-ledger.ts). */
 export type MarketMoneyFlow = {
     so_don: number; cod_local: number; ty_gia_rmb: number | null; rmb: number | null; tru_rmb: DeductionLine[];
     rmb_rong: number | null; ty_gia_vnd: number | null; vnd: number | null; tru_vnd: DeductionLine[];
     chenh_vnd: number; phai_nhan_vnd: number | null;
+    /** D&T: phí trừ ngay bằng tiền nước đó, không qua tệ (tru_rmb / rmb_rong là AED). */
+    phi_noi_te?: boolean;
 };
 export type MarketPeriod = {
-    id: string; filename: string; uploaded_at: string; kieu: "naza" | "bang"; ngay: string | null;
+    id: string; filename: string; uploaded_at: string; kieu: "naza" | "bang" | "dnt"; ngay: string | null;
     so_dong: number; cod_local: number; phai_nhan_vnd: number | null; uoc_vnd: number | null;
     tinh_vao_da_gui?: boolean; tru_vao_dai?: string | null;
     phi_rmb?: number | null; don_phi?: number; tien_hang_vnd?: number | null;
@@ -107,6 +109,8 @@ export type MarketPeriod = {
     lech_tien: { order_no: string; tracking: string; cod: number; tra: number; chenh: number }[];
     thua_sao_ke: { order_no: string; tracking: string; so_tien: number }[];
     phi_sai: { tracking: string; order_id: string; kg: number | null; thu: number; dung: number; chenh: number; ly_do: string }[];
+    /** Chỉ kỳ D&T: phụ phí ngoài bảng giá · COD đã trả rồi bị thu hồi. */
+    phu_phi?: { so_don: number; tien: number }; thu_hoi?: { tracking: string; amount: number }[];
 };
 export type MarketEstimate = { so_don: number; cod_local: number; don_chua_tru_phi: number; phi_uoc_rmb: number; vnd_uoc: number | null };
 export type MarketLedger = {
@@ -115,7 +119,7 @@ export type MarketLedger = {
         da_gui_ve_vnd: number; co_uoc: boolean; so_ky: number; ky_am: number; am_vnd: number;
         ky_da_doi_chieu_bank: number; thuc_nhan_vnd: number;
         ty_gia: { rmb: number | null; vnd: number | null; thu_ho_pct: number | null; ngay: string | null };
-        cach_uoc: "naza" | "ty_gia_khai";
+        cach_uoc: "naza" | "dnt" | "ty_gia_khai";
         con_lai_da_giao: MarketEstimate; con_lai_chua_giao: MarketEstimate;
         tuoi?: MoneyAge; co_cau?: CodComposition | null;
     };

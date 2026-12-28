@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { MARKETS_PUBLIC } from "@/lib/talpha/rules";
+import { MARKETS_PUBLIC, SHOP_POS } from "@/lib/talpha/rules";
 import { posSourceLabel, trackMarket } from "@/lib/talpha/tracking";
 import { loadMarketShipments, partnerSourceLabel } from "@/lib/talpha/tracking-market";
 import { trackingFromLink } from "@/lib/talpha/cod-recon";
@@ -13,6 +13,7 @@ import {
     withCleanFees, withPayableFromSummary,
     type StatementColumns, type MarketStatement,
 } from "@/lib/talpha/cod-statement-market";
+import { dntPaidRows, dntSummaryGaps, parseDntStatement } from "@/lib/talpha/dnt-statement";
 import { buildCodMarketLedger } from "@/lib/talpha/cod-market-ledger";
 import { emptyActions, type CodActions } from "@/lib/talpha/cod-actions";
 import { statementDateFromName } from "@/lib/talpha/purchase-sheet";
@@ -50,6 +51,7 @@ function marketFromRequest(req: NextRequest) {
     const m = MARKETS_PUBLIC.markets.find((x) => x.code === code);
     return m && code !== "TW" ? m : null;
 }
+const shopIdOf = (code: string) => SHOP_POS.find((s) => s.label === code)?.shop_id;
 const INVALID_MARKET = { error: "market phải là mã một nước ngoài Đài (SG, AE…)" };
 /** Chỉ phần cần đọc của kho sao kê Đài (route /api/talpha/cod-recon). */
 type TwStatement = { filename: string; naza?: { sg_gop?: unknown } };
@@ -188,6 +190,26 @@ export async function POST(req: NextRequest) {
                     error: "Không mở được file .xlsx. Kiểm tra file mở được bằng Excel không, hoặc Lưu thành .csv rồi tải lại.",
                 }, { status: 422 });
             }
+            const tables = await xlsxToTables(buf);
+            const dnt = parseDntStatement(tables);
+            // Sao kê D&T (UAE, 28/12/2026) — nhận bằng đủ bộ cột của họ, thử TRƯỚC kiểu bảng: bộ dò cột sẽ lấy cột
+            // "COD" (có ở cả đơn hoàn) thay vì "COD NHẬN VỀ". Mã đơn mang mã shop nên biết file của nước nào.
+            if (dnt) {
+                const other = dnt.shop_ids.find((id) => id !== shopIdOf(m.code));
+                if (other) {
+                    const owner = MARKETS_PUBLIC.markets.find((x) => shopIdOf(x.code) === other);
+                    return NextResponse.json({
+                        error: owner ? `File này có đơn của ${owner.display}. Bấm nút ${owner.display} rồi tải lại ở đó.`
+                            : `File này có đơn của shop ${other} — không phải shop ${m.display}.`,
+                    }, { status: 422 });
+                }
+                const { shop_ids: _shopIds, ...part } = dnt;
+                const date = statementDateFromName(fileName);
+                if (!date) warnings.push("Tên file không có ngày kỳ (kiểu 23-12-2026.xlsx) — đổi tên rồi tải lại để xếp đúng thứ tự kỳ.");
+                const gaps = dntSummaryGaps(part);
+                if (gaps.length) warnings.push(`Số cộng không khớp sheet SUMMARY — ${gaps.join("; ")}.`);
+                st = { filename: fileName, kieu: "dnt", rows: dntPaidRows(part, date), dnt: part, canh_bao: warnings };
+            } else
             // Sao kê kiểu NAZA — chỉ lấy dòng của nước đang mở. Kỳ chưa thu được COD nào thì file
             // chỉ có sheet TỔNG + PHÍ (Sing 24/09/2026) — vẫn là sao kê NAZA.
             if (isNazaStatement(naza)) {
@@ -196,7 +218,7 @@ export async function POST(req: NextRequest) {
                 warnings.push(...c.canh_bao);
                 st = { filename: fileName, kieu: "naza", rows: c.rows, naza: c.tong, canh_bao: warnings };
             } else {
-                const d = pickStatementSheet(await xlsxToTables(buf));
+                const d = pickStatementSheet(tables);
                 if (!d) return NextResponse.json({ error: missingColumnsMessage(m.code) }, { status: 422 });
                 st = { filename: fileName, kieu: "bang", rows: d.rows, cot: columnNames(d.header, d.cot), canh_bao: warnings };
             }
@@ -206,7 +228,7 @@ export async function POST(req: NextRequest) {
             st = { filename: fileName, kieu: "bang", rows: d.rows, cot: columnNames(d.header, d.cot), canh_bao: warnings };
         }
 
-        const feesOnly = st.kieu === "naza" && (st.naza?.don_phi || st.naza?.phai_nhan_vnd != null);
+        const feesOnly = (st.kieu === "naza" && (st.naza?.don_phi || st.naza?.phai_nhan_vnd != null)) || !!st.dnt?.lines.length;
         if (!st.rows.length && !feesOnly) return NextResponse.json({ error: "File không có dòng đơn nào." }, { status: 422 });
         if (st.kieu === "bang" && !st.rows.some((r) => r.amount)) {
             return NextResponse.json({

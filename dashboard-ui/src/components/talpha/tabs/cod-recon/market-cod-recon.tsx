@@ -129,7 +129,8 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
     const period = marketPeriods.find((k) => k.id === pid) || marketPeriods[0];
     const latest = marketPeriods[0];
     const isNaza = marketPeriods.some((k) => k.kieu === "naza");
-    const partnerName = isNaza ? "NAZA" : "bên giao hàng";
+    const isDnt = marketPeriods.some((k) => k.kieu === "dnt");
+    const partnerName = isNaza ? "NAZA" : isDnt ? "D&T" : "bên giao hàng";
     // Mới nhất lên đầu (15/11/2026): ngày lên đơn, cùng ngày mã đơn lớn trước.
     const deliveredUnpaid = d.don.filter((x) => x.nhom === "da_giao" && !x.da_tra)
         .sort((a, b) => String(b.order_date || "").localeCompare(String(a.order_date || ""))
@@ -158,7 +159,7 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
         <span className="inline-flex flex-col items-end text-right">
             <span className="font-bold tabular-nums text-rose-600 dark:text-rose-400">âm {VND(-k.phai_nhan_vnd)}</span>
             <span className="text-[11px] leading-snug text-muted-foreground">
-                {k.tru_vao_dai ? `đã trừ vào COD Đài ${dmy(k.tru_vao_dai).slice(0, 5)}` : "NAZA trừ vào kỳ sau"}
+                {k.tru_vao_dai ? `đã trừ vào COD Đài ${dmy(k.tru_vao_dai).slice(0, 5)}` : k.kieu === "dnt" ? "phí nhiều hơn COD thu về" : "NAZA trừ vào kỳ sau"}
             </span>
         </span>
     ) : k.phai_nhan_vnd != null ? (
@@ -195,7 +196,7 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
             <div className="text-[11.5px] text-muted-foreground">NAZA trừ vào COD</div>
         </>
     ) : <span className="text-muted-foreground">—</span>;
-    const columnMapping = (k: MarketPeriod) => k.kieu === "naza" ? "" : k.cot
+    const columnMapping = (k: MarketPeriod) => k.kieu !== "bang" ? "" : k.cot
         ? Object.entries(k.cot).filter(([c]) => COLUMN_LABELS[c]).map(([c, v]) => `${COLUMN_LABELS[c]}: ${v}`).join(" · ") : "";
     const deleteButton = (k: MarketPeriod) => (
         <button onClick={(e) => { e.stopPropagation(); deletePeriod(k); }} disabled={busy === k.id} title="Xoá kỳ này (tải nhầm file)"
@@ -210,7 +211,8 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
         const rows: (string | number)[][] = [];
         for (const l of period.lech_tien) rows.push(["Trả khác số trên đơn", l.order_no, l.tracking, l.cod, l.tra, l.chenh, ""]);
         for (const x of period.thua_sao_ke) rows.push(["Trả cho đơn mình không có", x.order_no, x.tracking, "", x.so_tien, "", ""]);
-        for (const f of period.phi_sai) rows.push([f.chenh > 0 ? "Phí thu cao hơn bảng giá" : "Phí thu thấp hơn bảng giá", f.order_id, f.tracking, "", "", "", `${f.thu}¥ / bảng ${f.dung}¥ — ${f.ly_do}`]);
+        for (const f of period.phi_sai) rows.push([f.chenh > 0 ? "Phí thu cao hơn bảng giá" : "Phí thu thấp hơn bảng giá", f.order_id, f.tracking, "", "", "", `${period.kieu === "dnt" ? `${formatAmount(f.thu)} / bảng ${formatAmount(f.dung)}` : `${f.thu}¥ / bảng ${f.dung}¥`} — ${f.ly_do}`]);
+        for (const c of period.thu_hoi ?? []) rows.push(["COD đã trả rồi thu hồi", "", c.tracking, c.amount, "", -c.amount, "xin bằng chứng khách khiếu nại"]);
         for (const x of deliveredUnpaid) rows.push(["Đã giao, chưa thấy trên sao kê", x.order_id, x.tracking, x.cod_local, "", "", x.order_date || ""]);
         const head = ["Loại", "Mã đơn", "Mã vận đơn", `COD đơn (${m.currency})`, `Trả (${m.currency})`, `Lệch (${m.currency})`, "Ghi chú"];
         const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -251,7 +253,7 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
                     <span className="hidden text-[11.5px] text-muted-foreground lg:inline">chọn hoặc kéo thả nhiều file một lúc · .xlsx · .csv</span>
                     <span title={`Sao kê COD của bên giao hàng ${m.display}: file NAZA, hoặc bảng .xlsx/.csv có cột mã vận đơn (hoặc mã đơn) + tiền COD. Chọn nhiều file một lúc được — mỗi file tự vào đúng kỳ của nó. Tải lại cùng một kỳ thì THAY, không cộng thêm.`}>
                         <ActionButton kieu="chinh" busy={uploading} busyText={busyText} onClick={() => fileRef.current?.click()}>
-                            <Upload className="h-4 w-4" />Tải sao kê {isNaza || code === "SG" ? "NAZA" : m.display}
+                            <Upload className="h-4 w-4" />Tải sao kê {isNaza || code === "SG" ? "NAZA" : isDnt ? `D&T ${m.display}` : m.display}
                         </ActionButton>
                     </span>
                 </>} />
@@ -272,7 +274,7 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
                     const firstDiffPeriod = marketPeriods.find((k) => k.lech_tien.length);
                     return firstDiffPeriod ? { vi: marketDiscrepancyMessage(firstDiffPeriod, "vi", m.symbol), zh: marketDiscrepancyMessage(firstDiffPeriod, "zh", m.symbol) } : null;
                 })()}
-                onNhapBank={openBankEntry} onGhi={recordMarketTask} hoiAi={partnerName === "NAZA" ? "NAZA" : "bên giao hàng"}
+                onNhapBank={openBankEntry} onGhi={recordMarketTask} hoiAi={partnerName}
                 rongChu={marketPeriods.length ? "Mọi kỳ đã soát xong, tiền đã về khớp." : `Chưa có sao kê nào — bấm Tải sao kê để bắt đầu đối soát ${m.display}.`} />
 
             {/* ═══ ② BẢNG CÁC KỲ ═══ */}
@@ -399,12 +401,14 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
                                     <Kpi label="Đơn trong sao kê" value={formatNumber(l.so_don)}
                                         sub={l.so_don ? `${period.khop + period.lech} đơn khớp sổ đơn` : `chưa thu COD · phí ${period.don_phi ?? 0} đơn`} />
                                     <Kpi label="Tiền COD" value={formatAmount(l.cod_local)} sub={`${partnerName} thu trong kỳ`} tone="twd" />
-                                    <Kpi label={`Phí ${partnerName} trừ`} value={RMB2(fees)} sub={l.tru_rmb.map((x) => x.nhan.toLowerCase()).join(" · ") || "không có"} tone="rmb" />
-                                    <Kpi label="Tiền hàng" value={goods.length ? VND(goods.reduce((a, x) => a + x.so, 0)) : "—"}
-                                        sub={goods.length ? "NAZA trừ vào COD" : "kỳ này không trừ"} tone="hang" />
+                                    <Kpi label={`Phí ${partnerName} trừ`} value={l.phi_noi_te ? formatAmount(fees) : RMB2(fees)} sub={l.tru_rmb.map((x) => x.nhan.toLowerCase()).join(" · ") || "không có"} tone="rmb" />
+                                    {l.phi_noi_te
+                                        ? <Kpi label="Tỷ giá" value={l.ty_gia_vnd != null ? `${l.ty_gia_vnd.toLocaleString("vi-VN")}đ` : "—"} sub={`một ${m.currency}, ${partnerName} đặt`} />
+                                        : <Kpi label="Tiền hàng" value={goods.length ? VND(goods.reduce((a, x) => a + x.so, 0)) : "—"}
+                                        sub={goods.length ? "NAZA trừ vào COD" : "kỳ này không trừ"} tone="hang" />}
                                     {isNegative
                                         ? <Kpi label="Phải nhận" value={`âm ${VND(-(l.phai_nhan_vnd ?? 0))}`} tone="red" className="col-span-2 xl:col-span-1"
-                                            sub={period.tru_vao_dai ? `đã trừ vào kỳ Đài ${dmy(period.tru_vao_dai).slice(0, 5)}` : "NAZA trừ vào kỳ sau"} />
+                                            sub={period.tru_vao_dai ? `đã trừ vào kỳ Đài ${dmy(period.tru_vao_dai).slice(0, 5)}` : l.phi_noi_te ? "phí nhiều hơn COD thu về" : "NAZA trừ vào kỳ sau"} />
                                         : <Kpi label="Phải nhận" value={l.phai_nhan_vnd != null ? VND(l.phai_nhan_vnd) : "—"}
                                             sub="sau khi trừ hết" tone="green" className="col-span-2 xl:col-span-1" />}
                                 </div>
@@ -445,7 +449,7 @@ export function MarketCodRecon({ code, nutNuoc: marketSwitcher, dateRange }: { c
             )}
 
             {/* ═══ ④ TỶ GIÁ ═══ */}
-            {hasFx && <FxSection so={sectionNumbers.tyGia} fx={ledger.fx} kyDangXem={period?.filename} te={currency} />}
+            {hasFx && <FxSection so={sectionNumbers.tyGia} fx={ledger.fx} kyDangXem={period?.filename} te={currency} ben={isDnt ? "D&T" : "NAZA"} />}
 
             {/* Hai khối gập — chưa có ở màn Đài (đơn từng đơn của Đài nằm ở Sổ đơn hàng). */}
             <MarketOrderSections deliveredUnpaid={deliveredUnpaid} marketPeriods={marketPeriods} narrow={narrow}

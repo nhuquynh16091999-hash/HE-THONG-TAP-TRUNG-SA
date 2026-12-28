@@ -99,7 +99,7 @@ export function MarketMoneySummary({ so: ledger, t, m, tien: formatAmount, ben: 
     return (
         <div className="space-y-2">
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                <MoneyTile mau="xanh" uoc={received.co_uoc} nhan={`${partnerName === "NAZA" ? "NAZA" : "Bên giao hàng"} đã gửi về`}
+                <MoneyTile mau="xanh" uoc={received.co_uoc} nhan={`${partnerName === "bên giao hàng" ? "Bên giao hàng" : partnerName} đã gửi về`}
                     so={received.so_ky ? VND(received.da_gui_ve_vnd) : "—"}
                     phu={received.so_ky ? `${formatNumber(received.so_ky)} kỳ sao kê${received.ky_am ? ` · không cộng ${received.ky_am} kỳ âm` : ""}` : "chưa có sao kê nào"} />
                 <MoneyTile mau="vang" uoc nhan="Còn phải gửi · đơn đã giao"
@@ -117,9 +117,9 @@ export function MarketMoneySummary({ so: ledger, t, m, tien: formatAmount, ben: 
                             phu={overview.ky_khop ? `không kỳ nào lệch quá ${VND(overview.bank_tolerance_vnd)}` : "chưa có kỳ nào có tiền về"} />}
             </div>
             {received.tuoi && <MoneyAgeBars age={received.tuoi} format={formatAmount} since="lên đơn"
-                partner={partnerName === "NAZA" ? "NAZA" : "bên giao hàng"} />}
+                partner={partnerName} />}
             {received.co_cau && <CodCompositionBar c={received.co_cau} periods={received.co_cau.so_ky ?? received.so_ky}
-                partner={partnerName === "NAZA" ? "NAZA" : "bên giao hàng"} />}
+                partner={partnerName} />}
             <button onClick={() => setShowMethod(!showMethod)} aria-expanded={showMethod}
                 className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground hover:text-foreground">
                 <Info className="h-3.5 w-3.5" />Cách tính các số này
@@ -129,7 +129,7 @@ export function MarketMoneySummary({ so: ledger, t, m, tien: formatAmount, ben: 
                 <div className="space-y-1.5 rounded-xl border border-border bg-muted/30 px-4 py-3 text-[12.5px] leading-relaxed text-muted-foreground">
                     <p><b className="font-semibold text-foreground">Đã gửi về</b> = cộng số phải nhận {partnerName} ghi trên từng sao kê
                         ({received.ky_da_doi_chieu_bank === 0 ? "chưa kỳ nào đối chiếu ngân hàng" : `${received.ky_da_doi_chieu_bank} kỳ đã đối chiếu ngân hàng`}).
-                        {received.ky_am ? ` Không cộng ${received.ky_am} kỳ âm (âm ${VND(-received.am_vnd)} — kỳ chỉ có phí + tiền hàng): NAZA trừ khoản đó vào tiền chuyển ở chỗ khác, xem cột Phải nhận ở bảng ②.` : ""}
+                        {received.ky_am ? ` Không cộng ${received.ky_am} kỳ âm (âm ${VND(-received.am_vnd)} — kỳ chỉ có phí + tiền hàng): khoản đó không có tiền về, xem cột Phải nhận ở bảng ②.` : ""}
                         {received.co_uoc ? ` Kỳ nào sao kê không ghi số phải nhận thì ước = tiền COD × ${m.rate_vnd.toLocaleString("vi-VN")}đ/${m.currency}, chưa trừ phí.` : ""}</p>
                     <p><b className="font-semibold text-foreground">Hai ô giữa không trùng nhau</b> — là đơn CHƯA thấy trên kỳ sao kê nào:
                         đơn đã giao là tiền {partnerName} đang giữ, đơn chưa giao là tiền còn ở ngoài đường.
@@ -138,12 +138,16 @@ export function MarketMoneySummary({ so: ledger, t, m, tien: formatAmount, ben: 
                         <p>Số dự tính đi đúng luồng NAZA kỳ {g.ngay ? dmy(g.ngay).slice(0, 5) : "gần nhất"}: COD × {g.rmb} → tệ, trừ phí thu hộ {pct(g.thu_ho_pct)},
                             trừ phí giao hàng cho đơn chưa bị NAZA trừ phí ở kỳ nào ({remainingDelivered.don_chua_tru_phi + remainingUndelivered.don_chua_tru_phi} đơn — lấy mức trung bình NAZA đã tính),
                             rồi × {g.vnd?.toLocaleString("vi-VN")}. <b className="font-semibold text-foreground">Chưa trừ tiền hàng các kỳ tới</b> — chưa biết trước được.</p>
+                    ) : received.cach_uoc === "dnt" ? (
+                        <p>Số dự tính theo bảng giá D&amp;T: tiền COD − phí giao thành công − phí thu COD {pct(g.thu_ho_pct)}, cộng thêm phí đóng hàng cho đơn
+                            chưa kỳ nào thu ({remainingDelivered.don_chua_tru_phi + remainingUndelivered.don_chua_tru_phi} đơn), rồi × tỷ giá kỳ {g.ngay ? dmy(g.ngay).slice(0, 5) : "gần nhất"} {g.vnd?.toLocaleString("vi-VN")}.
+                            Chưa trừ phụ phí ngoài bảng giá.</p>
                     ) : (
                         <p>Chưa có kỳ sao kê NAZA nào có tỷ giá, nên số dự tính = tiền COD × tỷ giá khai {m.rate_vnd.toLocaleString("vi-VN")}đ/{m.currency},
                             <b className="font-semibold text-foreground"> chưa trừ phí ship và phí thu hộ</b>.</p>
                     )}
                     <p><b className="font-semibold text-foreground">Ngân hàng:</b> kỳ chỉ coi là xong khi tiền thật về khớp số sao kê tính ra.
-                        Lệch trong {VND(overview.bank_tolerance_vnd)} thì bỏ qua (quy đổi {m.currency} → ¥ → đ có làm tròn, ngân hàng còn thu phí chuyển).
+                        Lệch trong {VND(overview.bank_tolerance_vnd)} thì bỏ qua ({received.cach_uoc === "dnt" ? "" : `quy đổi ${m.currency} → ¥ → đ `}có làm tròn, ngân hàng còn thu phí chuyển).
                         Nhập số tiền về của từng kỳ ở bảng ② bên dưới.</p>
                 </div>
             )}

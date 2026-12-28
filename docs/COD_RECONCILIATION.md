@@ -337,6 +337,23 @@ có file mẫu.
 
 ---
 
+## UAE — sao kê D&T Fulfillment (28/12/2026)
+
+Mẫu thật: 11 file kỳ 07/10 → 23/12/2026. Đọc + soát ở `lib/talpha/dnt-statement.ts` (`kieu: "dnt"`, test
+`tests/dnt-statement.test.cjs`); sổ và màn dùng chung `cod-market-ledger.ts` với Sing / Nhật.
+
+* Một vận đơn nằm ở nhiều kỳ: kỳ gửi hàng (phí FF) rồi kỳ trả tiền (phí VC + thu COD). **Đơn đã trả = có số ở
+  "COD NHẬN VỀ"**; cột "COD" có ở mọi dòng, kể cả đơn hoàn. Vì vậy phải nhận mẫu này TRƯỚC bộ dò cột.
+* Không đọc ngày trong ô (Excel của họ đảo ngày/tháng khi ngày ≤ 12) — ngày kỳ theo tên file.
+* Phí trừ thẳng bằng AED rồi mới × tỷ giá, không qua tệ (`luong.phi_noi_te`). Thu hồi COD khách khiếu nại chỉ có ở SUMMARY.
+* Soát phí theo `shipping_fees.<mã>` (17 + 2% + FF 3 AED), **xuyên kỳ**: FF và phụ phí mỗi đơn một lần. Đơn thu
+  thiếu cũng hiện, chỉ tính đơn đã trả tiền. Số chuẩn của 11 kỳ: phải nhận 269.223.850đ, thu dư 135 AED.
+* Quá hạn = qua 4 kỳ (`cod_overdue_periods`), vì D&T trả chậm hơn NAZA.
+* File mang mã shop trong mã đơn (`AF<shop>O<đơn>`) → tải nhầm UAE / UAE LDP bị chặn.
+* Chưa làm: tab Lãi lỗ vẫn tính phí UAE theo bảng giá, chưa lấy phí thật từ sao kê.
+
+---
+
 ## Việt Nam — J&T VIP, Claude đọc rồi nạp (13/11/2026)
 
 Việt Nam không có sao kê để tải: J&T Express Việt Nam tự chốt kỳ mỗi ngày (~04h) trên trang

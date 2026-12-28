@@ -9,14 +9,14 @@ import { dmy, TW_CURRENCY } from "./format";
 import { Kpi, Section } from "./ui";
 
 /** ④ Tỷ giá đã lấy của mình bao nhiêu — dùng chung màn Đài và các nước khác (08/10/2026). */
-export function FxSection({ so: figure, fx, kyDangXem: viewedFile, te: currency }: { so: string; fx: Fx; kyDangXem?: string; te: Currency }) {
+export function FxSection({ so: figure, fx, kyDangXem: viewedFile, te: currency, ben: partner = "NAZA" }: { so: string; fx: Fx; kyDangXem?: string; te: Currency; ben?: string }) {
     return (
         <Section so={figure} ten="Tỷ giá đã lấy của mình bao nhiêu" phamVi="all" gap={{ mo: false }}
             dem={fx.total_thiet_vnd > 0 ? `thiệt ${VND(fx.total_thiet_vnd)}` : undefined}>
             <div className="grid gap-px border-b border-border/70 bg-border/60 sm:grid-cols-3">
                 <Kpi label="Thiệt vì tỷ giá" value={VND(fx.total_thiet_vnd)}
                     sub={`qua ${fx.rows.filter((r) => r.thiet_vnd != null).length} kỳ đã có sao kê`} tone="red" />
-                <Kpi label="Tỷ giá tốt nhất NAZA từng đặt"
+                <Kpi label={`Tỷ giá tốt nhất ${partner} từng đặt`}
                     value={fx.best_vnd_per_twd != null ? `${fx.best_vnd_per_twd.toFixed(2)}đ/${currency.ky}` : "—"}
                     sub={fx.best_period ? `kỳ sao kê ${dmy(fx.best_period)}` : ""} tone="green" />
                 <WorstPeriodKpi rows={fx.rows} />
@@ -24,11 +24,11 @@ export function FxSection({ so: figure, fx, kyDangXem: viewedFile, te: currency 
             <p className="flex items-start gap-2 border-b border-border/70 bg-muted/30 px-5 py-2.5 text-[12.5px] leading-relaxed text-muted-foreground">
                 <Info className="mt-0.5 h-4 w-4 flex-none" />
                 <span>
-                    Tỷ giá NAZA tự đặt, mình phải chịu — nên chỉ hỏi: <b className="font-semibold text-foreground">nó đã lấy của mình bao nhiêu tiền</b>.
-                    Mốc là kỳ tốt nhất chính NAZA từng đặt; tiền thiệt = chênh đồng/{currency.ky} × tiền COD cả kỳ. Rê chuột lên từng kỳ để xem số.
+                    Tỷ giá {partner} tự đặt, mình phải chịu — nên chỉ hỏi: <b className="font-semibold text-foreground">nó đã lấy của mình bao nhiêu tiền</b>.
+                    Mốc là kỳ tốt nhất chính {partner} từng đặt; tiền thiệt = chênh đồng/{currency.ky} × tiền COD cả kỳ. Rê chuột lên từng kỳ để xem số.
                 </span>
             </p>
-            <FxChart fx={fx} kyDangXem={viewedFile} te={currency} />
+            <FxChart fx={fx} kyDangXem={viewedFile} te={currency} ben={partner} />
             <details className="group border-t border-border/70">
                 <summary className="flex cursor-pointer list-none items-center gap-1.5 px-5 py-2.5 text-[12.5px] font-semibold text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
                     <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
@@ -39,8 +39,8 @@ export function FxSection({ so: figure, fx, kyDangXem: viewedFile, te: currency 
                         <thead>
                             <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                                 <th className="px-5 py-2.5 text-left">Ngày sao kê</th>
-                                <th className="px-3 py-2.5 text-right">{currency.ma}→RMB</th>
-                                <th className="px-3 py-2.5 text-right">RMB→VND</th>
+                                {partner !== "D&T" && <th className="px-3 py-2.5 text-right">{currency.ma}→RMB</th>}
+                                {partner !== "D&T" && <th className="px-3 py-2.5 text-right">RMB→VND</th>}
                                 <th className="px-3 py-2.5 text-right">Đồng / {currency.ky}</th>
                                 <th className="px-3 py-2.5 text-right">Tiền COD</th>
                                 <th className="px-5 py-2.5 text-right">Thiệt so kỳ tốt nhất</th>
@@ -54,8 +54,8 @@ export function FxSection({ so: figure, fx, kyDangXem: viewedFile, te: currency 
                                         className={cn("transition-colors",
                                             r.filename === viewedFile ? "bg-orange-50/70 dark:bg-orange-500/[0.07]" : "hover:bg-muted/30")}>
                                         <td className="px-5 py-2.5 font-semibold tabular-nums text-foreground">{dmy(r.period_date)}</td>
-                                        <td className="px-3 py-2.5 text-right tabular-nums text-sky-700 dark:text-sky-300">{r.rate_twd_rmb ?? "—"}</td>
-                                        <td className="px-3 py-2.5 text-right tabular-nums text-violet-700 dark:text-violet-300">{r.rate_rmb_vnd ?? "—"}</td>
+                                        {partner !== "D&T" && <td className="px-3 py-2.5 text-right tabular-nums text-sky-700 dark:text-sky-300">{r.rate_twd_rmb ?? "—"}</td>}
+                                        {partner !== "D&T" && <td className="px-3 py-2.5 text-right tabular-nums text-violet-700 dark:text-violet-300">{r.rate_rmb_vnd ?? "—"}</td>}
                                         <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-foreground">
                                             {r.vnd_per_twd != null ? r.vnd_per_twd.toFixed(2) : "—"}
                                         </td>
@@ -106,7 +106,7 @@ function WorstPeriodKpi({ rows }: { rows: FxRow[] }) {
    tốt nhất là nét đứt xám có nhãn chứ không tô xanh lá. */
 type FxPoint = FxRow & { nhan: string; vung: [number, number] };
 
-function FxChart({ fx, kyDangXem: viewedFile, te: currency = TW_CURRENCY }: { fx: Fx; kyDangXem?: string; te?: Currency }) {
+function FxChart({ fx, kyDangXem: viewedFile, te: currency = TW_CURRENCY, ben: partner = "NAZA" }: { fx: Fx; kyDangXem?: string; te?: Currency; ben?: string }) {
     const best = fx.best_vnd_per_twd;
     const data: FxPoint[] = [...fx.rows].reverse()
         .filter((r) => r.vnd_per_twd != null)
@@ -133,7 +133,7 @@ function FxChart({ fx, kyDangXem: viewedFile, te: currency = TW_CURRENCY }: { fx
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                     <span className="w-4 border-t-2 border-dashed border-muted-foreground/70" />
-                    Kỳ tốt nhất NAZA từng đặt
+                    Kỳ tốt nhất {partner} từng đặt
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                     <span className="h-2.5 w-4 rounded-sm" style={{ background: "var(--fx-loss)", opacity: 0.22 }} />

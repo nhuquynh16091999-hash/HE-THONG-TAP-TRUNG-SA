@@ -24,7 +24,10 @@ import {
 } from "./cod-actions";
 import { statementOverdue, STATEMENT_CYCLE_DAYS } from "./order-ledger";
 import type { CodOrder } from "./cod-market";
+import { normTracking } from "./naza-statement";
+import { dntDeliveredFee } from "./dnt-fees";
 import { feeLineKey, type MarketMatchResult, type MarketPeriod, type MarketStatement } from "./cod-statement-market";
+import { auditDntPeriods, dntFeeTotal, dntScheduleFor, dntSummaryGaps, dntTotals } from "./dnt-statement";
 import { marketCodComposition, marketMoneyAge, type CodComposition, type MoneyAge } from "./cod-money-age";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -38,7 +41,7 @@ const gon = (s: string) => s.replace(/\s+/g, "");
 // ─────────────────────────────────────────────────────────────────────────
 
 /** `ky_truoc` = khoản âm của kỳ trước NAZA trừ vào kỳ này — không phải tiền hàng. */
-export type DeductionLine = { nhan: string; so: number; ghi?: string; loai?: "ky_truoc" };
+export type DeductionLine = { nhan: string; so: number; ghi?: string; loai?: "ky_truoc" | "thu_hoi" };
 export type MarketCashFlow = {
     so_don: number;
     cod_local: number;
@@ -55,6 +58,8 @@ export type MarketCashFlow = {
     /** Phải nhận − (quy ra đ − khoản trừ): điều chỉnh NAZA ghi mà sheet TỔNG không tách dòng. */
     chenh_vnd: number;
     phai_nhan_vnd: number | null;
+    /** true = phí trừ ngay bằng tiền nước đó (D&T: AED), không qua tệ: `rmb` / `tru_rmb` / `rmb_rong` là tiền nước đó, ty_gia_rmb = 1. */
+    phi_noi_te?: boolean;
 };
 
 /** Nhãn tiếng Việt của dòng sheet TỔNG, bỏ đuôi "(RMB)"/"(VND)"/"(JPY)" — không có thì nhãn Trung. */
@@ -70,7 +75,31 @@ const isNetLine = (zh: string) => gon(zh).includes("应退金额");
 /** Phí trong sheet TỔNG — mẫu Sing gộp hết vào dòng 速递运费, mẫu Nhật tách 操作费 ra dòng riêng. */
 export const isFeeLine = (zh: string) => /速递运费|快递运费|操作费|打包费|头程运费/.test(gon(zh)) && !/JPY|日币/i.test(zh);
 
+/** Luồng tiền file D&T: COD (AED) − từng khoản phí − COD bị thu hồi → × tỷ giá → đ. Không qua tệ, không tiền hàng. */
+function dntCashFlow(s: MarketStatement): MarketCashFlow {
+    const part = s.dnt!, t = dntTotals(part), sum = part.summary;
+    const net = round2(t.cod - dntFeeTotal(t) - sum.clawback);
+    const count = (f: (l: (typeof part.lines)[number]) => number) => `${part.lines.filter((l) => f(l) !== 0).length} đơn`;
+    const deductions: DeductionLine[] = [
+        { nhan: "Phí vận chuyển", so: t.ship, ghi: count((l) => l.ship) },
+        { nhan: "Phí thu COD", so: t.cod_fee, ghi: count((l) => l.cod_fee) },
+        { nhan: "Phí đóng hàng (FF)", so: t.fulfill, ghi: count((l) => l.fulfill) },
+        { nhan: "Phí hoàn", so: t.return_fee, ghi: count((l) => l.return_fee) },
+        { nhan: "Phí telesale", so: t.telesale, ghi: count((l) => l.telesale) },
+        { nhan: "Phụ phí khác", so: t.extra, ghi: `${count((l) => l.extra)} · không có trong bảng giá` },
+        { nhan: "Thu hồi COD khách khiếu nại", so: sum.clawback, ghi: part.clawbacks.map((c) => c.tracking).join(" · ") || undefined, loai: "thu_hoi" as const },
+    ].filter((x) => x.so !== 0);
+    const converted = sum.rate != null ? net * sum.rate : null;
+    const gap = converted != null && sum.payable_vnd != null ? sum.payable_vnd - converted : 0;
+    return {
+        so_don: s.rows.length, cod_local: t.cod, ty_gia_rmb: 1, rmb: t.cod, tru_rmb: deductions, rmb_rong: net,
+        ty_gia_vnd: sum.rate, vnd: converted, tru_vnd: [], chenh_vnd: Math.abs(gap) < 1.5 ? 0 : Math.round(gap),
+        phai_nhan_vnd: sum.payable_vnd, phi_noi_te: true,
+    };
+}
+
 export function periodCashFlow(s: MarketStatement): MarketCashFlow | null {
+    if (s.dnt) return dntCashFlow(s);
     const n = s.naza;
     if (!n || !n.tong_dong || !n.tong_dong.length) return null;
     const d = n.tong_dong;
@@ -141,7 +170,7 @@ const feeScheduleFor = (code: string): FeeSchedule | null => {
     return b && b.declared && b.last_leg && b.first_leg_per_100g ? b : null;
 };
 
-export type FeeMismatch = { tracking: string; order_id: string; kg: number | null; thu: number; dung: number; chenh: number; ly_do: string };
+export type FeeMismatch = { tracking: string; order_id: string; kg: number | null; thu: number; dung: number; chenh: number; ly_do: string; /** Khoá "đã hỏi" riêng (D&T: một vận đơn sai ở hai kỳ là hai việc). */ khoa?: string };
 
 /** Một dòng phí đúng bảng giá chưa: chặng cuối 2 kg đầu + kg thêm, chặng đầu theo từng 0,1 kg, đóng gói. */
 export function auditFeeLine(
@@ -178,6 +207,9 @@ export type PeriodView = MarketPeriod & {
     lech_tien: { order_no: string; tracking: string; cod: number; tra: number; chenh: number }[];
     thua_sao_ke: { order_no: string; tracking: string; so_tien: number }[];
     phi_sai: FeeMismatch[];
+    /** D&T: phụ phí không có trong bảng giá, và COD đã trả rồi bị thu hồi. */
+    phu_phi?: { so_don: number; tien: number };
+    thu_hoi?: { tracking: string; amount: number }[];
 };
 export type Check = { nhom: "A" | "B"; ten: string; ok: boolean | null; chi_tiet: string };
 export type Task = {
@@ -197,8 +229,8 @@ export type CodMarketLedger = {
         da_gui_ve_vnd: number; co_uoc: boolean; so_ky: number; ky_am: number; am_vnd: number;
         ky_da_doi_chieu_bank: number; thuc_nhan_vnd: number;
         ty_gia: { rmb: number | null; vnd: number | null; thu_ho_pct: number | null; ngay: string | null };
-        /** "naza" = đi đúng luồng NAZA kỳ gần nhất; "ty_gia_khai" = tiền COD × markets.*.rate_vnd. */
-        cach_uoc: "naza" | "ty_gia_khai";
+        /** "naza" = đi đúng luồng NAZA kỳ gần nhất; "dnt" = COD − phí theo bảng giá D&T, × tỷ giá kỳ gần nhất; "ty_gia_khai" = tiền COD × markets.*.rate_vnd. */
+        cach_uoc: "naza" | "dnt" | "ty_gia_khai";
         con_lai_da_giao: Estimate; con_lai_chua_giao: Estimate;
         /** Tiền đang chờ bao lâu — cùng dạng màn Đài (13/11/2026, lib/talpha/cod-money-age.ts). */
         tuoi: MoneyAge;
@@ -220,6 +252,12 @@ export function buildCodMarketLedger(o: {
     const { code, currency, symbol, kho: statements, k, actions } = o;
     const fmtMoney = (n: number) => `${so2(n)} ${symbol}`;
     const feeSchedule = feeScheduleFor(code);
+    // Nước có sao kê D&T (UAE): phí soát xuyên kỳ theo bảng giá D&T, chữ trên màn gọi đúng tên họ.
+    const dntStatements = statements.filter((s) => s.dnt);
+    const dntFees = dntStatements.length ? dntScheduleFor(code) : null;
+    const dntAudit = dntFees ? auditDntPeriods(dntStatements.map((s) => ({ id: s.id, ngay: s.ngay, part: s.dnt! })), dntFees) : null;
+    const partner = dntStatements.length ? "D&T" : "NAZA";
+    const feeUnit = dntStatements.length ? ` ${symbol}` : "¥";
     const doneOf = (key: string) => (actions.done || {})[key];
     const bankOf = (f: string) => (actions.bank || {})[bankKey(f)];
 
@@ -230,7 +268,7 @@ export function buildCodMarketLedger(o: {
         let status: PeriodStatus, statusText: string, diff: number | null = null;
         if (x.phai_nhan_vnd != null && x.phai_nhan_vnd < 0) {
             status = "am";
-            statusText = x.tru_vao_dai ? "Âm · đã trừ ở Đài" : "Âm · trừ kỳ sau";
+            statusText = x.tru_vao_dai ? "Âm · đã trừ ở Đài" : x.kieu === "dnt" ? "Âm · phí nhiều hơn COD" : "Âm · trừ kỳ sau";
         } else {
             const p = periodState(x.phai_nhan_vnd, bank || undefined);
             status = p.state; diff = p.lech_vnd;
@@ -238,7 +276,9 @@ export function buildCodMarketLedger(o: {
                 ? (bank ? "Đã nhập tiền về" : x.kieu === "bang" ? "Sao kê không ghi số phải nhận" : STATE_LABEL.thieu_file)
                 : STATE_LABEL[p.state];
         }
-        const feeMismatches = feeSchedule ? (s.naza?.phi_dong || []).map((d) => auditFeeLine(d, feeSchedule)).filter((d): d is FeeMismatch => !!d) : [];
+        const audit = dntAudit?.get(x.id);
+        const feeMismatches: FeeMismatch[] = audit ? audit.issues.map((d) => ({ ...d, kg: null, khoa: `${d.tracking}@${x.ngay || x.filename}` }))
+            : feeSchedule ? (s.naza?.phi_dong || []).map((d) => auditFeeLine(d, feeSchedule)).filter((d): d is FeeMismatch => !!d) : [];
         return {
             ...x,
             luong: periodCashFlow(s),
@@ -248,6 +288,7 @@ export function buildCodMarketLedger(o: {
             thua_sao_ke: k.khong_co_don.filter((l) => l.ky === x.filename)
                 .map((l) => ({ order_no: l.order_id, tracking: l.tracking, so_tien: l.so_tien })),
             phi_sai: feeMismatches,
+            ...(s.dnt ? { phu_phi: audit?.extra, thu_hoi: s.dnt.clawbacks } : {}),
         };
     });
 
@@ -265,6 +306,8 @@ export function buildCodMarketLedger(o: {
     // Đơn đã bị NAZA trừ phí ở kỳ nào đó thì không trừ lại; chưa thì trừ phí trung bình NAZA đã tính.
     const feeByTracking = new Map<string, number>();
     for (const s of statements) for (const d of s.naza?.phi_dong || []) feeByTracking.set(feeLineKey(d), d.ship + d.first_leg + d.op);
+    // D&T: đơn đã thu phí FF thì chỉ còn phí giao thành công; chưa thu thì cộng thêm FF. Đi theo bảng giá, không lấy trung bình.
+    const fulfillCharged = new Set(dntStatements.flatMap((s) => s.dnt!.lines.filter((l) => l.fulfill).map((l) => l.tracking)));
     const avgFee = feeByTracking.size ? [...feeByTracking.values()].reduce((a, b) => a + b, 0) / feeByTracking.size : 0;
     const hasNazaFlow = !!ratePeriod;
     const estimate = (ds: CodOrder[]): Estimate => {
@@ -273,6 +316,12 @@ export function buildCodMarketLedger(o: {
             return { so_don: ds.length, cod_local: round2(cod), don_chua_tru_phi: 0, phi_uoc_rmb: 0, vnd_uoc: o.rateVnd > 0 ? Math.round(cod * o.rateVnd) : null };
         }
         const r1 = ratePeriod!.luong!.ty_gia_rmb!, r2 = ratePeriod!.luong!.ty_gia_vnd!;
+        if (dntFees) {
+            const waiting = ds.filter((d) => !fulfillCharged.has(normTracking(d.tracking)));
+            const perOrder = dntDeliveredFee(dntFees, 0, 0), ff = Number(dntFees.fulfillment_fee_tiers?.[0]?.fee || 0);
+            const fee = ds.length * perOrder + waiting.length * ff + cod * Number(dntFees.cod_fee_pct || 0);
+            return { so_don: ds.length, cod_local: round2(cod), don_chua_tru_phi: waiting.length, phi_uoc_rmb: round2(fee), vnd_uoc: Math.round((cod - fee) * r2) };
+        }
         const notYetCharged = ds.filter((d) => !feeByTracking.has(feeLineKey(d)) && !feeByTracking.has(feeLineKey({ tracking: "", order_id: d.order_id })));
         const estFee = notYetCharged.length * avgFee;
         const rmb = cod * r1 * (1 - (codFeePct ?? 0)) - estFee;
@@ -282,7 +331,8 @@ export function buildCodMarketLedger(o: {
 
     // ── Tiền chờ bao lâu + COD đi đâu (13/11/2026) — cùng thước màn Đài ──
     const periodDates = periods.map((x) => x.ngay).filter((d): d is string => !!d);
-    const { age, overdue } = marketMoneyAge(remaining, periodDates, o.asOf, estimate);
+    const overdueAt = dntFees?.cod_overdue_periods ?? 2;
+    const { age, overdue } = marketMoneyAge(remaining, periodDates, o.asOf, estimate, overdueAt);
     const composition = marketCodComposition(periods);
 
     // ── Tổng quan ngân hàng ──────────────────────────────────────────
@@ -303,7 +353,7 @@ export function buildCodMarketLedger(o: {
     if (overdue.length) {
         tasks.push({
             id: "qua-han", muc: "gap", tieu_de: "Đơn đã giao quá hạn, chưa được trả", so: overdue.length, don_vi: "đơn",
-            chi_tiet: `${fmtMoney(round2(overdue.reduce((t, d) => t + (Number(d.cod_local) || 0), 0)))} — đã qua từ 2 kỳ sao kê mà chưa thấy tiền. `
+            chi_tiet: `${fmtMoney(round2(overdue.reduce((t, d) => t + (Number(d.cod_local) || 0), 0)))} — đã qua từ ${overdueAt} kỳ sao kê mà chưa thấy tiền. `
                 + overdue.slice(0, 3).map((d) => d.order_id).join(" · ") + (overdue.length > 3 ? " …" : "")
                 + " — danh sách đủ ở khối “Đơn đã giao — chưa thấy tiền trên sao kê” bên dưới.",
             done_key: "", nut: [], ghi_chu: "",
@@ -312,7 +362,7 @@ export function buildCodMarketLedger(o: {
     const openDiscrepancies = periods.flatMap((x) => x.lech_tien).filter((l) => !doneOf(doneKey("lech", l.tracking || l.order_no)));
     if (openDiscrepancies.length) {
         tasks.push({
-            id: "lech-tien", muc: "soat", tieu_de: "NAZA trả khác số ghi trên đơn", so: openDiscrepancies.length, don_vi: "đơn",
+            id: "lech-tien", muc: "soat", tieu_de: `${partner} trả khác số ghi trên đơn`, so: openDiscrepancies.length, don_vi: "đơn",
             chi_tiet: openDiscrepancies.slice(0, 3).map((l) => `${l.order_no}: đơn ghi ${fmtMoney(l.cod)} · họ trả ${fmtMoney(l.tra)}`).join(" · "),
             done_key: doneKey("lech", openDiscrepancies[0].tracking || openDiscrepancies[0].order_no), nut: ["da_hoi", "bo_qua"], ghi_chu: "",
             done_keys: openDiscrepancies.map((l) => doneKey("lech", l.tracking || l.order_no)),
@@ -321,19 +371,39 @@ export function buildCodMarketLedger(o: {
     const thua = periods.flatMap((x) => x.thua_sao_ke).filter((t) => !doneOf(doneKey("thua", t.tracking || t.order_no)));
     if (thua.length) {
         tasks.push({
-            id: "thua", muc: "soat", tieu_de: "Tra lại đơn NAZA trả mà mình không có", so: thua.length, don_vi: "dòng",
+            id: "thua", muc: "soat", tieu_de: `Tra lại đơn ${partner} trả mà mình không có`, so: thua.length, don_vi: "dòng",
             chi_tiet: thua.slice(0, 3).map((t) => `${t.order_no} · ${t.tracking}`).join(" · "),
             done_key: doneKey("thua", thua[0].tracking || thua[0].order_no), nut: ["da_hoi", "bo_qua"], ghi_chu: "",
             done_keys: thua.map((t) => doneKey("thua", t.tracking || t.order_no)),
         });
     }
-    const feeMismatches = periods.flatMap((x) => x.phi_sai).filter((f) => f.chenh > 0 && !doneOf(doneKey("phi", f.tracking || f.order_id)));
+    const feeMismatches = periods.flatMap((x) => x.phi_sai).filter((f) => f.chenh > 0 && !doneOf(doneKey("phi", f.khoa || f.tracking || f.order_id)));
     if (feeMismatches.length) {
         tasks.push({
-            id: "phi-sai", muc: "soat", tieu_de: "Hỏi NAZA về phí thu cao hơn bảng giá", so: feeMismatches.length, don_vi: "đơn",
-            chi_tiet: `Thu dư ${so2(feeMismatches.reduce((t, f) => t + f.chenh, 0))}¥ — ${feeMismatches[0].ly_do}.`,
-            done_key: doneKey("phi", feeMismatches[0].tracking || feeMismatches[0].order_id), nut: ["da_hoi", "bo_qua"], ghi_chu: "",
-            done_keys: feeMismatches.map((f) => doneKey("phi", f.tracking || f.order_id)),
+            id: "phi-sai", muc: "soat", tieu_de: `Hỏi ${partner} về phí thu cao hơn bảng giá`, so: feeMismatches.length, don_vi: "đơn",
+            chi_tiet: `Thu dư ${so2(feeMismatches.reduce((t, f) => t + f.chenh, 0))}${feeUnit} — ${feeReasonSummary(feeMismatches)}.`,
+            done_key: doneKey("phi", feeMismatches[0].khoa || feeMismatches[0].tracking || feeMismatches[0].order_id), nut: ["da_hoi", "bo_qua"], ghi_chu: "",
+            done_keys: feeMismatches.map((f) => doneKey("phi", f.khoa || f.tracking || f.order_id)),
+        });
+    }
+    // D&T: phụ phí ngoài bảng giá + COD trả rồi bị thu hồi — tiền bị trừ mà file không nói lý do.
+    const extraKey = (x: PeriodView) => doneKey("phi", `PHU-PHI@${x.ngay || x.filename}`);
+    const extraPeriods = periods.filter((x) => x.phu_phi?.tien && !doneOf(extraKey(x)));
+    if (extraPeriods.length) {
+        tasks.push({
+            id: "phu-phi", muc: "soat", tieu_de: `Hỏi ${partner} phụ phí không có trong bảng giá`, so: extraPeriods.reduce((t, x) => t + x.phu_phi!.so_don, 0), don_vi: "đơn",
+            chi_tiet: `${fmtMoney(extraPeriods.reduce((t, x) => t + x.phu_phi!.tien, 0))} ở cột “Phụ phí khác” — kỳ ${extraPeriods.map((x) => `${dmy(x.ngay).slice(0, 5)} (${so2(x.phu_phi!.tien)})`).join(", ")}.`,
+            done_key: extraKey(extraPeriods[0]), nut: ["da_hoi", "bo_qua"], ghi_chu: "", done_keys: extraPeriods.map(extraKey),
+        });
+    }
+    const clawKey = (t: string) => doneKey("lech", `THU-HOI-${t}`);
+    const clawbacks = periods.flatMap((x) => (x.thu_hoi || []).map((c) => ({ ...c, ngay: x.ngay }))).filter((c) => !doneOf(clawKey(c.tracking)));
+    if (clawbacks.length) {
+        tasks.push({
+            id: "thu-hoi", muc: "soat", tieu_de: `Xin ${partner} bằng chứng đơn bị thu hồi COD`, so: clawbacks.length, don_vi: "đơn",
+            chi_tiet: `${fmtMoney(clawbacks.reduce((t, c) => t + c.amount, 0))} đã trả rồi trừ lại vì khách khiếu nại: `
+                + clawbacks.map((c) => `${c.tracking} (${so2(c.amount)})`).join(" · ") + ".",
+            done_key: clawKey(clawbacks[0].tracking), nut: ["da_hoi", "bo_qua"], ghi_chu: "", done_keys: clawbacks.map((c) => clawKey(c.tracking)),
         });
     }
     if (awaitingBank.length) {
@@ -343,7 +413,7 @@ export function buildCodMarketLedger(o: {
             tieu_de: awaitingBank.length === 1 ? `Nhập tiền thật về của kỳ chốt ${dmy(oldest.ngay)}` : `Đối chiếu ngân hàng ${awaitingBank.length} kỳ chưa ai kiểm`,
             so: overview.tien_cho_nhap_vnd, don_vi: "đ",
             chi_tiet: (awaitingBank.length === 1 ? "File đã soát xong. " : `Từ kỳ chốt ${dmy(oldest.ngay)} tới nay. File kỳ nào cũng soát xong, nhưng `) +
-                "mở app ngân hàng gõ số thật vào mới biết NAZA chuyển đủ chưa — đây là khâu duy nhất hệ thống không tự thấy được.",
+                "mở app ngân hàng gõ số thật vào mới biết " + partner + " chuyển đủ chưa — đây là khâu duy nhất hệ thống không tự thấy được.",
             done_key: oldest.filename, nut: ["nhap_bank"], ghi_chu: "",
         });
     }
@@ -357,12 +427,12 @@ export function buildCodMarketLedger(o: {
             done_key: doneKey("lech", `BANK-${x.filename}`), nut: ["da_hoi", "bo_qua"], ghi_chu: "",
         });
     }
-    const tre = statementOverdue(periods.filter((x) => x.kieu === "naza").map((x) => x.ngay), o.asOf);
+    const tre = statementOverdue(periods.filter((x) => x.kieu !== "bang").map((x) => x.ngay), o.asOf);
     if (tre.tre) {
         tasks.push({
             id: "thieu-sao-ke", muc: "soat", tieu_de: "Chưa có sao kê kỳ mới", so: tre.tre_ngay, don_vi: "ngày",
-            chi_tiet: `Kỳ gần nhất là ${dmy(tre.ky_gan_nhat)}. NAZA gửi đều mỗi ${STATEMENT_CYCLE_DAYS} ngày nên kỳ tiếp theo ` +
-                `đáng lẽ có từ ${dmy(tre.du_kien)}. Xin NAZA file .xlsx rồi kéo vào màn.`,
+            chi_tiet: `Kỳ gần nhất là ${dmy(tre.ky_gan_nhat)}. ${partner} gửi đều mỗi ${STATEMENT_CYCLE_DAYS} ngày nên kỳ tiếp theo ` +
+                `đáng lẽ có từ ${dmy(tre.du_kien)}. Xin ${partner} file .xlsx rồi kéo vào màn.`,
             done_key: "", nut: [], ghi_chu: "",
         });
     }
@@ -375,6 +445,13 @@ export function buildCodMarketLedger(o: {
         const l = m.luong;
         if (m.kieu === "bang") {
             checks.push({ nhom: "A", ten: "Phép tính trong file", ok: null, chi_tiet: "Sao kê dạng bảng — không có sheet TỔNG để soát phép tính." });
+        } else if (sm.dnt) {
+            const gaps = dntSummaryGaps(sm.dnt), sum = sm.dnt.summary;
+            checks.push({
+                nhom: "A", ten: "Phép tính trong file", ok: gaps.length === 0,
+                chi_tiet: gaps.length ? `${gaps.join("; ")}.`
+                    : `Cộng lại ${sm.dnt.lines.length} dòng: COD ${fmtMoney(l!.cod_local)} − trừ ${fmtMoney(l!.tru_rmb.reduce((t, x) => t + x.so, 0))} = ${fmtMoney(l!.rmb_rong!)}; × ${vnd(sum.rate ?? 0)} = phải nhận ${vnd(sum.payable_vnd ?? 0)}đ — khớp SUMMARY.`,
+            });
         } else if (!l) {
             checks.push({ nhom: "A", ten: "Phép tính trong file", ok: null, chi_tiet: "Bản tải lên trước 08/10/2026 chưa lưu sheet TỔNG — tải lại file kỳ này để soát." });
         } else {
@@ -419,8 +496,8 @@ export function buildCodMarketLedger(o: {
             checks.push({
                 nhom: "A", ten: "Tỷ giá kỳ này",
                 ok: latestFx?.thiet_vnd != null && latestFx.thiet_vnd < 1 ? true : null,
-                chi_tiet: `${describeRate(`${currency}→RMB`, m.luong?.ty_gia_rmb, previous?.luong?.ty_gia_rmb)} ${describeRate("RMB→VND", m.luong?.ty_gia_vnd, previous?.luong?.ty_gia_vnd)}` +
-                    (latestFx?.thiet_vnd == null ? "" : latestFx.tot_nhat ? " Đây là tỷ giá TỐT NHẤT NAZA từng đặt." : ` So với kỳ tốt nhất NAZA từng đặt, kỳ này nhận ít đi ${vnd(latestFx.thiet_vnd)}đ.`),
+                chi_tiet: (sm.dnt ? describeRate(`${currency}→VND`, m.luong?.ty_gia_vnd, previous?.luong?.ty_gia_vnd) : `${describeRate(`${currency}→RMB`, m.luong?.ty_gia_rmb, previous?.luong?.ty_gia_rmb)} ${describeRate("RMB→VND", m.luong?.ty_gia_vnd, previous?.luong?.ty_gia_vnd)}`) +
+                    (latestFx?.thiet_vnd == null ? "" : latestFx.tot_nhat ? " Đây là tỷ giá TỐT NHẤT " + partner + " từng đặt." : ` So với kỳ tốt nhất ${partner} từng đặt, kỳ này nhận ít đi ${vnd(latestFx.thiet_vnd)}đ.`),
             });
         }
         if (m.kieu === "naza") {
@@ -433,7 +510,7 @@ export function buildCodMarketLedger(o: {
             });
         }
         checks.push({
-            nhom: "B", ten: "NAZA trả khác số trên đơn", ok: m.lech_tien.length === 0,
+            nhom: "B", ten: `${partner} trả khác số trên đơn`, ok: m.lech_tien.length === 0,
             chi_tiet: !m.so_dong ? "Kỳ này chưa thu được COD đơn nào." : m.lech_tien.length === 0 ? "Mọi đơn trả đúng số."
                 : m.lech_tien.slice(0, 3).map((x) => `${x.order_no}: đơn ghi ${fmtMoney(x.cod)} · họ trả ${fmtMoney(x.tra)}`).join(" · "),
         });
@@ -442,6 +519,24 @@ export function buildCodMarketLedger(o: {
             chi_tiet: m.thua_sao_ke.length === 0 ? (m.so_dong ? `${m.khop + m.lech}/${m.so_dong} đơn tìm thấy trong bảng đơn ${code === "SG" ? "đối tác" : "của mình"}.` : "Không có dòng COD nào.")
                 : `${m.thua_sao_ke.length} dòng không tìm ra đơn: ` + m.thua_sao_ke.slice(0, 3).map((x) => x.tracking || x.order_no).join(" · "),
         });
+        if (dntFees && sm.dnt) {
+            const over = m.phi_sai.filter((f) => f.chenh > 0), under = m.phi_sai.filter((f) => f.chenh < 0);
+            const total = (fs: FeeMismatch[]) => fmtMoney(fs.reduce((t, f) => t + Math.abs(f.chenh), 0));
+            checks.push({
+                nhom: "B", ten: "Phí đúng bảng giá D&T", ok: over.length === 0,
+                chi_tiet: (over.length ? `${over.length} đơn thu dư ${total(over)} — ${feeReasonSummary(over)}.`
+                    : `Không đơn nào thu dư: giao thành công ${so2(dntDeliveredFee(dntFees, 0, 0))} + thu COD ${so2(Number(dntFees.cod_fee_pct || 0) * 100)}% + đóng hàng ${so2(Number(dntFees.fulfillment_fee_tiers?.[0]?.fee || 0))} ${symbol}, mỗi đơn một lần.`)
+                    + (under.length ? ` ${under.length} đơn thu THIẾU ${total(under)} — D&T có thể truy thu.` : ""),
+            });
+            checks.push({
+                nhom: "B", ten: "Phụ phí ngoài bảng giá", ok: !m.phu_phi?.tien,
+                chi_tiet: m.phu_phi?.tien ? `${m.phu_phi.so_don} đơn, ${fmtMoney(m.phu_phi.tien)} — bảng giá không có khoản này.` : "Kỳ này không thu phụ phí mới nào.",
+            });
+            checks.push({
+                nhom: "B", ten: "COD bị thu hồi", ok: !m.thu_hoi?.length,
+                chi_tiet: m.thu_hoi?.length ? m.thu_hoi.map((c) => `${c.tracking} ${fmtMoney(c.amount)}`).join(" · ") : "Kỳ này không trừ lại COD đơn nào.",
+            });
+        }
         if (feeSchedule && m.kieu === "naza") {
             const feeLines = sm.naza?.phi_dong || [];
             const overcharged = m.phi_sai.filter((f) => f.chenh > 0), undercharged = m.phi_sai.filter((f) => f.chenh < 0);
@@ -484,14 +579,25 @@ export function buildCodMarketLedger(o: {
             ky_am: k.da_gui_ve.ky_am, am_vnd: k.da_gui_ve.am_vnd,
             ky_da_doi_chieu_bank: periods.filter((x) => x.bank).length,
             thuc_nhan_vnd: periods.reduce((t, x) => t + (x.bank?.thuc_nhan_vnd ?? 0), 0),
-            ty_gia: { rmb: ratePeriod?.luong?.ty_gia_rmb ?? null, vnd: ratePeriod?.luong?.ty_gia_vnd ?? null, thu_ho_pct: codFeePct, ngay: ratePeriod?.ngay ?? null },
-            cach_uoc: hasNazaFlow ? "naza" : "ty_gia_khai",
+            ty_gia: { rmb: ratePeriod?.luong?.ty_gia_rmb ?? null, vnd: ratePeriod?.luong?.ty_gia_vnd ?? null, thu_ho_pct: dntFees ? Number(dntFees.cod_fee_pct || 0) : codFeePct, ngay: ratePeriod?.ngay ?? null },
+            cach_uoc: dntFees && hasNazaFlow ? "dnt" : hasNazaFlow ? "naza" : "ty_gia_khai",
             con_lai_da_giao: estimate(remaining.filter((d) => d.nhom === "da_giao")),
             con_lai_chua_giao: estimate(remaining.filter((d) => d.nhom === "chua_giao")),
             tuoi: age, co_cau: composition,
         },
         tong_quan: overview, fx,
     };
+}
+
+/** Gộp lý do giống nhau: "phí FF 3 thu lần hai (32 đơn)". NAZA in lý do đơn đầu như cũ. */
+function feeReasonSummary(fs: FeeMismatch[]): string {
+    if (!fs[0]?.khoa) return fs[0]?.ly_do ?? "";
+    const count = new Map<string, number>();
+    for (const f of fs) for (const w of f.ly_do.split(" · ")) {
+        const k = w.replace(/ \((đã thu|bảng).*\)$/, "");
+        count.set(k, (count.get(k) || 0) + 1);
+    }
+    return [...count].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${k} (${n} đơn)`).join(" · ");
 }
 
 const b2 = (n?: number | null) => so2(Number(n ?? 0));

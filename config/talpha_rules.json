@@ -878,6 +878,8 @@
       "delivered_ship_fee": 17,
       "return_ship_fee": 0,
       "cod_fee_pct": 0.02,
+      "cod_overdue_periods": 4,
+      "_cod_overdue_note": "Đơn đã giao qua từ 4 kỳ sao kê (tính từ ngày lên đơn) mà chưa trả thì màn Tiền COD về báo quá hạn. Đo 28/12/2026 trên 407 đơn D&T UAE đã trả: 371 đơn (91%) trả trong 3 kỳ đầu, lâu nhất 7 kỳ. NAZA mặc định 2 kỳ.",
       "_ship_note": "Vận chuyển đơn thành công 17 AED, đồng giá cho đơn dưới 1 kg; đơn hoàn miễn phí vận chuyển. Thu hộ COD 2% doanh thu đơn.",
       "warehouse": "Miễn phí lưu kho cho mọi khách; NHƯNG ngày nào số hàng xuất kho dưới 10% tổng số hàng tồn thì tính phí lưu kho 75 AED/CBM/tháng (Sỹ Anh gửi lại bảng giá 04/11/2026 — ghi chú trước đó ghi ngược điều kiện). Tab Lãi lỗ CHƯA trừ khoản này: chưa có số CBM hàng tồn ở kho D&T.",
       "storage_fee_aed_per_cbm_month": 75,

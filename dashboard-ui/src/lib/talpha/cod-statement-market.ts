@@ -21,6 +21,7 @@ import { reconcile, parseAmount, parseDelimited, type PosOrder, type StatementRo
 import { isSgFile, looksLikeTracking, matchChannel, normTracking, payableVndLine, toIsoDate, type NazaStatement } from "./naza-statement";
 import type { CodOrder } from "./cod-market";
 import { keepNewestPeriods } from "./statement-batch";
+import type { DntPart } from "./dnt-statement";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Dò cột của bảng sao kê
@@ -290,13 +291,15 @@ export type MarketStatement = {
     id: string;
     filename: string;
     uploaded_at: string;
-    kieu: "naza" | "bang";
+    /** naza = file NAZA · dnt = file D&T Fulfillment (dnt-statement.ts) · bang = bảng tự dò cột. */
+    kieu: "naza" | "bang" | "dnt";
     /** Ngày của kỳ: theo tên file, không có thì ngày trả muộn nhất trong file. */
     ngay: string | null;
     rows: StatementRow[];
     /** Tên cột đã nhận ra (kiểu bảng) — để người dùng soát máy đọc đúng cột chưa. */
     cot?: Partial<Record<StatementField, string>>;
     naza?: NazaMarketPart;
+    dnt?: DntPart;
     canh_bao: string[];
 };
 
@@ -357,7 +360,7 @@ const rowKey = (r: StatementRow) => normTracking(r.tracking) || `#${String(r.ord
  * cùng kỳ nằm cạnh nhau là mọi dòng bị đếm hai lượt (bài học kho Đài 13/09/2026).
  *
  * Cùng kỳ = cùng tên file, HOẶC trùng từ một nửa số đơn trở lên (bản sửa thường đổi tên file),
- * HOẶC hai file NAZA cùng ngày (NAZA gửi mỗi kỳ một file mỗi nước; kỳ chỉ có phí thì không có
+ * HOẶC hai file NAZA (hay hai file D&T) cùng ngày (họ gửi mỗi kỳ một file mỗi nước; kỳ chỉ có phí thì không có
  * đơn nào để so trùng). Bảng của đối tác khác thì KHÔNG dùng luật cùng ngày: chưa biết họ gửi
  * mấy file một ngày, mà thay nhầm là mất cả một kỳ.
  */
@@ -366,7 +369,7 @@ export function replaceSamePeriod(list: MarketStatement[], incoming: MarketState
     const replaced: string[] = [];
     const giu = list.filter((s) => {
         if (normFilename(s.filename) === normFilename(incoming.filename)) { replaced.push(s.filename); return false; }
-        if (s.kieu === "naza" && incoming.kieu === "naza" && s.ngay && s.ngay === incoming.ngay) { replaced.push(s.filename); return false; }
+        if (s.kieu !== "bang" && s.kieu === incoming.kieu && s.ngay && s.ngay === incoming.ngay) { replaced.push(s.filename); return false; }
         const ks = new Set(s.rows.map(rowKey));
         let shared = 0;
         for (const k of ks) if (incomingKeys.has(k)) shared++;
@@ -458,7 +461,7 @@ export function matchMarketStatements(orders: CodOrder[], statements: MarketStat
             paidIn.set(k, [...(paidIn.get(k) || []), { ky: s.filename, so_tien: l.stm_amount }]);
         }
         const cod = s.rows.reduce((t, x) => t + (Number(x.amount) || 0), 0);
-        const phai = s.naza?.phai_nhan_vnd ?? null;
+        const phai = (s.dnt ? s.dnt.summary.payable_vnd : s.naza?.phai_nhan_vnd) ?? null;
         const estVnd = phai == null && rateVnd > 0 && cod > 0 ? Math.round(cod * rateVnd) : null;
         const am = phai != null && phai < 0;
         out.ky.push({
@@ -467,7 +470,7 @@ export function matchMarketStatements(orders: CodOrder[], statements: MarketStat
             phai_nhan_vnd: phai, uoc_vnd: estVnd,
             tinh_vao_da_gui: !am,
             tru_vao_dai: am && s.ngay && twMergedDates.includes(s.ngay) ? s.ngay : null,
-            phi_rmb: s.naza?.phi_rmb ?? null, don_phi: s.naza?.don_phi ?? 0, tien_hang_vnd: s.naza?.tien_hang_vnd ?? null,
+            phi_rmb: s.naza?.phi_rmb ?? null, don_phi: s.dnt ? s.dnt.lines.length : s.naza?.don_phi ?? 0, tien_hang_vnd: s.naza?.tien_hang_vnd ?? null,
             khop, lech: mismatched, khong_co_don: unmatched, cot: s.cot, canh_bao: s.canh_bao || [],
         });
         out.da_gui_ve.cod_local += cod;
