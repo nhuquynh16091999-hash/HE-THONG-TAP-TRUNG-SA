@@ -165,7 +165,7 @@ export async function previewFollowup(o: { pageId: string; market: string | null
     Promise<{ answer: string | null; note: string; hours: number; cost_usd: number }> {
     const base = await loadSettings(true);
     const [r] = await query<{ settings: Record<string, unknown> | null }>(`SELECT settings FROM ai_bot_pages WHERE page_id = @pageId`, { pageId: o.pageId });
-    const S = applyPageSettings(base, r?.settings || {});
+    const S = applyPageSettings(base, r?.settings || {}, o.market);
     const now = Date.now();
     const step = Math.max(0, Math.min(S.takeover.followup_hours.length - 1, Math.trunc(o.step) || 0));
     const hours = S.takeover.followup_hours[step];

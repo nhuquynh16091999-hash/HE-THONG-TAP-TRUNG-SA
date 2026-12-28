@@ -14,6 +14,9 @@ const CM = require(B + "comments.js");
 const PS = require(B + "page-settings.js");
 const PC = require(B + "pancake-client.js");
 const TY = require(B + "types.js");
+const LR = require(B + "language-request.js");
+const SL = require(B + "sales.js");
+const TXT = require(B + "text.js");
 
 const RULES = JSON.parse(fs.readFileSync(path.join(__dirname, "../../config/talpha_rules.json"), "utf8")).ai_chatbot;
 const HOUR = 3600_000, MIN = 60_000;
@@ -67,6 +70,7 @@ function setup(o = {}) {
             return { ok: true, messageId: id };
         },
         async addTag() { return { ok: true }; },
+        unread: [], async markUnread(p, c) { this.unread.push(c); return { ok: true }; },
     };
     const ai = {
         calls: [], queue: { classify: [], generate: [] },
@@ -110,9 +114,13 @@ t("Cài đặt page: chỉ nhận 4 khoá, giá trị lạ báo lỗi; luật ri
     assert.deepStrictEqual(r.errors, []);
     assert.deepStrictEqual(r.value.takeover, { opening: true, product_key: "093" });
     const base = S.normalizeSettings({ ...RULES, house_rules: "Luôn xưng shop" }).settings;
-    const eff = PS.applyPageSettings(base, { house_rules: "Giao 3 ngày" });
+    const eff = PS.applyPageSettings(base, { takeover: { opening: true }, house_rules: "Giao 3 ngày" });
     assert.strictEqual(eff.house_rules, "Luôn xưng shop\n\nGiao 3 ngày");
     assert.ok(eff.persona.includes("<owner_rules>") && eff.persona.includes("Giao 3 ngày"));
+    // 28/12/2026: luật chat chung là của Chatbot Sỹ Anh — page KHÔNG bật công tắc nào của Sỹ Anh (page người khác) chỉ có luật riêng của nó.
+    const other = PS.applyPageSettings(base, { house_rules: "Giao 3 ngày" });
+    assert.strictEqual(other.house_rules, "Giao 3 ngày");
+    assert.ok(!other.persona.includes("Luôn xưng shop"));
     assert.ok(!PS.applyPageSettings(S.normalizeSettings(RULES).settings, {}).persona.includes("owner_rules"), "chưa có luật thì không thêm gì");
 });
 t("Giờ nhắc: 1 / 4 / 20 giờ, tránh giờ khuya của nước khách, không vượt cửa sổ 24 giờ", () => {
@@ -156,9 +164,13 @@ t("Bấm 'I want to order' từ quảng cáo, chưa nói số lượng → gửi
     const s = setup({ text: "I want to order" });
     s.ai.queue.classify.push(ORDER);
     assert.strictEqual((await s.run()).reason, "opening");
+    // 28/12/2026 — luật chat của chủ shop: khách nói muốn mua = đã chốt → bot tự xin tên / số điện thoại / địa chỉ, không chuyển Sale ngay.
     const two = setup({ text: "I want to order 2 pcs" });
     two.ai.queue.classify.push(ORDER);
-    assert.strictEqual((await two.run()).decision, "escalated", "page chưa bật AI lên đơn → Sale lên đơn");
+    two.ai.queue.generate.push({ answer: "Noted dear 😊 2 pcs for 109 SGD. Can you send your full name, contact number and complete address?", language: "en", used_source_ids: [1], confidence: 0.95, unanswered: [] });
+    const r2 = await two.run();
+    assert.strictEqual(r2.decision, "answered", r2.reason);
+    assert.strictEqual(two.store.saleQueue.length, 0, "chưa có thông tin giao hàng → chưa làm phiền Sale");
 });
 t("Lời chào tự động của Facebook không chặn AI (kể cả trễ); người thật / Botcake thì vẫn là đã trả lời", async () => {
     const mk = (kind, dt) => setup({ messages: [{ id: "m1", kind: "customer", at: NOW0 - 5 * MIN, text: "hi" }, { id: "a1", kind, at: NOW0 - 5 * MIN + dt, text: "Hi! How can we help?" }] });
@@ -223,9 +235,202 @@ t("Luật chat chung: vào lời nhắc, số ghi trong luật được phép n�
     const r = await s.run();
     assert.strictEqual(r.reason, "answered", JSON.stringify(r.trace));
     assert.ok(gen(s)[0].system.includes("Refund within 45 days"));
-    const none = setup({ messages: talk, takeover: { product_key: "" }, kb: [] });
+    const none = setup({ messages: talk, takeover: { product_key: "" }, kb: [], settings: { house_rules: "" } });
     none.ai.queue.classify.push(ask);
     assert.strictEqual((await none.run()).reason, "no_knowledge", "không có luật + không có kiến thức → Sale");
+});
+
+// ─── Luật chat chung của chủ shop (28/12/2026) ───
+const priced = (text, extra = [], last = {}) => [
+    { id: "m1", kind: "customer", at: NOW0 - 30 * MIN, text: "hi" },
+    { id: "x1", kind: "ai_self", at: NOW0 - 29 * MIN, text: OPEN.answer },
+    ...extra,
+    { id: "m9", kind: "customer", at: NOW0 - MIN, text, ...last },
+];
+const GEN = (answer, more = {}) => ({ answer, language: "en", used_source_ids: [1], confidence: 0.95, unanswered: [], ...more });
+const ASK = (intent, text, more = {}) => ({ language: "en", primary_intent: intent, questions: [{ text, intent }], confidence: 0.95, ...more });
+
+t("Bộ luật gốc trong file luật: đọc được, tách đúng theo nước, không có con số / lời khẳng định nào lọt vào căn cứ của page thường", () => {
+    const { settings, errors } = S.normalizeSettings(RULES);
+    assert.deepStrictEqual(errors, []);
+    const all = settings.house_rules;
+    assert.ok(all.length > 5000 && all.length <= TK.HOUSE_RULES_MAX, `dài ${all.length}`);
+    const markets = Object.keys(RULES.market_language);
+    for (const c of TK.ruleMarkets(all)) assert.ok([...markets, "US", "AU"].includes(c), `mã nước lạ trong thẻ: ${c}`);
+    const of = (m) => TK.rulesForMarket(all, m);
+    for (const m of [...markets, "US", ""]) assert.ok(!/===/.test(of(m)), "dòng thẻ không vào lời nhắc");
+    assert.ok(of("SG").includes("pay the rider") && of("SG").includes("2-5") && !of("SG").includes("3-7"));
+    assert.ok(of("SA").includes("3-7") && !of("SA").includes("2-5"));
+    assert.ok(of("US").includes("MoneyGram") && !of("US").includes("then pay the rider\"") && !of("US").includes("2-5"));
+    assert.ok(of("VN").includes("HẠT GIỐNG") && !of("SG").includes("HẠT GIỐNG") && !of("SG").includes("MoneyGram"));
+    assert.ok(TXT.extractNumbers(of("US")).length > 0, "tiền cọc của Mỹ / Úc là con số chủ shop cho phép nói");
+    assert.ok(of("").includes("pay the rider") && !of("").includes("MoneyGram"), "page chưa rõ nước: không nhận đoạn riêng của nước nào");
+    // Số từ 2 chữ số trở lên trong luật = số bot được phép nói → phần chung không được có số nào (giá ví dụ…).
+    for (const m of ["SG", "AE", "AEL", "TW", "JP", "SA", "VN", ""]) assert.deepStrictEqual(TXT.extractNumbers(TXT.groundingText(of(m))), [], `luật của ${m || "page chưa rõ nước"} có số`);
+    const low = all.toLowerCase();
+    assert.deepStrictEqual(settings.claim_phrases.filter((x) => low.includes(x.toLowerCase())), [], "luật không được chứa cụm khẳng định (sẽ thành căn cứ)");
+    assert.deepStrictEqual([settings.objection_max_rounds, settings.mark_unread_after_reply, settings.order_hold_months["*"], settings.order_hold_months.US], [3, true, 1, 2]);
+    for (const l of ["en", "tl", "ar", "vi", "zh", "ja", "id", "hi", "ur", "bn"]) assert.ok(settings.voice_note_messages[l], `thiếu câu nhờ nhắn chữ: ${l}`);
+    // Sửa ở trang Luật chat chung = thay bản gốc; lưu trống = quay về bản gốc.
+    assert.strictEqual(S.normalizeSettings(RULES, { house_rules: "Luật mới" }).settings.house_rules, "Luật mới");
+    assert.strictEqual(S.normalizeSettings(RULES, { house_rules: "  " }).settings.house_rules, all);
+});
+t("Hạn giữ đơn: máy tính sẵn ngày cuối tháng sau (Mỹ / Úc hai tháng) và chỉ đưa cho AI ở page của Sỹ Anh", async () => {
+    assert.deepStrictEqual(TK.holdDeadline(Date.parse("2026-09-14T03:00:00Z"), "Asia/Dubai", 1), { iso: "2026-10-31", label: "31 October 2026" });
+    assert.strictEqual(TK.holdDeadline(Date.parse("2026-09-14T03:00:00Z"), "America/New_York", 2).iso, "2026-11-30");
+    assert.strictEqual(TK.holdDeadline(Date.parse("2026-12-31T20:00:00Z"), "Asia/Singapore", 1).iso, "2027-02-28", "tính theo giờ của khách (đã sang tháng 1)");
+    assert.strictEqual(TK.holdDeadline(NOW0, "Asia/Singapore", 0), null);
+    const s = setup({ messages: priced("can you deliver in March?") });
+    s.ai.queue.classify.push(ASK("shipping", "can you deliver in March?"));
+    s.ai.queue.generate.push(GEN("We can only hold the order and promo price until 31 January 2027, dear. Which date before that works for you?"));
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered", r.reason);
+    assert.ok(JSON.stringify(gen(s)[0]).includes("Order hold deadline (internal): 31 January 2027") && /ORDER HOLD/.test(gen(s)[0].system));
+    const other = setup({ messages: priced("can you deliver in March?"), takeover: { opening: false, followup: false, comments: false } });
+    other.ai.queue.classify.push(ASK("shipping", "can you deliver in March?")); other.ai.queue.generate.push(GEN("Delivery takes 3-5 days, dear."));
+    await other.run();
+    if (gen(other)[0]) assert.ok(!/Order hold deadline|ORDER HOLD/.test(JSON.stringify(gen(other)[0])), "page không phải của Sỹ Anh: không có hạn giữ đơn");
+});
+t("Khách xin nói tiếng khác: nhận đúng lời xin, 'hindi po' (= không) không tính; bot phải viết đúng bảng chữ, viết Latin thì bị bắt viết lại", async () => {
+    assert.strictEqual(LR.requestedLanguage(["hi", "My language Hindi"]), "hi");
+    assert.strictEqual(LR.requestedLanguage(["Urdu please"]), "ur");
+    assert.strictEqual(LR.requestedLanguage(["can you speak Arabic"]), "ar");
+    assert.strictEqual(LR.requestedLanguage(["Bengali me bolo"]), "bn");
+    assert.strictEqual(LR.requestedLanguage(["hindi po", "hindi ko alam"]), null);
+    assert.strictEqual(LR.requestedLanguage(["no english", "I don't speak Arabic"]), null);
+    assert.strictEqual(LR.requestedLanguage(["Urdu please", "ok english is fine, english please"]), "en", "lời xin sau cùng thắng");
+    assert.ok(LR.writtenInScript("جی ضرور، یہ بریسلٹ دستیاب ہے", "ur") && !LR.writtenInScript("Ji zaroor, yeh bracelet available hai", "ur"));
+    const urdu = "جی ضرور 😊 یہ بریسلٹ دستیاب ہے۔ کیا آپ آرڈر کرنا چاہیں گے؟";
+    const ok = setup({ messages: priced("Urdu please") });
+    ok.ai.queue.classify.push(ASK("general", "customer asks to chat in Urdu"));
+    ok.ai.queue.generate.push(GEN(urdu, { language: "ur", used_source_ids: [0] }));
+    const r = await ok.run();
+    assert.strictEqual(r.decision, "answered", r.reason);
+    assert.match(gen(ok)[0].system, /Urdu/);
+    const bad = setup({ messages: priced("Urdu please") });
+    bad.ai.queue.classify.push(ASK("general", "customer asks to chat in Urdu"));
+    const latin = GEN("Ji zaroor, yeh bracelet available hai. Kya aap order karna chahenge?", { used_source_ids: [0] });
+    bad.ai.queue.generate.push(latin, GEN(urdu, { language: "ur", used_source_ids: [0] }));
+    const rb = await bad.run();
+    assert.strictEqual(rb.decision, "answered", rb.reason);
+    assert.strictEqual(gen(bad).length, 2, "viết Latin khi khách xin chữ Urdu → bắt viết lại");
+    assert.deepStrictEqual(bad.chat.sends, [urdu]);
+});
+t("Khách từ chối ('no thanks' / 'Salamat, God bless' sau khi bị từ chối) → vẫn thuyết phục, tối đa 3 lượt rồi Sale vào", async () => {
+    const DECLINE = ASK("decline", "customer does not want to buy");
+    const s = setup({ messages: priced("no thanks, I don't want it") });
+    s.ai.queue.classify.push(DECLINE);
+    s.ai.queue.generate.push(GEN("I understand, dear 🙏 You pay nothing today and can check it first. Shall I reserve today's promo for you?"));
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered", r.reason);
+    assert.strictEqual(s.store.runs[s.store.runs.length - 1].intent, "objection");
+    assert.match(gen(s)[0].system, /HESITATING CUSTOMER/);
+    assert.ok(!/take your time/i.test(gen(s)[0].system.split("HESITATING CUSTOMER")[1].split("\n\n")[0].replace(/never[^.]*\./gi, "")), "không dạy bot câu thả khách");
+    // Lượt sau khách chỉ cảm ơn / chào tạm biệt → vẫn là từ chối, không im.
+    s.go(5 * MIN); s.say("Salamat po, God bless"); s.go(MIN);
+    s.ai.queue.classify.push(HI);
+    s.ai.queue.generate.push(GEN("Salamat din po 🙏 Many customers were unsure at first too. May I ask what worries you?"));
+    const r2 = await s.run();
+    assert.strictEqual(r2.decision, "answered", r2.reason);
+    assert.strictEqual(s.store.runs[s.store.runs.length - 1].intent, "objection");
+    // 'Ok po' sau lượt thuyết phục là đồng ý, không phải từ chối.
+    assert.strictEqual(SL.refusalAsObjection({ primaryIntent: "greeting", questions: [] }, priced("x").slice(0, 2), "objection", "ok po salamat").objection, false);
+    // Chưa nghe giá thì 'không mua' không phải lượt thuyết phục.
+    assert.strictEqual(SL.refusalAsObjection({ primaryIntent: "decline", questions: [] }, [], null, "no thanks").objection, false);
+    // Đã thuyết phục 2 lượt → còn lượt thứ ba; đủ 3 → Sale.
+    const third = setup({ messages: priced("still too expensive") });
+    third.store.objectionRounds = 2;
+    third.ai.queue.classify.push(ASK("objection", "too expensive"));
+    third.ai.queue.generate.push(GEN("I hear you, dear 🙏 What is holding you back the most?"));
+    assert.strictEqual((await third.run()).decision, "answered");
+    const over = setup({ messages: priced("still no") });
+    over.store.objectionRounds = 3;
+    over.ai.queue.classify.push(DECLINE);
+    assert.strictEqual((await over.run()).reason, "objection_limit");
+});
+t("Khách chỉ gửi ghi âm → bot nhờ nhắn chữ bằng câu mẫu (không gọi AI); ghi âm lần hai liền nhau → Sale", async () => {
+    const voice = { hasAttachment: true, attachmentTypes: ["audio"] };
+    const s = setup({ messages: priced("", [], voice) });
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, r.reason], ["answered", "voice_note"]);
+    assert.strictEqual(s.ai.calls.length, 0);
+    assert.strictEqual(s.chat.sends[0], S.normalizeSettings(RULES).settings.voice_note_messages.en);
+    s.go(2 * MIN); s.say("", voice); s.go(MIN);
+    const r2 = await s.run();
+    assert.strictEqual(r2.decision, "escalated", r2.reason);
+    assert.strictEqual(s.chat.sends.length, 1);
+});
+t("Bot gửi xong câu nào cũng đánh dấu chưa đọc cho sale; tắt cài đặt hoặc page không phải của Sỹ Anh thì không", async () => {
+    const q = ASK("price", "how much?");
+    const on = setup({ messages: priced("how much for 2?") });
+    on.ai.queue.classify.push(q); on.ai.queue.generate.push(GEN("2 pcs are 109 SGD, dear. Shall I book it for you now?"));
+    const r = await on.run();
+    assert.strictEqual(r.decision, "answered", r.reason);
+    assert.deepStrictEqual(on.chat.unread, ["C1"]);
+    const first = setup();                                     // tin chào hàng cũng là câu bot gửi
+    await first.run();
+    assert.deepStrictEqual(first.chat.unread, ["C1"]);
+    first.go(HOUR); first.ai.queue.generate.push(NUDGE);       // tin nhắc khách im cũng vậy (gửi qua API làm Pancake coi là đã đọc)
+    assert.strictEqual((await first.nudge()).kind, "sent");
+    assert.deepStrictEqual(first.chat.unread, ["C1", "C1"]);
+    const off = setup({ messages: priced("how much for 2?"), settings: { mark_unread_after_reply: false } });
+    off.ai.queue.classify.push(q); off.ai.queue.generate.push(GEN("2 pcs are 109 SGD, dear. Shall I book it for you now?"));
+    assert.strictEqual((await off.run()).decision, "answered");
+    assert.deepStrictEqual(off.chat.unread, []);
+    const other = setup({ messages: priced("how much for 2?"), takeover: { opening: false, followup: false, comments: false } });
+    other.ai.queue.classify.push(q); other.ai.queue.generate.push(GEN("2 pcs are 109 SGD, dear."));
+    await other.run();
+    assert.deepStrictEqual(other.chat.unread, [], "page không bật công tắc của Sỹ Anh: như cũ");
+});
+t("Luật bảo chuyển sale (sale_note): có câu thì gửi câu đó rồi báo sale kèm ghi chú và dừng bot; không có câu thì im, báo sale", async () => {
+    const q = ASK("return_policy", "refund if not effective?");
+    const s = setup({ messages: priced("can I get a refund if it does not work?") });
+    s.ai.queue.classify.push(q);
+    s.ai.queue.generate.push(GEN("Let me confirm this for you 🙏", { used_source_ids: [0], sale_note: "khách hỏi hoàn tiền nếu không hiệu quả — sale trả lời chính sách" }));
+    const r = await s.run();
+    assert.deepStrictEqual([r.decision, r.reason], ["answered", "answered_sale_requested"]);
+    assert.deepStrictEqual(s.chat.sends, ["Let me confirm this for you 🙏"]);
+    assert.strictEqual(s.store.saleQueue.length, 1);
+    assert.match(JSON.stringify(s.store.saleQueue[0]), /khách hỏi hoàn tiền/);
+    assert.deepStrictEqual(s.chat.unread, ["C1"]);
+    assert.match(gen(s)[0].system, /sale_note/);
+    s.go(2 * MIN); s.say("hello?"); s.go(MIN);
+    const again = await s.run();
+    assert.notStrictEqual(again.decision, "answered", "đã giao sale → bot dừng, không chen ngang");
+    const silent = setup({ messages: priced("you are scammers, I will report you") });
+    silent.ai.queue.classify.push(ASK("general", "customer says the shop is a scam"));
+    silent.ai.queue.generate.push(GEN("", { used_source_ids: [], sale_note: "khách dọa report — sale xử lý" }));
+    const r2 = await silent.run();
+    assert.deepStrictEqual([r2.decision, r2.reason], ["escalated", "sale_requested"]);
+    assert.strictEqual(silent.chat.sends.length, 0);
+    assert.match(JSON.stringify(silent.store.saleQueue[0]), /dọa report/);
+    // Page người khác (không bật công tắc của Sỹ Anh): lời nhắc không có ô sale_note.
+    const other = setup({ messages: priced("how much for 2?"), takeover: { opening: false, followup: false, comments: false } });
+    other.ai.queue.classify.push(ASK("price", "how much?")); other.ai.queue.generate.push(GEN("2 pcs are 109 SGD, dear."));
+    await other.run();
+    if (gen(other)[0]) assert.ok(!/sale_note/.test(gen(other)[0].system));
+});
+t("Khách chốt giữa cuộc chat ('I'll take 2') → bot tự xin thông tin giao hàng; khách gửi đủ kèm số điện thoại → cảm ơn và báo sale lên đơn", async () => {
+    const ORDER = ASK("order", "customer wants 2 pcs", { needs_human: true });
+    const s = setup({ messages: priced("I'll take 2 pcs") });
+    s.ai.queue.classify.push(ORDER);
+    s.ai.queue.generate.push(GEN("Noted dear 😊 2 pcs for 109 SGD. Can you send your full name, contact number and complete address so I can book your order?"));
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered", r.reason);
+    assert.strictEqual(s.store.saleQueue.length, 0);
+    assert.ok(!/===|CHỈ THỊ TRƯỜNG/.test(gen(s)[0].system) && gen(s)[0].system.includes("<owner_rules>"));
+    assert.match(gen(s)[0].system, /exactly ONE chat message/);
+    // Cách trình bày theo luật chủ shop (1–2 câu, xin thông tin trong một câu) — không ép "mỗi mục một dòng" như page khác; tin chào vẫn liệt kê giá.
+    assert.ok(/ask in ONE short sentence/.test(gen(s)[0].system) && !/like a short form/.test(gen(s)[0].system));
+    const hello = setup();
+    await hello.run();
+    assert.ok(/like a short form/.test(gen(hello)[0].system) && !/ask in ONE short sentence/.test(gen(hello)[0].system));
+    s.go(3 * MIN); s.say("Lan Tan, +65 9123 4567, Blk 12 Bedok North Road #05-11"); s.go(MIN);
+    s.ai.queue.classify.push(ORDER);
+    s.ai.queue.generate.push(GEN("Thank you dear 🙏 Noted: 2 pcs for 109 SGD. We will confirm your order and deliver it to you."));
+    const r2 = await s.run();
+    assert.deepStrictEqual([r2.decision, r2.reason], ["answered", "answered_order_info"]);
+    assert.strictEqual(s.store.saleQueue.length, 1, "có số điện thoại → sale lên đơn");
 });
 
 // ─── Nhắc khách ───

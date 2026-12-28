@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { Card, ErrorBox, Loading, api, btnCls, btnPrimary, inputCls, useApi, useFlash } from "../ai-chatbot/shared";
 import { BOT_API, SETTINGS_API, type BotData } from "./types";
 
-const MAX = 15_000;
+const MAX = 30_000;
 const TEMPLATE = `XƯNG HÔ VÀ GIỌNG
 -
 
@@ -38,6 +38,10 @@ const BUILT_IN = [
     "Khách khiếu nại hoặc đòi gặp người thì chuyển sale ngay.",
     "Một câu của khách chỉ trả lời một lần.",
     "Khách chưa chốt chỉ được nhắc trong 24 giờ Facebook cho phép, không nhắc lúc nửa đêm theo giờ của khách.",
+    "Bot gửi xong câu nào cũng đánh dấu hội thoại chưa đọc trên Pancake để sale xem lại.",
+    "Khách chỉ gửi ghi âm thì bot nhờ khách nhắn chữ, gửi ghi âm lần nữa thì chuyển sale.",
+    "Khách xin nói tiếng khác (Hindi, Urdu, Ả Rập…) thì bot đổi hẳn sang tiếng đó.",
+    "Số lượng không có trong bảng giá thì bot không tự tính, chuyển sale báo giá.",
 ];
 
 export default function ChatbotRulesTab() {
@@ -87,6 +91,8 @@ export default function ChatbotRulesTab() {
                         <li>Con số ghi ở đây bot được phép nói với khách. Giá vốn và mức giảm tối đa thì đừng ghi vào.</li>
                         <li>Giá và mô tả từng món để ở <Link className="underline" href="/talpha/products">hồ sơ sản phẩm</Link>, không chép vào đây.</li>
                         <li>Điều chỉ đúng với một page thì ghi ở luật riêng của <Link className="underline" href="/talpha/chatbot-pages">page đó</Link>.</li>
+                        <li>Đoạn chỉ đúng với vài nước thì đặt dưới một dòng thẻ, ví dụ <code>=== CHỈ THỊ TRƯỜNG: US, AU ===</code> hoặc <code>=== TRỪ THỊ TRƯỜNG: US, AU ===</code>. Hết đoạn riêng ghi <code>=== MỌI THỊ TRƯỜNG ===</code>.</li>
+                        <li>Xoá trắng rồi lưu thì bot quay về bộ luật gốc.</li>
                         <li>Sửa xong nên <Link className="underline" href="/talpha/chatbot-test">chạy thử</Link> vài câu.</li>
                     </ul>
                 </Card>

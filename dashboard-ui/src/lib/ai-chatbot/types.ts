@@ -167,6 +167,8 @@ export type GeneratedAnswer = {
     addressGuess?: string;
     /** Phần địa chỉ khách còn thiếu (theo AI) — ghi nhật ký lượt; AI phải nói rõ với khách đang thiếu phần nào. */
     addressMissing?: string[];
+    /** Chatbot Sỹ Anh: luật chat của chủ shop bảo ca này phải có NGƯỜI xử lý → ghi chú nội bộ cho Sale (router báo Sale, tích chưa đọc, AI tạm dừng). */
+    saleNote?: string;
 };
 
 /** Thông tin đặt hàng của khách hẹn mua sau, AI tóm từ hội thoại (nguyên lời khách; không có SĐT — SĐT code tự lấy). */

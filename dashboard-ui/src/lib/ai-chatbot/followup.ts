@@ -18,7 +18,7 @@ import { inScope, isPriceStale, renderKnowledge } from "./retrieval";
 import { buildGeneratorPrompt, checkAnswer, parseGenerated } from "./generator";
 import { stripPlaceholders } from "./sales";
 import { customerTimeZone, followupTime, mainProduct, ownerRulesItem, quietMinutesLeft, WINDOW_MS } from "./takeover";
-import { callJson, errText, readSnapshot, saleGuards, saveState, type Usage } from "./router-support";
+import { callJson, errText, markUnreadForSale, readSnapshot, saleGuards, saveState, type Usage } from "./router-support";
 import { detectLanguage, extractPhones, truncate } from "./text";
 import { vnDayStart, vnMonthStart } from "./router";
 
@@ -108,7 +108,7 @@ export async function runFollowup(job: { jobId: number | null; pageId: string; c
     const load = async () => {
         const raw = deps.refreshSettings ? await deps.refreshSettings() : deps.settings();
         const page = await deps.store.getPage(pageId);
-        return { page, S: page ? applyPageSettings(raw, page.settings) : raw, on: raw.enabled && !!page?.enabled };
+        return { page, S: page ? applyPageSettings(raw, page.settings, page.market) : raw, on: raw.enabled && !!page?.enabled };
     };
     const first = await load();
     if (!first.on || !first.page) return stop("ai_disabled");
@@ -189,6 +189,9 @@ export async function runFollowup(job: { jobId: number | null; pageId: string; c
         await stop("send_failed");
         return { kind: "stopped", reason: "send_failed", trace };
     }
+    // Luật chat của chủ shop (28/12/2026): bot gửi xong câu nào cũng tích CHƯA ĐỌC cho Sale xem lại — tin nhắc cũng là câu bot gửi, mà gửi
+    // qua API thì Pancake coi hội thoại là đã đọc (Sale chưa kịp xem lượt trước sẽ bị trôi).
+    if (S.mark_unread_after_reply) await markUnreadForSale(deps, S, { pageId, conversationId }, trace);
     await log("answered", "followup", made.answer, made.language, sent.messageId || null);
     await saveState(deps, pageId, conversationId, state, { language: made.language, products: [], intent: state?.lastIntent || "", replied: true });
     await advance(null);

@@ -207,7 +207,7 @@ async function scanComments(S: AiSettings, st: State) {
         last.set(p.pageId, now);
         const page = await rt.pg.store.getPage(p.pageId);
         if (!page?.canSend) continue;
-        const cfg = applyPageSettings(S, page.settings);
+        const cfg = applyPageSettings(S, page.settings, page.market);
         if (!cfg.takeover.comments) continue;
         try {
             await runComments(p.pageId, cfg, prev ? prev - 2 * 60_000 : now - COMMENT_BACK_MS,

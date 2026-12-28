@@ -98,7 +98,58 @@ export function parseTakeover(v: unknown, fb: Takeover = DEFAULT_TAKEOVER, error
 
 // ─── Luật chat chung ───────────────────────────────────────────────
 
-export const HOUSE_RULES_MAX = 15_000;
+export const HOUSE_RULES_MAX = 30_000;
+
+/**
+ * Luật chat chung có đoạn CHỈ đúng với vài nước (Mỹ / Úc trả tiền sau khi nhận hàng, Saudi giao 3–7 ngày, shop hạt giống Việt Nam…) —
+ * 28/12/2026, Sỹ Anh gửi một bộ luật chung cho mọi nước. Chủ shop đánh dấu bằng MỘT dòng thẻ, đoạn dưới thẻ áp tới thẻ kế tiếp:
+ *   === CHỈ THỊ TRƯỜNG: US, AU ===   chỉ vào lời nhắc của page nước US / AU
+ *   === TRỪ THỊ TRƯỜNG: US, AU ===   vào mọi page trừ US / AU
+ *   === MỌI THỊ TRƯỜNG ===           hết đoạn riêng, trở lại luật chung
+ * Mã nước = mã shop của page (AE, SA, SG, TW, JP, VN…). Page chưa rõ nước: bỏ đoạn "CHỈ", giữ đoạn "TRỪ". Dòng thẻ không vào lời nhắc.
+ */
+const MARKET_TAG = /^\s*={2,}\s*(CHỈ|CHI|TRỪ|TRU|MỌI|MOI)\s+TH[ỊI]\s+TR[ƯU][ỜO]NG\s*(?::\s*([^=]*?))?\s*={2,}\s*$/iu;
+export function rulesForMarket(rules: string, market: string | null | undefined): string {
+    const mine = String(market || "").trim().toUpperCase();
+    const out: string[] = [];
+    let keep = true;
+    for (const line of String(rules || "").normalize("NFC").split("\n")) {
+        const m = MARKET_TAG.exec(line);
+        if (!m) { if (keep) out.push(line); continue; }
+        const kind = m[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+        const codes = new Set(String(m[2] || "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean));
+        keep = kind === "MOI" || !codes.size ? true : kind === "CHI" ? codes.has(mine) : !codes.has(mine);
+    }
+    return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** Các mã nước được nhắc trong thẻ thị trường của luật (trang Luật chat chung báo mã lạ). */
+export function ruleMarkets(rules: string): string[] {
+    const out = new Set<string>();
+    for (const line of String(rules || "").normalize("NFC").split("\n")) {
+        const m = MARKET_TAG.exec(line);
+        for (const c of String(m?.[2] || "").toUpperCase().split(/[^A-Z0-9]+/)) if (c) out.add(c);
+    }
+    return [...out];
+}
+
+/**
+ * HẠN GIỮ ĐƠN (luật chat của chủ shop, 14/09/2026): đơn + giá khuyến mãi chỉ giữ tới ngày cuối của tháng thứ `months` sau tháng chốt
+ * (chốt 14/09, 1 tháng → 31/10; Mỹ / Úc 2 tháng → 30/11), tính theo giờ của khách. Máy tính sẵn ngày này đưa cho AI — không để AI tự tính.
+ * months ≤ 0 = không có hạn → null.
+ */
+export function holdDeadline(nowMs: number, timeZone: string | undefined, months: number): { iso: string; label: string } | null {
+    if (!Number.isFinite(months) || months <= 0) return null;
+    let y: number, m: number;
+    try {
+        const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit" }).formatToParts(new Date(nowMs));
+        y = Number(parts.find((p) => p.type === "year")?.value); m = Number(parts.find((p) => p.type === "month")?.value);
+    } catch { const d = new Date(nowMs); y = d.getUTCFullYear(); m = d.getUTCMonth() + 1; }
+    if (!Number.isInteger(y) || !Number.isInteger(m)) return null;
+    const last = new Date(Date.UTC(y, m - 1 + Math.round(months) + 1, 0));
+    return { iso: last.toISOString().slice(0, 10),
+        label: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(last) };
+}
 
 /** Luật chung + luật riêng của page → khối đưa vào lời nhắc (sau mô tả shop, trước STRICT RULES). */
 export function ownerRulesBlock(rules: string): string {

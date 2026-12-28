@@ -149,6 +149,13 @@ export type AiSettings = {
     claim_phrases: string[];
     /** Chuyển Sale thì đánh dấu hội thoại CHƯA ĐỌC trong Pancake để Sale thấy ngay. */
     mark_unread: boolean;
+    /** Chatbot Sỹ Anh (28/12/2026 — luật chat: "trả lời xong đều phải tích chưa đọc cho sale check"): SAU MỖI câu bot gửi ở page bật
+     *  công tắc của Sỹ Anh, đánh dấu hội thoại chưa đọc. Page khác không đổi. */
+    mark_unread_after_reply: boolean;
+    /** Khách CHỈ gửi ghi âm ở page của Sỹ Anh → bot nhờ khách nhắn chữ bằng câu này (theo ngôn ngữ khách); ghi âm lần hai liền nhau → Sale. */
+    voice_note_messages: Record<string, string>;
+    /** Hạn giữ đơn: số tháng theo mã nước ("*" = mọi nước còn lại) — takeover.ts → holdDeadline. Thiếu / 0 = không có hạn. */
+    order_hold_months: Record<string, number>;
     /** Sale bấm "Tôi xử lý" mà quá chừng này giờ không đụng tới → tự đóng việc, trả hội thoại cho AI. */
     claim_stale_hours: number;
     webhook_enabled: boolean;
@@ -223,6 +230,7 @@ const BOOLS: Record<string, boolean> = {
     selling_style: true,
     greet_first_turn: true,
     mark_unread: true,
+    mark_unread_after_reply: false,
     enabled: false,
     allow_partial_answers: true,
     respect_dashboard_assignment: true,
@@ -339,7 +347,9 @@ function pricing(v: unknown): Pricing {
  */
 export function normalizeSettings(base: unknown, override: unknown = {}): { settings: AiSettings; errors: string[] } {
     const errors: string[] = [];
-    const b = isObj(base) ? base : {};
+    const b0 = isObj(base) ? base : {};
+    // Luật chat chung gốc trong file luật viết thành MẢNG DÒNG cho dễ đọc / dễ so khác biệt (28/12/2026) → nối lại thành chữ.
+    const b: Record<string, unknown> = Array.isArray(b0.house_rules) ? { ...b0, house_rules: b0.house_rules.map((x) => String(x ?? "")).join("\n") } : b0;
     const o = isObj(override) ? override : {};
     const pick = (k: string) => (k in o ? o[k] : b[k]);
     const fromOverride = (k: string) => k in o;
@@ -468,7 +478,9 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         webhook_enabled: bool("webhook_enabled"),
         webhook_allowed_ips: strList(pick("webhook_allowed_ips"), 20),
         poll_enabled: bool("poll_enabled"),
-        house_rules: str("house_rules", "", HOUSE_RULES_MAX),
+        // Bộ luật gốc nằm ở file luật (ai_chatbot.house_rules); chủ shop sửa ở Chatbot Sỹ Anh → Luật chat chung thì bản sửa thay bản gốc.
+        // Lưu TRỐNG = quay về bộ luật gốc (không bao giờ chạy "không luật" vì lỡ tay xoá trắng).
+        house_rules: str("house_rules", typeof b.house_rules === "string" ? b.house_rules.trim() : "", HOUSE_RULES_MAX),
         takeover: parseTakeover(o.takeover, parseTakeover(b.takeover, DEFAULT_TAKEOVER), errors),
         selling_style: bool("selling_style"),
         greet_first_turn: bool("greet_first_turn"),
@@ -478,6 +490,12 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         objection_queries: strList(b.objection_queries, 20),
         claim_phrases: strList(b.claim_phrases, 100),
         mark_unread: bool("mark_unread"),
+        mark_unread_after_reply: bool("mark_unread_after_reply"),
+        voice_note_messages: langMessages(b.voice_note_messages),
+        order_hold_months: isObj(b.order_hold_months)
+            ? Object.fromEntries(Object.entries(b.order_hold_months).filter(([k, v]) => /^(\*|[A-Z0-9]{2,5})$/.test(k) && Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 12)
+                .map(([k, v]) => [k, Math.round(Number(v))]))
+            : {},
         claim_stale_hours: num("claim_stale_hours"),
         kb_sync_hours: num("kb_sync_hours"),
         chat_kb_hours: num("chat_kb_hours"),
@@ -517,7 +535,7 @@ export const EDITABLE_KEYS = [
     "webhook_enabled", "webhook_allowed_ips", "poll_enabled", "kb_sync_hours", "pancake_url_template",
     "chat_kb_hours", "chat_kb_days", "chat_kb_min_conversations", "chat_kb_auto_enable",
     "tags_enabled", "handoff_mark_unread", "reply_jitter_seconds", "greeting_wait_seconds",
-    "house_rules", "takeover", "selling_style", "greet_first_turn", "mark_unread", "objection_max_rounds", "claim_stale_hours",
+    "house_rules", "takeover", "selling_style", "greet_first_turn", "mark_unread", "mark_unread_after_reply", "objection_max_rounds", "claim_stale_hours",
 ] as const;
 
 /** Chỉ giữ khoá sửa được — trang gửi thừa khoá (pricing…) thì bỏ. */

@@ -10,7 +10,8 @@ Pancake / Botcake. Nối thẳng Messenger cần app Meta được duyệt — c
 ## Đưa vào chạy (đúng thứ tự trên màn Tổng quan)
 
 1. Khoá AI + token Pancake ở `/admin` → Khoá kết nối.
-2. **Luật chat chung**: dán vào tab Luật chat chung (`ai_bot_settings.settings.house_rules`, tối đa 15.000 ký tự).
+2. **Luật chat chung**: đã có sẵn bộ luật gốc của chủ shop (28/12/2026, `config/talpha_rules.json → ai_chatbot.house_rules`). Sửa ở tab
+   Luật chat chung (`ai_bot_settings.settings.house_rules`, tối đa 30.000 ký tự) thì bản sửa THAY bản gốc; lưu trống = quay về bản gốc.
 3. **Duyệt hồ sơ sản phẩm** ở Sản phẩm & Kho. AI chỉ đọc hồ sơ ĐÃ DUYỆT; ảnh trong hồ sơ là ảnh AI gửi khách.
 4. **Thêm page** ở tab Page (page mới thêm luôn TẮT).
 5. **Chọn sản phẩm chính** cho từng page. Chưa chọn / hồ sơ chưa duyệt → bot chỉ trả lời câu hỏi, không tự báo sản phẩm + giá.
@@ -43,8 +44,14 @@ API: `GET/POST /api/talpha/ai-chatbot/sy-anh` (một lượt gọi cho Tổng qu
 | Nhắc khách im | `followup.ts`, `store-followups.ts`, bảng `ai_bot_followups` | Sau câu trả lời của AI đặt lịch `followup_hours` (1 · 4 · 20 giờ). Chỉ trong 24 giờ Facebook cho phép, tránh `quiet_start`–`quiet_end` theo giờ của khách, tối đa `followup_max_per_week`. Dừng khi: khách nhắn lại, sale nhắn, có tag trong `stop_tags`, AI đã lên đơn |
 | Trả lời bình luận | `comments.ts`, bảng `ai_bot_comments` | Mỗi khách một lần / bài: 1 tin riêng (KHÔNG giá) + 1 câu dưới bài. **Chưa thử trên Pancake thật** — mặc định tắt |
 | Hàng chờ sale | `store-sale-queue.ts`, bảng `sale_queue` | Mọi lượt AI chuyển người vào đây (gộp theo hội thoại). "Tôi xử lý" → AI im; "Xong" → trả AI. Sale trả lời thẳng trong Pancake thì việc tự đóng; nhận rồi bỏ quên quá `claim_stale_hours` thì trả lại |
-| Luật chat | `settings.ts` (`house_rules`), `page-settings.ts` (luật riêng page, 4.000 ký tự) | Đưa vào prompt trong `<owner_rules>`; luật cứng của bộ máy (không bịa giá, không lộ là AI…) vẫn thắng |
-| Cách bán | `sales.ts` | Khách chê đắt / lưỡng lự: thuyết phục tối đa `objection_max_rounds` lượt rồi chuyển sale; "ok po" thì im |
+| Luật chat | `settings.ts` (`house_rules`), `page-settings.ts` (luật riêng page, 4.000 ký tự), `takeover.ts` (`rulesForMarket`) | Đưa vào prompt trong `<owner_rules>`; luật cứng của bộ máy (không bịa giá, không lộ là AI…) vẫn thắng. Luật CHUNG chỉ vào page bật một công tắc của Sỹ Anh. Đoạn dưới dòng thẻ `=== CHỈ THỊ TRƯỜNG: US, AU ===` / `=== TRỪ THỊ TRƯỜNG: … ===` chỉ áp cho page nước đó, `=== MỌI THỊ TRƯỜNG ===` là hết đoạn riêng |
+| Cách bán | `sales.ts` | Khách chê đắt / trì hoãn / "không mua nữa" / cảm ơn-tạm biệt ngay sau khi từ chối: thuyết phục tối đa `objection_max_rounds` lượt (3), mỗi lượt một góc khác, rồi chuyển sale; "ok po" thì im |
+| Chuyển sale theo luật | `generator.ts` (`sale_note`), `router.ts` | Luật ghi "CHUYỂN SALE" → AI viết ghi chú nội bộ vào `sale_note`: có câu trả lời thì gửi rồi báo sale + dừng bot (`answered_sale_requested`); không có câu thì im, báo sale (`sale_requested`) |
+| Tích chưa đọc | `router.ts → finish` | `mark_unread_after_reply`: bot gửi xong câu nào (kể cả tin nhắc khách im — `followup.ts`) cũng đánh dấu hội thoại chưa đọc trên Pancake cho sale xem lại |
+| Khách chốt | `router.ts` (`orderAsk`) | "I'll take 2" → bot tự xin tên / số điện thoại / địa chỉ; khách gửi kèm số điện thoại → bot cảm ơn, sale được báo để lên đơn (`answered_order_info`) |
+| Ghi âm | `image-step.ts` (`runVoiceNoteReply`) | Khách chỉ gửi ghi âm → câu mẫu `voice_note_messages` nhờ nhắn chữ, không gọi AI; ghi âm lần hai liền nhau → sale |
+| Khách xin đổi tiếng | `language-request.ts` | "Urdu please", "my language Hindi" → từ đó viết bằng tiếng ấy, đúng bảng chữ (viết Latin thì bắt viết lại một lần) |
+| Hạn giữ đơn | `takeover.ts` (`holdDeadline`), `order_hold_months` | Máy tính ngày cuối của tháng sau (Mỹ / Úc hai tháng) đưa cho AI; AI chỉ nhắc khi khách hẹn quá ngày đó |
 
 **Điều cấm không phải căn cứ** (`text.ts → groundingText`): hồ sơ ghi "KHÔNG ĐƯỢC NÓI VỚI KHÁCH: vàng thật, 18K" hay luật chat ghi
 "không nói 18K" thì chính các chữ đó bị bỏ khỏi phần căn cứ khi soát câu trả lời — bot nói "18K" vẫn bị chặn
@@ -67,6 +74,11 @@ không sửa bảng cũ.
 ## Chưa có / chưa đo
 
 * Chưa lượt nào chạy với Pancake + AI THẬT. Bật page đầu ở Nghe thử, đọc Nhật ký một buổi rồi mới Gửi thật.
+* Bộ luật chat gốc (28/12/2026) mới thử bằng AI giả: máy đưa đúng luật vào lời nhắc và làm đúng các bước, còn AI thật viết có giống
+  giọng chủ shop không thì phải đọc Nhật ký ở Nghe thử.
+* Luật cũ của chủ shop có ba việc bộ máy này KHÔNG tự làm, luật gốc ghi là chuyển sale: tự tính giá cho số lượng không có trong bảng
+  giá; giảm xuống giá sàn (chỉ giảm khi hồ sơ sản phẩm ghi rõ mức thấp hơn); tra đơn cũ của khách.
+* Luồng Mỹ / Úc (xác minh nhà, cọc, trả sau khi nhận) chỉ có ở dạng luật chữ + chuyển sale, chưa có page Mỹ / Úc nào để thử.
 * API bình luận của Pancake (`private_replies`, `reply_comment`) viết theo tài liệu, chưa đo thật.
 * Gửi tin hàng loạt NGOÀI 24 giờ (broadcast CTM 7D của Botcake) không làm — AI chỉ nhắc trong 24 giờ.
 * Trần chi phí AI `daily_cost_limit_usd` (mặc định 2 USD / ngày): chạm trần thì bot chuyển hết cho sale. Thay Botcake ở nhiều page

@@ -1,5 +1,31 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 28/12/2026 — Luật chat chung của chủ shop vào Chatbot Sỹ Anh
+
+Chủ shop (Sỹ Anh) gửi bộ luật chat của bot AI Sale cũ. Viết lại cho bộ máy này và đặt làm bộ luật GỐC
+(`config/talpha_rules.json → ai_chatbot.house_rules`, mảng — mỗi phần tử một dòng). Mọi thay đổi chỉ chạy ở page bật một công tắc của
+Sỹ Anh và hội thoại không chat theo món (`router.ts → syAnh`); page khác chạy như trước.
+
+* `house_rules` gốc: sửa ở tab Luật chat chung thì bản sửa thay bản gốc, lưu trống = về bản gốc. Trần 30.000 ký tự. Luật CHUNG không còn
+  vào page chưa bật công tắc nào của Sỹ Anh (`page-settings.ts`); luật riêng của page thì vẫn vào như cũ.
+* Đoạn theo nước: dòng thẻ `=== CHỈ THỊ TRƯỜNG: … ===` / `=== TRỪ THỊ TRƯỜNG: … ===` / `=== MỌI THỊ TRƯỜNG ===` (`takeover.ts →
+  rulesForMarket`). Phần chung KHÔNG được có số từ hai chữ số (số trong luật = số bot được nói) — có phép thử giữ.
+* Tích chưa đọc sau MỖI câu bot gửi, kể cả tin nhắc khách im (`mark_unread_after_reply`).
+* Lượt trả lời thường ở lối này: độ dài + cách trình bày theo luật chủ shop (1–2 câu, xin thông tin giao hàng trong một câu) thay cho
+  "mỗi mục một dòng" của bộ máy; tin chào và tin nhắc giữ cách cũ.
+* Giá KHÔNG ghi trong luật chat (kể cả đoạn hạt giống Việt Nam): giá chỉ lấy ở hồ sơ sản phẩm.
+* Khách từ chối / trì hoãn: `decline` và lời cảm ơn-tạm biệt ngay sau lượt thuyết phục cũng tính là từ chối (`sales.ts →
+  refusalAsObjection`), thuyết phục tối đa 3 lượt (`objection_max_rounds` 2 → 3), lời nhắc viết lại: giữ lời mời, không "take your time".
+* `sale_note`: luật bảo chuyển sale thì AI ghi chú nội bộ; bot gửi câu (nếu có), báo sale kèm ghi chú, dừng bot
+  (`answered_sale_requested` / `sale_requested`).
+* Khách chốt ("I'll take 2") ở page của Sỹ Anh: bot tự xin thông tin giao hàng thay vì chuyển sale ngay; có số điện thoại thì báo sale.
+* Khách chỉ gửi ghi âm: câu mẫu nhờ nhắn chữ (`voice_note_messages`), lần hai → sale.
+* Khách xin đổi tiếng (`language-request.ts`): Hindi, Urdu, Bengali… viết đúng bảng chữ.
+* Hạn giữ đơn (`order_hold_months`, `takeover.ts → holdDeadline`): máy tính ngày, AI chỉ nhắc khi khách hẹn quá hạn.
+* Mỗi lượt đúng MỘT tin ở lối này (lời nhắc không cho tách `---`).
+* Không làm (luật gốc ghi chuyển sale): tự tính giá số lượng lạ, giảm tới giá sàn khi hồ sơ không ghi, tra đơn cũ. Luật TRÚNG / LẠC của
+  Botcake bỏ (không dùng Botcake nữa).
+
 ## 26/12/2026 — Gộp main (Chatbot Sỹ Anh) vào nhánh AI theo camp
 
 * Tuân: "những cái trùng nhau thì bạn chọn tôi làm", "có thể bỏ qua sỹ anh". Chỗ hai bên làm cùng một việc → lấy cách của nhánh này;

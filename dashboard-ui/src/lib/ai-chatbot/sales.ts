@@ -17,14 +17,44 @@ export const SELLING_RULES = [
     "Use the customer's name at most once, only in the first reply.",
 ];
 
-/** Đáp lại lời do dự / từ chối: thừa nhận → MỘT lý do có thật → một câu hỏi nhẹ. `round` tính từ 1. */
-export function objectionRules(round: number): string[] {
+/**
+ * Đáp lại lời do dự / trì hoãn / từ chối theo luật chat của chủ shop (28/12/2026): GIỮ lời mời, mỗi lượt một góc khác — lượt 1 trả lời đúng
+ * nỗi lo, lượt giữa đưa phản hồi khách thật, lượt cuối hỏi thật lòng khách còn lo điều gì. Không "cứ từ từ / khi nào cần thì nhắn".
+ * `round` tính từ 1, `maxRounds` = objection_max_rounds (quá số này router chuyển Sale, không gọi tới đây). Chỉ lối Chatbot Sỹ Anh có lượt
+ * thuyết phục (router.ts: `settled.objection && syAnh`) nên page khác không đọc các câu này.
+ */
+export function objectionRules(round: number, maxRounds = 3): string[] {
+    const last = round >= maxRounds;
     return [
-        "The customer heard the price and is hesitating or declining. This is not a question: never put it in \"unanswered\".",
-        "First acknowledge it warmly in a few words. Then give exactly ONE concrete reason from <knowledge> that fits what they said (a smaller or better-value pack, what is included, pay on delivery, return policy, real feedback). Then one light question, e.g. whether the smaller pack would suit them.",
-        "No pressure, no guilt, no fake urgency. Never invent a discount, gift, stock level or deadline.",
-        ...(round > 1 ? ["You already tried once in <history>: use a DIFFERENT reason, be shorter, and make it easy for them to say they will think about it."] : []),
+        "The customer is hesitating, postponing or declining (too expensive, will think about it, must ask someone, no money now, later, \"no thanks\", or a thank-you / goodbye right after refusing). This is not a question: never put it in \"unanswered\".",
+        "Keep the offer open. In 1-2 short sentences: answer exactly the worry they named with ONE concrete fact from <knowledge> or the shop owner's rules, then ONE short question that makes the next step easy. The shop owner's rules say what you may offer in this situation (which pack, delivery on a later day, when a lower price is allowed): follow them.",
+        "Never tell them to take their time, that there is no rush, to come back whenever they are ready, or to message you later, and never agree that they should not buy. Do not paste the price list again unless they ask for it.",
+        "No guilt, no pressure words. Never invent a discount, gift, stock level or deadline: say only what <knowledge> or the shop owner's rules give.",
+        "If they sound annoyed (stop, spam, too many messages): open with one short apology, be softer, and use a different angle.",
+        round <= 1 ? "This is your first try: answer the worry and keep the current offer."
+            : last ? `This is your LAST try (${round} of ${maxRounds}): do not repeat earlier reasons. Ask sincerely what is really holding them back, so you can help with exactly that. If their worry is the price and the shop owner's rules allow a lower price at this point, offer it exactly as written there.`
+                : `This is try ${round} of ${maxRounds}: use a DIFFERENT angle from the ones already in <history>, and be shorter. If <images> lists a customer feedback photo, attach one and say in a few words what real customers noticed.`,
     ];
+}
+
+// Lời cảm ơn / chào tạm biệt (khách vừa từ chối xong mà gõ thế này = vẫn đang từ chối) · lời đồng ý (thì KHÔNG phải từ chối).
+const GOODBYE_RE = /thank|thanks|thx|salamat|god bless|bye|next time|maybe later|shukran|terima kasih|makasih|cảm ơn|cam on|شكرا|مع السلامة|谢谢|謝謝|ありがとう|감사/i;
+const AGREE_RE = /(^|[^\p{L}])(ok|okay|okey|oki|yes|yep|yeah|sige|opo|oo|sure|go|order|buy|take|kukunin|g|deal|نعم|تمام|好|はい|vâng|dạ|được)([^\p{L}]|$)/iu;
+
+/**
+ * Chatbot Sỹ Anh — luật chat của chủ shop (28/12/2026): khách nói "không mua nữa" (ý định `decline`), hoặc cảm ơn / chào tạm biệt NGAY SAU
+ * lượt bot vừa thuyết phục ("Salamat, God bless"), cũng là TỪ CHỐI → thuyết phục tiếp khi còn lượt. Chỉ khi khách đã nghe giá. "Ok po",
+ * "yes" là đồng ý — không tính. `lastIntent` = ý định lượt bot trả lời gần nhất (ai_bot_conversations.last_intent).
+ */
+export function refusalAsObjection(c: Classification, prior: ChatMessage[], lastIntent: string | null | undefined, customerText: string):
+    { classification: Classification; objection: boolean } {
+    const declined = c.primaryIntent === "decline" || c.questions.some((q) => q.intent === "decline");
+    const greetingOnly = c.primaryIntent === "greeting" && c.questions.every((q) => q.intent === "greeting");
+    const goodbye = lastIntent === "objection" && greetingOnly && GOODBYE_RE.test(customerText) && !AGREE_RE.test(customerText);
+    if ((!declined && !goodbye) || !priceWasShown(prior)) return { classification: c, objection: false };
+    const to = (i: Question["intent"]): Question["intent"] => (i === "decline" || (goodbye && i === "greeting") ? "objection" : i);
+    const questions = c.questions.length ? c.questions.map((q) => ({ ...q, intent: to(q.intent) })) : [{ text: customerText, intent: "objection" as const }];
+    return { classification: { ...c, primaryIntent: "objection", questions }, objection: true };
 }
 
 /** Tin chỉ gồm lời kết ("ok po", "cảm ơn shop", 👍) — chữ khác ngoài danh sách thì không phải. */

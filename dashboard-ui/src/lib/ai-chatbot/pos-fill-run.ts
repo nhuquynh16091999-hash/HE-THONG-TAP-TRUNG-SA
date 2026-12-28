@@ -86,7 +86,7 @@ export async function runPosFillScan(deps: PosFillDeps): Promise<FillScanResult>
         return users.get(market)!;
     };
     for (const page of await deps.pages()) {
-        const S = applyPageSettings(S0, page.settings);
+        const S = applyPageSettings(S0, page.settings, page.market);
         if (!page.enabled || !S.pos_fill.enabled) continue;
         const market = page.market || "";
         const rule = S.order_countries[market];

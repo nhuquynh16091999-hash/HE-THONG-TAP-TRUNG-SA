@@ -47,6 +47,10 @@ export const runOffTopicReply = (c: ImageStepCtx) =>
 export const runGreetingReply = (c: ImageStepCtx) =>
     runCannedReply(c, c.S.voice.greeting || pickByLanguage(c.S.greeting_messages, c.S, c.classification.language), "greeting", "greeting");
 
+/** Chatbot Sỹ Anh — khách CHỈ gửi ghi âm: nhờ khách nhắn chữ bằng câu soạn sẵn theo ngôn ngữ khách (talpha_rules.json → voice_note_messages). */
+export const runVoiceNoteReply = (c: ImageStepCtx) =>
+    runCannedReply(c, pickByLanguage(c.S.voice_note_messages, c.S, c.classification.language), "voice_note", "general");
+
 /** Gửi một câu soạn sẵn (không gọi AI). Câu rỗng → null (nơi gọi xử lý như chưa khai câu). */
 async function runCannedReply(c: ImageStepCtx, text: string, reason: string, intent: string): Promise<RouterOutcome | null> {
     if (!text) return null;

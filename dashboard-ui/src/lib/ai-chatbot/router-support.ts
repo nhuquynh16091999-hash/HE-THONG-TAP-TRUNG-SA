@@ -304,7 +304,7 @@ async function handoffCheck(deps: RouterDeps, base: TurnBase, sinceMs: number, l
     const raw = deps.refreshSettings ? await deps.refreshSettings() : deps.settings();
     const page2 = await deps.store.getPage(base.pageId);
     if (!raw.enabled || !page2?.enabled) return { ok: false, why: "AI / page vừa tắt" };
-    const S2 = applyPageSettings(raw, page2.settings);
+    const S2 = applyPageSettings(raw, page2.settings, page2.market);
     if (!canSendLive(S2, base.conversationId) || !page2.canSend) return { ok: false, why: "page không ở chế độ gửi thật / chưa có token page" };
     const text = handoffText(S2, language, reason);
     if (!text) return { ok: false, why: "page tắt câu chờ / chưa có câu cho ngôn ngữ này" };
@@ -324,7 +324,7 @@ async function handoffCheck(deps: RouterDeps, base: TurnBase, sinceMs: number, l
 /** Chuyển Sale: (gửi thật) câu báo khách (đã soát lại) + tag "Cần hỗ trợ" + AI Learning + Telegram + tạm dừng AI ở hội thoại. */
 export async function doEscalate(
     deps: RouterDeps, S: AiSettings, page: PageConfig, snap: ConversationSnapshot, turn: TurnAnalysis, base: TurnBase,
-    reason: string, opts: { questions?: Question[]; draft?: string | null; confidence?: number | null; language?: string | null }, trace: TraceStep[],
+    reason: string, opts: { questions?: Question[]; draft?: string | null; confidence?: number | null; language?: string | null; note?: string | null }, trace: TraceStep[],
     finish: (d: Decision, r: string, extra?: Partial<RunInput>) => Promise<RouterOutcome>, sinceMs: number,
 ): Promise<RouterOutcome> {
     const key = reason.split(":")[0];
@@ -360,7 +360,7 @@ export async function doEscalate(
         // Chuyển Sale = hội thoại CHƯA ĐỌC (nổi lên đầu hộp thư Pancake) — sau câu báo khách (gửi tin làm hội thoại thành đã đọc).
         await markUnreadForSale(deps, S, base, trace);
     }
-    await notifySale(deps, S, page, snap, turn, base, reason, "", trace, "", opts.draft ?? null);
+    await notifySale(deps, S, page, snap, turn, base, reason, opts.note || "", trace, "", opts.draft ?? null);
     if (S.escalation_pause_minutes > 0 && key !== "budget_exceeded") {
         // Chuyển Sale vì câu của CHÍNH AI hỏng (bị loại / độ tin thấp / không có dữ liệu / lỗi AI) → chỉ dừng bằng giờ chờ Sale: Sale không
         // trả lời thì câu sau của khách AI vẫn trả lời (22/12/2026, Abby Grace Gonzales: một câu cung hoàng đạo bị loại → AI dừng 60 phút, khách

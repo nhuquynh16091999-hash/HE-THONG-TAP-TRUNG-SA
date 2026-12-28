@@ -11,7 +11,7 @@ import { normalizeText } from "./text";
 import { parseOrderProducts, type OrderProduct } from "./order-rules";
 import { parseNurture } from "./nurture";
 import { parsePosFill } from "./pos-fill";
-import { ownerRulesBlock, parseTakeover, type Takeover } from "./takeover";
+import { ownerRulesBlock, rulesForMarket, parseTakeover, type Takeover } from "./takeover";
 
 /** Giọng của page. Rỗng = AI tự chọn theo khách (ngôn ngữ: theo câu khách hỏi). */
 export type Voice = {
@@ -205,7 +205,7 @@ export function normalizePageSettings(raw: unknown): { value: PageSettings; erro
 }
 
 /** Cài đặt chung + phần riêng của page → cài đặt dùng cho page đó. Phần riêng lỗi thì bỏ (dùng giá trị chung). */
-export function applyPageSettings(S: AiSettings, raw: unknown): AiSettings {
+export function applyPageSettings(S: AiSettings, raw: unknown, market?: string | null): AiSettings {
     const { value: p } = normalizePageSettings(raw);
     const out: AiSettings = { ...S };
     if (p.mode) out.mode = p.mode;
@@ -226,7 +226,11 @@ export function applyPageSettings(S: AiSettings, raw: unknown): AiSettings {
     if (p.takeover) out.takeover = { ...S.takeover, ...p.takeover };
     // Luật chat của chủ shop đi cùng mô tả shop → mọi lời nhắc (trả lời, chào, nhắc, lên đơn) đều có. Hàm này luôn chạy trên cài đặt CHUNG
     // đọc từ kho, không chạy chồng lên kết quả của chính nó.
-    out.house_rules = [S.house_rules, p.house_rules].map((x) => (x || "").trim()).filter(Boolean).join("\n\n");
+    // Luật chat CHUNG là của Chatbot Sỹ Anh (28/12/2026): chỉ vào page bật một công tắc của Sỹ Anh (chào / nhắc / bình luận) — page của nhánh
+    // AI theo camp không nhận. Đoạn đánh dấu riêng thị trường lọc theo nước của page (takeover.ts → rulesForMarket). Luật RIÊNG của page
+    // (chủ page tự ghi cho page đó) thì luôn áp dụng như trước.
+    const syAnhPage = out.takeover.opening || out.takeover.followup || out.takeover.comments;
+    out.house_rules = [syAnhPage ? rulesForMarket(S.house_rules, market) : "", p.house_rules].map((x) => (x || "").trim()).filter(Boolean).join("\n\n");
     out.persona = [out.persona, ownerRulesBlock(out.house_rules)].filter(Boolean).join("\n\n");
     if (out.tag_answered === out.tag_needs_help) { out.tag_answered = S.tag_answered; out.tag_needs_help = S.tag_needs_help; }
     return out;

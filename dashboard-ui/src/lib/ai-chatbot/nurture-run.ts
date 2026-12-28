@@ -101,7 +101,7 @@ export async function runNurtureScan(deps: NurtureDeps): Promise<ScanResult> {
     const S0 = await deps.settings();
     if (!S0.enabled) return res;
     for (const page of await deps.pages()) {
-        const S = applyPageSettings(S0, page.settings);
+        const S = applyPageSettings(S0, page.settings, page.market);
         if (!page.enabled || !S.nurture.enabled) continue;
         // Trần chấm / đọc tính THEO PAGE (24/12/2026): trần chung cả vòng thì page đứng trước dùng hết (Birthstone chấm 19 khách một lượt khi
         // mới bật tin nhắc) và page sau (Marikit Gold Taiwan — Oliver, Wiwik, Devie) không tới lượt.
@@ -457,7 +457,7 @@ async function manualContext(deps: NurtureDeps, pageId: string, conversationId: 
     const S0 = await deps.settings();
     const page = (await deps.pages()).find((p) => p.pageId === pageId);
     if (!page || !page.enabled) return "Page đang tắt AI";
-    const S = applyPageSettings(S0, page.settings);
+    const S = applyPageSettings(S0, page.settings, page.market);
     const N = S.nurture;
     const row = await deps.nurture.get(pageId, conversationId);
     if (!row) return "Không có khách này trong danh sách";
