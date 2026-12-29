@@ -5,7 +5,7 @@ export const LEVEL_LABELS: Record<Level, string> = { off: "Tắt", shadow: "Nghe
 
 export type BotPage = {
     page_id: string; name: string; market: string | null; level: Level; enabled: boolean; status: string; status_label: string; health_detail: string | null;
-    has_page_token: boolean; opening: boolean; followup: boolean; comments: boolean; product_key: string; product_ready: boolean;
+    has_page_token: boolean; page_token_masked?: string | null; opening: boolean; followup: boolean; comments: boolean; product_key: string; product_ready: boolean;
     house_rules: string | null; live_test: number; old_bot_turns: number; waiting_followups: number;
     /** Số hôm nay của riêng page: lượt bot đã xử lý (cả nghe thử), đã gửi khách, hội thoại đang chờ sale, đơn bot đã lên, bình luận đã trả lời. */
     today: { handled: number; sent: number; waiting_sale: number; orders: number; comments: number; cost_usd: number; errors: number };

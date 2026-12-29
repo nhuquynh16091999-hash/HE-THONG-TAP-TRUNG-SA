@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { query } from "@/lib/db";
 import { getAccess, unauthorized } from "@/lib/talpha/access";
 import { getCredential } from "@/lib/talpha/credentials";
+import { maskCredential } from "@/lib/talpha/credential-utils";
 import { PANCAKE_TOKEN_VARS } from "@/lib/talpha/pancake";
 import { allProfiles, canSeeProduct, imageCounts, productShops } from "@/lib/talpha/product-profile-store";
 import {
@@ -58,6 +59,8 @@ export async function GET(req: NextRequest) {
             return {
                 page_id: p.pageId, name: p.name, market: p.market, level, enabled: p.enabled, status: p.status, status_label: PAGE_STATUS_LABELS[p.status],
                 health_detail: p.health === "error" ? p.healthDetail : null, has_page_token: p.hasPageToken,
+                // Bản che (••••b699) cho ô Token page ở Cài đặt page — chỉ giám đốc thấy; token thật không ra khỏi máy chủ ở đường này.
+                page_token_masked: scope.full && p.hasPageToken ? maskCredential(getCredential(pageTokenVar(p.pageId))) : null,
                 opening: eff.takeover.opening, followup: eff.takeover.followup, comments: eff.takeover.comments, product_key: eff.takeover.product_key,
                 // AI chào hàng bằng hồ sơ ĐÃ DUYỆT và đã vào kiến thức của đúng nước page này bán.
                 product_ready: !!product && !!p.market && product.ready.includes(p.market),

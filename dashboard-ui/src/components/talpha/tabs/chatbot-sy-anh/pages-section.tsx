@@ -5,7 +5,7 @@
 // hôm nay của page đó (tin đã xử lý, chờ sale, đơn đã lên, bình luận). Bấm "Cài đặt page" để mở phần chỉnh: kịch bản (Pancake + LDP + sản phẩm chính), AI learning, chào khách mới, nhắc khách, bình luận, luật riêng.
 // Đổi là lưu ngay. Kịch bản = file "Trả lời nhanh" xuất từ Pancake (POST /api/talpha/ai-chatbot/knowledge/import) — 28/12/2026
 // Sỹ Anh: "mỗi page tao sẽ có thao tác tải kịch bản pancake lên để mày lấy thông tin chat sale".
-// Cài đặt sâu (giọng, giờ làm, thẻ, ảnh, lên đơn) vẫn ở AI Chatbot → Cài đặt theo page.
+// Token page nhập ngay trong Cài đặt page (29/12/2026 — Sỹ Anh: bỏ link "Cài đặt sâu", "làm cho tao cái chỗ nhập token page").
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight, Plus, Search, Trash2, Upload } from "lucide-react";
@@ -263,6 +263,38 @@ function LdpBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean; f
     );
 }
 
+/**
+ * Token của page trên Pancake (page_access_token): có token thì bot mới gửi tin, gắn thẻ, trả lời bình luận được. Máy tự đọc từ tài khoản
+ * Pancake đã nối; page nào máy không đọc được thì dán tay ở đây. Máy chủ thử token với Pancake rồi mới lưu (pages → save_token), lưu mã hoá.
+ */
+function TokenBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean; flash: Flash; reload: () => Promise<void> }) {
+    const [token, setToken] = useState("");
+    const [busy, setBusy] = useState(false);
+    const save = async () => {
+        setBusy(true);
+        try {
+            await api(PAGES_API, { json: { action: "save_token", page_id: p.page_id, token: token.trim() } });
+            flash.ok(`Pancake đã nhận token, đã lưu cho ${p.name}`);
+            setToken("");
+            await reload();
+        } catch (e) { flash.err(e); } finally { setBusy(false); }
+    };
+    return (
+        <div className={cardCls}>
+            <p className="text-sm font-semibold">Token page <span className={cn("text-xs font-normal", p.has_page_token ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>
+                {p.has_page_token ? `đã có${p.page_token_masked ? ` ${p.page_token_masked}` : ""}` : "chưa có, bot chưa gửi được tin"}</span></p>
+            {canEdit && (
+                <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (token.trim().length >= 10) void save(); }}>
+                    <input className={cn(inputCls, "min-w-56 flex-1")} type="password" autoComplete="off" spellCheck={false} maxLength={1000} value={token} disabled={busy}
+                        onChange={(e) => setToken(e.target.value)} aria-label={`Token page của ${p.name}`} placeholder={p.has_page_token ? "Dán token mới để thay" : "Dán page_access_token của page"} />
+                    <button type="submit" className={btnPrimary} disabled={busy || token.trim().length < 10}>{busy ? "Đang thử" : "Thử và lưu"}</button>
+                </form>
+            )}
+            <p className="text-xs text-muted-foreground">Lấy ở Pancake, phần cài đặt của page. Máy thử token với Pancake trước, sai thì không lưu. Tạo token mới bên Pancake thì token cũ hết dùng được.</p>
+        </div>
+    );
+}
+
 function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, remove }: {
     p: BotPage; products: BotProduct[]; data: BotData; save: Save; canEdit: boolean; startOpen: boolean; flash: Flash; reload: () => Promise<void>;
     remove: (p: BotPage) => Promise<void>;
@@ -396,7 +428,7 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
                         ? "Chưa lấy được token của page này. Kiểm tra tài khoản Pancake đã nối còn quyền ở page không, rồi bật lại AI learning."
                         : `Page đang nghỉ: ${p.status_label}${p.health_detail ? `. ${p.health_detail}` : ""}`}</p>}
                     {p.old_bot_turns > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">24 giờ qua có {p.old_bot_turns} lượt khách do tin tự động cũ trả lời, bot phải nhường. Tắt kịch bản của page này bên Botcake và Pancake.</p>}
-                    {p.live_test > 0 && <p className="text-xs text-sky-700 dark:text-sky-400">Đang thử hẹp: chỉ gửi cho {p.live_test} hội thoại trong danh sách thử. Bỏ danh sách ở Cài đặt sâu để gửi mọi khách.</p>}
+                    {p.live_test > 0 && <p className="text-xs text-sky-700 dark:text-sky-400">Đang thử hẹp: chỉ gửi cho {p.live_test} hội thoại trong danh sách thử. Bỏ danh sách thử ở AI Chatbot, Cài đặt theo page để gửi mọi khách.</p>}
                     {p.waiting_followups > 0 && <p className="text-xs text-muted-foreground">{p.waiting_followups} khách đang chờ tới giờ nhắc.</p>}
 
                     {/* 1. Kịch bản (Pancake + LDP + sản phẩm chính trong MỘT thẻ) — 2. Bot làm việc gì (có AI learning) — 3. Luật riêng. */}
@@ -421,6 +453,8 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
                         <Toggle on={p.comments} disabled={locked} label="Trả lời bình luận" hint="Trả lời dưới bài và nhắn riêng một tin" onChange={flip("comments", "Đã bật trả lời bình luận", "Đã tắt trả lời bình luận")} />
                     </div>
 
+                    <div className="grid items-start gap-2 lg:grid-cols-2">
+                    <TokenBox p={p} canEdit={canEdit} flash={flash} reload={reload} />
                     <div className={cardCls}>
                         <p className="text-sm font-semibold">Luật riêng <span className="text-xs font-normal text-muted-foreground">
                             {p.house_rules === null ? "chỉ giám đốc xem được" : p.house_rules ? `đang có ${fmtNum(p.house_rules.length)} ký tự` : "chưa có, bot theo luật chung"}</span></p>
@@ -432,10 +466,10 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
                             </div>
                         )}
                     </div>
+                    </div>
 
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                         <Link href={settingsHref("chay-thu", p.page_id)} className={btnCls}>Chạy thử page này</Link>
-                        <Link href="/talpha/ai-knowledge" className="ml-auto text-muted-foreground hover:text-foreground hover:underline">Cài đặt sâu</Link>
                     </div>
                 </div>
             )}
