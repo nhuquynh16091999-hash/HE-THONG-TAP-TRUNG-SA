@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import SearchableSelect, { fold } from "@/components/ui/searchable-select";
 import { Empty, Notice, Pill, api, btnCls, btnPrimary, fmtNum, fmtUsd, inputCls } from "../ai-chatbot/shared";
 import { AddPageDialog, Switch } from "../ai-chatbot/pages/page-list";
-import { BOT_API, LEVEL_LABELS, PAGES_ANCHOR, settingsHref, type BotData, type BotPage, type BotProduct, type Flash, type Level } from "./types";
+import { BOT_API, PAGES_ANCHOR, settingsHref, type BotData, type BotPage, type BotProduct, type Flash, type Level } from "./types";
 
 type Patch = { level?: Level; takeover?: Partial<Pick<BotPage, "opening" | "followup" | "comments" | "product_key">>; house_rules?: string };
 type Save = (ids: string[], patch: Patch, done: string) => Promise<void>;
@@ -23,31 +23,27 @@ const LDP_API = "/api/talpha/ai-chatbot/knowledge/ldp";
 const fmtWhen = (iso: string) => new Date(iso).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /**
- * Màu nền của bộ giao diện gộp xanh lam vào xanh lá (tailwind.config.ts) nên "Nghe thử" và "Gửi thật" không phân biệt bằng màu
- * được — phân biệt bằng độ đậm: Tắt = xám nhạt, Nghe thử = nền nhạt có viền, Gửi thật = nền đặc chữ trắng.
+ * Một box con ở đầu box page (29/12/2026 — Sỹ Anh: 3 nút Tắt / Nghe thử / Gửi thật "thành box con trong box page… AI ON/OFF, AI learning,
+ * trạng thái kịch bản pancake, trạng thái kịch bản LDP, trạng thái luật riêng"). Có `sw` = box có công tắc; không thì là box trạng thái,
+ * bấm vào mở phần Cài đặt page để sửa.
  */
+function Tile({ label, state, tone, sw, onClick }: { label: string; state: string; tone: "on" | "learn" | "ok" | "none"; sw?: ReactNode; onClick?: () => void }) {
+    const cls = cn("flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-left",
+        tone === "on" ? "border-emerald-300 bg-emerald-50 dark:border-emerald-500/40 dark:bg-emerald-500/10"
+            : tone === "learn" ? "border-sky-300 bg-sky-50 dark:border-sky-500/40 dark:bg-sky-500/10" : "border-border/70 bg-background");
+    const body = (
+        <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs text-muted-foreground">{label}</span>
+            <span className={cn("block truncate text-sm font-semibold", tone === "none" ? "text-muted-foreground" : tone === "on" || tone === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-sky-700 dark:text-sky-300")}>{state}</span>
+        </span>
+    );
+    return onClick
+        ? <button type="button" onClick={onClick} className={cn(cls, "outline-none ring-orange-400 hover:border-orange-300 focus-visible:ring-2")}>{body}</button>
+        : <div className={cls}>{body}{sw}</div>;
+}
+
 /** Từ số page này trở lên mới hiện ô tìm và lọc theo nước. */
 const MANY = 6;
-
-const LEVEL_ON: Record<Level, string> = {
-    off: "bg-slate-200 font-medium text-slate-700 dark:bg-slate-600 dark:text-slate-100",
-    shadow: "bg-sky-100 font-medium text-sky-800 ring-1 ring-inset ring-sky-400 dark:bg-sky-500/20 dark:text-sky-200 dark:ring-sky-500/50",
-    live: "bg-emerald-600 font-semibold text-white",
-};
-
-function LevelSwitch({ value, onChange, disabled }: { value: Level; onChange: (l: Level) => void; disabled: boolean }) {
-    return (
-        <div role="radiogroup" aria-label="Chế độ của page" className="inline-flex shrink-0 rounded-lg border border-border bg-background p-0.5">
-            {(["off", "shadow", "live"] as const).map((l) => (
-                <button key={l} type="button" role="radio" aria-checked={value === l} disabled={disabled} onClick={() => value !== l && onChange(l)}
-                    className={cn("rounded-md px-3 py-1 text-sm transition-colors disabled:cursor-not-allowed",
-                        value !== l ? "text-muted-foreground hover:text-foreground" : LEVEL_ON[l])}>
-                    {LEVEL_LABELS[l]}
-                </button>
-            ))}
-        </div>
-    );
-}
 
 const STATUS_HINT: Record<BotProduct["status"], string> = { approved: "đã duyệt", draft: "chưa duyệt", seed: "chưa duyệt", empty: "chưa có hồ sơ" };
 
@@ -73,7 +69,7 @@ function Toggle({ on, label, hint, onChange, disabled }: { on: boolean; label: s
 /** Một dòng chữ nói page đang làm gì — đọc lướt cả danh sách không cần mở từng page. */
 function summaryOf(p: BotPage, product: BotProduct | null): string {
     const jobs = [p.opening && "chào khách mới", p.followup && "nhắc khách", p.comments && "trả lời bình luận"].filter(Boolean);
-    return [p.market || "Chưa gán nước", p.script.count ? `Kịch bản ${p.script.count} câu` : "Chưa tải kịch bản", p.ldps?.length ? `${p.ldps.length} landing page` : "", product?.name,
+    return [p.market || "Chưa gán nước", product?.name,
         jobs.length ? `Bật: ${jobs.join(", ")}` : "Chưa bật việc nào"].filter(Boolean).join(" · ");
 }
 
@@ -288,9 +284,9 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
                 p.product_key && !p.product_ready ? "Sản phẩm chính đã chọn chưa sẵn sàng, bot chưa đọc được hồ sơ của nó." : "",
                 !data.enabled ? "Chatbot đang tắt toàn bộ, bật công tắc ở đầu trang thì page này mới chạy." : "",
             ].filter(Boolean).map((x) => `• ${x}`).join("\n");
-            if (!window.confirm(`Gửi thật cho khách của "${p.name}"?\n\n${warn}`)) return;
+            if (!window.confirm(`Bật AI ở "${p.name}"? Bot sẽ gửi tin thật cho khách.\n\n${warn}`)) return;
         }
-        void run({ level: l }, l === "off" ? `Đã tắt bot ở ${p.name}` : l === "live" ? `${p.name} đã chuyển sang Gửi thật` : `${p.name} đang nghe thử, khách chưa nhận gì`);
+        void run({ level: l }, l === "off" ? `Đã tắt AI ở ${p.name}` : l === "live" ? `AI ON ở ${p.name}, bot đang gửi khách` : `AI learning ở ${p.name}: bot soạn thử, khách chưa nhận gì`);
     };
     const flip = (k: "opening" | "followup" | "comments", on: string, off: string) => (v: boolean) => void run({ takeover: { [k]: v } }, `${v ? on : off} ở ${p.name}`);
     const locked = !canEdit || busy;
@@ -299,11 +295,13 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
     const running = p.level !== "off" && p.enabled && data.enabled;
     const panelId = `page-${p.page_id}`;
     const t = p.today;
+    const nScripts = (p.scripts || []).length;
+    const nLdp = (p.ldps || []).length;
     // Việc còn thiếu của RIÊNG page này (29/12/2026 — thay bảng "Còn N bước" chung ở đầu trang): đọc là biết bấm gì tiếp.
     const todo = [
         !p.script.count && !p.product_ready && "tải kịch bản Pancake",
         p.old_bot_turns > 0 && "tắt kịch bản cũ bên Botcake và Pancake",
-        p.level === "off" ? "chuyển sang Nghe thử để xem bot soạn câu" : p.level === "shadow" ? "thấy ổn thì chuyển Gửi thật" : "",
+        p.level === "off" ? "bật AI learning để xem bot soạn câu" : p.level === "shadow" ? "thấy bot soạn ổn thì bật AI ON" : "",
         p.level !== "off" && !data.enabled && "bật công tắc Chatbot ở đầu trang",
     ].filter(Boolean) as string[];
     return (
@@ -323,7 +321,20 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
                 {p.level !== "off" && !!p.product_key && !p.product_ready && <Pill tone="amber">Sản phẩm chưa dùng được</Pill>}
                 {/* Chỉ nhắc ở page chạy lối Chatbot Sỹ Anh (bật một trong ba việc) — page chat theo món của camp không cần kịch bản. */}
                 {p.level !== "off" && (p.opening || p.followup || p.comments) && !p.script.count && !p.product_ready && <Pill tone="amber">Chưa có kịch bản</Pill>}
-                <LevelSwitch value={p.level} onChange={setLevel} disabled={locked} />
+            </div>
+
+            {/* AI ON = Gửi thật (khách nhận tin của bot); AI learning = Nghe thử (bot chỉ soạn, ghi Nhật ký AI). Hai công tắc loại trừ nhau; cả hai tắt = page tắt. */}
+            <div className="grid grid-cols-2 gap-2 px-3 pt-3 sm:grid-cols-3 lg:grid-cols-5 md:px-4">
+                <Tile label="AI ON / OFF" state={p.level === "live" ? "ON, đang gửi khách" : "OFF"} tone={p.level === "live" ? "on" : "none"}
+                    sw={<Switch on={p.level === "live"} disabled={locked} label={p.level === "live" ? `Tắt AI ở ${p.name}` : `Bật AI gửi thật ở ${p.name}`} onChange={(v) => setLevel(v ? "live" : "off")} />} />
+                <Tile label="AI learning" state={p.level === "shadow" ? "Đang học, chưa gửi khách" : "Tắt"} tone={p.level === "shadow" ? "learn" : "none"}
+                    sw={<Switch on={p.level === "shadow"} disabled={locked} label={p.level === "shadow" ? `Tắt AI learning ở ${p.name}` : `Bật AI learning ở ${p.name} (bot soạn thử, khách không nhận)`} onChange={(v) => setLevel(v ? "shadow" : "off")} />} />
+                <Tile label="Kịch bản Pancake" onClick={() => setOpen(true)} tone={p.script.count ? "ok" : "none"}
+                    state={p.script.count ? `${nScripts > 1 ? `${nScripts} kịch bản, ` : ""}${p.script.count} câu` : "Chưa tải"} />
+                <Tile label="Kịch bản LDP" onClick={() => setOpen(true)} tone={nLdp ? "ok" : "none"}
+                    state={nLdp ? `${nLdp} trang, ${p.ldps.reduce((n, x) => n + x.notes, 0)} ý` : "Chưa có"} />
+                <Tile label="Luật riêng" onClick={() => { setOpen(true); if (p.house_rules !== null) setRulesOpen(true); }} tone={p.house_rules ? "ok" : "none"}
+                    state={p.house_rules ? `Có, ${fmtNum(p.house_rules.length)} ký tự` : p.house_rules === null ? "Chỉ giám đốc xem" : "Chưa có, theo luật chung"} />
             </div>
 
             {todo.length > 0 && <p className="px-3 pt-2 text-xs text-amber-700 dark:text-amber-400 md:px-4">Việc cần làm: {todo.join(" · ")}.</p>}
@@ -346,7 +357,7 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
             {open && (
                 <div id={panelId} className="space-y-3 border-t border-border/60 p-3 md:p-4">
                     {resting && <p className="text-xs text-rose-600 dark:text-rose-400">{p.status === "no_token"
-                        ? "Chưa lấy được token của page này. Kiểm tra tài khoản Pancake đã nối còn quyền ở page không, rồi bấm lại Nghe thử."
+                        ? "Chưa lấy được token của page này. Kiểm tra tài khoản Pancake đã nối còn quyền ở page không, rồi bật lại AI learning."
                         : `Page đang nghỉ: ${p.status_label}${p.health_detail ? `. ${p.health_detail}` : ""}`}</p>}
                     {p.old_bot_turns > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">24 giờ qua có {p.old_bot_turns} lượt khách do tin tự động cũ trả lời, bot phải nhường. Tắt kịch bản của page này bên Botcake và Pancake.</p>}
                     {p.live_test > 0 && <p className="text-xs text-sky-700 dark:text-sky-400">Đang thử hẹp: chỉ gửi cho {p.live_test} hội thoại trong danh sách thử. Bỏ danh sách ở Cài đặt sâu để gửi mọi khách.</p>}
@@ -425,7 +436,7 @@ export function PagesSection({ data, reload, flash, master }: { data: BotData; r
                 </div>
             </div>
 
-            {!data.enabled && pages.some((p) => p.level !== "off") && <Notice tone="warn">Chatbot đang tắt toàn bộ. Page để Nghe thử hay Gửi thật cũng chưa chạy cho tới khi bạn bật công tắc Chatbot ở trên.</Notice>}
+            {!data.enabled && pages.some((p) => p.level !== "off") && <Notice tone="warn">Chatbot đang tắt toàn bộ. Page bật AI ON hay AI learning cũng chưa chạy cho tới khi bạn bật công tắc Chatbot ở trên.</Notice>}
 
             {n ? <ul className="space-y-3">{shown.map((p) => <PageCard key={p.page_id} p={p} products={data.products} data={data} save={save} canEdit={can} startOpen={pages.length === 1 || p.page_id === added} flash={flash} reload={reload} />)}</ul>
                 : <Empty>{pages.length
@@ -435,7 +446,7 @@ export function PagesSection({ data, reload, flash, master }: { data: BotData; r
         {/* Ngoài khối space-y: lề của nó đẩy lớp phủ lệch xuống 12px */}
         {adding && <AddPageDialog onClose={() => setAdding(false)} onAdded={(id) => {
             setAdding(false); setAdded(id); setMarket(""); setQ("");
-            flash.ok("Đã thêm page, đang tắt. Tải kịch bản Pancake cho page rồi để Nghe thử trước"); void reload();
+            flash.ok("Đã thêm page, AI đang OFF. Tải kịch bản Pancake cho page rồi bật AI learning trước"); void reload();
         }} />}
     </>);
 }

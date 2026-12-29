@@ -21,7 +21,7 @@ export default function ChatbotOverviewTab() {
     const missing = data.steps.filter((s) => !s.ok && ["keys", "rules", "profiles"].includes(s.key));
     const toggle = async (on: boolean) => {
         const text = on
-            ? `Bật chatbot?\n\n${live ? `${live} page đang để Gửi thật sẽ trả lời khách ngay.` : "Chưa page nào để Gửi thật, bot chỉ soạn thử, khách không nhận gì."}`
+            ? `Bật chatbot?\n\n${live ? `${live} page đang AI ON sẽ trả lời khách ngay.` : "Chưa page nào bật AI ON, bot chỉ soạn thử, khách không nhận gì."}`
             : "Tắt chatbot ở MỌI page? Khách nhắn tới sẽ chỉ còn sale trả lời.";
         if (!window.confirm(text)) return;
         try { await api(SETTINGS_API, { method: "PUT", json: { settings: { enabled: on } } }); flash.ok(on ? "Đã bật chatbot" : "Đã tắt chatbot"); await reload(); }
