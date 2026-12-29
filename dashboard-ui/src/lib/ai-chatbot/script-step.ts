@@ -18,6 +18,8 @@ const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const MESSAGE_MAX_CHARS = 1900;
 
 export const isScriptEntry = (e: KbEntry) => (e.metadata as { origin?: string })?.origin === "pancake_quick_reply";
+/** Mục kiến thức đọc từ landing page của page (ldp.ts) — gắn sản phẩm thì đi theo kịch bản của sản phẩm đó. */
+export const isLdpEntry = (e: KbEntry) => (e.metadata as { origin?: string })?.origin === "landing_page";
 export const scriptPhotos = (e: KbEntry): string[] => {
     const p = (e.metadata as { photos?: unknown })?.photos;
     return Array.isArray(p) ? p.map(String).filter((u) => /^https:\/\//i.test(u)).slice(0, 10) : [];
@@ -83,11 +85,11 @@ export function mentionedScript(text: string, sets: ScriptSet[]): string | null 
 
 /** Kiến thức của MỘT kịch bản: bỏ câu của kịch bản món khác; kịch bản chung + kiến thức khác của page giữ nguyên. */
 export const scopeToScript = (entries: KbEntry[], key: string): KbEntry[] =>
-    entries.filter((e) => !isScriptEntry(e) || !scriptKeyOf(e) || scriptKeyOf(e) === key);
+    entries.filter((e) => !(isScriptEntry(e) || isLdpEntry(e)) || !scriptKeyOf(e) || scriptKeyOf(e) === key);
 
 /** Chưa rõ món: ghi tên sản phẩm vào đầu tiêu đề từng câu để AI không trộn giá hai món. */
 export const labelScripts = (entries: KbEntry[]): KbEntry[] =>
-    entries.map((e) => (isScriptEntry(e) && scriptKeyOf(e) ? { ...e, title: `[Product: ${scriptNameOf(e)}] ${e.title}` } : e));
+    entries.map((e) => ((isScriptEntry(e) || isLdpEntry(e)) && scriptKeyOf(e) ? { ...e, title: `[Product: ${scriptNameOf(e)}] ${e.title}` } : e));
 
 /** Câu chào hàng của từng kịch bản — kiến thức cho lượt hỏi khách chọn món. */
 export const scriptOpenings = (entries: KbEntry[], sets: ScriptSet[]): KbEntry[] =>

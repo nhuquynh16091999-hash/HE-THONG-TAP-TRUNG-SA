@@ -1,5 +1,21 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 29/12/2026 (đêm) — Chatbot Sỹ Anh: Tổng quan chỉ còn box page, link landing page thành kiến thức của page
+
+Sỹ Anh: "lược bỏ các thành phần tổng mà thêm vào trong box page", "tao muốn gửi mày 1 số link LDP để mày lấy thêm thông tin sale… dùng cho
+các page chạy LDP".
+
+- **Tổng quan** (`overview-tab.tsx`, `pages-section.tsx`): bỏ dải trạng thái, bảng "Còn N bước", dòng tổng hôm nay. Mỗi box page có thêm
+  dòng "Việc cần làm" của riêng page và ô **Tiền AI** hôm nay (kèm số lượt lỗi) — `pageToday()` trả thêm `cost_usd`, `errors`. Công tắc bật /
+  tắt chatbot mọi page nằm trên dòng tiêu đề "Các page". Cảnh báo chung chỉ hiện khi có chuyện (worker lỗi, sắp chạm mức chặn, thiếu khoá).
+- **Link landing page** (ô trong phần Cài đặt page; `ldp.ts` thuần, `ldp-import.ts` mạng + DB, `POST /api/talpha/ai-chatbot/knowledge/ldp`):
+  dán link → máy chủ tải trang (chỉ tên miền công khai, soát lại từng chặng chuyển hướng, 20 giây, 3 MB) → chữ → AI rút ý bán hàng (giá,
+  combo, quà, giao hàng, đổi trả…; lỗi / chưa có khoá AI thì cắt đoạn chữ) → `ai_kb_entries` phạm vi PAGE, `source_ref`
+  `ldp:<page>:<hash link>:<n>`, `metadata.origin = "landing_page"`. Đọc lại = cập nhật, ý không còn thì tắt; Gỡ = tắt mọi mục của link.
+  Tối đa 10 link một page. Mỗi mục ghi rõ "lệch với kịch bản chat thì kịch bản thắng". Page nhiều kịch bản: chọn sản phẩm cho link →
+  mục LDP đi theo kịch bản của món đó (`scopeToScript`). Chữ nằm trong ảnh không đọc được.
+- Luật chat chung tối đa 50.000 ký tự (trước 30.000); màn Luật chat chung có mục lục, thanh lưu dính đáy.
+
 ## 29/12/2026 (tối) — Chatbot Sỹ Anh: một page nhiều kịch bản, chọn theo quảng cáo khách bấm
 
 Sỹ Anh: "1 page chat tư vấn cho nhiều sản phẩm", "đọc quảng cáo của tao để lấy ad id và gắn kịch bản phù hợp".

@@ -6,12 +6,12 @@
 // Đổi là lưu ngay. Kịch bản = file "Trả lời nhanh" xuất từ Pancake (POST /api/talpha/ai-chatbot/knowledge/import) — 28/12/2026
 // Sỹ Anh: "mỗi page tao sẽ có thao tác tải kịch bản pancake lên để mày lấy thông tin chat sale".
 // Cài đặt sâu (giọng, giờ làm, thẻ, ảnh, lên đơn) vẫn ở AI Chatbot → Cài đặt theo page.
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight, Plus, Search, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import SearchableSelect, { fold } from "@/components/ui/searchable-select";
-import { Empty, Notice, Pill, api, btnCls, btnPrimary, fmtNum, inputCls } from "../ai-chatbot/shared";
+import { Empty, Notice, Pill, api, btnCls, btnPrimary, fmtNum, fmtUsd, inputCls } from "../ai-chatbot/shared";
 import { AddPageDialog, Switch } from "../ai-chatbot/pages/page-list";
 import { BOT_API, LEVEL_LABELS, PAGES_ANCHOR, settingsHref, type BotData, type BotPage, type BotProduct, type Flash, type Level } from "./types";
 
@@ -19,6 +19,7 @@ type Patch = { level?: Level; takeover?: Partial<Pick<BotPage, "opening" | "foll
 type Save = (ids: string[], patch: Patch, done: string) => Promise<void>;
 
 const IMPORT_API = "/api/talpha/ai-chatbot/knowledge/import";
+const LDP_API = "/api/talpha/ai-chatbot/knowledge/ldp";
 const fmtWhen = (iso: string) => new Date(iso).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /**
@@ -72,17 +73,17 @@ function Toggle({ on, label, hint, onChange, disabled }: { on: boolean; label: s
 /** Một dòng chữ nói page đang làm gì — đọc lướt cả danh sách không cần mở từng page. */
 function summaryOf(p: BotPage, product: BotProduct | null): string {
     const jobs = [p.opening && "chào khách mới", p.followup && "nhắc khách", p.comments && "trả lời bình luận"].filter(Boolean);
-    return [p.market || "Chưa gán nước", p.script.count ? `Kịch bản ${p.script.count} câu` : "Chưa tải kịch bản", product?.name,
+    return [p.market || "Chưa gán nước", p.script.count ? `Kịch bản ${p.script.count} câu` : "Chưa tải kịch bản", p.ldps?.length ? `${p.ldps.length} landing page` : "", product?.name,
         jobs.length ? `Bật: ${jobs.join(", ")}` : "Chưa bật việc nào"].filter(Boolean).join(" · ");
 }
 
 /** Một ô số trong box của page. Số 0 để nhạt cho đỡ rối mắt. */
-function Num({ label, value, hint, tone }: { label: string; value: number; hint?: string; tone?: "amber" | "green" }) {
+function Num({ label, value, hint, tone, text }: { label: string; value: number; hint?: ReactNode; tone?: "amber" | "green"; text?: string }) {
     const color = !value ? "text-muted-foreground" : tone === "amber" ? "text-amber-600 dark:text-amber-400" : tone === "green" ? "text-emerald-600 dark:text-emerald-400" : "text-foreground";
     return (
         <div className="min-w-0 rounded-lg bg-muted/50 px-3 py-2">
             <dt className="truncate text-xs text-muted-foreground">{label}</dt>
-            <dd className={cn("text-xl font-semibold tabular-nums", color)}>{fmtNum(value)}</dd>
+            <dd className={cn("text-xl font-semibold tabular-nums", color)}>{text ?? fmtNum(value)}</dd>
             {hint && <dd className="truncate text-[11px] text-muted-foreground">{hint}</dd>}
         </div>
     );
@@ -203,6 +204,68 @@ function ScriptBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean
     );
 }
 
+/**
+ * Landing page của page (29/12/2026 — Sỹ Anh: "gửi mày 1 số link LDP để mày lấy thêm thông tin sale… dùng cho các page chạy LDP").
+ * Dán link → máy chủ đọc trang, AI rút ý bán hàng (giá, combo, quà, giao hàng, đổi trả…) thành kiến thức của RIÊNG page này.
+ * Kịch bản Pancake vẫn là nguồn chính; LDP bổ sung điều kịch bản không có. Sửa trang rồi thì bấm Đọc lại.
+ */
+function LdpBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean; flash: Flash; reload: () => Promise<void> }) {
+    const [url, setUrl] = useState("");
+    const [product, setProduct] = useState("");
+    const [busy, setBusy] = useState<string | null>(null);
+    const ldps = p.ldps || [];
+    const named = (p.scripts || []).filter((x) => x.key);
+    const locked = !canEdit || !!busy;
+    const read = async (link: string, prod: string) => {
+        setBusy(link);
+        try {
+            const r = await api<{ notes: number; by_ai: boolean; disabled: number }>(LDP_API, { json: { page_id: p.page_id, url: link, product: prod } });
+            flash.ok(`Đã đọc landing page cho ${p.name}: lấy được ${r.notes} ý${r.by_ai ? "" : " (AI chưa đọc được nên chỉ cắt đoạn chữ)"}${r.disabled ? `, bỏ ${r.disabled} ý không còn trên trang` : ""}`);
+            setUrl(""); setProduct("");
+            await reload();
+        } catch (e) { flash.err(e); } finally { setBusy(null); }
+    };
+    const remove = async (link: string) => {
+        if (!window.confirm(`Gỡ landing page này khỏi ${p.name}?\n\n${link}\n\nBot thôi dùng thông tin lấy từ trang này. Dán lại link là dùng lại được.`)) return;
+        setBusy(link);
+        try { await api(LDP_API, { json: { action: "remove", page_id: p.page_id, url: link } }); flash.ok("Đã gỡ landing page"); await reload(); }
+        catch (e) { flash.err(e); } finally { setBusy(null); }
+    };
+    return (
+        <div className="min-w-0 space-y-2">
+            <p className="text-sm font-medium">Link landing page <span className="font-normal text-muted-foreground">(cho page chạy LDP, không bắt buộc)</span></p>
+            {ldps.length > 0 && (
+                <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
+                    {ldps.map((x) => (
+                        <li key={x.url} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                            <div className="min-w-0 flex-1 basis-64">
+                                <a href={x.url} target="_blank" rel="noreferrer" className="block truncate text-sm hover:underline" title={x.url}>{x.title || x.url}</a>
+                                <p className="truncate text-xs text-muted-foreground">
+                                    {x.notes} ý{x.script_name ? `, của sản phẩm ${x.script_name}` : ""}{x.fetched_at ? `, đọc ${fmtWhen(x.fetched_at)}` : ""}{x.by_ai ? "" : ", chưa qua AI"} · {x.url.replace(/^https?:\/\//, "")}
+                                </p>
+                            </div>
+                            <button type="button" className={btnCls} disabled={locked} onClick={() => void read(x.url, x.script_name || "")}>{busy === x.url ? "Đang đọc" : "Đọc lại"}</button>
+                            <button type="button" className={btnCls} disabled={locked} onClick={() => void remove(x.url)}>Gỡ</button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (url.trim()) void read(url.trim(), product); }}>
+                <input className={cn(inputCls, "min-w-56 flex-1")} type="url" inputMode="url" placeholder="Dán link landing page, ví dụ https://tenmien.com/san-pham" aria-label={`Link landing page của ${p.name}`}
+                    value={url} maxLength={600} disabled={locked} onChange={(e) => setUrl(e.target.value)} />
+                {named.length > 0 && (
+                    <select className={cn(inputCls, "w-auto max-w-[12rem]")} aria-label="Landing page này của sản phẩm nào" disabled={locked} value={product} onChange={(e) => setProduct(e.target.value)}>
+                        <option value="">Dùng cho mọi sản phẩm</option>
+                        {named.map((x) => <option key={x.key} value={x.name}>{x.name}</option>)}
+                    </select>
+                )}
+                <button type="submit" className={btnCls} disabled={locked || !url.trim()}>{busy && busy === url.trim() ? "Đang đọc trang, chờ khoảng nửa phút" : "Đọc trang này"}</button>
+            </form>
+            <p className="text-xs text-muted-foreground">Bot lấy phần chữ trên trang (mô tả, giá, combo, quà, giao hàng, đổi trả). Chữ nằm trong ảnh thì không đọc được. Kịch bản Pancake và landing page lệch nhau thì bot theo kịch bản.</p>
+        </div>
+    );
+}
+
 function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }: {
     p: BotPage; products: BotProduct[]; data: BotData; save: Save; canEdit: boolean; startOpen: boolean; flash: Flash; reload: () => Promise<void>;
 }) {
@@ -236,6 +299,13 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
     const running = p.level !== "off" && p.enabled && data.enabled;
     const panelId = `page-${p.page_id}`;
     const t = p.today;
+    // Việc còn thiếu của RIÊNG page này (29/12/2026 — thay bảng "Còn N bước" chung ở đầu trang): đọc là biết bấm gì tiếp.
+    const todo = [
+        !p.script.count && !p.product_ready && "tải kịch bản Pancake",
+        p.old_bot_turns > 0 && "tắt kịch bản cũ bên Botcake và Pancake",
+        p.level === "off" ? "chuyển sang Nghe thử để xem bot soạn câu" : p.level === "shadow" ? "thấy ổn thì chuyển Gửi thật" : "",
+        p.level !== "off" && !data.enabled && "bật công tắc Chatbot ở đầu trang",
+    ].filter(Boolean) as string[];
     return (
         <li className={cn("rounded-xl border bg-card transition-colors", open ? "border-orange-300/70 dark:border-orange-500/30" : "border-border")}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3 pb-0 md:px-4 md:pt-4">
@@ -256,11 +326,15 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
                 <LevelSwitch value={p.level} onChange={setLevel} disabled={locked} />
             </div>
 
-            <dl className="grid grid-cols-2 gap-2 p-3 md:grid-cols-4 md:px-4">
+            {todo.length > 0 && <p className="px-3 pt-2 text-xs text-amber-700 dark:text-amber-400 md:px-4">Việc cần làm: {todo.join(" · ")}.</p>}
+
+            <dl className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3 lg:grid-cols-5 md:px-4">
                 <Num label="Tin đã xử lý" value={t.handled} hint={!t.handled ? undefined : t.sent === t.handled ? "đã gửi khách" : t.sent ? `${fmtNum(t.sent)} đã gửi khách, còn lại nghe thử` : "nghe thử, khách chưa nhận"} />
                 <Num label="Đang chờ sale" value={t.waiting_sale} tone="amber" hint={t.waiting_sale ? "chưa đọc trên Pancake" : undefined} />
                 <Num label="Đơn đã lên" value={t.orders} tone="green" />
                 <Num label="Bình luận đã trả lời" value={t.comments} />
+                <Num label="Tiền AI" value={t.cost_usd} text={fmtUsd(t.cost_usd)}
+                    hint={t.errors ? <>{fmtNum(t.errors)} lượt lỗi, xem <Link className="underline" href="/talpha/ai-logs">Nhật ký AI</Link></> : undefined} />
             </dl>
 
             <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}
@@ -287,6 +361,7 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
                             <ProductNote p={p} product={product} />
                         </div>
                     </div>
+                    <LdpBox p={p} canEdit={canEdit} flash={flash} reload={reload} />
                     <div className="grid gap-2 sm:grid-cols-3">
                         <Toggle on={p.opening} disabled={locked} label="Chào khách mới" hint={p.product_ready ? "Giới thiệu, báo giá, gửi ảnh ngay tin đầu" : "Gửi câu Chào hàng của kịch bản kèm ảnh ngay tin đầu"} onChange={flip("opening", "Đã bật chào khách mới", "Đã tắt chào khách mới")} />
                         <Toggle on={p.followup} disabled={locked} label="Nhắc khách" hint={`Khách im thì nhắc sau ${hours} giờ`} onChange={flip("followup", "Đã bật nhắc khách", "Đã tắt nhắc khách")} />
@@ -311,7 +386,8 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
     );
 }
 
-export function PagesSection({ data, reload, flash }: { data: BotData; reload: () => Promise<void>; flash: Flash }) {
+/** `master`: công tắc bật / tắt chatbot ở mọi page, đặt trên dòng tiêu đề (thay dải trạng thái lớn ở đầu trang). */
+export function PagesSection({ data, reload, flash, master }: { data: BotData; reload: () => Promise<void>; flash: Flash; master?: ReactNode }) {
     const [q, setQ] = useState("");
     const [market, setMarket] = useState("");
     const [adding, setAdding] = useState(false);
@@ -332,7 +408,8 @@ export function PagesSection({ data, reload, flash }: { data: BotData; reload: (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h3 id="cac-page-title" className="text-base font-semibold">Các page</h3>
                 <span className="text-xs text-muted-foreground">Số trong mỗi box là của hôm nay</span>
-                <div className="ml-auto flex flex-wrap items-center gap-2">
+                <div className="ml-auto flex flex-wrap items-center gap-3">
+                    {master}
                     {/* Ít page thì nhìn một lượt là hết, không cần ô tìm / lọc. */}
                     {pages.length > MANY && (
                         <div className="relative min-w-40 flex-1 xl:w-56 xl:flex-none">
@@ -348,7 +425,7 @@ export function PagesSection({ data, reload, flash }: { data: BotData; reload: (
                 </div>
             </div>
 
-            {!data.enabled && pages.some((p) => p.level !== "off") && <Notice tone="warn">Chatbot đang tắt toàn bộ. Page để Nghe thử hay Gửi thật cũng chưa chạy cho tới khi bạn bật công tắc ở đầu trang.</Notice>}
+            {!data.enabled && pages.some((p) => p.level !== "off") && <Notice tone="warn">Chatbot đang tắt toàn bộ. Page để Nghe thử hay Gửi thật cũng chưa chạy cho tới khi bạn bật công tắc Chatbot ở trên.</Notice>}
 
             {n ? <ul className="space-y-3">{shown.map((p) => <PageCard key={p.page_id} p={p} products={data.products} data={data} save={save} canEdit={can} startOpen={pages.length === 1 || p.page_id === added} flash={flash} reload={reload} />)}</ul>
                 : <Empty>{pages.length

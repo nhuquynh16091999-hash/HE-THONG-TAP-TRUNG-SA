@@ -167,8 +167,10 @@ export type PageToday = {
     waiting_sale: number;
     /** Đơn bot đã lên POS hôm nay. */
     orders: number; comments: number;
+    /** Tiền AI và số lượt lỗi hôm nay của page. */
+    cost_usd: number; errors: number;
 };
-const NO_TODAY: PageToday = { handled: 0, sent: 0, waiting_sale: 0, orders: 0, comments: 0 };
+const NO_TODAY: PageToday = { handled: 0, sent: 0, waiting_sale: 0, orders: 0, comments: 0, cost_usd: 0, errors: 0 };
 
 /** Số của TỪNG page cho các box ở Tổng quan (29/12/2026): tin đã xử lý, đang chờ sale, đơn đã lên, bình luận. Hôm nay = giờ Việt Nam. */
 export async function pageToday(q: QueryFn, pageIds: string[]): Promise<Map<string, PageToday>> {
@@ -177,7 +179,8 @@ export async function pageToday(q: QueryFn, pageIds: string[]): Promise<Map<stri
     const p = { pageIds };
     const num = (v: unknown) => Number(v || 0);
     const [runs, waiting, orders, comments] = await Promise.all([
-        q(`SELECT page_id, count(*) FILTER (WHERE decision IN ('answered', 'shadow'))::int AS handled, count(*) FILTER (WHERE decision = 'answered')::int AS sent
+        q(`SELECT page_id, count(*) FILTER (WHERE decision IN ('answered', 'shadow'))::int AS handled, count(*) FILTER (WHERE decision = 'answered')::int AS sent,
+                count(*) FILTER (WHERE decision = 'error')::int AS errors, COALESCE(sum(cost_usd), 0) AS cost_usd
             FROM ai_bot_runs WHERE page_id = ANY(@pageIds::text[]) AND created_at >= ${DAY_START} GROUP BY 1`, p),
         q(`SELECT page_id, count(*)::int AS n FROM sale_queue WHERE page_id = ANY(@pageIds::text[]) AND status IN ('open', 'claimed') GROUP BY 1`, p),
         q(`SELECT page_id, count(*)::int AS n FROM ai_order_drafts WHERE page_id = ANY(@pageIds::text[]) AND status = 'created' AND updated_at >= ${DAY_START} GROUP BY 1`, p),
@@ -185,7 +188,7 @@ export async function pageToday(q: QueryFn, pageIds: string[]): Promise<Map<stri
               AND (private_status = 'sent' OR public_status = 'sent') GROUP BY 1`, p),
     ]);
     const at = (id: unknown) => out.get(String(id));
-    for (const r of runs) { const x = at(r.page_id); if (x) { x.handled = num(r.handled); x.sent = num(r.sent); } }
+    for (const r of runs) { const x = at(r.page_id); if (x) { x.handled = num(r.handled); x.sent = num(r.sent); x.errors = num(r.errors); x.cost_usd = num(r.cost_usd); } }
     for (const r of waiting) { const x = at(r.page_id); if (x) x.waiting_sale = num(r.n); }
     for (const r of orders) { const x = at(r.page_id); if (x) x.orders = num(r.n); }
     for (const r of comments) { const x = at(r.page_id); if (x) x.comments = num(r.n); }

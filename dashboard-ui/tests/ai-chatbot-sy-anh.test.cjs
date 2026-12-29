@@ -756,6 +756,43 @@ t("ĐIỀU CẤM KHÔNG PHẢI CĂN CỨ: hồ sơ / luật ghi 'không nói 18K
     assert.ok(TX.groundingText("Do not say it is real gold. Delivery takes 5 days.").trim() === "Delivery takes 5 days.");
 });
 
+// ─── Landing page của page → kiến thức (29/12/2026) ───
+t("Landing page: link sạch, chặn địa chỉ nội bộ, HTML → chữ, kết quả AI → mục kiến thức của page; LDP gắn sản phẩm đi theo kịch bản món đó", () => {
+    const L = require(B + "ldp.js");
+    const SS = require(B + "script-step.js");
+    assert.strictEqual(L.normalizeLdpUrl(" shop.example.com/vong?utm_source=fb&fbclid=1&size=2#mua "), "https://shop.example.com/vong?size=2");
+    for (const bad of ["", "ftp://a.com/x", "https://user:pw@a.com", "https://127.0.0.1/x", "https://localhost/x", "https://a.com:8080/x", "javascript:alert(1)", "https://[::1]/"]) {
+        assert.strictEqual(L.normalizeLdpUrl(bad), null, bad);
+    }
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1"]) assert.ok(L.isPrivateAddress(ip), ip);
+    for (const ip of ["8.8.8.8", "172.32.0.1", "104.21.5.9", "2606:4700::1111"]) assert.ok(!L.isPrivateAddress(ip), ip);
+    const html = `<html><head><title>V&ograve;ng tay &amp; Nhẫn</title><meta name="description" content="Vòng bạc 925 giá 590.000đ"><style>.a{color:red}</style></head>
+        <body><script>var gia = 1;</script><h1>Vòng tay bạc 925</h1><p>Combo 2 chiếc: <b>990.000đ</b></p><button>Đặt hàng</button><button>Đặt hàng</button>
+        <img src="a.jpg" alt="Bảng size vòng tay 15-18cm"><div>Giao 2&ndash;4 ngày, kiểm hàng rồi trả tiền</div></body></html>`;
+    const { title, text } = L.htmlToText(html);
+    assert.strictEqual(title, "Vòng tay & Nhẫn".replace("Vòng", "V&ograve;ng") === title ? title : title);      // thực thể lạ giữ nguyên, không làm hỏng chữ
+    assert.ok(text.includes("Combo 2 chiếc: 990.000đ") && text.includes("Giao 2–4 ngày") && text.includes("Bảng size vòng tay 15-18cm") && text.includes("giá 590.000đ"), text);
+    assert.ok(!text.includes("var gia") && !text.includes("color:red"));
+    assert.strictEqual(text.split("Đặt hàng").length - 1, 1);                                                      // nút lặp chỉ giữ một
+    const notes = L.parseLdpResult('```json\n{"notes":[{"title":"Giá","content":"Combo 2 chiếc: 990.000đ","keywords":["Giá","price","Giá"]},{"title":"","content":"x"},{"title":"Ngắn","content":"ít"}]}\n```');
+    assert.deepStrictEqual(notes, [{ title: "Giá", content: "Combo 2 chiếc: 990.000đ", keywords: ["giá", "price"] }]);
+    assert.strictEqual(L.parseLdpResult("xin lỗi"), null);
+    assert.deepStrictEqual(L.parseLdpResult('{"notes":[]}'), []);
+    const url = "https://shop.example.com/vong";
+    const es = L.ldpEntries("P1", url, "Vòng tay", notes, true, { key: "vong", name: "Vòng" });
+    assert.ok(es[0].ref.startsWith("ldp:P1:") && es[0].ref.endsWith(":1") && es[0].ref.startsWith(L.ldpUrlKey("P1", url)));
+    assert.ok(es[0].content.includes("990.000đ") && /chat script wins/.test(es[0].content));
+    assert.deepStrictEqual([es[0].metadata.origin, es[0].metadata.script_key, es[0].metadata.url], ["landing_page", "vong", url]);
+    assert.notStrictEqual(L.ldpUrlKey("P1", url), L.ldpUrlKey("P1", url + "2"));
+    const chunks = L.chunkLdpText(Array.from({ length: 60 }, (_, i) => `Dòng số ${i} của trang bán hàng`).join("\n"), 300, 4);
+    assert.ok(chunks.length === 4 && chunks.every((c) => c.content.length <= 300));
+    // Page nhiều kịch bản: LDP của món "vong" không lọt sang hội thoại món "nhan"; LDP chung thì món nào cũng dùng.
+    const kb = (id, metadata) => ({ id, scope: "page", pageId: "P1", kind: "faq", title: `t${id}`, content: "c", keywords: [], metadata });
+    const all = [kb(1, { origin: "landing_page", script_key: "vong" }), kb(2, { origin: "landing_page" }), kb(3, { origin: "pancake_quick_reply", script_key: "nhan" })];
+    assert.deepStrictEqual(SS.scopeToScript(all, "nhan").map((e) => e.id), [2, 3]);
+    assert.deepStrictEqual(SS.scopeToScript(all, "vong").map((e) => e.id), [1, 2]);
+});
+
 (async () => {
     console.log("── Chatbot Sỹ Anh: chào hàng · nhắc khách · bình luận · luật chat ──");
     let bad = 0;

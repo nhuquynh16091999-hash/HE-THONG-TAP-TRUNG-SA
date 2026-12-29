@@ -312,6 +312,8 @@ export const API_RULES: Record<string, ApiRule> = {
     // Tải kịch bản Pancake (file Trả lời nhanh) cho một page — nút nằm ở Chatbot Sỹ Anh → Tổng quan → Các page (28/12/2026).
     // Route tự soát quyền ghi kiến thức của page đó (giám đốc, hoặc leader nước của page).
     "/api/talpha/ai-chatbot/knowledge/import": { tabs: ["ai-knowledge", "chatbot-overview"] },
+    // Link landing page của một page → kiến thức của page đó (29/12/2026) — ô nằm trong box page ở Tổng quan; route tự soát quyền ghi.
+    "/api/talpha/ai-chatbot/knowledge/ldp": { tabs: ["ai-knowledge", "chatbot-overview"] },
     // Cài đặt theo page (29/11/2026): xem = có tab; chọn / xoá / bật tắt / token — route tự chặn, chỉ giám đốc.
     "/api/talpha/ai-chatbot/pages": { tabs: ["ai-knowledge", "chatbot-settings"] },
     "/api/talpha/ai-chatbot/images": { tabs: ["ai-knowledge", "chatbot-settings"] },

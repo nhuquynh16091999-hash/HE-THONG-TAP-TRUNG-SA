@@ -8,6 +8,7 @@ import {
     oldBotTurns, pageScripts, pageScriptSets, pageToday, parseTakeoverPatch, readyProducts, savePageTakeover, todayStats, waitingFollowups, type PageLevel,
 } from "@/lib/ai-chatbot/admin-takeover";
 import { assignCampName, nameGeneralScript, pageCamps, removeScript } from "@/lib/ai-chatbot/script-camp-pg";
+import { pageLdps } from "@/lib/ai-chatbot/ldp-import";
 import { PAGE_STATUS_LABELS } from "@/lib/ai-chatbot/page-policy";
 import { applyPageSettings, normalizePageSettings } from "@/lib/ai-chatbot/page-settings";
 import { PROVIDER_LABELS } from "@/lib/ai-chatbot/providers";
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest) {
         ]);
         // Một page nhiều kịch bản (29/12/2026): từng kịch bản theo sản phẩm + camp đang chạy về page và kịch bản máy nhận ra cho camp đó.
         const scriptSets = await pageScriptSets(query, ids);
+        const ldps = await pageLdps(query, ids);
         const camps = await pageCamps(rows.map((p) => ({ page_id: p.pageId, name: p.name })),
             new Map([...scriptSets].map(([id, list]) => [id, list.filter((x) => x.key).map((x) => ({ key: x.key, name: x.name, campNames: x.camp_names }))])))
             .catch((e) => { console.error("[ai-chatbot] đọc camp của page lỗi:", e instanceof Error ? e.message : e); return new Map(); });
@@ -61,11 +63,11 @@ export async function GET(req: NextRequest) {
                 product_ready: !!product && !!p.market && product.ready.includes(p.market),
                 // Kịch bản Pancake (file Trả lời nhanh) đã tải cho page — nguồn chữ để bot trả lời khi page không chọn sản phẩm chính.
                 script: scripts.get(p.pageId) || { count: 0, uploaded_at: null, file: null },
-                scripts: scriptSets.get(p.pageId) || [], camps: camps.get(p.pageId) || [],
+                scripts: scriptSets.get(p.pageId) || [], camps: camps.get(p.pageId) || [], ldps: ldps.get(p.pageId) || [],
                 house_rules: scope.full ? normalizePageSettings(p.settings).value.house_rules || "" : null,
                 live_test: eff.mode === "live" ? eff.live_test_conversations.length : 0,
                 old_bot_turns: oldBots.get(p.pageId) || 0, waiting_followups: waiting.get(p.pageId) || 0,
-                today: perPage.get(p.pageId) || { handled: 0, sent: 0, waiting_sale: 0, orders: 0, comments: 0 },
+                today: perPage.get(p.pageId) || { handled: 0, sent: 0, waiting_sale: 0, orders: 0, comments: 0, cost_usd: 0, errors: 0 },
             };
         });
         const on = pages.filter((p) => p.level !== "off");
