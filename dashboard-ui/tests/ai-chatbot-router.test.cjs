@@ -33,7 +33,12 @@ function setup(o = {}) {
     const store = new MS.MemoryStore(() => now);
     // Page mẫu bán ở VIỆT NAM: tiếng Việt chỉ cho camp / page Việt Nam (21/12/2026) — trước đây là "Hydra Shop TW" với khách nói tiếng Việt.
     store.pages.set("P1", { pageId: "P1", name: "Hydra Shop VN", market: "VN", enabled: true, canSend: true, ...(o.page || {}) });
-    store.kb = o.kb || KB();
+    // Chatbot Sỹ Anh độc lập với AI Chatbot (29/12/2026): page bật công tắc của Sỹ Anh chỉ đọc kiến thức RIÊNG của page → kiến thức mẫu
+    // của các phép thử lối này là kiến thức của chính page P1 (nhập tay), không phải kho / kiến thức chung.
+    const tk = (o.settings && o.settings.takeover) || {};
+    const ownLane = !!(tk.opening || tk.followup || tk.comments) && !tk.product_key;
+    const own = (list) => list.map((e) => (e.scope === "page" ? e : { ...e, scope: "page", market: "VN", pageId: "P1", source: "admin" }));
+    store.kb = ownLane ? own(o.kb || KB()) : o.kb || KB();
     store.rules = o.rules || [
         { id: 1, pageId: null, kind: "first_message", pattern: "", enabled: true },
         { id: 2, pageId: null, kind: "intent", pattern: "price", enabled: true },
@@ -2665,6 +2670,22 @@ t("AI bịa 'made in Japan' (kiến thức không có) → chặn, vào Hàng ch
     const good = setup({ settings: SELL, kb });
     good.ai.queue.generate.push(bad);
     assert.strictEqual((await good.run()).decision, "answered");
+});
+t("Chatbot Sỹ Anh độc lập với AI Chatbot: giá trong kho POS của nước KHÔNG vào lời nhắc; page không bật công tắc Sỹ Anh thì vẫn đọc kho", async () => {
+    const pos = { id: 77, scope: "market", market: "VN", pageId: null, kind: "product", source: "pos_sync", isOfficial: true, title: "Kem dưỡng ẩm Hydra Boost (kho)",
+        content: "Kem dưỡng ẩm Hydra Boost. Giá kho: 7.499 yên. Cách dùng thoa 2 lần mỗi ngày.", keywords: ["hydra boost", "kem dưỡng ẩm"], metadata: {}, syncedAt: NOW0, validUntil: null };
+    const s = setup({ settings: SELL });
+    s.store.kb.push(pos);
+    await s.run();
+    const gen = s.ai.calls.find((c) => c.purpose === "generate");
+    assert.ok(gen, "vẫn trả lời bằng kiến thức riêng của page");
+    assert.ok(!/7\.499|Hydra Boost \(kho\)/.test(JSON.stringify(gen)), "mục của kho không được đưa cho AI");
+    assert.ok(lastRun(s).trace.some((x) => x.step === "script_only"));
+    const old = setup({ settings: { ...SELL, takeover: { comments: false } } });
+    old.store.kb.push(pos);
+    await old.run();
+    const gen2 = old.ai.calls.find((c) => c.purpose === "generate");
+    assert.ok(gen2 && JSON.stringify(gen2).includes("Hydra Boost (kho)"), "page của AI Chatbot chạy như cũ");
 });
 t("Hàng chờ sale: ghi cả khi Telegram TẮT và chạy thử nghiệm; đánh dấu chưa đọc khi gửi thật", async () => {
     const none = { ...CLASSIFY_OK, primary_intent: "human_support", questions: [{ text: "gặp người thật", intent: "human_support" }] };

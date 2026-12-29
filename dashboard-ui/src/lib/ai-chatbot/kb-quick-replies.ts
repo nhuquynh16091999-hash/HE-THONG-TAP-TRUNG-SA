@@ -69,6 +69,14 @@ export function isFormTemplate(text: string): boolean {
     return blankFields >= 3;
 }
 
+/** Loại mẫu: "confirm" = mẫu xác nhận đơn (sale điền lại thông tin khách), "ask" = mẫu xin thông tin (tên, SĐT, địa chỉ, ngày giao…). */
+export function formKind(label: string, content: string): "ask" | "confirm" {
+    const plain = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    // Nhãn (chủ đề + phím tắt): không xét chữ "chốt" — chủ đề "Chốt đơn" thường chứa cả mẫu XIN thông tin. Nội dung: chỉ nhận cụm nói rõ
+    // "đơn đang được xử lý / xác nhận đơn" — "I will confirm with you" trong mẫu hẹn ngày giao không phải mẫu xác nhận.
+    return /xac ?nhan|confirm/.test(plain(label)) || /processing your order|order confirmation|order (is|has been) (confirmed|placed)|xac nhan don/.test(plain(content)) ? "confirm" : "ask";
+}
+
 /**
  * Trả lời của Pancake (GET /pages/{id}/settings?load_quick_replies_only=true → quick_replies.data) → các câu trả lời sẵn.
  * Mỗi câu: `shortcut` + nhiều `messages[]` ({message, photos:[{url}]}) + `type_id` = mã chủ đề trong `quick_reply_topics`.
@@ -115,19 +123,24 @@ export function quickRepliesToKb(pageId: string, replies: QuickReply[], script?:
     for (const q of replies) {
         const label = q.shortcut || `#${q.index}`;
         const content = q.messages.join("\n\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4000);
-        if (content.replace(/[^\p{L}\p{N}]/gu, "").length < 10) { skipped.push({ shortcut: label, why: "không có chữ (chỉ ảnh / quá ngắn)" }); continue; }
-        if (isFormTemplate(content)) { skipped.push({ shortcut: label, why: "mẫu điền thông tin / xác nhận đơn — việc của Sale" }); continue; }
+        const topic = q.topic.replace(/^\s*\d+[.)]\s*/, "").trim();
+        // 29/12/2026 (Sỹ Anh: "form xin thông tin khách hàng mày cũng không bám sát với pancake", "khách mua tháng 7 nhưng gửi ảnh không liên quan"):
+        // mẫu xin thông tin / xác nhận đơn và câu CHỈ CÓ ẢNH trước đây bị bỏ → nay giữ, đánh dấu `form` / `photo_only`. Chỉ lối Chatbot Sỹ Anh
+        // (page chat theo kịch bản) dùng hai loại này — page khác router loại ra (script-step.ts → withoutScriptExtras), chạy y như trước.
+        const textless = content.replace(/[^\p{L}\p{N}]/gu, "").length < 10;
+        if (textless && !(q.photos.length && (topic || q.shortcut))) { skipped.push({ shortcut: label, why: "không có chữ (chỉ ảnh / quá ngắn)" }); continue; }
+        const form = !textless && isFormTemplate(content) ? formKind(`${topic} ${q.shortcut}`, content) : null;
         // Kịch bản theo sản phẩm: khoá có thêm "<khoá kịch bản>~" — cùng phím tắt ở hai file của hai món không đè nhau.
         let ref = `${QR_REF_PREFIX}${pageId}:${script?.key ? `${script.key}~` : ""}${simpleHash(normalizeText(q.shortcut || q.index))}`;
         if (usedRefs.has(ref)) ref = `${ref}-${simpleHash(q.index || content)}`;   // trùng phím tắt trong cùng file
         usedRefs.add(ref);
-        const topic = q.topic.replace(/^\s*\d+[.)]\s*/, "").trim();
         const shortcutWords = q.shortcut.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean);
-        const title = cleanTitle(content) || label;
+        const title = textless ? `Ảnh: ${topic || q.shortcut}` : cleanTitle(content) || label;
         entries.push({
-            ref, kind: "faq", title: title.slice(0, 200), content,
+            ref, kind: "faq", title: title.slice(0, 200), content: textless ? `Photo of: ${topic || q.shortcut}` : content,
             keywords: [...new Set([...shortcutWords, topic].filter(Boolean))].slice(0, 15),
             metadata: { origin: "pancake_quick_reply", shortcut: q.shortcut, topic: q.topic, photos: q.photos.slice(0, 10),
+                ...(form ? { form } : {}), ...(textless ? { photo_only: true } : {}),
                 ...(script?.key ? { script_key: script.key, script_name: script.name } : {}) },
         });
     }

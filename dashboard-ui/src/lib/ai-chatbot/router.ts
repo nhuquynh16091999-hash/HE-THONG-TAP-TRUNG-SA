@@ -20,7 +20,7 @@ import { analyzeTurn, intentsCoveredByPos, isStickerOnlyTurn, matchPreRules, med
 import { addressPartsText, localTimeLabel, validCallbackDate } from "./order-rules";
 import { distinctPlaces, lookupSummary, renderLookup, type AddressLookupPort, type LookupResult } from "./address-lookup";
 import { runOrderStep } from "./order-step";
-import { isScriptEntry, labelScripts, matchScript, mentionedScript, runScriptOpening, scopeToScript, scriptOpening, scriptOpenings, scriptPhotos, scriptSets, sendScriptPhotos, usedScript,
+import { hasScript, scriptForms, scriptOnlyKnowledge, withoutScriptExtras, isScriptEntry, labelScripts, matchScript, mentionedScript, runScriptOpening, scopeToScript, scriptOpening, scriptOpenings, scriptPhotos, scriptSets, sendScriptPhotos, usedScript,
     type ScriptCamp, type ScriptSet } from "./script-step";
 import { runGreetingReply, runImageReply, runOffTopicReply, runVoiceNoteReply } from "./image-step";
 import { addCertificateImages, addPriceImages, focusOffered, isFirstContact, pickFocusImages, runGreeting, sendExtra, turnJitterSeconds, type Greeted } from "./focus-step";
@@ -429,6 +429,17 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     const syAnh = !focus?.approved && (S.takeover.opening || S.takeover.followup || S.takeover.comments);
     markEveryReply = !!syAnh && S.mark_unread_after_reply;
     const main = focus?.approved ? null : mainProduct(candidates, S.takeover.product_key);
+    // Chatbot Sỹ Anh ĐỘC LẬP với AI Chatbot: page chạy lối Sỹ Anh, không chọn sản phẩm chính → chỉ đọc kiến thức của RIÊNG page (kịch bản
+    // Pancake, landing page, mục nhập tay cho page) — không đọc kho POS, kiến thức chung / theo nước của AI Chatbot, mục máy học từ tin cũ
+    // (script-step.ts → scriptOnlyKnowledge). Page khác: bỏ mẫu điền thông tin và câu chỉ có ảnh của kịch bản (trước đây không được nhập)
+    // → chạy y như cũ.
+    const scriptPage = !!syAnh && !main;
+    if (scriptPage) {
+        const before = candidates.length;
+        candidates = scriptOnlyKnowledge(candidates, pageId);
+        step("script_only", hasScript(candidates, pageId), `Chatbot Sỹ Anh chỉ đọc kiến thức riêng của page: còn ${candidates.length} mục, bỏ ${before - candidates.length} mục của kho / AI Chatbot / học từ tin cũ`
+            + `${hasScript(candidates, pageId) ? "" : " · page CHƯA có kịch bản Pancake"}`);
+    } else candidates = withoutScriptExtras(candidates);
     const nobodySpoke = !turn.priorMessages.some((m) => m.kind !== "customer" && m.kind !== "system");
     const opening = S.takeover.opening && !!main && nobodySpoke && !state0?.lastAiReplyAt && !greeted;
     // Ghi vào dấu vết: lượt NGHE THỬ có lý do "shadow_mode" nên Tổng quan đếm "khách mới đã chào" theo bước này (admin-takeover.ts).
@@ -744,6 +755,11 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             const aboutProduct = opening || PRODUCT_QUESTION.has(q.intent) || (!!syAnh && q.intent === "order") || items.some((it) => it.entry.kind === "product");
             const kept = aboutProduct ? focusProduct(items, main, { mentions: classification!.productMentions, lastProducts: state?.lastProducts || [], stale: mainStale, opening }) : [...items];
             // Chủ shop có viết luật chat → AI được đọc luật để trả lời câu không có trong kiến thức; luật cũng không nói thì model bỏ trống → Sale.
+            // Khách chốt mua ở page chat theo kịch bản → đưa mẫu xin thông tin / xác nhận đơn của kịch bản lên đầu để AI gửi đúng mẫu đó.
+            if (scriptPage && q.intent === "order") {
+                const have = new Set(kept.map((it) => it.entry.id));
+                kept.unshift(...scriptForms(candidates, pageId).filter((e) => !have.has(e.id)).map((entry) => ({ entry, score: 0.95, stalePrice: false, matchedTerms: [] as string[] })));
+            }
             if (syAnh && S.house_rules && q.intent !== "unknown") kept.push(ownerRulesItem());
             return { q, items: kept, best: kept[0]?.score ?? 0 };
         });
@@ -776,7 +792,9 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         const offeredImages = !S.images.enabled ? []
             // Ảnh tin chào VỪA gửi ở lượt này chưa vào sổ (lượt ghi lúc xong) — loại thẳng, kẻo khách nhận hai lần.
             : focus?.approved && deps.focus ? focusOffered(focus, [...await deps.focus.sentImageIds(pageId, conversationId), ...(greeted?.imageIds || [])], S.images.feedback, doubt)
-                : offerImages(await deps.store.pageImages(pageId), merged, S.images.feedback, doubt, wantsImages);
+                // Page chat theo kịch bản: ảnh sản phẩm chỉ lấy từ kịch bản (gửi ở cuối lượt theo câu AI dùng) — không đưa ảnh hồ sơ kho / ảnh
+                // máy nhặt từ tin cũ, kẻo khách hỏi tháng 7 nhận ảnh món khác. Ảnh phản hồi của khách vẫn theo luật page.
+                : offerImages((await deps.store.pageImages(pageId)).filter((im) => !scriptPage || im.kind === "feedback"), merged, S.images.feedback, doubt, wantsImages);
         let gen: GeneratedAnswer | null = null;
         let genPrompt: { system: string; user: string } | null = null;
         // Hạn giữ đơn (luật chat của chủ shop): máy tính sẵn ngày cuối theo nước, AI chỉ nhắc khi khách hẹn quá ngày đó (takeover.ts → holdDeadline).

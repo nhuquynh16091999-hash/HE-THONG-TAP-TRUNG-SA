@@ -259,6 +259,29 @@ const TWO = () => [
 ];
 const camp = (text) => async () => ({ campaignName: `JAPAN LDP/S.ANH/PHI/${text}/Lunessa Jewelry/29-12`, productText: text, campNames: {} });
 
+t("Chatbot Sỹ Anh độc lập: chỉ đọc kiến thức riêng của page (bỏ kho, kiến thức AI Chatbot, mục học từ tin cũ); mẫu xin thông tin lên đầu lượt chốt; page khác không thấy mẫu / câu chỉ ảnh", () => {
+    const base = { scope: "page", market: "JP", pageId: "P1", kind: "faq", source: "admin", isOfficial: true, keywords: [], syncedAt: null, validUntil: null };
+    const all = [
+        { ...base, id: 1, title: "GIÁ", content: "1 Set – ¥9,999", metadata: { origin: "pancake_quick_reply" } },
+        { ...base, id: 2, title: "To arrange your delivery", content: "Full Name:\nPhone Number:\nPostal Code:", metadata: { origin: "pancake_quick_reply", form: "ask" } },
+        { ...base, id: 3, title: "We are processing", content: "- Name:\n- Phone:\n- Add:", metadata: { origin: "pancake_quick_reply", form: "confirm" } },
+        { ...base, id: 4, title: "Ảnh: THÁNG 7", content: "Photo of: THÁNG 7", metadata: { origin: "pancake_quick_reply", photo_only: true, photos: ["https://x/y.jpg"] } },
+        { ...base, id: 5, scope: "market", pageId: null, kind: "product", source: "pos_sync", title: "Bộ đá tháng sinh", content: "Nhật: 1 bộ 7.499 yên", metadata: {} },
+        { ...base, id: 6, kind: "policy", title: "Christmas promo", content: "Buy 1 – ¥9,999. Buy 2 – ¥14,999.", metadata: { origin: "pancake_chat" } },
+        { ...base, id: 7, scope: "market", pageId: null, kind: "policy", title: "Đổi trả", content: "7 ngày", metadata: {} },
+        { ...base, id: 8, title: "LDP", content: "Quà tặng hộp", metadata: { origin: "landing_page" } },
+    ];
+    assert.ok(SS.hasScript(all, "P1") && !SS.hasScript(all, "P2"));
+    // Chỉ còn kiến thức riêng của page: kịch bản + landing page. Kho POS (5), chính sách theo nước của AI Chatbot (7), mục học từ tin cũ (6) bị bỏ.
+    assert.deepStrictEqual(SS.scriptOnlyKnowledge(all, "P1").map((e) => e.id), [1, 2, 3, 4, 8]);
+    assert.deepStrictEqual(SS.scriptOnlyKnowledge(all, "P2"), []);
+    const forms = SS.scriptForms(all, "P1");
+    assert.deepStrictEqual(forms.map((e) => e.id), [2, 3]);
+    assert.ok(/INFO FORM.*WORD FOR WORD/.test(forms[0].title) && /ORDER CONFIRMATION TEMPLATE/.test(forms[1].title));
+    assert.strictEqual(forms[0].content, all[1].content, "chữ của mẫu không đổi");
+    assert.deepStrictEqual(SS.withoutScriptExtras(all).map((e) => e.id), [1, 5, 6, 7, 8]);
+});
+
 t("Nhiều kịch bản: khớp ô sản phẩm của tên camp với tên kịch bản (trùng hẳn, bỏ số cuối, tên gắn tay; hai món cùng khớp thì không nhận)", () => {
     const sets = SS.scriptSets(TWO(), "P1");
     assert.deepStrictEqual(sets.map((x) => x.key), ["vong-trai-tim", "set-sinh-nhat"]);

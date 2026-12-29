@@ -25,6 +25,42 @@ export const scriptPhotos = (e: KbEntry): string[] => {
     return Array.isArray(p) ? p.map(String).filter((u) => /^https:\/\//i.test(u)).slice(0, 10) : [];
 };
 
+/** Mẫu xin thông tin / xác nhận đơn của kịch bản ("ask" | "confirm"), không phải mẫu → "". */
+export const scriptFormOf = (e: KbEntry): "ask" | "confirm" | "" => {
+    const f = isScriptEntry(e) ? (e.metadata as { form?: unknown }).form : "";
+    return f === "ask" || f === "confirm" ? f : "";
+};
+const isPhotoOnly = (e: KbEntry) => isScriptEntry(e) && (e.metadata as { photo_only?: unknown }).photo_only === true;
+/** Page KHÔNG chạy lối kịch bản: bỏ mẫu điền thông tin và câu chỉ có ảnh — hai loại này trước 29/12/2026 không được nhập, page đó chạy y như cũ. */
+export const withoutScriptExtras = (entries: KbEntry[]): KbEntry[] => entries.filter((e) => !scriptFormOf(e) && !isPhotoOnly(e));
+
+/** Page đã tải kịch bản Pancake (có ít nhất một câu của đúng page này). */
+export const hasScript = (entries: KbEntry[], pageId: string): boolean => entries.some((e) => isScriptEntry(e) && e.scope === "page" && e.pageId === pageId);
+
+/**
+ * Chatbot Sỹ Anh ĐỘC LẬP với AI Chatbot (29/12/2026 — Sỹ Anh: "tao có gắn kho cho mày đâu… làm nó độc lập với AI chat bot"; page Lunessa:
+ * kịch bản ghi 1 set ¥9,999 mà bot báo ¥7,499 lấy từ hồ sơ sản phẩm trong kho của nước đó, kèm ảnh của hồ sơ). Page chạy lối Sỹ Anh mà
+ * không chọn sản phẩm chính chỉ đọc kiến thức CỦA RIÊNG PAGE: kịch bản Pancake, landing page, mục nhập tay cho page. Bỏ hết:
+ *   • kiến thức chung / theo nước của AI Chatbot (sản phẩm đồng bộ từ kho POS, chính sách, FAQ của nước);
+ *   • mục máy tự học từ tin nhắn cũ của page (origin "pancake_chat") — thường là món page bán TRƯỚC khi có kịch bản.
+ * Luật chat chung và luật riêng của page không nằm ở đây (router đưa riêng).
+ */
+export const scriptOnlyKnowledge = (entries: KbEntry[], pageId: string): KbEntry[] =>
+    entries.filter((e) => e.scope === "page" && e.pageId === pageId && (e.metadata as { origin?: string })?.origin !== "pancake_chat");
+
+/**
+ * Mẫu của kịch bản đưa cho AI ở lượt khách CHỐT MUA — ghi rõ cách dùng vào tiêu đề để AI gửi đúng mẫu của page thay vì tự soạn câu xin
+ * thông tin (Sỹ Anh: "form xin thông tin khách hàng… không bám sát với pancake").
+ */
+export function scriptForms(entries: KbEntry[], pageId: string): KbEntry[] {
+    return entries.filter((e) => e.scope === "page" && e.pageId === pageId && scriptFormOf(e)).map((e) => ({
+        ...e,
+        title: scriptFormOf(e) === "confirm"
+            ? `[ORDER CONFIRMATION TEMPLATE of this page — use ONLY after the customer has sent every delivery detail: copy it and fill each blank with exactly what the customer wrote; never send it with empty blanks, never invent a detail] ${e.title}`
+            : `[INFO FORM of this page — when the customer wants to buy / is asked for these details, send this text WORD FOR WORD (same lines, same emoji, same fields); do not write your own list of fields] ${e.title}`,
+    }));
+}
+
 const isOpeningEntry = (e: KbEntry) => { const m = e.metadata as { topic?: string; shortcut?: string }; return OPENING_MARK.test(plain(m.topic)) || OPENING_MARK.test(plain(m.shortcut)); };
 
 /**

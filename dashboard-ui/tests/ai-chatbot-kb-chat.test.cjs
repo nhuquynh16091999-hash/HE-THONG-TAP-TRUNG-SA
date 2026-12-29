@@ -142,16 +142,25 @@ t("parseQuickReplyRows: file không đúng khuôn → báo lỗi dễ hiểu", (
     assert.ok(Q.parseQuickReplyRows([["shortcut", "message"]]).error);
 });
 
-t("quickRepliesToKb: giữ nguyên chữ, tiêu đề bỏ emoji, bỏ mẫu điền thông tin / chỉ ảnh", () => {
+t("quickRepliesToKb: giữ nguyên chữ, tiêu đề bỏ emoji; mẫu điền thông tin / xác nhận đơn và câu chỉ có ảnh được GIỮ và đánh dấu", () => {
     const { entries, skipped } = Q.quickRepliesToKb("P1", Q.parseQuickReplyRows(QR_ROWS).replies);
-    assert.deepStrictEqual(entries.map((e) => e.metadata.shortcut), ["chao", "cod", "MUA,K"]);
-    assert.deepStrictEqual(skipped.map((s) => s.shortcut).sort(), ["anh", "thongtin", "xacnhan"]);
+    assert.deepStrictEqual(entries.map((e) => e.metadata.shortcut), ["chao", "cod", "thongtin", "xacnhan", "anh", "MUA,K"]);
+    assert.deepStrictEqual(skipped, []);
+    const by = (k) => entries.find((e) => e.metadata.shortcut === k);
+    assert.strictEqual(by("thongtin").metadata.form, "ask");
+    assert.ok(by("thongtin").content.includes("📮 Postal code (〒):"), "mẫu giữ nguyên từng dòng");
+    assert.strictEqual(by("xacnhan").metadata.form, "confirm");
+    assert.strictEqual(by("anh").metadata.photo_only, true);
+    assert.deepStrictEqual(by("anh").metadata.photos, ["https://content.pancake.vn/c.jpg"]);
+    assert.strictEqual(by("chao").metadata.form, undefined);
+    // Câu không chữ, không ảnh thì vẫn bỏ.
+    assert.strictEqual(Q.quickRepliesToKb("P1", [{ index: "9", topic: "X", shortcut: "rong", messages: [""], photos: [] }]).skipped.length, 1);
     const chao = entries[0];
     assert.strictEqual(chao.title, "18K GOLD HEART SET");
     assert.ok(chao.content.includes("¥8,999") && chao.content.includes("¥15,999") && chao.content.includes("0.9 grams"));
     assert.deepStrictEqual(chao.keywords, ["chao", "Chào & giá"]);
     assert.ok(chao.ref.startsWith("pancake_qr:P1:") && Q.isQuickReplyRef(chao.ref));
-    assert.deepStrictEqual(entries[2].keywords, ["MUA", "K", "Chào & giá"]);
+    assert.deepStrictEqual(by("MUA,K").keywords, ["MUA", "K", "Chào & giá"]);
 });
 
 t("quickRepliesToKb: cùng phím tắt ở hai page → khoá khác; tải lại cùng file → cùng khoá", () => {
