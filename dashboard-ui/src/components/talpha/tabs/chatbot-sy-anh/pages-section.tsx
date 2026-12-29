@@ -334,15 +334,17 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
     const scriptState = [p.script.count ? `Pancake ${nScripts > 1 ? `${nScripts} kịch bản, ` : ""}${p.script.count} câu` : "Pancake chưa tải",
         nLdp ? `LDP ${nLdp} trang` : "LDP chưa có"].join(" · ");
     // Việc còn thiếu của RIÊNG page này (29/12/2026 — thay bảng "Còn N bước" chung ở đầu trang): đọc là biết bấm gì tiếp.
+    // 29/12/2026 (Sỹ Anh: "cần 1 trong 2 để mày có thêm thông tin sản phẩm là được… không cần báo đỏ"): có kịch bản Pancake HOẶC LDP
+    // (hoặc sản phẩm dùng được) là bot đã có thông tin để chat → không nhắc tải kịch bản, không gắn nhãn "Chưa có kịch bản".
+    const hasSource = !!p.script.count || nLdp > 0 || p.product_ready;
     const todo = [
-        !p.script.count && !p.product_ready && "tải kịch bản Pancake",
+        !hasSource && "tải kịch bản Pancake hoặc thêm link LDP",
         p.old_bot_turns > 0 && "tắt kịch bản cũ bên Botcake và Pancake",
         p.level === "off" ? "mở Cài đặt page, bật AI learning để xem bot soạn câu" : p.level === "shadow" ? "thấy bot soạn ổn thì bật AI ON" : "",
         p.level !== "off" && !data.enabled && "bật công tắc Chatbot ở đầu trang",
     ].filter(Boolean) as string[];
     // Màu của cả box (29/12/2026 — Sỹ Anh): xanh = AI đang chạy gửi khách và không thiếu gì; đỏ = chưa có gì (chưa kịch bản, chưa LDP,
     // chưa sản phẩm dùng được); vàng = có rồi nhưng còn thiếu (chưa bật AI ON, đang học, còn bot cũ, page đang nghỉ…).
-    const hasSource = !!p.script.count || nLdp > 0 || p.product_ready;
     const health: Grade = !hasSource ? "bad" : p.level === "live" && running && !p.old_bot_turns ? "good" : "mid";
     const healthLabel = health === "good" ? "AI đang chạy" : health === "bad" ? "Chưa có gì" : p.level === "off" ? "Chưa bật AI" : p.level === "shadow" ? "Đang học" : "Còn thiếu";
     // Màu từng ô số. Page OFF (hoặc đang nghỉ) thì để xám: chưa chạy nên chưa có gì để chấm.
@@ -375,7 +377,7 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
                 {p.old_bot_turns > 0 && <Pill tone="amber">Còn tin tự động cũ</Pill>}
                 {p.level !== "off" && !!p.product_key && !p.product_ready && <Pill tone="amber">Sản phẩm chưa dùng được</Pill>}
                 {/* Chỉ nhắc ở page chạy lối Chatbot Sỹ Anh (bật một trong ba việc) — page chat theo món của camp không cần kịch bản. */}
-                {p.level !== "off" && (p.opening || p.followup || p.comments) && !p.script.count && !p.product_ready && <Pill tone="amber">Chưa có kịch bản</Pill>}
+                {p.level !== "off" && (p.opening || p.followup || p.comments) && !hasSource && <Pill tone="amber">Chưa có kịch bản</Pill>}
                 <div className="flex shrink-0 items-center gap-2 rounded-md border border-border/70 bg-background px-2 py-1">
                     <span className={cn("text-xs font-semibold", p.level === "live" ? "text-emerald-700 dark:text-emerald-400" : p.level === "shadow" ? "text-sky-700 dark:text-sky-300" : "text-muted-foreground")}>
                         {p.level === "live" ? "AI ON" : p.level === "shadow" ? "AI learning" : "AI OFF"}
