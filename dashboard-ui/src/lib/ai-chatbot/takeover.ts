@@ -98,7 +98,8 @@ export function parseTakeover(v: unknown, fb: Takeover = DEFAULT_TAKEOVER, error
 
 // ─── Luật chat chung ───────────────────────────────────────────────
 
-export const HOUSE_RULES_MAX = 30_000;
+/** Nâng từ 30.000 lên 50.000 ký tự (29/12/2026 — Sỹ Anh). Luật đi kèm MỌI lượt bot soạn câu nên luật càng dài, tiền AI mỗi câu càng cao. */
+export const HOUSE_RULES_MAX = 50_000;
 
 /**
  * Luật chat chung có đoạn CHỈ đúng với vài nước (Mỹ / Úc trả tiền sau khi nhận hàng, Saudi giao 3–7 ngày, shop hạt giống Việt Nam…) —

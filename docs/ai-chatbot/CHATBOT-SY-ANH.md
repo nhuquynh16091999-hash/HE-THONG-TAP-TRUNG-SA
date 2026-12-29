@@ -11,7 +11,7 @@ Pancake / Botcake. Nối thẳng Messenger cần app Meta được duyệt — c
 
 1. Khoá AI + token Pancake ở `/admin` → Khoá kết nối.
 2. **Luật chat chung**: đã có sẵn bộ luật gốc của chủ shop (28/12/2026, `config/talpha_rules.json → ai_chatbot.house_rules`). Sửa ở Cài đặt chung →
-   Luật chat chung (`ai_bot_settings.settings.house_rules`, tối đa 30.000 ký tự) thì bản sửa THAY bản gốc; lưu trống = quay về bản gốc.
+   Luật chat chung (`ai_bot_settings.settings.house_rules`, tối đa 50.000 ký tự) thì bản sửa THAY bản gốc; lưu trống = quay về bản gốc.
 3. **Duyệt hồ sơ sản phẩm** ở Sản phẩm & Kho. AI chỉ đọc hồ sơ ĐÃ DUYỆT; ảnh trong hồ sơ là ảnh AI gửi khách.
 4. **Thêm page** ở phần Các page của Tổng quan (page mới thêm luôn TẮT).
 5. **Tải kịch bản Pancake cho từng page** (Tổng quan → Các page → mở page → "Tải kịch bản lên"): file .xlsx Pancake xuất ở Cài đặt
