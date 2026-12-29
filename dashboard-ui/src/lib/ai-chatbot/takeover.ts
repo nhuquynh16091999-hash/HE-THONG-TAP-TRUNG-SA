@@ -14,6 +14,11 @@ export type Takeover = {
     opening: boolean;
     followup: boolean;
     comments: boolean;
+    /**
+     * Page chạy LỐI Chatbot Sỹ Anh dù chưa bật công tắc nào ở trên (29/12/2026): ghi khi page được bật AI ON / AI learning từ màn Chatbot
+     * Sỹ Anh (admin-takeover.ts). Trước đó page AI ON mà ba công tắc đều tắt chạy như page AI Chatbot thường — đọc cả kho, không có luật chung.
+     */
+    lane: boolean;
     /** Khoá sản phẩm chính của page (product_profiles.product_key) — hồ sơ PHẢI đã duyệt thì AI mới chào hàng bằng nó. */
     product_key: string;
     opening_images: number;
@@ -44,10 +49,13 @@ const HOUR = 3600_000;
 const MIN_GAP_MS = 2 * HOUR;
 
 export const DEFAULT_TAKEOVER: Takeover = {
-    opening: false, followup: false, comments: false, product_key: "", opening_images: 4, opening_max_chars: 900,
+    opening: false, followup: false, comments: false, lane: false, product_key: "", opening_images: 4, opening_max_chars: 900,
     followup_hours: [1, 4, 20], followup_max_per_week: 6, quiet_start: "22:00", quiet_end: "08:00", stop_tags: [],
     instant_reply_seconds: 60, timezones: {}, comment_public: {}, comment_private: {}, comment_max_age_hours: 24,
 };
+
+/** Page chạy lối Chatbot Sỹ Anh: đã bật từ màn Chatbot Sỹ Anh, hoặc bật một việc của Sỹ Anh (chào / nhắc / bình luận). */
+export const syAnhLane = (t: Pick<Takeover, "opening" | "followup" | "comments" | "lane">): boolean => !!(t.lane || t.opening || t.followup || t.comments);
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -62,7 +70,7 @@ function strMap(v: unknown, fallback: Record<string, string>): Record<string, st
 /** Đọc khối `takeover` (chung hoặc riêng page) phủ lên `fb`. Giá trị lạ → giữ `fb` + ghi lỗi (trang báo, không lưu). */
 export function parseTakeover(v: unknown, fb: Takeover = DEFAULT_TAKEOVER, errors?: string[]): Takeover {
     if (!isObj(v)) return fb;
-    const bool = (k: "opening" | "followup" | "comments") => (typeof v[k] === "boolean" ? v[k] as boolean : fb[k]);
+    const bool = (k: "opening" | "followup" | "comments" | "lane") => (typeof v[k] === "boolean" ? v[k] as boolean : fb[k]);
     const num = (k: "opening_images" | "opening_max_chars" | "followup_max_per_week" | "instant_reply_seconds" | "comment_max_age_hours", min: number, max: number) => {
         if (v[k] === undefined || v[k] === null || v[k] === "") return fb[k];
         const n = Number(v[k]);
@@ -83,7 +91,7 @@ export function parseTakeover(v: unknown, fb: Takeover = DEFAULT_TAKEOVER, error
     const key = typeof v.product_key === "string" ? v.product_key.trim() : null;
     if (key && !PRODUCT_KEY.test(key)) errors?.push("Sản phẩm của page không hợp lệ");
     return {
-        opening: bool("opening"), followup: bool("followup"), comments: bool("comments"),
+        opening: bool("opening"), followup: bool("followup"), comments: bool("comments"), lane: bool("lane"),
         product_key: key === null || !(key === "" || PRODUCT_KEY.test(key)) ? fb.product_key : key,
         opening_images: num("opening_images", 0, 10), opening_max_chars: num("opening_max_chars", 200, 1900),
         followup_hours: hours, followup_max_per_week: num("followup_max_per_week", 1, 20),

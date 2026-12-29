@@ -11,7 +11,7 @@ import { normalizeText } from "./text";
 import { parseOrderProducts, type OrderProduct } from "./order-rules";
 import { parseNurture } from "./nurture";
 import { parsePosFill } from "./pos-fill";
-import { ownerRulesBlock, rulesForMarket, parseTakeover, type Takeover } from "./takeover";
+import { ownerRulesBlock, rulesForMarket, parseTakeover, syAnhLane, type Takeover } from "./takeover";
 
 /** Giọng của page. Rỗng = AI tự chọn theo khách (ngôn ngữ: theo câu khách hỏi). */
 export type Voice = {
@@ -62,7 +62,7 @@ export type PageSettings = Partial<{
     /** Điền đơn POS tạo từ chat (22/12/2026): bật ở page này + chế độ (thử / ghi thật) — Cài đặt theo page → AI tự lên đơn. */
     pos_fill: { enabled: boolean; mode: "shadow" | "live" };
     /** Chatbot Sỹ Anh: AI làm thay Botcake ở page này + sản phẩm chính của page (takeover.ts). */
-    takeover: Partial<Pick<Takeover, "opening" | "followup" | "comments" | "product_key">>;
+    takeover: Partial<Pick<Takeover, "opening" | "followup" | "comments" | "lane" | "product_key">>;
     /** Luật RIÊNG của page — nối sau luật chat chung. */
     house_rules: string;
 }>;
@@ -193,7 +193,7 @@ export function normalizePageSettings(raw: unknown): { value: PageSettings; erro
     if (isObj(o.takeover)) {
         const t: NonNullable<PageSettings["takeover"]> = {};
         const full = parseTakeover(o.takeover, undefined, errors);
-        for (const k of ["opening", "followup", "comments"] as const) if (typeof o.takeover[k] === "boolean") t[k] = full[k];
+        for (const k of ["opening", "followup", "comments", "lane"] as const) if (typeof o.takeover[k] === "boolean") t[k] = full[k];
         if (typeof o.takeover.product_key === "string" && full.product_key) t.product_key = full.product_key;
         if (Object.keys(t).length) v.takeover = t;
     }
@@ -229,7 +229,7 @@ export function applyPageSettings(S: AiSettings, raw: unknown, market?: string |
     // Luật chat CHUNG là của Chatbot Sỹ Anh (28/12/2026): chỉ vào page bật một công tắc của Sỹ Anh (chào / nhắc / bình luận) — page của nhánh
     // AI theo camp không nhận. Đoạn đánh dấu riêng thị trường lọc theo nước của page (takeover.ts → rulesForMarket). Luật RIÊNG của page
     // (chủ page tự ghi cho page đó) thì luôn áp dụng như trước.
-    const syAnhPage = out.takeover.opening || out.takeover.followup || out.takeover.comments;
+    const syAnhPage = syAnhLane(out.takeover);
     out.house_rules = [syAnhPage ? rulesForMarket(S.house_rules, market) : "", p.house_rules].map((x) => (x || "").trim()).filter(Boolean).join("\n\n");
     out.persona = [out.persona, ownerRulesBlock(out.house_rules)].filter(Boolean).join("\n\n");
     if (out.tag_answered === out.tag_needs_help) { out.tag_answered = S.tag_answered; out.tag_needs_help = S.tag_needs_help; }

@@ -14,8 +14,12 @@ export type BotPage = {
     /** Từng kịch bản của page (key "" = kịch bản chung) và camp đang chạy về page kèm kịch bản máy nhận ra (null = chưa gắn). */
     scripts: { key: string; name: string; count: number; uploaded_at: string | null; file: string | null; camp_names: string[] }[];
     camps: { text: string; campaign: string; script_key: string | null; manual: boolean }[];
-    /** Landing page của page đã đọc thành kiến thức: số ý lấy được, lần đọc gần nhất, của sản phẩm nào (page nhiều kịch bản). */
-    ldps: { url: string; title: string; notes: number; fetched_at: string | null; by_ai: boolean; script_name: string | null }[];
+    /**
+     * Landing page của page đã đọc thành kiến thức: số ý lấy được, lần đọc gần nhất, của sản phẩm nào (page nhiều kịch bản).
+     * `product_key` có giá trị = trang này là MỘT sản phẩm riêng (page có từ hai landing page không gắn kịch bản).
+     * `script_notes` = số câu kịch bản bot tự soạn từ trang (chào hàng kèm ảnh, giá, mẫu xin thông tin, xác nhận đơn); 0 = chưa soạn.
+     */
+    ldps: { url: string; title: string; notes: number; fetched_at: string | null; by_ai: boolean; script_name: string | null; product_key?: string | null; script_notes?: number }[];
 };
 
 export type BotProduct = { key: string; name: string; shops: string[]; status: "draft" | "approved" | "seed" | "empty"; ready: string[]; images: number };

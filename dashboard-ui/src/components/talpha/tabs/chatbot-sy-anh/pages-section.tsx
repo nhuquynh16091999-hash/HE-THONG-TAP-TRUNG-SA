@@ -136,11 +136,16 @@ function ScriptBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean
         if (v) void act({ action: "script_name", name: v }, `Đã gắn kịch bản đang có cho sản phẩm "${v}"`);
     };
     const unmatched = (p.camps || []).filter((c) => !c.script_key).length;
+    // Sản phẩm để gắn camp: kịch bản theo sản phẩm + landing page là sản phẩm riêng (page có từ hai landing page không gắn kịch bản).
+    const targets = [...named.map((x) => ({ key: x.key, name: x.name })),
+        ...(p.ldps || []).filter((x) => x.product_key).map((x) => ({ key: x.product_key!, name: `Landing page: ${x.title || x.url.replace(/^https?:\/\//, "")}` }))];
     return (
         <div className="min-w-0 space-y-2">
             <p className="text-xs font-semibold">Pancake <span className="font-normal text-muted-foreground">(nguồn chính, file Trả lời nhanh)</span></p>
             <input ref={input} type="file" accept=".xlsx" className="hidden" aria-label={`File kịch bản Pancake của ${p.name}`} onChange={(e) => void pick(e.target.files?.[0])} />
-            {!scripts.length && <p className="text-xs text-muted-foreground">Chưa tải. Trên Pancake: Cài đặt page, Trả lời nhanh, Xuất. Tải file .xlsx đó lên đây, bot lấy chữ trong file để trả lời khách.</p>}
+            {!scripts.length && <p className="text-xs text-muted-foreground">{(p.ldps || []).some((x) => x.script_notes)
+                ? "Chưa tải, và không bắt buộc: bot đã tự soạn kịch bản từ landing page. Tải file Trả lời nhanh của Pancake lên thì bot dùng file đó thay cho bản tự soạn."
+                : "Chưa tải. Trên Pancake: Cài đặt page, Trả lời nhanh, Xuất. Tải file .xlsx đó lên đây, bot lấy chữ trong file để trả lời khách."}</p>}
             {scripts.length > 0 && (
                 <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
                     {scripts.map((x) => (
@@ -179,18 +184,18 @@ function ScriptBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean
             {scripts.length > 0 && <p className="text-xs text-muted-foreground">{named.length > 1
                 ? "Page có nhiều kịch bản: khách bấm quảng cáo của sản phẩm nào, bot dùng kịch bản của sản phẩm đó. Chưa rõ sản phẩm thì bot hỏi lại khách."
                 : "Page bán nhiều sản phẩm: thêm mỗi sản phẩm một kịch bản, tên giống ô sản phẩm trong tên camp."}</p>}
-            {named.length > 0 && (p.camps || []).length > 0 && (
+            {targets.length > 0 && (p.camps || []).length > 0 && (
                 <div className="space-y-1">
-                    <p className="text-sm font-medium">Quảng cáo đang chạy về page{unmatched > 0 && <span className="ml-2 font-normal text-amber-700 dark:text-amber-400">{unmatched} camp chưa gắn kịch bản</span>}</p>
+                    <p className="text-sm font-medium">Quảng cáo đang chạy về page{unmatched > 0 && <span className="ml-2 font-normal text-amber-700 dark:text-amber-400">{unmatched} camp chưa gắn sản phẩm</span>}</p>
                     <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
                         {p.camps.map((c) => (
                             <li key={c.text} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                                 <p className="min-w-0 flex-1 truncate text-sm" title={c.campaign}>{c.text}</p>
-                                <select className={cn(inputCls, "w-auto max-w-[14rem]")} aria-label={`Kịch bản cho camp ${c.text}`} disabled={locked} value={c.script_key || ""}
+                                <select className={cn(inputCls, "w-auto max-w-[14rem]")} aria-label={`Sản phẩm cho camp ${c.text}`} disabled={locked} value={c.script_key || ""}
                                     onChange={(e) => void act({ action: "script_camp", script_key: e.target.value, camp_text: c.text },
-                                        e.target.value ? `Camp "${c.text}" dùng kịch bản "${named.find((x) => x.key === e.target.value)?.name}"` : `Đã bỏ gắn camp "${c.text}"`)}>
+                                        e.target.value ? `Camp "${c.text}" dùng "${targets.find((x) => x.key === e.target.value)?.name}"` : `Đã bỏ gắn camp "${c.text}"`)}>
                                     <option value="">{c.script_key && !c.manual ? "Bỏ gắn" : "Chưa gắn, bot hỏi lại khách"}</option>
-                                    {named.map((x) => <option key={x.key} value={x.key}>{x.name}{c.script_key === x.key && !c.manual ? " (máy tự nhận)" : ""}</option>)}
+                                    {targets.map((x) => <option key={x.key} value={x.key}>{x.name}{c.script_key === x.key && !c.manual ? " (máy tự nhận)" : ""}</option>)}
                                 </select>
                             </li>
                         ))}
@@ -216,8 +221,9 @@ function LdpBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean; f
     const read = async (link: string, prod: string) => {
         setBusy(link);
         try {
-            const r = await api<{ notes: number; by_ai: boolean; disabled: number }>(LDP_API, { json: { page_id: p.page_id, url: link, product: prod } });
-            flash.ok(`Đã đọc landing page cho ${p.name}: lấy được ${r.notes} ý${r.by_ai ? "" : " (AI chưa đọc được nên chỉ cắt đoạn chữ)"}${r.disabled ? `, bỏ ${r.disabled} ý không còn trên trang` : ""}`);
+            const r = await api<{ notes: number; by_ai: boolean; disabled: number; script?: number; script_why?: string }>(LDP_API, { json: { page_id: p.page_id, url: link, product: prod } });
+            flash.ok(`Đã đọc landing page cho ${p.name}: lấy được ${r.notes} ý${r.by_ai ? "" : " (AI chưa đọc được nên chỉ cắt đoạn chữ)"}${r.disabled ? `, bỏ ${r.disabled} ý không còn trên trang` : ""}`
+                + (r.script ? `. Bot đã tự soạn kịch bản ${r.script} câu: chào hàng kèm ảnh, giá, mẫu xin thông tin` : r.script_why ? `. Chưa soạn được kịch bản: ${r.script_why}` : ""));
             setUrl(""); setProduct("");
             await reload();
         } catch (e) { flash.err(e); } finally { setBusy(null); }
@@ -238,7 +244,7 @@ function LdpBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean; f
                             <div className="min-w-0 flex-1 basis-64">
                                 <a href={x.url} target="_blank" rel="noreferrer" className="block truncate text-sm hover:underline" title={x.url}>{x.title || x.url}</a>
                                 <p className="truncate text-xs text-muted-foreground">
-                                    {x.notes} ý{x.script_name ? `, của sản phẩm ${x.script_name}` : ""}{x.fetched_at ? `, đọc ${fmtWhen(x.fetched_at)}` : ""}{x.by_ai ? "" : ", chưa qua AI"} · {x.url.replace(/^https?:\/\//, "")}
+                                    {x.notes} ý{x.script_name ? `, của sản phẩm ${x.script_name}` : x.script_notes ? `, bot đã soạn kịch bản ${x.script_notes} câu` : ", chưa có kịch bản, bấm Đọc lại"}{x.fetched_at ? `, đọc ${fmtWhen(x.fetched_at)}` : ""}{x.by_ai ? "" : ", chưa qua AI"} · {x.url.replace(/^https?:\/\//, "")}
                                 </p>
                             </div>
                             <button type="button" className={btnCls} disabled={locked} onClick={() => void read(x.url, x.script_name || "")}>{busy === x.url ? "Đang đọc" : "Đọc lại"}</button>
@@ -259,6 +265,7 @@ function LdpBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean; f
                 <button type="submit" className={btnCls} disabled={locked || !url.trim()}>{busy && busy === url.trim() ? "Đang đọc trang, chờ khoảng nửa phút" : "Đọc trang này"}</button>
             </form>
             <p className="text-xs text-muted-foreground">Bot đọc chữ trên trang, không đọc chữ trong ảnh. Lệch với Pancake thì theo Pancake.</p>
+            {ldps.some((x) => x.product_key) && <p className="text-xs text-muted-foreground">Mỗi landing page ở trên là một sản phẩm riêng. Bot tự soạn kịch bản từ trang: câu chào hàng kèm ảnh, giá, mẫu xin thông tin và xác nhận đơn, không cần tải file Pancake. Khách bấm quảng cáo của sản phẩm nào, bot chat theo trang đó; chưa rõ thì bot hỏi lại khách.</p>}
         </div>
     );
 }
@@ -332,7 +339,7 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
     const nScripts = (p.scripts || []).length;
     const nLdp = (p.ldps || []).length;
     const scriptState = [p.script.count ? `Pancake ${nScripts > 1 ? `${nScripts} kịch bản, ` : ""}${p.script.count} câu` : "Pancake chưa tải",
-        nLdp ? `LDP ${nLdp} trang` : "LDP chưa có"].join(" · ");
+        nLdp ? `LDP ${nLdp} trang${(p.ldps || []).some((x) => x.script_notes) ? ", bot đã soạn kịch bản" : ""}` : "LDP chưa có"].join(" · ");
     // Việc còn thiếu của RIÊNG page này (29/12/2026 — thay bảng "Còn N bước" chung ở đầu trang): đọc là biết bấm gì tiếp.
     // 29/12/2026 (Sỹ Anh: "cần 1 trong 2 để mày có thêm thông tin sản phẩm là được… không cần báo đỏ"): có kịch bản Pancake HOẶC LDP
     // (hoặc sản phẩm dùng được) là bot đã có thông tin để chat → không nhắc tải kịch bản, không gắn nhãn "Chưa có kịch bản".

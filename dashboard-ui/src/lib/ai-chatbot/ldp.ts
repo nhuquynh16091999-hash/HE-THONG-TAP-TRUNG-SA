@@ -5,6 +5,7 @@
 // Kịch bản Pancake vẫn là nguồn chính; mục từ LDP ghi rõ "kịch bản thắng khi lệch nhau".
 // ═══════════════════════════════════════════════════════════════════
 import { simpleHash } from "./kb-pos";
+import { cleanTitle, isFormTemplate } from "./kb-quick-replies";
 
 export const LDP_REF_PREFIX = "ldp:";
 export const LDP_ORIGIN = "landing_page";
@@ -124,6 +125,9 @@ export type LdpEntry = {
     metadata: { origin: typeof LDP_ORIGIN; url: string; page_title: string; by_ai: boolean; script_key?: string; script_name?: string };
 };
 
+/** Khoá sản phẩm của một landing page KHÔNG gắn kịch bản nào (page nhiều LDP, mỗi LDP một món — script-step.ts → ldpProducts). */
+export const ldpProductKey = (url: string) => `ldp-${simpleHash(url)}`;
+
 export const ldpUrlKey = (pageId: string, url: string) => `${LDP_REF_PREFIX}${pageId}:${simpleHash(url)}:`;
 
 /** Các ý của một landing page → mục kiến thức của page. `script`: LDP của riêng một sản phẩm (page nhiều kịch bản). */
@@ -134,5 +138,100 @@ export function ldpEntries(pageId: string, url: string, pageTitle: string, secti
         ref: `${ldpUrlKey(pageId, url)}${i + 1}`, kind: "faq" as const, title: `Landing page ${name}: ${s.title}`.slice(0, 200),
         content: `${NOTE}\n${s.content}`, keywords: s.keywords,
         metadata: { origin: LDP_ORIGIN, url, page_title: pageTitle, by_ai: byAi, ...(script?.key ? { script_key: script.key, script_name: script.name } : {}) },
+    }));
+}
+
+// ─── Kịch bản TỰ SINH từ landing page (29/12/2026) ─────────────────
+// Sỹ Anh: "mày tự sinh và lưu kịch bản đó để chat với khách là được, tao tải lên làm gì khi mày có rồi". Đọc landing page xong, AI soạn
+// luôn bộ câu mà trước đây chỉ file Trả lời nhanh của Pancake mới có: câu CHÀO HÀNG (kèm ảnh của trang), bảng GIÁ, chi tiết, giao hàng,
+// mẫu XIN THÔNG TIN và mẫu XÁC NHẬN ĐƠN. Lưu thành mục kịch bản của riêng page (origin "pancake_quick_reply" + generated "landing_page")
+// nên đi đúng đường của kịch bản Pancake (script-step.ts). Page đã tải kịch bản Pancake thật thì bộ tự sinh bị bỏ qua (Pancake là nguồn chính).
+
+export const LDP_SCRIPT_MARK = "landing_page";
+export type LdpScript = { product: string; opening: string; price: string; details: string; delivery: string; ask: string; confirm: string };
+
+/** Ảnh sản phẩm trên trang theo thứ tự xuất hiện (ảnh đại diện của trang đứng đầu). Bỏ logo / icon / ảnh PNG trang trí; trùng tên file thì lấy bản không cắt cỡ. */
+export function ldpPhotos(html: string, max = 8): string[] {
+    const byFile = new Map<string, string>();
+    const src = String(html || "").replace(/\\\//g, "/");
+    for (const m of src.matchAll(/https:\/\/[^\s"'()<>\\]+?\.(?:jpe?g|webp)(?=["'\s)\\?&<]|$)/gi)) {
+        const u = m[0];
+        if (u.length > 400 || /favicon|logo|icon|sprite|avatar|flag|payment|badge/i.test(u)) continue;
+        const file = u.slice(u.lastIndexOf("/") + 1).toLowerCase();
+        const resized = /\/s\d+x\d+\//.test(u);
+        const had = byFile.get(file);
+        if (!had) byFile.set(file, u);
+        else if (!resized && /\/s\d+x\d+\//.test(had)) byFile.set(file, u);
+    }
+    return [...byFile.values()].slice(0, max);
+}
+
+export function buildLdpScriptPrompt(pageName: string, url: string, text: string): { system: string; user: string } {
+    return {
+        system: `You write the ready-made sales chat messages of an online shop (Facebook page "${pageName}") from the text of ONE product landing page. A chat assistant will send these messages to customers word for word.
+Rules:
+- Use ONLY facts written in the page text. Copy every price, pack / combo, quantity, weight, size, delivery time and currency EXACTLY as written. Never compute, round or invent anything; never add a guarantee, certificate, review or customer feedback the page does not state.
+- Leave out urgency claims and timers ("today only", "ends in 2 hours", "tomorrow the price changes", stock counters, anniversary sales).
+- Write in the SAME language as the page text, warm and short, plain text only (no markdown, no links), line breaks between ideas, a few emoji at most.
+- "product": the product's short everyday name (2-4 words, as written on the page, no material or promo words).
+- "opening": first message to a new customer. Line 1 greets with the literal placeholder #{FULL_NAME} and thanks them for messaging ${pageName}. Then the product name, 1-2 sentences on what it is, 3-5 short lines of key facts, then EVERY pack with its price, the shipping / payment line if the page states one, and a last line asking which pack they would like. At most 1100 characters.
+- "price": every pack with its price, the shipping / payment line, any saving the page states for bigger packs, and a last line asking which pack they would like.
+- "details": material, size, weight, what is included, gift box, exactly as the page states. "" if the page has none.
+- "delivery": where the shop delivers, delivery time, shipping fee, payment method, exchange / return policy, as the page states. "" if the page has none.
+- "ask": the message asking for delivery details when the customer wants to buy: one short intro line, then ONE field per line, each line ending with a colon and nothing after it: full name, phone number, the address parts usual for the country the page delivers to, quantity / pack, plus every choice the page's order form requires (letter, size, colour ...). One closing line about payment if the page states it.
+- "confirm": the order confirmation template the assistant fills in after the customer sent everything: first line says the order is being processed and asks the customer to check the details; then one field per line, each ending with a colon and nothing after it: name, phone, address, order, total; then delivery time and payment as the page states.
+- If the text is not a product sales page, reply {"product": ""}.
+Reply with JSON only: {"product": "...", "opening": "...", "price": "...", "details": "...", "delivery": "...", "ask": "...", "confirm": "..."}`,
+        user: `Landing page: ${url}\n<page_text>\n${text}\n</page_text>`,
+    };
+}
+
+const numbersOf = (s: string) => (s.match(/\d[\d.,]*\d|\d/g) || []).map((x) => x.replace(/\D/g, "")).filter((x) => x.length >= 2);
+
+/**
+ * Kết quả AI → bộ câu. Không nhận (kèm lý do) khi: thiếu câu chào / bảng giá, mẫu xin thông tin hay xác nhận đơn không có dòng để điền, hoặc
+ * trong chữ có CON SỐ (từ hai chữ số) không hề có trên trang — thà không có kịch bản còn hơn chào khách bằng giá bịa.
+ */
+export function parseLdpScript(raw: string, pageText: string): { script: LdpScript | null; why: string } {
+    let j: Record<string, unknown>;
+    try { j = JSON.parse(String(raw || "").replace(/^[^{]*/, "").replace(/[^}]*$/, "")) as Record<string, unknown>; } catch { return { script: null, why: "AI trả kết quả không đọc được" }; }
+    const str = (k: string, max: number) => String(j?.[k] ?? "").replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
+    const s: LdpScript = { product: str("product", 60).replace(/\s+/g, " "), opening: str("opening", 1500), price: str("price", 1200), details: str("details", 1200),
+        delivery: str("delivery", 1000), ask: str("ask", 900), confirm: str("confirm", 900) };
+    if (!s.product) return { script: null, why: "trang không phải trang bán một sản phẩm" };
+    if (s.opening.length < 40 || !/\d/.test(s.opening)) return { script: null, why: "AI không soạn được câu chào hàng có giá" };
+    if (s.price.length < 10 || !/\d/.test(s.price)) return { script: null, why: "AI không soạn được bảng giá" };
+    if (!isFormTemplate(s.ask)) return { script: null, why: "mẫu xin thông tin không có dòng để khách điền" };
+    if (!isFormTemplate(s.confirm)) return { script: null, why: "mẫu xác nhận đơn không có dòng để điền" };
+    const onPage = new Set(numbersOf(pageText));
+    const strange = [...new Set(numbersOf([s.opening, s.price, s.details, s.delivery, s.ask, s.confirm].join("\n")))].filter((n) => !onPage.has(n));
+    if (strange.length) return { script: null, why: `AI ghi số không có trên trang (${strange.slice(0, 4).join(", ")})` };
+    return { script: s, why: "" };
+}
+
+export type LdpScriptEntry = {
+    ref: string; kind: "faq"; title: string; content: string; keywords: string[];
+    metadata: { origin: "pancake_quick_reply"; generated: typeof LDP_SCRIPT_MARK; url: string; page_title: string; topic: string; shortcut: string; photos: string[];
+        form?: "ask" | "confirm"; script_key: string; script_name: string };
+};
+export const ldpScriptRefPrefix = (pageId: string, url: string) => `${ldpUrlKey(pageId, url)}s-`;
+
+/** Bộ câu tự sinh → mục kịch bản của page. Khoá sản phẩm: của kịch bản người dùng đã chọn cho LDP, không thì khoá riêng của LDP. */
+export function ldpScriptEntries(pageId: string, url: string, pageTitle: string, s: LdpScript, photos: string[], script?: { key: string; name: string } | null): LdpScriptEntry[] {
+    const key = script?.key || ldpProductKey(url);
+    const name = (script?.name || s.product || pageTitle).slice(0, 80);
+    const parts: { id: string; topic: string; shortcut: string; text: string; keywords: string[]; photos: string[]; form?: "ask" | "confirm" }[] = [
+        { id: "chao", topic: "CHÀO HÀNG", shortcut: "chaohang", text: s.opening, keywords: ["chào hàng", "hello", "hi", s.product], photos: photos.slice(0, 2) },
+        { id: "gia", topic: "GIÁ", shortcut: "gia", text: s.price, keywords: ["giá", "price", "how much", "cost", "promo", "combo"], photos: [] },
+        { id: "chitiet", topic: "CHI TIẾT", shortcut: "chitiet", text: s.details, keywords: ["material", "size", "length", "weight", "details", "chất liệu"], photos: photos.slice(2, 4) },
+        { id: "giaohang", topic: "GIAO HÀNG", shortcut: "giaohang", text: s.delivery, keywords: ["delivery", "shipping", "cod", "how many days", "return", "giao hàng"], photos: [] },
+        { id: "thongtin", topic: "THÔNG TIN", shortcut: "thongtin", text: s.ask, keywords: ["order", "buy", "đặt hàng"], photos: [], form: "ask" },
+        { id: "xacnhan", topic: "XÁC NHẬN ĐƠN", shortcut: "xacnhan", text: s.confirm, keywords: ["confirm", "xác nhận"], photos: [], form: "confirm" },
+    ];
+    return parts.filter((p) => p.text.replace(/[^\p{L}\p{N}]/gu, "").length >= 10).map((p) => ({
+        ref: `${ldpScriptRefPrefix(pageId, url)}${p.id}`, kind: "faq" as const, title: (cleanTitle(p.text) || p.topic).slice(0, 200), content: p.text,
+        keywords: [...new Set(p.keywords.map((k) => k.trim().toLowerCase()).filter(Boolean))],
+        metadata: { origin: "pancake_quick_reply" as const, generated: LDP_SCRIPT_MARK, url, page_title: pageTitle, topic: p.topic, shortcut: p.shortcut, photos: p.photos,
+            ...(p.form ? { form: p.form } : {}), script_key: key, script_name: name },
     }));
 }

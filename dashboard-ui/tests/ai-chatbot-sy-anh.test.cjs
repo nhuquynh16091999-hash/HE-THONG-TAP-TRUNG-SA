@@ -816,6 +816,172 @@ t("Landing page: link sạch, chặn địa chỉ nội bộ, HTML → chữ, k�
     assert.deepStrictEqual(SS.scopeToScript(all, "vong").map((e) => e.id), [1, 2]);
 });
 
+// ─── Page chỉ có landing page: mỗi LDP một sản phẩm; AI ON từ màn Chatbot Sỹ Anh = lối Sỹ Anh (29/12/2026) ───
+const LDPE = (id, url, pageTitle, title, content) => ({ id, scope: "page", market: null, pageId: "P1", kind: "faq", source: "admin", isOfficial: false,
+    title: `Landing page ${pageTitle}: ${title}`, content, keywords: [], metadata: { origin: "landing_page", url, page_title: pageTitle, by_ai: true }, syncedAt: null, validUntil: null });
+const SNAKE = "https://shop.example/snake-heart", HALO = "https://shop.example/halo-set";
+const LDPS = () => [
+    LDPE(41, SNAKE, "Snake Heart Necklace | 18K Saudi Gold", "Product", "Snake Heart Necklace in 18K Saudi gold, AU750 stamp."),
+    LDPE(42, SNAKE, "Snake Heart Necklace | 18K Saudi Gold", "Price", "SNAKE HEART PROMO\n1 pc – AED 199\n2 pcs – AED 299"),
+    LDPE(51, HALO, "Halo Necklace & Earrings Set | 18K Saudi Gold", "Product", "Halo necklace and earrings set in 18K Saudi gold."),
+    LDPE(52, HALO, "Halo Necklace & Earrings Set | 18K Saudi Gold", "Price", "HALO SET PROMO\n1 set – AED 249\n2 sets – AED 399"),
+];
+const LDPK = (url) => require(B + "ldp.js").ldpProductKey(url);
+
+t("Nhiều landing page: từ hai LDP không gắn kịch bản thì mỗi LDP là một sản phẩm; một LDP hoặc page đã có kịch bản theo món thì giữ là kiến thức chung", () => {
+    const made = SS.ldpProducts(LDPS(), "P1");
+    assert.deepStrictEqual(made.map((e) => e.metadata.script_key), [LDPK(SNAKE), LDPK(SNAKE), LDPK(HALO), LDPK(HALO)]);
+    assert.ok(/^ldp-[a-z0-9]+$/.test(LDPK(SNAKE)) && LDPK(SNAKE) !== LDPK(HALO));
+    const sets = SS.scriptSets(made, "P1");
+    assert.deepStrictEqual(sets.map((x) => x.name), ["Snake Heart Necklace | 18K Saudi Gold", "Halo Necklace & Earrings Set | 18K Saudi Gold"]);
+    assert.deepStrictEqual(SS.scopeToScript(made, LDPK(HALO)).map((e) => e.id), [51, 52]);
+    assert.deepStrictEqual(SS.scriptOpenings(made, sets).map((e) => e.id), [41, 51], "không có câu chào hàng thì lấy ý đầu của trang");
+    assert.strictEqual(SS.usedScript([made[1]]), LDPK(SNAKE));
+    assert.strictEqual(SS.usedScript([made[1], made[3]]), null);
+    // Ô sản phẩm của camp nằm trọn trong tên trang của đúng một món; ngắn quá hoặc khớp hai món thì không nhận.
+    assert.strictEqual(SS.matchScript("SNAKE HEART 2", sets), LDPK(SNAKE));
+    assert.strictEqual(SS.matchScript("HALO", sets), null);
+    assert.strictEqual(SS.matchScript("SAUDI GOLD", sets), null);
+    assert.strictEqual(SS.matchScript("HALO", sets.map((x) => (x.key === LDPK(HALO) ? { ...x, campNames: ["Halo"] } : x))), LDPK(HALO));
+    // Một LDP: kiến thức chung như cũ. Page đã có kịch bản theo sản phẩm: LDP không gắn món nào = "Dùng cho mọi sản phẩm".
+    const one = SS.ldpProducts(LDPS().slice(0, 2), "P1");
+    assert.ok(one.every((e) => !e.metadata.script_key) && SS.scriptSets(one, "P1").length === 0);
+    assert.ok(SS.ldpProducts([...TWO(), ...LDPS()], "P1").filter((e) => e.metadata.origin === "landing_page").every((e) => !e.metadata.script_key));
+    // …trừ khi tiêu đề trang chứa trọn tên của đúng một kịch bản: LDP đi theo kịch bản đó (dán LDP trước, tải kịch bản theo món sau).
+    const mixed = SS.ldpProducts([QRS(61, "snake-heart", "Snake Heart", "GIÁ", "1 pc – AED 199"), ...LDPS()], "P1");
+    assert.deepStrictEqual(mixed.filter((e) => e.metadata.origin === "landing_page").map((e) => e.metadata.script_key || ""), ["snake-heart", "snake-heart", "", ""]);
+    assert.deepStrictEqual(SS.scopeToScript(mixed, "snake-heart").map((e) => e.id), [61, 41, 42, 51, 52]);
+    // Tên kịch bản nằm trong tiêu đề của mọi trang ("Gold") → khớp hai kịch bản → không gắn, giữ là kiến thức chung.
+    const vague = SS.ldpProducts([QRS(61, "snake-heart", "Snake Heart", "GIÁ", "x"), QRS(62, "gold", "Gold", "GIÁ", "x"), ...LDPS().slice(0, 2)], "P1");
+    assert.ok(vague.filter((e) => e.metadata.origin === "landing_page").every((e) => !e.metadata.script_key));
+    assert.ok(SS.ldpProducts(LDPS(), "P2").every((e) => !e.metadata.script_key), "LDP của page khác không đụng");
+});
+
+t("Nhiều landing page: khách bấm quảng cáo của món nào thì chỉ thấy giá trên trang của món đó; chưa rõ món thì AI hỏi, khách chọn thì nhớ", async () => {
+    const s = scriptSetup({ kb: LDPS(), text: "how much?" });
+    s.conv.conversation.adId = "AD1";
+    s.deps.scriptCamp = camp("SNAKE HEART");
+    s.ai.queue.classify.push({ ...PRICE_Q, questions: [{ text: "how much?", intent: "price" }], search_queries: ["promo price"] });
+    s.ai.queue.generate.push({ answer: "1 pc – AED 199\n2 pcs – AED 299", language: "en", used_source_ids: [42], confidence: 0.95, unanswered: [] });
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered");
+    const g = gen(s)[0];
+    assert.ok(g.messages[0].content.includes("AED 199") && !g.messages[0].content.includes("AED 249"), "kiến thức chỉ có giá của món khách bấm");
+    assert.ok(!/SEVERAL PRODUCTS/.test(g.system));
+    assert.ok(r.trace.some((x) => x.step === "script" && x.ok && /Snake Heart/.test(x.detail)));
+    assert.strictEqual([...s.store.states.values()][0].scriptKey, LDPK(SNAKE));
+
+    // Không đến từ quảng cáo: hỏi khách quan tâm món nào, không báo giá; khách chọn → nhớ món cho hội thoại.
+    const a = scriptSetup({ kb: LDPS() });
+    a.ai.queue.generate.push({ answer: "Hello! We have a snake heart necklace and a halo set.\nWhich one are you interested in?", language: "en", used_source_ids: [41, 51], confidence: 0.95, unanswered: [] });
+    const r1 = await a.run();
+    assert.strictEqual(r1.decision, "answered");
+    assert.match(gen(a)[0].system, /SEVERAL PRODUCTS/);
+    assert.ok(gen(a)[0].messages[0].content.includes("[Product: Snake Heart Necklace | 18K Saudi Gold]"));
+    assert.ok(!gen(a)[0].messages[0].content.includes("AED 199"), "lượt hỏi chọn món chỉ đưa ý giới thiệu, chưa đưa giá");
+    a.go(2 * MIN); a.say("how much is the halo set"); a.go(MIN);
+    a.ai.queue.classify.push({ ...PRICE_Q, questions: [{ text: "how much is the halo set", intent: "price" }], search_queries: ["halo set promo price"] });
+    a.ai.queue.generate.push({ answer: "1 set – AED 249\n2 sets – AED 399", language: "en", used_source_ids: [52], confidence: 0.95, unanswered: [] });
+    const r2 = await a.run();
+    assert.ok(a.chat.sends[1].includes("AED 249"));
+    assert.ok(r2.trace.some((x) => x.step === "script" && x.ok && /khách chọn "Halo/.test(x.detail)));
+    assert.strictEqual([...a.store.states.values()][0].scriptKey, LDPK(HALO));
+});
+
+t("AI ON từ màn Chatbot Sỹ Anh mà chưa bật việc nào: page vẫn chạy lối Sỹ Anh (luật chung, chỉ đọc kiến thức riêng); page không có dấu thì như cũ", async () => {
+    assert.ok(TK.syAnhLane({ lane: true }) && TK.syAnhLane({ comments: true }) && !TK.syAnhLane({ opening: false, followup: false, comments: false, lane: false }));
+    assert.deepStrictEqual(PS.normalizePageSettings({ takeover: { lane: true, opening: false } }).value.takeover, { opening: false, lane: true });
+    const base = S.normalizeSettings({ ...RULES, house_rules: "Luôn xưng shop" }).settings;
+    assert.strictEqual(PS.applyPageSettings(base, { takeover: { lane: true } }).house_rules, "Luôn xưng shop");
+    assert.strictEqual(PS.applyPageSettings(base, { takeover: { opening: false } }).house_rules, "");
+    // Lưu nấc bật từ màn Chatbot Sỹ Anh ghi dấu `lane`; tắt page hay chỉ đổi công tắc thì không tự ghi.
+    const AT = require(B + "admin-takeover.js");
+    const saved = [];
+    const q = async (_sql, params) => { saved.push(JSON.parse(params.takeover)); return [{ page_id: "P1" }]; };
+    await AT.savePageTakeover(q, { actor: "t" }, ["P1"], { level: "live" });
+    await AT.savePageTakeover(q, { actor: "t" }, ["P1"], { level: "shadow", takeover: { opening: true } });
+    await AT.savePageTakeover(q, { actor: "t" }, ["P1"], { level: "off" });
+    await AT.savePageTakeover(q, { actor: "t" }, ["P1"], { takeover: { followup: true } });
+    assert.deepStrictEqual(saved, [{ lane: true }, { opening: true, lane: true }, {}, { followup: true }]);
+    // Router: ba công tắc tắt + có dấu → chỉ còn kiến thức riêng của page (kho bị bỏ); không có dấu → vẫn đọc kho như page AI Chatbot.
+    const ask = (takeover) => {
+        const s = scriptSetup({ kb: [...KB(), ...SCRIPT()], text: "how much is the promo set", takeover: { product_key: "", opening: false, followup: false, comments: false, ...takeover } });
+        s.ai.queue.classify.push(PRICE_Q); s.ai.queue.generate.push(PRICE_A);
+        return s.run().then((r) => ({ r, s }));
+    };
+    const on = await ask({ lane: true });
+    assert.ok(on.r.trace.some((x) => x.step === "script_only"));
+    assert.ok(!gen(on.s)[0].messages[0].content.includes("69 SGD"), "page lối Sỹ Anh không thấy giá của kho");
+    const off = await ask({});
+    assert.ok(!off.r.trace.some((x) => x.step === "script_only"));
+});
+
+// ─── Kịch bản TỰ SINH từ landing page (29/12/2026 — Sỹ Anh: "mày tự sinh và lưu kịch bản đó để chat với khách") ───
+const LD = require(B + "ldp.js");
+const PAGE_TEXT = "Snake Heart Necklace\n18K Saudi Gold (AU750)\n18 inch chain, 3.3 grams\nBuy 1 necklace: 109 AED + Free shipping\nBuy 2 necklaces: 169 AED + Free shipping\nYou will receive the goods in 2-5 days. Pay cash on delivery.";
+const MADE = (o = {}) => JSON.stringify({ product: "Snake Heart Necklace",
+    opening: "Hi #{FULL_NAME}! Thank you for messaging Zelia Jewels\n\nSNAKE HEART NECKLACE\n18K Saudi Gold (AU750), 18 inch chain, 3.3 grams\n\n1 necklace – 109 AED\n2 necklaces – 169 AED\nFree shipping, cash on delivery\n\nWould you like 1 or 2?",
+    price: "1 necklace – 109 AED + Free shipping\n2 necklaces – 169 AED + Free shipping\nWould you like 1 or 2?",
+    details: "18K Saudi Gold (AU750)\n18 inch chain\n3.3 grams", delivery: "Free shipping. You receive it in 2-5 days. Pay cash on delivery.",
+    ask: "To arrange your delivery, please send us:\nFull name:\nPhone number:\nEmirate and city:\nFull address:\nQuantity (1 or 2):",
+    confirm: "We are processing your order. Please check your details:\n- Name:\n- Phone:\n- Address:\n- Order:\n- Total:\nDelivery in 2-5 days. Pay cash on delivery.", ...o });
+const asKb = (list, from = 70) => list.map((e, i) => ({ ...e, id: from + i, scope: "page", market: null, pageId: "P1", source: "admin", isOfficial: false, syncedAt: null, validUntil: null }));
+
+t("Kịch bản tự sinh: ảnh của trang (bỏ logo, bản cắt cỡ), AI ghi số không có trên trang / mẫu không có dòng điền thì không nhận", () => {
+    const html = `<meta property="og:image" content="https://cdn.x/web/s1200x650/aa/hero.jpg"><img src="https:\\/\\/st.x\\/web\\/aa\\/model.jpg"><img src="https://st.x/web/aa/hero.jpg">
+        <img src="https://st.x/web/logo.jpg"><img src="https://st.x/web/box.webp?v=2"><img src="https://st.x/web/icon-cod.png"><img src="http://st.x/web/plain.jpg">`;
+    assert.deepStrictEqual(LD.ldpPhotos(html), ["https://st.x/web/aa/hero.jpg", "https://st.x/web/aa/model.jpg", "https://st.x/web/box.webp"]);
+    const ok1 = LD.parseLdpScript("```json\n" + MADE() + "\n```", PAGE_TEXT);
+    assert.strictEqual(ok1.why, "");
+    assert.strictEqual(ok1.script.product, "Snake Heart Necklace");
+    assert.match(LD.parseLdpScript(MADE({ price: "1 necklace – 99 AED\n2 necklaces – 169 AED" }), PAGE_TEXT).why, /số không có trên trang \(99\)/);
+    assert.match(LD.parseLdpScript(MADE({ ask: "Please send your name, phone and address." }), PAGE_TEXT).why, /xin thông tin/);
+    assert.match(LD.parseLdpScript(MADE({ opening: "Hi!" }), PAGE_TEXT).why, /chào hàng/);
+    assert.match(LD.parseLdpScript('{"product": ""}', PAGE_TEXT).why, /không phải trang bán/);
+    assert.strictEqual(LD.parseLdpScript("xin lỗi", PAGE_TEXT).script, null);
+    const es = LD.ldpScriptEntries("P1", SNAKE, "Snake Heart Necklace | 18K Saudi Gold", ok1.script, ["https://st.x/1.jpg", "https://st.x/2.jpg", "https://st.x/3.jpg"]);
+    assert.deepStrictEqual(es.map((e) => e.metadata.shortcut), ["chaohang", "gia", "chitiet", "giaohang", "thongtin", "xacnhan"]);
+    assert.ok(es.every((e) => e.ref.startsWith(LD.ldpScriptRefPrefix("P1", SNAKE)) && e.ref.startsWith(LD.ldpUrlKey("P1", SNAKE)) && e.metadata.script_key === LDPK(SNAKE)
+        && e.metadata.script_name === "Snake Heart Necklace" && e.metadata.generated === "landing_page"), "gỡ landing page là gỡ luôn kịch bản của nó");
+    assert.deepStrictEqual([es[0].metadata.photos, es[2].metadata.photos, es[4].metadata.form, es[5].metadata.form], [["https://st.x/1.jpg", "https://st.x/2.jpg"], ["https://st.x/3.jpg"], "ask", "confirm"]);
+    const kb = asKb(es);
+    assert.ok(SS.hasScript(kb, "P1") && SS.scriptOpening(kb, "P1").id === 70);
+    assert.deepStrictEqual(SS.scriptForms(kb, "P1").map((e) => SS.scriptFormOf(e)), ["ask", "confirm"]);
+    // Ý của trang đi theo kịch bản tự sinh của chính trang đó; trang chưa soạn được kịch bản vẫn là món riêng khi page có món khác.
+    const mixed = SS.ldpProducts([...kb, ...LDPS()], "P1");
+    assert.deepStrictEqual(mixed.filter((e) => e.metadata.origin === "landing_page").map((e) => e.metadata.script_key), [LDPK(SNAKE), LDPK(SNAKE), LDPK(HALO), LDPK(HALO)]);
+    assert.deepStrictEqual(SS.scriptSets(mixed, "P1").map((x) => x.name), ["Snake Heart Necklace", "Halo Necklace & Earrings Set | 18K Saudi Gold"]);
+    // Page đã tải kịch bản Pancake thật → bỏ bộ tự sinh (Pancake là nguồn chính).
+    assert.ok(!SS.ldpProducts([...kb, ...SCRIPT()], "P1").some((e) => SS.isGeneratedScript(e)));
+});
+
+t("Kịch bản tự sinh: page chỉ dán landing page — khách mới nhận câu chào hàng tự soạn + ảnh của trang, khách chốt thì AI có mẫu xin thông tin của trang", async () => {
+    const made = (url, title, o, from, photos) => asKb(LD.ldpScriptEntries("P1", url, title, LD.parseLdpScript(MADE(o), PAGE_TEXT + "\nHalo Set 149 AED 199 AED").script, photos), from);
+    const one = [...made(SNAKE, "Snake Heart Necklace | 18K Saudi Gold", {}, 70, ["https://cdn.example/s1.jpg", "https://cdn.example/s2.jpg"]), ...LDPS().slice(0, 2)];
+    const s = scriptSetup({ kb: one });
+    const r = await s.run();
+    assert.strictEqual(r.reason, "greeting");
+    assert.ok(s.chat.sends[0].startsWith("Hi Lan! Thank you for messaging Zelia Jewels") && s.chat.sends[0].includes("109 AED"));
+    assert.deepStrictEqual(s.fetched, ["https://cdn.example/s1.jpg", "https://cdn.example/s2.jpg"]);
+    assert.strictEqual(gen(s).length, 0, "câu chào hàng gửi nguyên văn, không gọi AI soạn");
+    s.go(5 * MIN); s.say("i want to order 2"); s.go(MIN);
+    s.ai.queue.classify.push({ language: "en", primary_intent: "order", questions: [{ text: "i want to order 2", intent: "order" }], search_queries: ["order 2 necklaces"], confidence: 0.95 });
+    s.ai.queue.generate.push({ answer: "To arrange your delivery, please send us:\nFull name:\nPhone number:", language: "en", used_source_ids: [74], confidence: 0.95, unanswered: [] });
+    await s.run();
+    assert.match(gen(s)[0].messages[0].content, /INFO FORM of this page[\s\S]*Emirate and city:/);
+
+    // Hai landing page, mỗi trang một kịch bản tự sinh: khách bấm quảng cáo món nào nhận câu chào của món đó.
+    const two = [...one, ...made(HALO, "Halo Necklace & Earrings Set | 18K Saudi Gold", { product: "Halo Necklace Set",
+        opening: "Hi #{FULL_NAME}! Thank you for messaging Zelia Jewels\n\nHALO SET\n1 set – 149 AED\n2 sets – 199 AED\n\nWould you like 1 or 2?", price: "1 set – 149 AED\n2 sets – 199 AED" }, 80, ["https://cdn.example/h1.jpg"]), ...LDPS().slice(2)];
+    const a = scriptSetup({ kb: two });
+    a.conv.conversation.adId = "AD1";
+    a.deps.scriptCamp = camp("HALO NECKLACE");
+    const ra = await a.run();
+    assert.ok(a.chat.sends[0].includes("HALO SET") && a.chat.sends[0].includes("149 AED") && !a.chat.sends[0].includes("109 AED"));
+    assert.deepStrictEqual(a.fetched, ["https://cdn.example/h1.jpg"]);
+    assert.ok(ra.trace.some((x) => x.step === "script" && x.ok && /Halo Necklace Set/.test(x.detail)));
+});
+
 (async () => {
     console.log("── Chatbot Sỹ Anh: chào hàng · nhắc khách · bình luận · luật chat ──");
     let bad = 0;

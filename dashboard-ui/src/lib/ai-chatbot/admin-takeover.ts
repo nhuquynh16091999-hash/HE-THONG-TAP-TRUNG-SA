@@ -47,6 +47,9 @@ export async function savePageTakeover(q: QueryFn, scope: Scope, pageIds: string
     if (p.level === "shadow" || p.level === "live") set.mode = p.level;
     if (p.house_rules) set.house_rules = p.house_rules;
     const drop = p.house_rules === "" ? ["house_rules"] : [];
+    // Bật page từ màn Chatbot Sỹ Anh = page chạy lối Sỹ Anh (chỉ đọc kiến thức riêng của page + luật chat chung), kể cả khi chưa bật
+    // việc nào trong chào / nhắc / bình luận. Tắt page không gỡ dấu này.
+    const takeover = { ...(p.takeover || {}), ...(p.level === "shadow" || p.level === "live" ? { lane: true } : {}) };
     const rows = await q<{ page_id: string }>(`UPDATE ai_bot_pages SET
             mode = COALESCE(@pageMode, mode),
             settings = ((COALESCE(settings, '{}'::jsonb) - @drop::text[]) || @set::jsonb)
@@ -54,7 +57,7 @@ export async function savePageTakeover(q: QueryFn, scope: Scope, pageIds: string
                         ELSE jsonb_build_object('takeover', COALESCE(settings->'takeover', '{}'::jsonb) || @takeover::jsonb) END,
             updated_at = now(), updated_by = @actor
         WHERE page_id = ANY(@pageIds::text[]) AND selected RETURNING page_id`, {
-        pageIds, drop, set: JSON.stringify(set), takeover: JSON.stringify(p.takeover || {}), actor: scope.actor,
+        pageIds, drop, set: JSON.stringify(set), takeover: JSON.stringify(takeover), actor: scope.actor,
         pageMode: p.level === undefined ? null : p.level === "off" ? "off" : "on",
     });
     return rows.map((r) => String(r.page_id));

@@ -11,6 +11,7 @@ import { sendExtra } from "./focus-step";
 import { errText, saveState } from "./router-support";
 import { canSendLive } from "./settings";
 import { MESSAGE_BREAK } from "./generator";
+import { ldpProductKey } from "./ldp";
 
 const plain = (s: unknown) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
 const OPENING_MARK = /chao ?hang|chao ?khach|loi ?chao|opening|welcome|gioi ?thieu/;
@@ -19,6 +20,8 @@ const MESSAGE_MAX_CHARS = 1900;
 
 export const isScriptEntry = (e: KbEntry) => (e.metadata as { origin?: string })?.origin === "pancake_quick_reply";
 /** Mục kiến thức đọc từ landing page của page (ldp.ts) — gắn sản phẩm thì đi theo kịch bản của sản phẩm đó. */
+/** Câu kịch bản AI tự soạn từ landing page của page (ldp.ts) — dùng như kịch bản Pancake khi page chưa tải kịch bản thật. */
+export const isGeneratedScript = (e: KbEntry) => (e.metadata as { generated?: string })?.generated === "landing_page";
 export const isLdpEntry = (e: KbEntry) => (e.metadata as { origin?: string })?.origin === "landing_page";
 export const scriptPhotos = (e: KbEntry): string[] => {
     const p = (e.metadata as { photos?: unknown })?.photos;
@@ -86,12 +89,58 @@ const scriptNameOf = (e: KbEntry): string => String((e.metadata as { script_name
 /** Khoá so tên: bỏ dấu, hoa thường, mọi ký tự không phải chữ số ("VÒNG TRÁI TYM 2" → "vongtraitym2"). */
 export const campKey = (s: unknown) => plain(s).replace(/[^a-z0-9]+/g, "");
 
-/** Các kịch bản THEO SẢN PHẨM của page (không kể kịch bản chung), theo thứ tự tải lên. */
+/**
+ * Page có TỪ HAI landing page không gắn kịch bản nào (29/12/2026, Sỹ Anh: page chạy 4 LDP cho 4 sản phẩm) → mỗi LDP là MỘT sản phẩm riêng:
+ * các ý của nó mang khoá sản phẩm `ldp-<hash link>` + tên trang, rồi đi cùng đường với kịch bản theo sản phẩm (nhận món theo quảng cáo /
+ * khách gọi tên, chưa rõ thì AI hỏi khách, rõ rồi chỉ chat bằng trang của món đó). Trước đó ý của mọi trang nằm chung một kho, khách hỏi
+ * "giá bao nhiêu" có thể nhận giá của món khác. Page chỉ có MỘT landing page chưa gắn: giữ là kiến thức chung như cũ.
+ * Page đã có kịch bản Pancake theo sản phẩm: landing page chưa gắn mà TIÊU ĐỀ TRANG chứa trọn tên của đúng một kịch bản ("Snake Heart" ↔
+ * "Snake Heart Necklace | 18K Saudi Gold") thì đi theo kịch bản đó — người dùng dán LDP trước, tải kịch bản theo món sau thì khỏi dán lại;
+ * không khớp món nào thì là "Dùng cho mọi sản phẩm" → kiến thức chung.
+ */
+export function ldpProducts(entries: KbEntry[], pageId: string): KbEntry[] {
+    const urlOf = (e: KbEntry) => String((e.metadata as { url?: unknown })?.url || "");
+    const loose = (e: KbEntry) => isLdpEntry(e) && e.scope === "page" && e.pageId === pageId && !scriptKeyOf(e) && !!urlOf(e);
+    // Kịch bản TỰ SINH từ landing page (ldp.ts → ldpScriptEntries). Page đã tải kịch bản Pancake thật → bỏ bộ tự sinh (Pancake là nguồn chính).
+    const mine = (e: KbEntry) => isScriptEntry(e) && e.scope === "page" && e.pageId === pageId;
+    if (entries.some((e) => mine(e) && !isGeneratedScript(e))) entries = entries.filter((e) => !(mine(e) && isGeneratedScript(e)));
+    const made = new Map<string, { key: string; name: string }>();
+    for (const e of entries) if (mine(e) && isGeneratedScript(e) && scriptKeyOf(e) && urlOf(e)) made.set(urlOf(e), { key: scriptKeyOf(e), name: scriptNameOf(e) });
+    if (made.size) {
+        // Ý của trang đi theo kịch bản tự sinh của chính trang đó. Trang chưa có kịch bản tự sinh (AI soạn hỏng) mà page có món khác → vẫn là món riêng.
+        const urls = new Set([...made.keys(), ...entries.filter(loose).map(urlOf)]);
+        return entries.map((e) => {
+            if (!loose(e)) return e;
+            const m = made.get(urlOf(e)) || (urls.size >= 2 ? { key: ldpProductKey(urlOf(e)), name: String((e.metadata as { page_title?: unknown })?.page_title || urlOf(e)).slice(0, 80) } : null);
+            return m ? { ...e, metadata: { ...e.metadata, script_key: m.key, script_name: m.name } } : e;
+        });
+    }
+    const named = new Map<string, string>();
+    for (const e of entries) if (mine(e) && scriptKeyOf(e)) named.set(scriptKeyOf(e), scriptNameOf(e));
+    if (named.size) {
+        return entries.map((e) => {
+            if (!loose(e)) return e;
+            const title = campKey((e.metadata as { page_title?: unknown })?.page_title);
+            const hit = [...named].filter(([, name]) => campKey(name).length >= 4 && title.includes(campKey(name)));
+            return hit.length === 1 ? { ...e, metadata: { ...e.metadata, script_key: hit[0][0], script_name: hit[0][1] } } : e;
+        });
+    }
+    if (new Set(entries.filter(loose).map(urlOf)).size < 2) return entries;
+    return entries.map((e) => {
+        if (!loose(e)) return e;
+        const title = String((e.metadata as { page_title?: unknown })?.page_title || "").replace(/\s+/g, " ").trim();
+        let host = ""; try { host = new URL(urlOf(e)).pathname.replace(/^\/+|\/+$/g, "") || new URL(urlOf(e)).hostname; } catch { host = urlOf(e); }
+        return { ...e, metadata: { ...e.metadata, script_key: ldpProductKey(urlOf(e)), script_name: (title || host).slice(0, 80) } };
+    });
+}
+
+/** Các kịch bản THEO SẢN PHẨM của page (không kể kịch bản chung), theo thứ tự tải lên. Landing page là sản phẩm riêng (ldpProducts) cũng tính. */
 export function scriptSets(entries: KbEntry[], pageId: string): ScriptSet[] {
     const out = new Map<string, ScriptSet>();
-    for (const e of [...entries].sort((a, b) => a.id - b.id)) {
+    // Câu của kịch bản Pancake đứng trước ý của landing page: tên sản phẩm lấy theo kịch bản khi cả hai cùng khoá.
+    for (const e of [...entries].sort((a, b) => Number(isLdpEntry(a)) - Number(isLdpEntry(b)) || a.id - b.id)) {
         const key = scriptKeyOf(e);
-        if (!key || !isScriptEntry(e) || e.scope !== "page" || e.pageId !== pageId || out.has(key)) continue;
+        if (!key || !(isScriptEntry(e) || isLdpEntry(e)) || e.scope !== "page" || e.pageId !== pageId || out.has(key)) continue;
         out.set(key, { key, name: scriptNameOf(e), campNames: [] });
     }
     return [...out.values()];
@@ -109,7 +158,11 @@ export function matchScript(productText: string | null | undefined, sets: Script
     if (exact.length) return exact.length === 1 ? exact[0].key : null;
     const bare = (k: string) => k.replace(/\d+$/, "");
     const loose = bare(want).length >= 3 ? sets.filter((s) => names(s).some((n) => bare(n) === bare(want))) : [];
-    return loose.length === 1 ? loose[0].key : null;
+    if (loose.length) return loose.length === 1 ? loose[0].key : null;
+    // Tên sản phẩm lấy từ tiêu đề landing page thường dài hơn ô sản phẩm của camp ("SNAKE HEART" ↔ "Snake Heart Necklace | 18K Saudi Gold"):
+    // ô sản phẩm (bỏ số cuối, từ 5 ký tự) nằm trọn trong tên của ĐÚNG MỘT sản phẩm thì nhận.
+    const inside = bare(want).length >= 5 ? sets.filter((s) => names(s).some((n) => n.includes(bare(want)))) : [];
+    return inside.length === 1 ? inside[0].key : null;
 }
 
 /** Khách gõ đúng tên một kịch bản (tên từ 4 ký tự) trong tin → kịch bản đó. */
@@ -129,11 +182,16 @@ export const labelScripts = (entries: KbEntry[]): KbEntry[] =>
 
 /** Câu chào hàng của từng kịch bản — kiến thức cho lượt hỏi khách chọn món. */
 export const scriptOpenings = (entries: KbEntry[], sets: ScriptSet[]): KbEntry[] =>
-    sets.flatMap((s) => { const e = entries.filter((x) => scriptKeyOf(x) === s.key && isOpeningEntry(x)).sort((a, b) => a.id - b.id)[0]; return e ? [e] : []; });
+    sets.flatMap((s) => {
+        const own = entries.filter((x) => scriptKeyOf(x) === s.key).sort((a, b) => a.id - b.id);
+        // Sản phẩm chỉ có landing page (không có câu chào hàng): ý đầu của trang — thường là phần giới thiệu món — để AI gọi được tên món.
+        const e = own.filter(isOpeningEntry)[0] || own.filter(isLdpEntry)[0];
+        return e ? [e] : [];
+    });
 
 /** Kịch bản mà câu trả lời vừa dùng — mọi câu kịch bản AI dẫn đều của MỘT món thì nhớ món đó cho hội thoại. */
 export function usedScript(entries: KbEntry[]): string | null {
-    const keys = [...new Set(entries.filter(isScriptEntry).map(scriptKeyOf).filter(Boolean))];
+    const keys = [...new Set(entries.filter((e) => isScriptEntry(e) || isLdpEntry(e)).map(scriptKeyOf).filter(Boolean))];
     return keys.length === 1 ? keys[0] : null;
 }
 

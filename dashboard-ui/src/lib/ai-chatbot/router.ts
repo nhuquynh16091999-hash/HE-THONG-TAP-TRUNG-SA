@@ -20,13 +20,13 @@ import { analyzeTurn, intentsCoveredByPos, isStickerOnlyTurn, matchPreRules, med
 import { addressPartsText, localTimeLabel, validCallbackDate } from "./order-rules";
 import { distinctPlaces, lookupSummary, renderLookup, type AddressLookupPort, type LookupResult } from "./address-lookup";
 import { runOrderStep } from "./order-step";
-import { hasScript, scriptForms, scriptOnlyKnowledge, withoutScriptExtras, isScriptEntry, labelScripts, matchScript, mentionedScript, runScriptOpening, scopeToScript, scriptOpening, scriptOpenings, scriptPhotos, scriptSets, sendScriptPhotos, usedScript,
+import { hasScript, ldpProducts, scriptForms, scriptOnlyKnowledge, withoutScriptExtras, isScriptEntry, labelScripts, matchScript, mentionedScript, runScriptOpening, scopeToScript, scriptOpening, scriptOpenings, scriptPhotos, scriptSets, sendScriptPhotos, usedScript,
     type ScriptCamp, type ScriptSet } from "./script-step";
 import { runGreetingReply, runImageReply, runOffTopicReply, runVoiceNoteReply } from "./image-step";
 import { addCertificateImages, addPriceImages, focusOffered, isFirstContact, pickFocusImages, runGreeting, sendExtra, turnJitterSeconds, type Greeted } from "./focus-step";
 import { isClosingOnly, objectionKnowledge, refusalAsObjection, settleObjection, shopJustAsked, stripPlaceholders } from "./sales";
 import { hasOwnScript, requestedLanguage, writtenInScript } from "./language-request";
-import { customerTimeZone as marketTimeZone, focusProduct, followupTime, holdDeadline, INTRO_QUESTION, mainProduct, ownerRulesItem, PICK_QUESTION, silentFirstContact } from "./takeover";
+import { customerTimeZone as marketTimeZone, focusProduct, followupTime, holdDeadline, INTRO_QUESTION, mainProduct, ownerRulesItem, PICK_QUESTION, silentFirstContact, syAnhLane } from "./takeover";
 import { historyLines, turnLines } from "./context";
 import { buildClassifierPrompt, fallbackClassify, parseClassification } from "./classifier";
 import { inScope, isPriceStale, rankKnowledge, renderKnowledge } from "./retrieval";
@@ -426,7 +426,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     // Gộp main (26/12/2026, Tuân: "những cái trùng nhau thì bạn chọn tôi làm", "có thể bỏ qua Sỹ Anh"): lối bán hàng của Chatbot Sỹ Anh
     // (luật SELLING, thuyết phục khách do dự, chào khi khách chỉ "hi", im khi khách chỉ "ok", luật chat chung, cụm hay bịa) CHỈ chạy ở page
     // bật một công tắc của Sỹ Anh (chào / nhắc / bình luận — mặc định tắt) và không chat theo món. Page khác chạy y như trước khi gộp.
-    const syAnh = !focus?.approved && (S.takeover.opening || S.takeover.followup || S.takeover.comments);
+    const syAnh = !focus?.approved && syAnhLane(S.takeover);
     markEveryReply = !!syAnh && S.mark_unread_after_reply;
     const main = focus?.approved ? null : mainProduct(candidates, S.takeover.product_key);
     // Chatbot Sỹ Anh ĐỘC LẬP với AI Chatbot: page chạy lối Sỹ Anh, không chọn sản phẩm chính → chỉ đọc kiến thức của RIÊNG page (kịch bản
@@ -436,7 +436,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     const scriptPage = !!syAnh && !main;
     if (scriptPage) {
         const before = candidates.length;
-        candidates = scriptOnlyKnowledge(candidates, pageId);
+        candidates = ldpProducts(scriptOnlyKnowledge(candidates, pageId), pageId);
         step("script_only", hasScript(candidates, pageId), `Chatbot Sỹ Anh chỉ đọc kiến thức riêng của page: còn ${candidates.length} mục, bỏ ${before - candidates.length} mục của kho / AI Chatbot / học từ tin cũ`
             + `${hasScript(candidates, pageId) ? "" : " · page CHƯA có kịch bản Pancake"}`);
     } else candidates = withoutScriptExtras(candidates);
@@ -758,7 +758,10 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             // Khách chốt mua ở page chat theo kịch bản → đưa mẫu xin thông tin / xác nhận đơn của kịch bản lên đầu để AI gửi đúng mẫu đó.
             if (scriptPage && q.intent === "order") {
                 const have = new Set(kept.map((it) => it.entry.id));
-                kept.unshift(...scriptForms(candidates, pageId).filter((e) => !have.has(e.id)).map((entry) => ({ entry, score: 0.95, stalePrice: false, matchedTerms: [] as string[] })));
+                const forms = scriptForms(candidates, pageId);
+                // Mẫu đã được tìm ra sẵn ở bước truy xuất cũng phải mang nhãn "gửi nguyên văn" như mẫu đưa thêm.
+                for (let i = 0; i < kept.length; i++) { const f = forms.find((e) => e.id === kept[i].entry.id); if (f) kept[i] = { ...kept[i], entry: f }; }
+                kept.unshift(...forms.filter((e) => !have.has(e.id)).map((entry) => ({ entry, score: 0.95, stalePrice: false, matchedTerms: [] as string[] })));
             }
             if (syAnh && S.house_rules && q.intent !== "unknown") kept.push(ownerRulesItem());
             return { q, items: kept, best: kept[0]?.score ?? 0 };

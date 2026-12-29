@@ -8,7 +8,7 @@ import { allProfiles, canSeeProduct, imageCounts, productShops } from "@/lib/tal
 import {
     oldBotTurns, pageScripts, pageScriptSets, pageToday, parseTakeoverPatch, readyProducts, savePageTakeover, todayStats, waitingFollowups, type PageLevel,
 } from "@/lib/ai-chatbot/admin-takeover";
-import { assignCampName, nameGeneralScript, pageCamps, removeScript } from "@/lib/ai-chatbot/script-camp-pg";
+import { assignCampName, nameGeneralScript, pageCamps, removeScript, scriptCampNames } from "@/lib/ai-chatbot/script-camp-pg";
 import { pageLdps } from "@/lib/ai-chatbot/ldp-import";
 import { PAGE_STATUS_LABELS } from "@/lib/ai-chatbot/page-policy";
 import { applyPageSettings, normalizePageSettings } from "@/lib/ai-chatbot/page-settings";
@@ -43,8 +43,18 @@ export async function GET(req: NextRequest) {
         // Một page nhiều kịch bản (29/12/2026): từng kịch bản theo sản phẩm + camp đang chạy về page và kịch bản máy nhận ra cho camp đó.
         const scriptSets = await pageScriptSets(query, ids);
         const ldps = await pageLdps(query, ids);
-        const camps = await pageCamps(rows.map((p) => ({ page_id: p.pageId, name: p.name })),
-            new Map([...scriptSets].map(([id, list]) => [id, list.filter((x) => x.key).map((x) => ({ key: x.key, name: x.name, campNames: x.camp_names }))])))
+        // Sản phẩm của page để gắn camp: kịch bản theo sản phẩm + landing page là sản phẩm riêng (page có từ hai LDP không gắn kịch bản).
+        const campSets = new Map<string, { key: string; name: string; campNames: string[] }[]>();
+        for (const id of ids) {
+            // Page đã có kịch bản theo sản phẩm: landing page không gắn món nào là kiến thức chung, không phải sản phẩm riêng.
+            if ((scriptSets.get(id) || []).some((x) => x.key)) for (const x of ldps.get(id) || []) x.product_key = null;
+            const own = (ldps.get(id) || []).filter((x) => x.product_key);
+            const names = own.length ? await scriptCampNames(id).catch(() => ({} as Record<string, string[]>)) : {};
+            const list = [...(scriptSets.get(id) || []).filter((x) => x.key).map((x) => ({ key: x.key, name: x.name, campNames: x.camp_names })),
+                ...own.map((x) => ({ key: x.product_key!, name: x.title || x.url, campNames: names[x.product_key!] || [] }))];
+            if (list.length) campSets.set(id, list);
+        }
+        const camps = await pageCamps(rows.map((p) => ({ page_id: p.pageId, name: p.name })), campSets)
             .catch((e) => { console.error("[ai-chatbot] đọc camp của page lỗi:", e instanceof Error ? e.message : e); return new Map(); });
         const products = [...shops.entries()].filter(([k]) => scope.full || canSeeProduct(shops, k, scope.codes)).map(([key, list]) => {
             const p = profiles.get(key);

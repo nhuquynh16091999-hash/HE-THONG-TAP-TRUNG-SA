@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
         const productName = String(b?.product || "").replace(/\s+/g, " ").trim().slice(0, 80);
         const script = productName && scriptSlug(productName) ? { key: scriptSlug(productName), name: productName } : null;
         const r = await importLdp(scope, page, url, script);
-        console.log(`[ai-chatbot] ${scope.actor} đọc landing page ${url} → page ${page.name}: ${r.notes} mục${r.by_ai ? "" : " (cắt đoạn, không qua AI)"}, tắt ${r.disabled}`);
+        console.log(`[ai-chatbot] ${scope.actor} đọc landing page ${url} → page ${page.name}: ${r.notes} mục${r.by_ai ? "" : " (cắt đoạn, không qua AI)"}, tắt ${r.disabled}, kịch bản tự soạn ${r.script} câu${r.script_why ? ` (${r.script_why})` : ""}`);
         return ok({ ok: true, page: page.name, ...r });
     } catch (e) {
         if (e instanceof LdpError) return bad(e.message);
