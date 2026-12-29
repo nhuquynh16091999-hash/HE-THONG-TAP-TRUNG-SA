@@ -15,6 +15,7 @@
  */
 import { RULES, normPosMarketer, DISPLAY } from "./rules";
 import { trackKey, orderKey, redeliveryOrigin, nazaRedeliveryOrigin, productCodes } from "./order-ledger-keys";
+import { shippedItems, totalQuantity } from "./shipped-goods";
 import type { OrderSource, PaidLine, FeeLine, Light, Tick, LedgerRow, LedgerSummary } from "./order-ledger-types";
 
 // Khoá ghép và kiểu dữ liệu nằm ở order-ledger-keys.ts / order-ledger-types.ts (tách 16/11/2026) —
@@ -277,18 +278,20 @@ export function buildLedger(
 
         // ── giá vốn ────────────────────────────────────────────────────
         const codes = productCodes(o.sku);
-        const qty = Math.max(1, Number(o.quantity) || 1);
+        // Số lượng trên bảng đối tác là TỔNG CẢ ĐƠN — nhân nó cho từng mã là tính đơn ghép hai, ba lần.
+        const items = shippedItems(o.sku, o.quantity);
+        const qty = totalQuantity(o.quantity);
         const missing: string[] = [];
         let cogs: number | null = 0;
-        for (const c of codes) {
-            const cost = unitCostVnd(c, rRmbVnd);
-            if (cost !== null) cogs = (cogs ?? 0) + cost * qty;
-            else missing.push(c);
+        for (const x of items || []) {
+            const cost = unitCostVnd(x.ma, rRmbVnd);
+            if (cost !== null) cogs = (cogs ?? 0) + cost * x.qty;
+            else missing.push(x.ma);
         }
         // Thiếu bất kỳ mã nào là KHÔNG tính giá vốn cả đơn. Cộng nửa vời ra con
         // số thấp hơn thật, mà thấp hơn thật thì lãi trông đẹp hơn thật — sai
         // theo hướng nguy hiểm nhất.
-        if (!codes.length || missing.length) cogs = null;
+        if (!items || missing.length) cogs = null;
 
         const twdToVnd = (twd: number): number =>
             rTwdRmb && rRmbVnd ? twd * rTwdRmb * rRmbVnd : twd * FALLBACK_TWD_VND;

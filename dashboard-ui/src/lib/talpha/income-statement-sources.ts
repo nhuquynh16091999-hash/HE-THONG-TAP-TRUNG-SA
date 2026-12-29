@@ -24,7 +24,8 @@ import { readStoreFresh } from "@/lib/talpha/store";
 import {
     COST_RATE_RMB_VND, EXCHANGE_RATES, RULES, SHOP2MKT, costPriceVnd,
 } from "@/lib/talpha/rules";
-import { redeliveryOrigin, productCodes } from "@/lib/talpha/order-ledger";
+import { redeliveryOrigin } from "@/lib/talpha/order-ledger";
+import { shippedItems } from "@/lib/talpha/shipped-goods";
 import { loadTwOrderLedger } from "@/lib/talpha/tw-order-ledger";
 import { loadPartnerMarketShipments } from "@/lib/talpha/tracking-market";
 import { TERMINAL, trackMarket } from "@/lib/talpha/tracking";
@@ -66,15 +67,15 @@ function isWithinFreeStorage(shipDate: string | null | undefined, date: string, 
     return !!baseDate && daysBetween(baseDate, asOf) <= RETURN_TO_WAREHOUSE_DAYS + FREE_STORAGE_DAYS;
 }
 
-/** Giá vốn theo SKU: mọi mã phải có giá, thiếu một mã là null (cộng nửa vời ra lãi đẹp giả). */
+/** Giá vốn theo SKU, số lượng là TỔNG cả đơn: mọi mã phải có giá, thiếu một mã là null (cộng nửa vời ra lãi đẹp giả). */
 function skuCogs(sku: string | null | undefined, qty: number): number | null {
-    const codes = productCodes(sku);
-    if (!codes.length) return null;
+    const items = shippedItems(sku, qty);
+    if (!items) return null;
     let s = 0;
-    for (const c of codes) {
-        const g = costPriceVnd(c);
+    for (const x of items) {
+        const g = costPriceVnd(x.ma);
         if (g === null) return null;
-        s += g * qty;
+        s += g * x.qty;
     }
     return s;
 }

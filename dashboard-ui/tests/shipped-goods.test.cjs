@@ -24,6 +24,13 @@ t("đơn ghép: số lượng là TỔNG cả đơn, không nhân cho từng mã
     assert.deepStrictEqual(items("042 - BLACK*1 + 044 - BROWN*1 + 043 - COFFEE*2;", 4), { "042": 1, "044": 1, "043": 2 });
     assert.deepStrictEqual(items("043 - COFFEE + 042 - BLACK + 044 - BROWN + 043 - COFFEE", 4), { "043": 2, "042": 1, "044": 1 });
 });
+t("ghi riêng từng mã '2+2' / '2-2' là mỗi mã 2 cái, không phải 22", () => {
+    assert.deepStrictEqual(items("040 - VONGVANG1 + 046 - SET4", "2+2"), { "040": 2, "046": 2 });
+    assert.deepStrictEqual(items("046 - SET4 + 040 - VONGVANG1", "2-2"), { "046": 2, "040": 2 });
+    assert.deepStrictEqual(items("046 - SET4 + 040 - VONGVANG1", "1+3"), { "046": 1, "040": 3 });
+    assert.strictEqual(G.totalQuantity("2+2"), 4);
+    assert.strictEqual(G.totalQuantity(""), 1);
+});
 t("số lượng nhỏ hơn số món ghi trong SKU → tin SKU", () => assert.deepStrictEqual(items("046 - SET4 + 040 - VONGVANG1", 1), { "046": 1, "040": 1 }));
 t("số trong tên không phải số cái (SET 10*3 = 3 cái, SET 30 = 1 cái)", () => {
     assert.deepStrictEqual(items("046 - SET4*3 + 053 - SET 10*3", 6), { "046": 3, "053": 3 });

@@ -16,6 +16,7 @@
 import { query } from "@/lib/db";
 import { readStoreFresh, updateStore } from "@/lib/talpha/store";
 import { buildAdidOwner, buildAdidMarket, posOrderMarketerDisplay, SHOP2MKT } from "@/lib/talpha/rules";
+import { totalQuantity } from "@/lib/talpha/shipped-goods";
 import {
     mergeStatus, partnerOrderShipment, TERMINAL, TRACK_CFG,
     type PartnerOrderRow, type SavedTrack, type Shipment, type TrackMarket,
@@ -65,7 +66,7 @@ export async function loadPartnerMarketShipments<S extends MarketStoreBase>(
         byKey.set(key, {
             ...s, tracking: key,
             sku: r.sku ? String(r.sku) : null,
-            quantity: Math.max(1, Number(String(r.quantity ?? "").replace(/[^\d.]/g, "")) || 1),
+            quantity: totalQuantity(r.quantity as string | number | null),
         });
     }
     return { shipments: [...byKey.values()], store, lastImport };

@@ -5,31 +5,44 @@
  * quảng cáo và luôn 1 cái; kho gửi mã khác (chạy A ship B) và hay gửi 2 cái — tháng 12 Nhật POS ghi 342 cái,
  * kho gửi hơn 430 cái, nên giá vốn theo POS thấp hơn tiền hàng thật.
  *
- * Hàm thuần — order-costs.ts nạp số rồi gọi. Test: tests/shipped-goods.test.cjs.
+ * Hàm thuần — order-costs.ts nạp số rồi gọi. Sổ đơn Đài (order-ledger.ts) và Lãi lỗ (income-statement-sources.ts)
+ * dùng chung cách đọc số cái ở đây. Test: tests/shipped-goods.test.cjs.
  */
 import { redeliveryOrigin } from "./order-ledger-keys";
 
 export type ShippedItem = { ma: string; qty: number };
+
+/** Các số ghi trong cột Quantity: "4" → [4]; "2+2", "2-2" (người gõ ghi riêng từng mã) → [2, 2]; trống → []. */
+const quantityParts = (quantity?: string | number | null): number[] =>
+    (String(quantity ?? "").match(/\d+(?:\.\d+)?/g) || []).map(Number);
+
+/** Tổng số cái của cả đơn theo cột Quantity; trống hoặc 0 thì 1. */
+export const totalQuantity = (quantity?: string | number | null): number =>
+    Math.max(1, quantityParts(quantity).reduce((s, n) => s + n, 0));
 
 /**
  * Cột SKU + Quantity của bảng gửi kho → từng mã mấy cái. Quantity là TỔNG CẢ ĐƠN:
  *   "042 - BLACK + 043 - COFFEE", 2           → mỗi mã 1 cái
  *   "042 - BLACK*1 + 044 - BROWN*1 + 043*2", 4 → 1 · 1 · 2 cái
  *   "043 + 042 + 044 + 043", 4                → 043 hai cái, hai mã kia một cái
+ *   "040 + 046", "2+2" (hoặc "2-2")            → mỗi mã 2 cái, theo đúng thứ tự
  * Quantity nhỏ hơn số món ghi trong SKU ("046 + 040", 1) thì tin SKU. Có món không đọc ra mã → null.
  */
 export function shippedItems(sku?: string | null, quantity?: string | number | null): ShippedItem[] | null {
     const units = new Map<string, number>();
     let listed = 0;
-    for (const part of String(sku ?? "").split("+").map((x) => x.replace(/[;,]/g, " ").trim()).filter(Boolean)) {
+    const parts = String(sku ?? "").split("+").map((x) => x.replace(/[;,]/g, " ").trim()).filter(Boolean);
+    const each = quantityParts(quantity);
+    const perPart = each.length > 1 && each.length === parts.length;
+    for (const [i, part] of parts.entries()) {
         const ma = part.match(/\b\d{3}\b/)?.[0];
         if (!ma) return null;
-        const n = Number(part.match(/[*×]\s*(\d+)\s*$/)?.[1]) || 1;
+        const n = (perPart && each[i]) || Number(part.match(/[*×]\s*(\d+)\s*$/)?.[1]) || 1;
         units.set(ma, (units.get(ma) || 0) + n);
         listed += n;
     }
     if (!listed) return null;
-    const total = Number(String(quantity ?? "").replace(/[^\d.]/g, "")) || 0;
+    const total = totalQuantity(quantity);
     const scale = total > listed ? total / listed : 1;
     return [...units].map(([ma, n]) => ({ ma, qty: n * scale }));
 }

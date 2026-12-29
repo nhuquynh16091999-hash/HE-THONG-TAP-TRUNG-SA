@@ -147,6 +147,11 @@ t("giá vốn nhân theo số lượng", () => {
     const { rows } = one([ord({ sku: "040 - X", quantity: 3 })], [pay()], [fee()]);
     assert.strictEqual(rows[0].cogs_vnd, 7 * 4000 * 3);
 });
+t("đơn ghép: số lượng là tổng cả đơn, không nhân cho từng mã", () => {
+    const { rows } = one([ord({ sku: "040 - X + 011 - ATTL", quantity: 2 })], [pay()], [fee()]);
+    assert.strictEqual(rows[0].cogs_vnd, (7 + 5.5) * 4000);
+    assert.strictEqual(rows[0].quantity, 2);
+});
 t("BẪY: đơn ghép mà THIẾU một mã → KHÔNG tính nửa vời", () => {
     // Cộng nửa vời ra giá vốn thấp hơn thật, mà thấp hơn thật thì lãi trông
     // đẹp hơn thật — sai theo đúng hướng nguy hiểm nhất.
