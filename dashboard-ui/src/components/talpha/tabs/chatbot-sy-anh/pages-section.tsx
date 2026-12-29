@@ -2,7 +2,7 @@
 
 // Chatbot Sỹ Anh → Tổng quan → phần "Các page" (gộp từ tab Page 28/12/2026 — Sỹ Anh: "page tích hợp vào tổng quan").
 // Mỗi page một BOX riêng (29/12/2026 — Sỹ Anh: "làm cho tao các Box riêng từng page"): tên, nước, nút Tắt / Nghe thử / Gửi thật và số
-// hôm nay của page đó (tin đã xử lý, chờ sale, đơn đã lên, bình luận). Bấm "Cài đặt page" để mở phần chỉnh: tải kịch bản Pancake, sản phẩm chính (tuỳ chọn), chào khách mới, nhắc khách, bình luận, luật riêng.
+// hôm nay của page đó (tin đã xử lý, chờ sale, đơn đã lên, bình luận). Bấm "Cài đặt page" để mở phần chỉnh: kịch bản (Pancake + LDP + sản phẩm chính), AI learning, chào khách mới, nhắc khách, bình luận, luật riêng.
 // Đổi là lưu ngay. Kịch bản = file "Trả lời nhanh" xuất từ Pancake (POST /api/talpha/ai-chatbot/knowledge/import) — 28/12/2026
 // Sỹ Anh: "mỗi page tao sẽ có thao tác tải kịch bản pancake lên để mày lấy thông tin chat sale".
 // Cài đặt sâu (giọng, giờ làm, thẻ, ảnh, lên đơn) vẫn ở AI Chatbot → Cài đặt theo page.
@@ -23,30 +23,8 @@ const LDP_API = "/api/talpha/ai-chatbot/knowledge/ldp";
 const PAGES_API = "/api/talpha/ai-chatbot/pages";
 const fmtWhen = (iso: string) => new Date(iso).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/**
- * Một box con ở đầu box page (29/12/2026 — Sỹ Anh: 3 nút Tắt / Nghe thử / Gửi thật "thành box con trong box page… AI ON/OFF, AI learning,
- * trạng thái kịch bản pancake, trạng thái kịch bản LDP, trạng thái luật riêng"). Có `sw` = box có công tắc; không thì là box trạng thái,
- * bấm vào mở phần Cài đặt page để sửa.
- */
-function Tile({ label, state, tone, sw, onClick }: { label: string; state: string; tone: "on" | "learn" | "ok" | "warn" | "none"; sw?: ReactNode; onClick?: () => void }) {
-    const cls = cn("flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-left",
-        tone === "on" ? "border-emerald-300 bg-emerald-50 dark:border-emerald-500/40 dark:bg-emerald-500/10"
-            : tone === "learn" ? "border-sky-300 bg-sky-50 dark:border-sky-500/40 dark:bg-sky-500/10"
-                : tone === "ok" ? "border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-500/5"
-                    : tone === "warn" ? "border-amber-300 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10" : "border-border/70 bg-background");
-    const body = (
-        <span className="min-w-0 flex-1">
-            <span className="block truncate text-xs text-muted-foreground">{label}</span>
-            <span className={cn("block truncate text-sm font-semibold", tone === "none" ? "text-muted-foreground" : tone === "warn" ? "text-amber-700 dark:text-amber-400" : tone === "on" || tone === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-sky-700 dark:text-sky-300")}>{state}</span>
-        </span>
-    );
-    return onClick
-        ? <button type="button" onClick={onClick} className={cn(cls, "outline-none ring-orange-400 hover:border-orange-300 focus-visible:ring-2")}>{body}</button>
-        : <div className={cls}>{body}{sw}</div>;
-}
-
 /** Thẻ của một mục trong phần Cài đặt page. */
-const cardCls = "min-w-0 space-y-2 rounded-lg border border-border/70 bg-background p-3";
+const cardCls = "min-w-0 space-y-2 rounded-lg border border-border/70 bg-background p-2.5";
 
 /** Từ số page này trở lên mới hiện ô tìm và lọc theo nước. */
 const MANY = 6;
@@ -65,7 +43,7 @@ function ProductNote({ p, product }: { p: BotPage; product: BotProduct | null })
 
 function Toggle({ on, label, hint, onChange, disabled }: { on: boolean; label: string; hint: string; onChange: (v: boolean) => void; disabled: boolean }) {
     return (
-        <div className="flex items-start gap-2.5 rounded-lg border border-border/70 bg-background p-2.5">
+        <div className="flex items-start gap-2 rounded-lg border border-border/70 bg-background px-2.5 py-2">
             <Switch on={on} label={label} disabled={disabled} onChange={onChange} />
             <div className="min-w-0"><p className="text-sm font-medium">{label}</p><p className="text-xs text-muted-foreground">{hint}</p></div>
         </div>
@@ -95,10 +73,10 @@ const GRADE_TEXT: Record<Grade, string> = {
 };
 function Num({ label, value, hint, grade, text }: { label: string; value: number; hint?: ReactNode; grade: Grade; text?: string }) {
     return (
-        <div className={cn("min-w-0 rounded-lg border px-3 py-2", GRADE_BOX[grade])}>
-            <dt className="truncate text-xs text-muted-foreground">{label}</dt>
-            <dd className={cn("text-xl font-semibold tabular-nums", GRADE_TEXT[grade])}>{text ?? fmtNum(value)}</dd>
-            {hint && <dd className="truncate text-[11px] text-muted-foreground">{hint}</dd>}
+        <div className={cn("flex min-w-0 flex-wrap items-baseline gap-x-1.5 rounded-md border px-2.5 py-1.5", GRADE_BOX[grade])}>
+            <dt className="w-full truncate text-[11px] leading-tight text-muted-foreground">{label}</dt>
+            <dd className={cn("text-base font-semibold leading-tight tabular-nums", GRADE_TEXT[grade])}>{text ?? fmtNum(value)}</dd>
+            {hint && <dd className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{hint}</dd>}
         </div>
     );
 }
@@ -159,8 +137,8 @@ function ScriptBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean
     };
     const unmatched = (p.camps || []).filter((c) => !c.script_key).length;
     return (
-        <div className={cardCls}>
-            <p className="text-sm font-semibold">Kịch bản Pancake <span className="font-normal text-muted-foreground">(nguồn chính)</span></p>
+        <div className="min-w-0 space-y-2">
+            <p className="text-xs font-semibold">Pancake <span className="font-normal text-muted-foreground">(nguồn chính, file Trả lời nhanh)</span></p>
             <input ref={input} type="file" accept=".xlsx" className="hidden" aria-label={`File kịch bản Pancake của ${p.name}`} onChange={(e) => void pick(e.target.files?.[0])} />
             {!scripts.length && <p className="text-xs text-muted-foreground">Chưa tải. Trên Pancake: Cài đặt page, Trả lời nhanh, Xuất. Tải file .xlsx đó lên đây, bot lấy chữ trong file để trả lời khách.</p>}
             {scripts.length > 0 && (
@@ -200,7 +178,7 @@ function ScriptBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean
             )}
             {scripts.length > 0 && <p className="text-xs text-muted-foreground">{named.length > 1
                 ? "Page có nhiều kịch bản: khách bấm quảng cáo của sản phẩm nào, bot dùng kịch bản của sản phẩm đó. Chưa rõ sản phẩm thì bot hỏi lại khách."
-                : "Page bán nhiều sản phẩm thì thêm cho mỗi sản phẩm một kịch bản, đặt tên giống ô sản phẩm trong tên camp quảng cáo."}</p>}
+                : "Page bán nhiều sản phẩm: thêm mỗi sản phẩm một kịch bản, tên giống ô sản phẩm trong tên camp."}</p>}
             {named.length > 0 && (p.camps || []).length > 0 && (
                 <div className="space-y-1">
                     <p className="text-sm font-medium">Quảng cáo đang chạy về page{unmatched > 0 && <span className="ml-2 font-normal text-amber-700 dark:text-amber-400">{unmatched} camp chưa gắn kịch bản</span>}</p>
@@ -251,8 +229,8 @@ function LdpBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean; f
         catch (e) { flash.err(e); } finally { setBusy(null); }
     };
     return (
-        <div className={cardCls}>
-            <p className="text-sm font-semibold">Kịch bản LDP <span className="font-normal text-muted-foreground">(link landing page, không bắt buộc)</span></p>
+        <div className="min-w-0 space-y-2 lg:border-l lg:border-border/60 lg:pl-4">
+            <p className="text-xs font-semibold">Landing page <span className="font-normal text-muted-foreground">(dán link, không bắt buộc)</span></p>
             {ldps.length > 0 && (
                 <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
                     {ldps.map((x) => (
@@ -280,7 +258,7 @@ function LdpBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean; f
                 )}
                 <button type="submit" className={btnCls} disabled={locked || !url.trim()}>{busy && busy === url.trim() ? "Đang đọc trang, chờ khoảng nửa phút" : "Đọc trang này"}</button>
             </form>
-            <p className="text-xs text-muted-foreground">Bot đọc phần chữ trên trang (giá, combo, quà, giao hàng, đổi trả), chữ trong ảnh không đọc được. Lệch với kịch bản Pancake thì bot theo kịch bản.</p>
+            <p className="text-xs text-muted-foreground">Bot đọc chữ trên trang, không đọc chữ trong ảnh. Lệch với Pancake thì theo Pancake.</p>
         </div>
     );
 }
@@ -291,7 +269,6 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
 }) {
     const [asking, setAsking] = useState(false);
     const [open, setOpen] = useState(startOpen);
-    const [rulesOpen, setRulesOpen] = useState(false);
     const [rules, setRules] = useState(p.house_rules || "");
     const [busy, setBusy] = useState(false);
     const product = products.find((x) => x.key === p.product_key) || null;
@@ -322,11 +299,13 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
     const t = p.today;
     const nScripts = (p.scripts || []).length;
     const nLdp = (p.ldps || []).length;
+    const scriptState = [p.script.count ? `Pancake ${nScripts > 1 ? `${nScripts} kịch bản, ` : ""}${p.script.count} câu` : "Pancake chưa tải",
+        nLdp ? `LDP ${nLdp} trang` : "LDP chưa có"].join(" · ");
     // Việc còn thiếu của RIÊNG page này (29/12/2026 — thay bảng "Còn N bước" chung ở đầu trang): đọc là biết bấm gì tiếp.
     const todo = [
         !p.script.count && !p.product_ready && "tải kịch bản Pancake",
         p.old_bot_turns > 0 && "tắt kịch bản cũ bên Botcake và Pancake",
-        p.level === "off" ? "bật AI learning để xem bot soạn câu" : p.level === "shadow" ? "thấy bot soạn ổn thì bật AI ON" : "",
+        p.level === "off" ? "mở Cài đặt page, bật AI learning để xem bot soạn câu" : p.level === "shadow" ? "thấy bot soạn ổn thì bật AI ON" : "",
         p.level !== "off" && !data.enabled && "bật công tắc Chatbot ở đầu trang",
     ].filter(Boolean) as string[];
     // Màu của cả box (29/12/2026 — Sỹ Anh): xanh = AI đang chạy gửi khách và không thiếu gì; đỏ = chưa có gì (chưa kịch bản, chưa LDP,
@@ -344,78 +323,75 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
         cost: t.errors ? "bad" : idle || !t.cost_usd ? "idle" : "good",
     } satisfies Record<string, Grade>;
     return (
-        <li className={cn("overflow-hidden rounded-xl border-2 bg-card transition-colors",
+        <li className={cn("overflow-hidden rounded-lg border bg-card transition-colors",
             health === "good" ? "border-emerald-400 dark:border-emerald-500/60" : health === "bad" ? "border-rose-400 dark:border-rose-500/60" : "border-amber-400 dark:border-amber-500/60")}>
-            <div className="flex flex-col md:flex-row">
-                {/* Cột trái xếp dọc 5 ô, bên phải là tên page rồi tới thông số (29/12/2026 — theo hình vẽ tay của Sỹ Anh). AI ON = Gửi thật (khách nhận tin của bot); AI learning = Nghe thử (bot chỉ soạn, ghi Nhật ký AI). Hai công tắc loại trừ nhau; cả hai tắt = page tắt. */}
-                <div className="grid shrink-0 grid-cols-2 content-start gap-2 border-b border-border/60 p-3 md:w-60 md:grid-cols-1 md:border-b-0 md:border-r">
-                    <Tile label="AI ON / OFF" state={p.level === "live" ? "ON, đang gửi khách" : "OFF"} tone={p.level === "live" ? "on" : "none"}
-                        sw={<Switch on={p.level === "live"} disabled={locked} label={p.level === "live" ? `Tắt AI ở ${p.name}` : `Bật AI gửi thật ở ${p.name}`} onChange={(v) => setLevel(v ? "live" : "off")} />} />
-                    <Tile label="AI learning" state={p.level === "shadow" ? "Đang học, chưa gửi khách" : "Tắt"} tone={p.level === "shadow" ? "learn" : "none"}
-                        sw={<Switch on={p.level === "shadow"} disabled={locked} label={p.level === "shadow" ? `Tắt AI learning ở ${p.name}` : `Bật AI learning ở ${p.name} (bot soạn thử, khách không nhận)`} onChange={(v) => setLevel(v ? "shadow" : "off")} />} />
-                    <Tile label="Kịch bản Pancake" onClick={() => setOpen(true)} tone={p.script.count ? "ok" : "warn"}
-                        state={p.script.count ? `${nScripts > 1 ? `${nScripts} kịch bản, ` : ""}${p.script.count} câu` : "Chưa tải"} />
-                    <Tile label="Kịch bản LDP" onClick={() => setOpen(true)} tone={nLdp ? "ok" : "none"}
-                        state={nLdp ? `${nLdp} trang, ${p.ldps.reduce((n, x) => n + x.notes, 0)} ý` : "Chưa có"} />
-                    <Tile label="Luật riêng" onClick={() => { setOpen(true); if (p.house_rules !== null) setRulesOpen(true); }} tone={p.house_rules ? "ok" : "none"}
-                        state={p.house_rules ? `Có, ${fmtNum(p.house_rules.length)} ký tự` : p.house_rules === null ? "Chỉ giám đốc xem" : "Chưa có, theo luật chung"} />
-                    {/* Xoá page = bỏ page khỏi chatbot (AI tắt, page ẩn khỏi danh sách); kịch bản, LDP, nhật ký giữ nguyên, thêm lại là có lại. Phải bấm xác nhận lần hai. */}
-                    {canEdit && (asking ? (
-                        <div className="min-w-0 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 dark:border-rose-500/40 dark:bg-rose-500/10" role="alertdialog" aria-label={`Xác nhận xoá page ${p.name}`}>
-                            <p className="text-xs font-medium text-rose-700 dark:text-rose-300">Xoá page này khỏi chatbot?</p>
-                            <div className="mt-1.5 flex gap-2">
-                                <button type="button" autoFocus disabled={busy} className="rounded-md bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white outline-none ring-rose-400 hover:bg-rose-700 focus-visible:ring-2 disabled:opacity-60"
-                                    onClick={async () => { setBusy(true); try { await remove(p); } finally { setBusy(false); setAsking(false); } }}>{busy ? "Đang xoá" : "Xoá"}</button>
-                                <button type="button" disabled={busy} className="rounded-md border border-border bg-background px-2.5 py-1 text-xs outline-none ring-orange-400 hover:bg-muted focus-visible:ring-2" onClick={() => setAsking(false)}>Thôi</button>
-                            </div>
-                        </div>
-                    ) : (
-                        <button type="button" disabled={busy} onClick={() => setAsking(true)}
-                            className="flex min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-background px-3 py-2 text-left text-sm font-medium text-rose-600 outline-none ring-rose-400 hover:border-rose-300 hover:bg-rose-50 focus-visible:ring-2 dark:text-rose-400 dark:hover:bg-rose-500/10">
-                            <Trash2 className="h-4 w-4 shrink-0" aria-hidden />Xoá page
-                        </button>
-                    ))}
-                </div>
-                <div className="min-w-0 flex-1">
-                    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 p-3 md:px-4",
-                        health === "good" ? "bg-emerald-50 dark:bg-emerald-500/10" : health === "bad" ? "bg-rose-50 dark:bg-rose-500/10" : "bg-amber-50 dark:bg-amber-500/10")}>
-                        <div className="flex min-w-0 flex-1 basis-64 items-center gap-2.5">
-                            {/* Chấm trạng thái: xám = tắt, cam = bật nhưng chưa chạy, vòng rỗng = nghe thử, chấm đặc = gửi thật. */}
-                            <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full",
-                                p.level === "off" ? "bg-slate-300 dark:bg-slate-600" : !running ? "bg-amber-500" : p.level === "live" ? "bg-emerald-500" : "border-2 border-sky-500")} />
-                            <div className="min-w-0 flex-1">
-                                <h4 className="truncate text-base font-semibold text-foreground">{p.name}</h4>
-                                <p className="truncate text-xs text-muted-foreground">{summaryOf(p, product)}</p>
-                            </div>
-                        </div>
-                        <Pill tone={health === "good" ? "green" : health === "bad" ? "red" : "amber"}>{healthLabel}</Pill>
-                        {resting && <Pill tone="red">{p.status === "no_token" ? "Chưa có token" : p.status_label}</Pill>}
-                        {p.old_bot_turns > 0 && <Pill tone="amber">Còn tin tự động cũ</Pill>}
-                        {p.level !== "off" && !!p.product_key && !p.product_ready && <Pill tone="amber">Sản phẩm chưa dùng được</Pill>}
-                        {/* Chỉ nhắc ở page chạy lối Chatbot Sỹ Anh (bật một trong ba việc) — page chat theo món của camp không cần kịch bản. */}
-                        {p.level !== "off" && (p.opening || p.followup || p.comments) && !p.script.count && !p.product_ready && <Pill tone="amber">Chưa có kịch bản</Pill>}
+            {/* Bố cục gọn (29/12/2026 — Sỹ Anh: "giao diện đang quá to… gộp kịch bản Pancake, LDP làm 1, luật riêng và AI learning vào trong cài đặt"):
+                một dòng tên page + công tắc AI ON, một dòng số, một dòng chân (Cài đặt page · Kịch bản · Xoá). AI ON = Gửi thật; AI learning = Nghe thử, bật ở Cài đặt page. */}
+            <div className={cn("flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3 py-2",
+                health === "good" ? "bg-emerald-50 dark:bg-emerald-500/10" : health === "bad" ? "bg-rose-50 dark:bg-rose-500/10" : "bg-amber-50 dark:bg-amber-500/10")}>
+                <div className="flex min-w-0 flex-1 basis-56 items-center gap-2">
+                    {/* Chấm trạng thái: xám = tắt, cam = bật nhưng chưa chạy, vòng rỗng = nghe thử, chấm đặc = gửi thật. */}
+                    <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full",
+                        p.level === "off" ? "bg-slate-300 dark:bg-slate-600" : !running ? "bg-amber-500" : p.level === "live" ? "bg-emerald-500" : "border-2 border-sky-500")} />
+                    <div className="min-w-0 flex-1">
+                        <h4 className="truncate text-sm font-semibold leading-tight text-foreground">{p.name}</h4>
+                        <p className="truncate text-xs text-muted-foreground">{summaryOf(p, product)}</p>
                     </div>
-                    {todo.length > 0 && <p className="px-3 pt-3 text-xs text-amber-700 dark:text-amber-400 md:px-4">Việc cần làm: {todo.join(" · ")}.</p>}
-                    <dl className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3 xl:grid-cols-5 md:px-4">
-                        <Num label="Tin đã xử lý" value={t.handled} grade={g.handled} hint={!t.handled ? undefined : t.sent === t.handled ? "đã gửi khách" : t.sent ? `${fmtNum(t.sent)} đã gửi khách, còn lại nghe thử` : "nghe thử, khách chưa nhận"} />
-                        <Num label="Đang chờ sale" value={t.waiting_sale} grade={g.waiting} hint={t.waiting_sale ? "chưa đọc trên Pancake" : undefined} />
-                        <Num label="Đơn đã lên" value={t.orders} grade={g.orders} hint={running && !t.orders ? "hôm nay chưa chốt đơn nào" : undefined} />
-                        <Num label="Bình luận đã trả lời" value={t.comments} grade={g.comments} hint={!p.comments ? "đang tắt việc này" : undefined} />
-                        <Num label="Tiền AI" value={t.cost_usd} grade={g.cost} text={fmtUsd(t.cost_usd)}
-                            hint={t.errors ? <>{fmtNum(t.errors)} lượt lỗi, xem <Link className="underline" href="/talpha/ai-logs">Nhật ký AI</Link></> : undefined} />
-                    </dl>
+                </div>
+                <Pill tone={health === "good" ? "green" : health === "bad" ? "red" : "amber"}>{healthLabel}</Pill>
+                {resting && <Pill tone="red">{p.status === "no_token" ? "Chưa có token" : p.status_label}</Pill>}
+                {p.old_bot_turns > 0 && <Pill tone="amber">Còn tin tự động cũ</Pill>}
+                {p.level !== "off" && !!p.product_key && !p.product_ready && <Pill tone="amber">Sản phẩm chưa dùng được</Pill>}
+                {/* Chỉ nhắc ở page chạy lối Chatbot Sỹ Anh (bật một trong ba việc) — page chat theo món của camp không cần kịch bản. */}
+                {p.level !== "off" && (p.opening || p.followup || p.comments) && !p.script.count && !p.product_ready && <Pill tone="amber">Chưa có kịch bản</Pill>}
+                <div className="flex shrink-0 items-center gap-2 rounded-md border border-border/70 bg-background px-2 py-1">
+                    <span className={cn("text-xs font-semibold", p.level === "live" ? "text-emerald-700 dark:text-emerald-400" : p.level === "shadow" ? "text-sky-700 dark:text-sky-300" : "text-muted-foreground")}>
+                        {p.level === "live" ? "AI ON" : p.level === "shadow" ? "AI learning" : "AI OFF"}
+                    </span>
+                    <Switch on={p.level === "live"} disabled={locked} label={p.level === "live" ? `Tắt AI ở ${p.name}` : `Bật AI gửi thật ở ${p.name}`} onChange={(v) => setLevel(v ? "live" : "off")} />
                 </div>
             </div>
+            {todo.length > 0 && <p className="px-3 pt-2 text-xs text-amber-700 dark:text-amber-400">Việc cần làm: {todo.join(" · ")}.</p>}
+            <dl className="grid grid-cols-2 gap-1.5 px-3 py-2 sm:grid-cols-3 lg:grid-cols-5">
+                <Num label="Tin đã xử lý" value={t.handled} grade={g.handled} hint={!t.handled ? undefined : t.sent === t.handled ? "đã gửi khách" : t.sent ? `${fmtNum(t.sent)} đã gửi khách, còn lại nghe thử` : "nghe thử, khách chưa nhận"} />
+                <Num label="Đang chờ sale" value={t.waiting_sale} grade={g.waiting} hint={t.waiting_sale ? "chưa đọc trên Pancake" : undefined} />
+                <Num label="Đơn đã lên" value={t.orders} grade={g.orders} hint={running && !t.orders ? "hôm nay chưa chốt" : undefined} />
+                <Num label="Bình luận đã trả lời" value={t.comments} grade={g.comments} hint={!p.comments ? "đang tắt" : undefined} />
+                <Num label="Tiền AI" value={t.cost_usd} grade={g.cost} text={fmtUsd(t.cost_usd)}
+                    hint={t.errors ? <>{fmtNum(t.errors)} lượt lỗi, xem <Link className="underline" href="/talpha/ai-logs">Nhật ký AI</Link></> : undefined} />
+            </dl>
 
-
-            <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}
-                className="flex w-full items-center gap-1.5 rounded-b-xl border-t border-border/60 bg-card px-3 py-2 text-left text-sm text-muted-foreground outline-none ring-orange-400 hover:text-foreground focus-visible:ring-2 md:px-4">
-                <ChevronRight className={cn("h-4 w-4 shrink-0 transition-transform", open && "rotate-90")} aria-hidden />
-                {open ? "Đóng cài đặt" : "Cài đặt page"}
-            </button>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 px-3 py-1.5 text-xs">
+                <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}
+                    className="flex items-center gap-1 rounded font-medium text-muted-foreground outline-none ring-orange-400 hover:text-foreground focus-visible:ring-2">
+                    <ChevronRight className={cn("h-3.5 w-3.5 shrink-0 transition-transform", open && "rotate-90")} aria-hidden />
+                    {open ? "Đóng cài đặt" : "Cài đặt page"}
+                </button>
+                {/* Kịch bản Pancake + LDP gộp một chỗ: đọc là biết page đã có nguồn thông tin chưa, bấm vào là mở Cài đặt page để tải / sửa. */}
+                <button type="button" onClick={() => setOpen(true)} title="Mở Cài đặt page để tải hoặc sửa kịch bản"
+                    className={cn("min-w-0 truncate rounded outline-none ring-orange-400 hover:underline focus-visible:ring-2",
+                        p.script.count || nLdp ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>
+                    Kịch bản: {scriptState}
+                </button>
+                {!!p.house_rules && <span className="text-muted-foreground">Có luật riêng</span>}
+                {/* Xoá page = bỏ page khỏi chatbot (AI tắt, page ẩn khỏi danh sách); kịch bản, LDP, nhật ký giữ nguyên, thêm lại là có lại. Phải bấm xác nhận lần hai. */}
+                {canEdit && (asking ? (
+                    <span className="ml-auto flex items-center gap-2" role="alertdialog" aria-label={`Xác nhận xoá page ${p.name}`}>
+                        <span className="font-medium text-rose-700 dark:text-rose-300">Xoá page này khỏi chatbot?</span>
+                        <button type="button" autoFocus disabled={busy} className="rounded bg-rose-600 px-2 py-0.5 font-semibold text-white outline-none ring-rose-400 hover:bg-rose-700 focus-visible:ring-2 disabled:opacity-60"
+                            onClick={async () => { setBusy(true); try { await remove(p); } finally { setBusy(false); setAsking(false); } }}>{busy ? "Đang xoá" : "Xoá"}</button>
+                        <button type="button" disabled={busy} className="rounded border border-border bg-background px-2 py-0.5 outline-none ring-orange-400 hover:bg-muted focus-visible:ring-2" onClick={() => setAsking(false)}>Thôi</button>
+                    </span>
+                ) : (
+                    <button type="button" disabled={busy} onClick={() => setAsking(true)}
+                        className="ml-auto flex items-center gap-1 rounded text-muted-foreground outline-none ring-rose-400 hover:text-rose-600 focus-visible:ring-2 dark:hover:text-rose-400">
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden />Xoá page
+                    </button>
+                ))}
+            </div>
 
             {open && (
-                <div id={panelId} className="space-y-3 border-t border-border/60 bg-muted/30 p-3 md:p-4">
+                <div id={panelId} className="space-y-2.5 border-t border-border/60 bg-muted/30 p-3">
                     {resting && <p className="text-xs text-rose-600 dark:text-rose-400">{p.status === "no_token"
                         ? "Chưa lấy được token của page này. Kiểm tra tài khoản Pancake đã nối còn quyền ở page không, rồi bật lại AI learning."
                         : `Page đang nghỉ: ${p.status_label}${p.health_detail ? `. ${p.health_detail}` : ""}`}</p>}
@@ -423,40 +399,44 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
                     {p.live_test > 0 && <p className="text-xs text-sky-700 dark:text-sky-400">Đang thử hẹp: chỉ gửi cho {p.live_test} hội thoại trong danh sách thử. Bỏ danh sách ở Cài đặt sâu để gửi mọi khách.</p>}
                     {p.waiting_followups > 0 && <p className="text-xs text-muted-foreground">{p.waiting_followups} khách đang chờ tới giờ nhắc.</p>}
 
-                    {/* Sắp gọn (29/12/2026): 1. Bot lấy thông tin ở đâu — 2. Bot làm việc gì — 3. hàng nút cuối. */}
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">1. Bot lấy thông tin ở đâu</p>
-                    <div className="grid items-start gap-3 lg:grid-cols-2">
-                        <ScriptBox p={p} canEdit={canEdit} flash={flash} reload={reload} />
-                        <LdpBox p={p} canEdit={canEdit} flash={flash} reload={reload} />
-                    </div>
-                    <div className={cn(cardCls, "grid items-center gap-x-4 gap-y-2 space-y-0 md:grid-cols-[minmax(0,20rem)_1fr]")}>
-                        <div className="min-w-0 space-y-1">
-                            <p className="text-sm font-semibold">Sản phẩm chính <span className="font-normal text-muted-foreground">(không bắt buộc)</span></p>
+                    {/* 1. Kịch bản (Pancake + LDP + sản phẩm chính trong MỘT thẻ) — 2. Bot làm việc gì (có AI learning) — 3. Luật riêng. */}
+                    <div className={cardCls}>
+                        <p className="text-sm font-semibold">Kịch bản <span className="text-xs font-normal text-muted-foreground">bot lấy thông tin ở đây để trả lời khách</span></p>
+                        <div className="grid items-start gap-x-4 gap-y-3 lg:grid-cols-2">
+                            <ScriptBox p={p} canEdit={canEdit} flash={flash} reload={reload} />
+                            <LdpBox p={p} canEdit={canEdit} flash={flash} reload={reload} />
+                        </div>
+                        <div className="grid items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 md:grid-cols-[auto_minmax(0,16rem)_1fr]">
+                            <p className="text-xs font-semibold">Sản phẩm chính <span className="font-normal text-muted-foreground">(không bắt buộc)</span></p>
                             <SearchableSelect ariaLabel={`Sản phẩm chính của ${p.name}`} placeholder="Chưa chọn" value={p.product_key} options={options} disabled={locked}
                                 onChange={(v) => v !== p.product_key && void run({ takeover: { product_key: v } }, v ? `Đã đặt sản phẩm chính cho ${p.name}` : `Đã bỏ sản phẩm chính của ${p.name}`)} />
+                            <ProductNote p={p} product={product} />
                         </div>
-                        <ProductNote p={p} product={product} />
                     </div>
 
-                    <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">2. Bot làm việc gì</p>
-                    <div className="grid gap-2 sm:grid-cols-3">
-                        <Toggle on={p.opening} disabled={locked} label="Chào khách mới" hint={p.product_ready ? "Giới thiệu, báo giá, gửi ảnh ngay tin đầu" : "Gửi câu Chào hàng của kịch bản kèm ảnh ngay tin đầu"} onChange={flip("opening", "Đã bật chào khách mới", "Đã tắt chào khách mới")} />
+                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                        <Toggle on={p.level === "shadow"} disabled={locked} label="AI learning" hint="Bot soạn thử, khách chưa nhận gì. Bật AI ON thì hết học" onChange={(v) => setLevel(v ? "shadow" : "off")} />
+                        <Toggle on={p.opening} disabled={locked} label="Chào khách mới" hint={p.product_ready ? "Giới thiệu, báo giá, gửi ảnh ngay tin đầu" : "Gửi câu Chào hàng của kịch bản kèm ảnh"} onChange={flip("opening", "Đã bật chào khách mới", "Đã tắt chào khách mới")} />
                         <Toggle on={p.followup} disabled={locked} label="Nhắc khách" hint={`Khách im thì nhắc sau ${hours} giờ`} onChange={flip("followup", "Đã bật nhắc khách", "Đã tắt nhắc khách")} />
                         <Toggle on={p.comments} disabled={locked} label="Trả lời bình luận" hint="Trả lời dưới bài và nhắn riêng một tin" onChange={flip("comments", "Đã bật trả lời bình luận", "Đã tắt trả lời bình luận")} />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3 text-sm">
-                        {p.house_rules !== null && <button type="button" aria-expanded={rulesOpen} onClick={() => setRulesOpen(!rulesOpen)} className={btnCls}>{rulesOpen ? "Đóng luật riêng" : p.house_rules ? "Sửa luật riêng" : "Thêm luật riêng"}</button>}
+                    <div className={cardCls}>
+                        <p className="text-sm font-semibold">Luật riêng <span className="text-xs font-normal text-muted-foreground">
+                            {p.house_rules === null ? "chỉ giám đốc xem được" : p.house_rules ? `đang có ${fmtNum(p.house_rules.length)} ký tự` : "chưa có, bot theo luật chung"}</span></p>
+                        {p.house_rules !== null && (
+                            <div className="flex flex-wrap items-end gap-2">
+                                <textarea className={cn(inputCls, "min-h-16 min-w-56 flex-1")} rows={2} maxLength={4000} value={rules} disabled={!canEdit} onChange={(e) => setRules(e.target.value)}
+                                    aria-label={`Luật riêng của ${p.name}`} placeholder="Chỉ ghi điều khác với luật chung, ví dụ: page này được nói là vàng thật, mua 2 tặng 1 tới hết tháng." />
+                                <button type="button" className={btnPrimary} disabled={locked || rules === (p.house_rules || "")} onClick={() => void run({ house_rules: rules }, `Đã lưu luật riêng của ${p.name}`)}>Lưu</button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                         <Link href={settingsHref("chay-thu", p.page_id)} className={btnCls}>Chạy thử page này</Link>
                         <Link href="/talpha/ai-knowledge" className="ml-auto text-muted-foreground hover:text-foreground hover:underline">Cài đặt sâu</Link>
                     </div>
-                    {rulesOpen && (
-                        <div className="space-y-2">
-                            <textarea className={cn(inputCls, "min-h-28")} maxLength={4000} value={rules} disabled={!canEdit} onChange={(e) => setRules(e.target.value)}
-                                aria-label={`Luật riêng của ${p.name}`} placeholder="Chỉ ghi điều khác với luật chung, ví dụ: page này được nói là vàng thật, mua 2 tặng 1 tới hết tháng." />
-                            <button type="button" className={btnPrimary} disabled={locked || rules === (p.house_rules || "")} onClick={() => void run({ house_rules: rules }, `Đã lưu luật riêng của ${p.name}`)}>Lưu luật riêng</button>
-                        </div>
-                    )}
                 </div>
             )}
         </li>
