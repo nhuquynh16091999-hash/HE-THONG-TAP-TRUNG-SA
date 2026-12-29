@@ -51,7 +51,7 @@ const STATUS_HINT: Record<BotProduct["status"], string> = { approved: "đã duy�
 
 /** Dòng dưới ô sản phẩm: AI dùng được chưa, còn thiếu gì, bấm vào đâu để làm. */
 function ProductNote({ p, product }: { p: BotPage; product: BotProduct | null }) {
-    if (!p.product_key) return <p className="text-xs text-muted-foreground">Không chọn cũng được: bot trả lời theo kịch bản đã tải, khách hỏi tới đâu đáp tới đó, không tự giới thiệu giá ở tin đầu.</p>;
+    if (!p.product_key) return <p className="text-xs text-muted-foreground">Không chọn cũng được: bot chat theo kịch bản đã tải. Khách mới nhận câu Chào hàng của kịch bản kèm ảnh, hỏi gì bot đáp theo kịch bản.</p>;
     if (!product) return <p className="text-xs text-rose-600 dark:text-rose-400">Sản phẩm này không còn trong kho, chọn lại.</p>;
     const link = <Link className="font-medium underline" href={`/talpha/products?sp=${encodeURIComponent(product.key)}`}>Mở hồ sơ</Link>;
     if (product.status !== "approved") return <p className="text-xs text-amber-700 dark:text-amber-400">Hồ sơ {STATUS_HINT[product.status]} nên bot chưa được đọc. {link}</p>;
@@ -193,7 +193,7 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
                         </div>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-3">
-                        <Toggle on={p.opening} disabled={locked} label="Chào khách mới" hint={p.product_ready ? "Giới thiệu, báo giá, gửi ảnh ngay tin đầu" : "Chào ngay tin đầu. Có sản phẩm chính thì kèm giá và ảnh"} onChange={flip("opening", "Đã bật chào khách mới", "Đã tắt chào khách mới")} />
+                        <Toggle on={p.opening} disabled={locked} label="Chào khách mới" hint={p.product_ready ? "Giới thiệu, báo giá, gửi ảnh ngay tin đầu" : "Gửi câu Chào hàng của kịch bản kèm ảnh ngay tin đầu"} onChange={flip("opening", "Đã bật chào khách mới", "Đã tắt chào khách mới")} />
                         <Toggle on={p.followup} disabled={locked} label="Nhắc khách" hint={`Khách im thì nhắc sau ${hours} giờ`} onChange={flip("followup", "Đã bật nhắc khách", "Đã tắt nhắc khách")} />
                         <Toggle on={p.comments} disabled={locked} label="Trả lời bình luận" hint="Trả lời dưới bài và nhắn riêng một tin" onChange={flip("comments", "Đã bật trả lời bình luận", "Đã tắt trả lời bình luận")} />
                     </div>

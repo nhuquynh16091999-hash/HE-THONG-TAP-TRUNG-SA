@@ -20,6 +20,7 @@ import { analyzeTurn, intentsCoveredByPos, isStickerOnlyTurn, matchPreRules, med
 import { addressPartsText, localTimeLabel, validCallbackDate } from "./order-rules";
 import { distinctPlaces, lookupSummary, renderLookup, type AddressLookupPort, type LookupResult } from "./address-lookup";
 import { runOrderStep } from "./order-step";
+import { isScriptEntry, runScriptOpening, scriptOpening, scriptPhotos, sendScriptPhotos } from "./script-step";
 import { runGreetingReply, runImageReply, runOffTopicReply, runVoiceNoteReply } from "./image-step";
 import { addCertificateImages, addPriceImages, focusOffered, isFirstContact, pickFocusImages, runGreeting, sendExtra, turnJitterSeconds, type Greeted } from "./focus-step";
 import { isClosingOnly, objectionKnowledge, refusalAsObjection, settleObjection, shopJustAsked, stripPlaceholders } from "./sales";
@@ -66,6 +67,8 @@ export type RouterDeps = {
     postal?: PostalPort;
     /** Món của hội thoại (camp → món / món mặc định của page) — không có thì AI chạy theo kiến thức page như trước. */
     focus?: FocusPort;
+    /** Tải ảnh của kịch bản Pancake theo link (script-step.ts) — không có thì dùng fetch thật; phép thử thay bằng bản giả. */
+    fetchPhoto?: (url: string) => Promise<{ mime: string; bytes: Uint8Array } | null>;
     /** Tra địa danh trên bản đồ (address-lookup.ts) — không có thì AI hỏi khách phần địa chỉ còn thiếu như cũ. */
     addressLookup?: AddressLookupPort;
 };
@@ -427,10 +430,13 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     const opening = S.takeover.opening && !!main && nobodySpoke && !state0?.lastAiReplyAt && !greeted;
     // Ghi vào dấu vết: lượt NGHE THỬ có lý do "shadow_mode" nên Tổng quan đếm "khách mới đã chào" theo bước này (admin-takeover.ts).
     if (opening) step("opening", true, "khách mới — soạn tin chào hàng");
+    // Chat theo KỊCH BẢN PANCAKE (29/12/2026, Sỹ Anh: "dựa vào pancake và trả lời khách"): page bật Chào khách mới mà KHÔNG chọn sản phẩm
+    // chính → khách mới nhận nguyên câu CHÀO HÀNG của kịch bản + ảnh (script-step.ts). Chỉ ở lối Sỹ Anh; page khác không đổi.
+    const scriptHello = syAnh && S.takeover.opening && !main && nobodySpoke && !state0?.lastAiReplyAt && !greeted ? scriptOpening(candidates, pageId) : null;
     if (S.takeover.product_key && !main && !focus?.approved) step("main_product", false, "sản phẩm của page chưa duyệt hồ sơ (hoặc chưa đồng bộ POS)");
     // Chatbot Sỹ Anh — khách CHỈ gửi ghi âm (luật chat 28/12/2026): nhờ khách nhắn chữ bằng câu soạn sẵn theo ngôn ngữ khách, không gọi AI.
     // Ghi âm lần hai liền nhau thì `media` = null → dòng dưới chuyển Sale. Chưa khai câu cho ngôn ngữ nào → cũng chuyển Sale như cũ.
-    if (!text && media === "voice" && syAnh && !opening) {
+    if (!text && media === "voice" && syAnh && !opening && !scriptHello) {
         const priorTexts = turn.priorMessages.filter((m) => m.kind === "customer").map((m) => m.text);
         const lang = [requestedLanguage(priorTexts), conversationLanguage(priorTexts, state0?.language), S.voice.language.split("-")[0].toLowerCase(), S.market_language[page.market || ""]]
             .find((l) => !!l && (vietnameseOk() || !String(l).startsWith("vi"))) || "en";
@@ -440,7 +446,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             trace, base, finish, escalate, preSend, pace, send });
         if (askedToType) return askedToType;
     }
-    if (!text && !((stickerOnly || media) && focus?.approved) && !opening) return escalate("non_text");
+    if (!text && !((stickerOnly || media) && focus?.approved) && !opening && !scriptHello) return escalate("non_text");
     // Khách hỏi "bạn là bot à?" → Sale vào (AI không nhận là người, cũng không tự khai là máy — 20/12/2026).
     const botQ = keywordHit(text, S.bot_question_keywords);
     if (botQ) { step("bot_question", true, botQ); return escalate("asked_if_bot"); }
@@ -450,6 +456,12 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         const g = await runGreeting({ deps, S, page, pageId, conversationId, turnId, state: await deps.store.getConversationState(pageId, conversationId),
             trace, base, finish, escalate, preSend, pace, send, focus });
         // `"… in g"` cả hai nhánh: bản build test (tsc không strict) không thu hẹp union sau `return`.
+        if (g && "stop" in g) return g.stop;
+        if (g && "greeted" in g) greeted = g.greeted;
+    }
+    if (!greeted && scriptHello) {
+        const g = await runScriptOpening({ deps, S, page, pageId, conversationId, turnId, state: state0, trace, base, finish, escalate, preSend, pace, send,
+            entry: scriptHello, customerName: snap.conversation?.customerName || null });
         if (g && "stop" in g) return g.stop;
         if (g && "greeted" in g) greeted = g.greeted;
     }
@@ -654,7 +666,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         };
         if (!real.length) {
             // Khách mới nhắn "hi" mà chưa ai từng nhắn → chào (greet_first_turn); còn lại (cảm ơn, ok…) thì im.
-            const hello = S.greet_first_turn && syAnh && nobodySpoke ? await runGreetingReply({ deps, S, page, pageId, conversationId, turnId, state, classification,
+            const hello = S.greet_first_turn && syAnh && nobodySpoke && !greeted ? await runGreetingReply({ deps, S, page, pageId, conversationId, turnId, state, classification,
                 questions, trace, base, finish, escalate, preSend, pace, send }) : null;
             return hello || finish("skipped", "greeting_only");
         }
@@ -954,6 +966,12 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             if (photoAfter === i + 1) await sendImages();
         }
         await sendImages();
+        // Ảnh của câu kịch bản Pancake mà AI vừa dùng (bảng giá, feedback…): mỗi câu một lần / hội thoại, tối đa 2 câu một lượt.
+        if (syAnh && S2.images.enabled) {
+            const used = gen.usedSourceIds.map((id) => merged.find((it) => it.entry.id === id)?.entry)
+                .filter((e): e is KbEntry => !!e && isScriptEntry(e) && scriptPhotos(e).length > 0).slice(0, 2);
+            for (const e of used) await sendScriptPhotos(deps, pageId, conversationId, e, trace, 10);
+        }
 
         const tag: { ok: boolean; error?: string; skipped?: boolean } = !S2.tags_enabled ? { ok: true, skipped: true, error: "không gắn tag (tags_enabled tắt)" }
             : await deps.chat.addTag(pageId, conversationId, S2.tag_answered).catch((e) => ({ ok: false, error: errText(e) }));

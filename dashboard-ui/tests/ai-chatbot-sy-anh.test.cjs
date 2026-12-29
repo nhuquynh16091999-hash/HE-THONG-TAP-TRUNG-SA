@@ -181,6 +181,72 @@ t("Lời chào tự động của Facebook không chặn AI (kể cả trễ); n
     assert.strictEqual((await mk("human", 3000).run()).reason, "already_handled:human");
     assert.strictEqual((await mk("botcake", 3000).run()).reason, "already_handled:botcake", "Botcake còn chạy thì AI không chen");
 });
+// ── Chat theo kịch bản Pancake (29/12/2026): page không chọn sản phẩm chính, có file Trả lời nhanh ──
+const QR = (id, topic, shortcut, content, photos = []) => ({ id, scope: "page", market: null, pageId: "P1", kind: "faq", source: "admin", isOfficial: true,
+    title: content.slice(0, 40), content, keywords: [shortcut, topic], metadata: { origin: "pancake_quick_reply", topic, shortcut, photos }, syncedAt: null, validUntil: null });
+const SCRIPT = () => [
+    QR(11, "CHÀO HÀNG", "jpchaohang", "Hi #{FULL_NAME}! Thank you for messaging Lunessa Jewelry!\n3-in-1 Birthstone Jewelry Set", ["https://cdn.example/a.jpg", "https://cdn.example/b.jpg"]),
+    QR(12, "GIÁ", "jpgia", "SPECIAL PROMO\n1 Set – ¥9,999\n2 Sets – ¥14,999", ["https://cdn.example/gia.jpg"]),
+    QR(13, "COD", "jpcod", "No need to pay first. It's CASH ON DELIVERY."),
+];
+const scriptSetup = (o = {}) => {
+    const s = setup({ kb: SCRIPT(), images: [], takeover: { product_key: "" }, ...o });
+    s.fetched = [];
+    s.deps.fetchPhoto = async (u) => { s.fetched.push(u); return u.includes("hong") ? null : { mime: "image/jpeg", bytes: new Uint8Array([1, 2, 3]) }; };
+    return s;
+};
+const PRICE_Q = { language: "en", primary_intent: "price", questions: [{ text: "how much is the promo set", intent: "price" }], search_queries: ["promo set price"], confidence: 0.95 };
+const PRICE_A = { answer: "1 Set – ¥9,999\n2 Sets – ¥14,999", language: "en", used_source_ids: [12], confidence: 0.95, unanswered: [] };
+
+t("Kịch bản Pancake: khách mới 'hi' → gửi NGUYÊN câu CHÀO HÀNG (điền tên khách) + ảnh của câu đó, không gọi AI soạn", async () => {
+    const s = scriptSetup();
+    const r = await s.run();
+    assert.strictEqual(r.decision ?? r.kind, r.decision ?? r.kind);
+    assert.strictEqual(r.reason, "greeting");
+    assert.strictEqual(s.chat.sends.length, 1);
+    assert.ok(s.chat.sends[0].startsWith("Hi Lan! Thank you for messaging Lunessa Jewelry!"));
+    assert.ok(!s.chat.sends[0].includes("#{"));
+    assert.strictEqual(s.chat.imgSends.length, 1);
+    assert.strictEqual(s.chat.imgSends[0].length, 2);
+    assert.strictEqual(gen(s).length, 0);
+    assert.ok(r.trace.some((x) => x.step === "opening" && x.ok));
+});
+
+t("Kịch bản Pancake: khách mới hỏi giá luôn → tin chào hàng rồi AI trả lời giá, kèm ảnh của câu GIÁ; hỏi lại không gửi ảnh lần hai", async () => {
+    const s = scriptSetup({ text: "how much is the promo set" });
+    s.ai.queue.classify.push(PRICE_Q); s.ai.queue.generate.push(PRICE_A);
+    const r = await s.run();
+    assert.strictEqual(s.chat.sends.length, 2);
+    assert.ok(s.chat.sends[0].startsWith("Hi Lan!"));
+    assert.ok(s.chat.sends[1].includes("¥9,999"));
+    assert.deepStrictEqual(s.chat.imgSends.map((x) => x.length), [2, 1]);
+    assert.ok(r.trace.some((x) => x.step === "script_photos" && x.ok));
+    s.go(5 * MIN); s.say("price again?");
+    s.ai.queue.classify.push(PRICE_Q); s.ai.queue.generate.push(PRICE_A);
+    await s.run();
+    assert.strictEqual(s.chat.imgSends.length, 2);
+    assert.strictEqual(s.chat.sends.filter((x) => x.startsWith("Hi Lan!")).length, 1);
+});
+
+t("Kịch bản Pancake: Nghe thử không gửi gì; ảnh tải lỗi không làm hỏng lượt; có sản phẩm chính / tắt chào khách mới thì lối cũ", async () => {
+    const shadow = scriptSetup({ page: { mode: "shadow" } });
+    const r0 = await shadow.run();
+    assert.strictEqual(shadow.chat.sends.length + shadow.chat.imgSends.length, 0);
+    assert.ok(r0.trace.some((x) => x.step === "opening" && x.ok));
+    const kb = SCRIPT(); kb[0].metadata.photos = ["https://cdn.example/hong.jpg"];
+    const broken = scriptSetup({ kb });
+    assert.strictEqual((await broken.run()).reason, "greeting");
+    assert.strictEqual(broken.chat.sends.length, 1);
+    assert.strictEqual(broken.chat.imgSends.length, 0);
+    const withMain = scriptSetup({ kb: [...KB(), ...SCRIPT()], images: [IMG(1, 1)], takeover: { product_key: "093" } });
+    await withMain.run();
+    assert.ok(!withMain.chat.sends[0].startsWith("Hi Lan! Thank you for messaging Lunessa"));
+    const off = scriptSetup({ takeover: { product_key: "", opening: false } });
+    await off.run();
+    assert.ok(!off.chat.sends.some((x) => x.includes("Lunessa")));
+    assert.strictEqual(off.chat.imgSends.length, 0);
+});
+
 t("Page chưa bật chào hàng / hồ sơ chưa duyệt → như cũ: chỉ câu chào ngắn, không ảnh", async () => {
     const off = setup({ takeover: { opening: false } });
     assert.strictEqual((await off.run()).reason, "greeting");

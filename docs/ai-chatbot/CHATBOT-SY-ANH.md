@@ -18,7 +18,8 @@ Pancake / Botcake. Nối thẳng Messenger cần app Meta được duyệt — c
    page → Trả lời nhanh. Mỗi câu trả lời sẵn thành một mục kiến thức riêng của page, giữ nguyên chữ (`kb-quick-replies*.ts`, route
    `knowledge/import`); tải lại = cập nhật theo file mới. **Sản phẩm chính là tuỳ chọn** (28/12/2026, Sỹ Anh: "mỗi page tao sẽ có thao
    tác tải kịch bản pancake lên để mày lấy thông tin chat sale") — không còn là một bước trên Tổng quan. Không chọn → bot trả lời theo
-   kịch bản, khách hỏi tới đâu đáp tới đó, KHÔNG tự giới thiệu giá ở tin đầu (tin chào hàng `opening` vẫn cần sản phẩm chính đã duyệt).
+   kịch bản: khách mới nhận nguyên câu CHÀO HÀNG của kịch bản + ảnh, câu trả lời dùng câu kịch bản có ảnh thì kèm ảnh đó
+   (29/12/2026, `script-step.ts`). Có sản phẩm chính đã duyệt thì tin chào do AI soạn theo hồ sơ như trước.
 6. **Tắt kịch bản Botcake + luật tự động Pancake** của page đó. Còn bật thì AI nhường (ghi `already_handled:botcake`) và
    Tổng quan báo page nào còn tin tự động cũ trong 24 giờ.
 7. Bật **Nghe thử** (bot soạn + ghi nhật ký, khách không nhận gì) → xem 🧠 AI Chatbot → Nhật ký AI / Cài đặt chung → Chạy thử →

@@ -1,5 +1,17 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 29/12/2026 — Chatbot Sỹ Anh: chat theo kịch bản Pancake (tin chào hàng + ảnh của kịch bản)
+
+Sỹ Anh: "tao muốn mày dựa vào pancake và trả lời khách". Chỉ ở page bật công tắc Sỹ Anh và KHÔNG chọn sản phẩm chính; page khác không đổi.
+
+* Khách mới → gửi NGUYÊN câu CHÀO HÀNG của kịch bản (chủ đề / phím tắt có "chào hàng"; `#{FULL_NAME}` → tên khách) + ảnh của câu đó,
+  không gọi AI (`script-step.ts → runScriptOpening`, nối vào `router.ts` như tin chào của món). Khách hỏi luôn ở tin đầu → sau tin chào AI
+  trả lời tiếp. Kịch bản không có câu chào hàng → như cũ (câu chào ngắn).
+* AI trả lời bằng câu kịch bản có ảnh (GIÁ, FEEDBACK…) → gửi kèm ảnh của câu đó, mỗi câu một lần / hội thoại (khoá outbox `qr<id>#img`),
+  tối đa 2 câu một lượt. Ảnh là link trong `metadata.photos`, tải về (https, ≤ 5 MB) rồi đẩy lên Pancake; tải lỗi thì bỏ ảnh, lượt vẫn chạy.
+* Chưa làm: tin nhắc khách dùng câu "KHÔNG REP" của kịch bản (vẫn do AI soạn); Nghe thử chưa ghi ảnh kịch bản sẽ gửi sau câu trả lời.
+* Phép thử: `tests/ai-chatbot-sy-anh.test.cjs` (3 phép thử "Kịch bản Pancake").
+
 ## 28/12/2026 chiều — Chatbot Sỹ Anh: bỏ bước "sản phẩm chính" và "Telegram", thêm nút tải kịch bản Pancake cho từng page
 
 Sỹ Anh: "bỏ bước 5 — mỗi page tao sẽ có thao tác tải kịch bản pancake lên để mày lấy thông tin chat sale; bỏ bước 7 luôn, thay vào đó
