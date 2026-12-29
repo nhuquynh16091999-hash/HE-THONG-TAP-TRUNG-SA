@@ -1,12 +1,12 @@
 "use client";
 
 // Chatbot Sỹ Anh → Tổng quan (22/12/2026; gộp quản lý page vào đây 28/12/2026 — Sỹ Anh: "page tích hợp vào tổng quan").
-// Từ trên xuống: công tắc tổng → việc còn thiếu trước khi chạy thật → số hôm nay → các page (pages-section.tsx).
+// Từ trên xuống: công tắc tổng → việc còn thiếu (thu một dòng) → một dòng tổng hôm nay → box từng page có số riêng (pages-section.tsx).
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Bot, Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ErrorBox, Loading, Notice, Stat, api, fmtNum, fmtTime, fmtUsd, useApi, useFlash } from "../ai-chatbot/shared";
+import { ErrorBox, Loading, Notice, api, fmtNum, fmtTime, fmtUsd, useApi, useFlash } from "../ai-chatbot/shared";
 import { Switch } from "../ai-chatbot/pages/page-list";
 import { BOT_API, SETTINGS_API, type BotData, type Step } from "./types";
 import { PagesSection } from "./pages-section";
@@ -39,14 +39,14 @@ function StepRow({ s, n }: { s: Step; n: number }) {
 
 /**
  * Các bước tới lúc chạy thật. Chỉ liệt kê bước CHƯA xong (giữ số thứ tự gốc), bước đã xong gom một dòng ở cuối — phần Các page
- * bên dưới không bị đẩy xa. Còn thiếu bước bắt buộc thì mở sẵn; đủ rồi thì thu lại một dòng, bấm để xem.
+ * bên dưới không bị đẩy xa. Luôn thu lại một dòng, bấm để xem (29/12/2026 — Sỹ Anh: "lược bỏ các thứ không cần thiết").
  */
 function Checklist({ steps }: { steps: Step[] }) {
     const required = steps.filter((s) => !s.optional);
     const done = required.filter((s) => s.ok).length;
     const missing = required.length - done;
     const [open, setOpen] = useState(false);
-    const shown = missing > 0 || open;
+    const shown = open;
     const todo = steps.map((s, i) => ({ s, n: i + 1 })).filter((x) => !x.s.ok);
     const finished = steps.filter((s) => s.ok);
     const head = (<>
@@ -60,11 +60,9 @@ function Checklist({ steps }: { steps: Step[] }) {
     const headCls = "flex w-full items-center gap-3 p-3 text-left md:px-4";
     return (
         <section className="rounded-xl border border-border bg-card">
-            {missing > 0 ? <h3 className={headCls}>{head}</h3> : (
-                <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn(headCls, "rounded-xl outline-none ring-orange-400 focus-visible:ring-2")}>
-                    {head}<ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
-                </button>
-            )}
+            <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn(headCls, "rounded-xl outline-none ring-orange-400 focus-visible:ring-2")}>
+                {head}<ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
+            </button>
             {shown && (
                 <div className="border-t border-border/60 px-3 md:px-4">
                     {todo.length > 0 && <ol className="divide-y divide-border/60">{todo.map(({ s, n }) => <StepRow key={s.key} s={s} n={n} />)}</ol>}
@@ -98,7 +96,8 @@ export default function ChatbotOverviewTab() {
     };
     const limit = data.daily_cost_limit;
     const nearLimit = !!limit && t.cost_usd >= limit * 0.8;
-    const shadowOnly = t.openings + t.replies + t.followups - t.sent;
+    const handled = t.openings + t.replies + t.followups;
+    const waitingSale = pages.reduce((n, p) => n + p.today.waiting_sale, 0);
     const state = !data.enabled ? "off" : live ? "live" : "shadow";
     return (
         // flex + gap (không dùng space-y): lớp phủ "Thêm page" của phần Các page không bị lề đẩy lệch.
@@ -130,23 +129,12 @@ export default function ChatbotOverviewTab() {
 
             <Checklist steps={data.steps} />
 
-            <section aria-labelledby="hom-nay-title">
-                <h3 id="hom-nay-title" className="mb-2 text-base font-semibold">Hôm nay</h3>
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-                    <Stat label="Khách mới đã chào" value={fmtNum(t.openings)} />
-                    <Stat label="Câu đã trả lời" value={fmtNum(t.replies)} />
-                    <Stat label="Tin nhắc đã soạn" value={fmtNum(t.followups)} />
-                    <Stat label="Bình luận đã trả lời" value={fmtNum(t.comments)} />
-                    <Stat label="Đã chuyển cho sale" value={fmtNum(t.to_sale)} tone={t.to_sale ? "amber" : undefined} />
-                    <Stat label="Đơn AI đã lên" value={fmtNum(t.orders)} tone={t.orders ? "green" : undefined} />
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">Câu nào bot không trả lời được thì hội thoại nằm ở trạng thái chưa đọc trên Pancake, sale vào đó xử lý.</p>
-                <p className={cn("mt-1 text-xs", nearLimit ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
-                    Tiền AI hôm nay {fmtUsd(t.cost_usd)}{limit ? `, mức chặn ${fmtUsd(limit)} một ngày. Chạm mức này thì bot chuyển hết cho sale` : ""}.
-                    {shadowOnly > 0 && ` ${fmtNum(shadowOnly)} tin trong số trên chỉ là nghe thử, khách không nhận.`}
-                    {t.errors > 0 && <> {fmtNum(t.errors)} lượt lỗi, xem ở <Link className="underline" href="/talpha/ai-logs">Nhật ký AI</Link>.</>}
-                </p>
-            </section>
+            {/* Số từng page nằm trong box của page đó (pages-section.tsx); ở đây chỉ còn một dòng tổng. */}
+            <p className={cn("text-xs", nearLimit ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
+                Hôm nay cả {pages.length} page: {fmtNum(handled)} tin đã xử lý · {fmtNum(waitingSale)} hội thoại chờ sale · {fmtNum(t.orders)} đơn đã lên ·
+                tiền AI {fmtUsd(t.cost_usd)}{limit ? ` trên mức chặn ${fmtUsd(limit)}` : ""}.
+                {t.errors > 0 && <> {fmtNum(t.errors)} lượt lỗi, xem ở <Link className="underline" href="/talpha/ai-logs">Nhật ký AI</Link>.</>}
+            </p>
 
             <PagesSection data={data} reload={reload} flash={flash} />
         </div>

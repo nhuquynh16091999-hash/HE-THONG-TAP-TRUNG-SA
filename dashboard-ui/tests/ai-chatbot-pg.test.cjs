@@ -486,6 +486,11 @@ t("SỐ HÔM NAY + SẢN PHẨM SẴN SÀNG + TIN TỰ ĐỘNG CŨ: đếm đún
     assert.deepStrictEqual([t0.openings, t0.replies, t0.followups, t0.to_sale, t0.sent, t0.errors, Math.round(t0.cost_usd * 100)], [2, 2, 1, 1, 3, 0, 8]);
     assert.strictEqual((await AT.todayStats(q, { full: false, codes: ["ZX"] })).replies, 0);
     assert.deepStrictEqual([...await AT.oldBotTurns(q, [PT, P])], [[PT, 1]]);
+    // Số của TỪNG page (box ở Tổng quan): đã xử lý tính cả nghe thử, chờ sale = hàng chờ đang mở, page không có gì thì toàn 0.
+    await q("INSERT INTO sale_queue (page_id, conversation_id, market, reason, customer_text) VALUES (@PT, 'D1', 'ZT', 'no_knowledge', 'hỏi')", { PT });
+    const per = await AT.pageToday(q, [PT, `${PT}_X`]);
+    assert.deepStrictEqual(per.get(PT), { handled: 5, sent: 3, waiting_sale: 1, orders: 0, comments: 0 });
+    assert.deepStrictEqual(per.get(`${PT}_X`), { handled: 0, sent: 0, waiting_sale: 0, orders: 0, comments: 0 });
     const day = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
     const st = await AD.stats(q, zt, day, day);
     assert.deepStrictEqual([st.totals.received, st.totals.answered, st.totals.shadow], [7, 2, 2]);
