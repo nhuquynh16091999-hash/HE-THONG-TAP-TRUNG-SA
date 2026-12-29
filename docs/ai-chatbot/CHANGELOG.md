@@ -1,5 +1,21 @@
 # AI Chatbot — Nhật ký thay đổi
 
+## 29/12/2026 (tối) — Chatbot Sỹ Anh: một page nhiều kịch bản, chọn theo quảng cáo khách bấm
+
+Sỹ Anh: "1 page chat tư vấn cho nhiều sản phẩm", "đọc quảng cáo của tao để lấy ad id và gắn kịch bản phù hợp".
+
+- Mỗi file "Trả lời nhanh" tải lên ghi được **tên sản phẩm** → thành kịch bản của riêng món đó (`metadata.script_key / script_name`, khoá
+  `pancake_qr:<page>:<khoá>~<hash>`). Không ghi tên = kịch bản chung, dùng cho mọi món. Tải lại chỉ tắt câu cũ của ĐÚNG kịch bản đó.
+- Kịch bản của hội thoại (`router.ts`, `script-step.ts`): quảng cáo khách bấm → camp → ô sản phẩm của tên camp trùng tên kịch bản
+  (bỏ số thứ tự cuối: "THÁNH GIÁ 2" → "Thánh giá"; hoặc tên đã gắn tay) → kịch bản đã dùng lượt trước (`ai_bot_conversation_state.script_key`)
+  → khách gõ tên món. Ra kịch bản → câu CHÀO HÀNG + ảnh + kiến thức chỉ của món đó.
+- Không ra (khách không đến từ quảng cáo, camp chưa gắn) và page có từ 2 kịch bản → AI chào và hỏi khách quan tâm món nào, không báo giá
+  lẫn món; khách chọn xong thì nhớ cho cả hội thoại.
+- Tổng quan → Các page → Kịch bản Pancake: danh sách kịch bản theo sản phẩm (tải lại, gỡ, gắn tên cho kịch bản đang có), danh sách camp
+  đang chạy về page kèm kịch bản máy nhận ra, camp chưa nhận ra thì chọn tay (bảng `ai_page_scripts`, migration 0027).
+- Chỉ ở lối Sỹ Anh và page có kịch bản ghi tên sản phẩm; page khác không đổi. Camp tên có "LDP" chạy về landing page nên khách chat ít khi
+  mang mã quảng cáo — những khách đó bot hỏi lại món.
+
 ## 29/12/2026 — Chatbot Sỹ Anh: chat theo kịch bản Pancake (tin chào hàng + ảnh của kịch bản)
 
 Sỹ Anh: "tao muốn mày dựa vào pancake và trả lời khách". Chỉ ở page bật công tắc Sỹ Anh và KHÔNG chọn sản phẩm chính; page khác không đổi.

@@ -5,8 +5,9 @@ import { getCredential } from "@/lib/talpha/credentials";
 import { PANCAKE_TOKEN_VARS } from "@/lib/talpha/pancake";
 import { allProfiles, canSeeProduct, imageCounts, productShops } from "@/lib/talpha/product-profile-store";
 import {
-    oldBotTurns, pageScripts, parseTakeoverPatch, readyProducts, savePageTakeover, todayStats, waitingFollowups, type PageLevel,
+    oldBotTurns, pageScripts, pageScriptSets, pageToday, parseTakeoverPatch, readyProducts, savePageTakeover, todayStats, waitingFollowups, type PageLevel,
 } from "@/lib/ai-chatbot/admin-takeover";
+import { assignCampName, nameGeneralScript, pageCamps, removeScript } from "@/lib/ai-chatbot/script-camp-pg";
 import { PAGE_STATUS_LABELS } from "@/lib/ai-chatbot/page-policy";
 import { applyPageSettings, normalizePageSettings } from "@/lib/ai-chatbot/page-settings";
 import { PROVIDER_LABELS } from "@/lib/ai-chatbot/providers";
@@ -33,10 +34,15 @@ export async function GET(req: NextRequest) {
         const S = await loadSettings(true);
         const rows = (await runtime().pg.queue.selectedPages()).filter((p) => scope.full || (p.market && scope.codes.includes(p.market)));
         const ids = rows.map((p) => p.pageId);
-        const [today, queue, oldBots, waiting, ready, shops, profiles, images, scripts] = await Promise.all([
+        const [today, queue, oldBots, waiting, ready, shops, profiles, images, scripts, perPage] = await Promise.all([
             todayStats(query, scope), countSaleQueue(query, scope), oldBotTurns(query, ids), waitingFollowups(query, ids),
-            readyProducts(query), productShops(), allProfiles(), imageCounts(), pageScripts(query, ids),
+            readyProducts(query), productShops(), allProfiles(), imageCounts(), pageScripts(query, ids), pageToday(query, ids),
         ]);
+        // Một page nhiều kịch bản (29/12/2026): từng kịch bản theo sản phẩm + camp đang chạy về page và kịch bản máy nhận ra cho camp đó.
+        const scriptSets = await pageScriptSets(query, ids);
+        const camps = await pageCamps(rows.map((p) => ({ page_id: p.pageId, name: p.name })),
+            new Map([...scriptSets].map(([id, list]) => [id, list.filter((x) => x.key).map((x) => ({ key: x.key, name: x.name, campNames: x.camp_names }))])))
+            .catch((e) => { console.error("[ai-chatbot] đọc camp của page lỗi:", e instanceof Error ? e.message : e); return new Map(); });
         const products = [...shops.entries()].filter(([k]) => scope.full || canSeeProduct(shops, k, scope.codes)).map(([key, list]) => {
             const p = profiles.get(key);
             return { key, name: p?.info.name || list[0].name, shops: [...new Set(list.map((x) => x.shop))], status: p?.status || "empty",
@@ -55,9 +61,11 @@ export async function GET(req: NextRequest) {
                 product_ready: !!product && !!p.market && product.ready.includes(p.market),
                 // Kịch bản Pancake (file Trả lời nhanh) đã tải cho page — nguồn chữ để bot trả lời khi page không chọn sản phẩm chính.
                 script: scripts.get(p.pageId) || { count: 0, uploaded_at: null, file: null },
+                scripts: scriptSets.get(p.pageId) || [], camps: camps.get(p.pageId) || [],
                 house_rules: scope.full ? normalizePageSettings(p.settings).value.house_rules || "" : null,
                 live_test: eff.mode === "live" ? eff.live_test_conversations.length : 0,
                 old_bot_turns: oldBots.get(p.pageId) || 0, waiting_followups: waiting.get(p.pageId) || 0,
+                today: perPage.get(p.pageId) || { handled: 0, sent: 0, waiting_sale: 0, orders: 0, comments: 0 },
             };
         });
         const on = pages.filter((p) => p.level !== "off");
@@ -99,6 +107,26 @@ export async function POST(req: NextRequest) {
     const scope = scopeOf(a);
     try {
         const b = await readJson(req);
+        // Kịch bản theo sản phẩm của một page: gắn camp ↔ kịch bản, đặt tên cho kịch bản chung, gỡ một kịch bản.
+        if (b?.action === "script_camp" || b?.action === "script_name" || b?.action === "script_remove") {
+            const pageId = String(b.page_id || "");
+            const key = String(b.script_key || "");
+            if (!PAGE_ID.test(pageId) || !/^[a-z0-9-]{0,40}$/.test(key)) return bad("Thiếu page hoặc kịch bản");
+            if (b.action === "script_camp") {
+                if (!String(b.camp_text || "").trim()) return bad("Thiếu tên trong camp");
+                await assignCampName(pageId, key, String(b.camp_text), scope.actor);
+                return ok({ ok: true });
+            }
+            if (b.action === "script_name") {
+                const r = await nameGeneralScript(pageId, String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 80), scope.actor);
+                console.log(`[ai-chatbot] ${scope.actor} đặt tên kịch bản chung của page ${pageId} → ${r.key} (${r.moved} câu)`);
+                return ok({ ok: true, ...r });
+            }
+            if (!key) return bad("Chọn kịch bản cần gỡ");
+            const n = await removeScript(pageId, key, scope.actor);
+            console.log(`[ai-chatbot] ${scope.actor} gỡ kịch bản ${key} của page ${pageId}: tắt ${n} câu`);
+            return ok({ ok: true, disabled: n });
+        }
         if (b?.action !== "save") return bad("action không hợp lệ");
         const ids = [...new Set((Array.isArray(b.page_ids) ? b.page_ids : []).map(String))] as string[];
         if (!ids.length || ids.length > 200 || ids.some((x) => !PAGE_ID.test(x))) return bad("Chọn ít nhất một page");

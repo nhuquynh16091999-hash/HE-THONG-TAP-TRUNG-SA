@@ -20,12 +20,13 @@ import { analyzeTurn, intentsCoveredByPos, isStickerOnlyTurn, matchPreRules, med
 import { addressPartsText, localTimeLabel, validCallbackDate } from "./order-rules";
 import { distinctPlaces, lookupSummary, renderLookup, type AddressLookupPort, type LookupResult } from "./address-lookup";
 import { runOrderStep } from "./order-step";
-import { isScriptEntry, runScriptOpening, scriptOpening, scriptPhotos, sendScriptPhotos } from "./script-step";
+import { isScriptEntry, labelScripts, matchScript, mentionedScript, runScriptOpening, scopeToScript, scriptOpening, scriptOpenings, scriptPhotos, scriptSets, sendScriptPhotos, usedScript,
+    type ScriptCamp, type ScriptSet } from "./script-step";
 import { runGreetingReply, runImageReply, runOffTopicReply, runVoiceNoteReply } from "./image-step";
 import { addCertificateImages, addPriceImages, focusOffered, isFirstContact, pickFocusImages, runGreeting, sendExtra, turnJitterSeconds, type Greeted } from "./focus-step";
 import { isClosingOnly, objectionKnowledge, refusalAsObjection, settleObjection, shopJustAsked, stripPlaceholders } from "./sales";
 import { hasOwnScript, requestedLanguage, writtenInScript } from "./language-request";
-import { customerTimeZone as marketTimeZone, focusProduct, followupTime, holdDeadline, INTRO_QUESTION, mainProduct, ownerRulesItem, silentFirstContact } from "./takeover";
+import { customerTimeZone as marketTimeZone, focusProduct, followupTime, holdDeadline, INTRO_QUESTION, mainProduct, ownerRulesItem, PICK_QUESTION, silentFirstContact } from "./takeover";
 import { historyLines, turnLines } from "./context";
 import { buildClassifierPrompt, fallbackClassify, parseClassification } from "./classifier";
 import { inScope, isPriceStale, rankKnowledge, renderKnowledge } from "./retrieval";
@@ -69,6 +70,8 @@ export type RouterDeps = {
     focus?: FocusPort;
     /** Tải ảnh của kịch bản Pancake theo link (script-step.ts) — không có thì dùng fetch thật; phép thử thay bằng bản giả. */
     fetchPhoto?: (url: string) => Promise<{ mime: string; bytes: Uint8Array } | null>;
+    /** Page nhiều kịch bản: camp của quảng cáo khách bấm + tên gọi trong camp đã gắn cho từng kịch bản (script-camp-pg.ts). */
+    scriptCamp?: (pageId: string, adId: string) => Promise<ScriptCamp | null>;
     /** Tra địa danh trên bản đồ (address-lookup.ts) — không có thì AI hỏi khách phần địa chỉ còn thiếu như cũ. */
     addressLookup?: AddressLookupPort;
 };
@@ -419,7 +422,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     // soạn sẵn của món (runGreeting) — lối này không chạy ở đó, kẻo khách nhận hai tin chào.
     const state0 = await deps.store.getConversationState(pageId, conversationId);
     const candidatesAll = await deps.store.knowledgeCandidates({ pageId, market: page.market });
-    const candidates = candidatesAll.filter((e) => inScope(e, pageId, page.market, now));
+    let candidates = candidatesAll.filter((e) => inScope(e, pageId, page.market, now));
     // Gộp main (26/12/2026, Tuân: "những cái trùng nhau thì bạn chọn tôi làm", "có thể bỏ qua Sỹ Anh"): lối bán hàng của Chatbot Sỹ Anh
     // (luật SELLING, thuyết phục khách do dự, chào khi khách chỉ "hi", im khi khách chỉ "ok", luật chat chung, cụm hay bịa) CHỈ chạy ở page
     // bật một công tắc của Sỹ Anh (chào / nhắc / bình luận — mặc định tắt) và không chat theo món. Page khác chạy y như trước khi gộp.
@@ -432,11 +435,45 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     if (opening) step("opening", true, "khách mới — soạn tin chào hàng");
     // Chat theo KỊCH BẢN PANCAKE (29/12/2026, Sỹ Anh: "dựa vào pancake và trả lời khách"): page bật Chào khách mới mà KHÔNG chọn sản phẩm
     // chính → khách mới nhận nguyên câu CHÀO HÀNG của kịch bản + ảnh (script-step.ts). Chỉ ở lối Sỹ Anh; page khác không đổi.
-    const scriptHello = syAnh && S.takeover.opening && !main && nobodySpoke && !state0?.lastAiReplyAt && !greeted ? scriptOpening(candidates, pageId) : null;
+    // Page NHIỀU kịch bản, mỗi kịch bản một sản phẩm (29/12/2026): quảng cáo khách bấm → camp → kịch bản cùng tên; không thì kịch bản đã dùng
+    // ở lượt trước / khách gọi tên món. Ra kịch bản → chỉ chat bằng kịch bản đó (+ kịch bản chung). Không ra → AI hỏi khách quan tâm món nào.
+    let scriptPick: ScriptSet[] = [];
+    let scriptChosen = "";
+    const sets = syAnh && !main ? scriptSets(candidates, pageId) : [];
+    if (sets.length) {
+        let how = "";
+        let camp: ScriptCamp | null = null;
+        const adId = snap.conversation?.adId || null;
+        if (adId && deps.scriptCamp) {
+            try { camp = await deps.scriptCamp(pageId, adId); } catch (e) { step("script", false, `không tra được quảng cáo ${adId}: ${errText(e)}`); }
+            if (camp) {
+                const names = camp.campNames;
+                scriptChosen = matchScript(camp.productText, sets.map((s) => ({ ...s, campNames: names[s.key] || [] }))) || "";
+                if (scriptChosen) how = `quảng cáo khách bấm · camp ${camp.campaignName}`;
+            }
+        }
+        if (!scriptChosen && state0?.scriptKey && sets.some((s) => s.key === state0.scriptKey)) { scriptChosen = state0.scriptKey; how = "món của hội thoại từ lượt trước"; }
+        if (!scriptChosen) { scriptChosen = mentionedScript(text, sets) || ""; if (scriptChosen) how = "khách gọi tên món"; }
+        if (!scriptChosen && sets.length === 1) { scriptChosen = sets[0].key; how = "page chỉ có một kịch bản theo sản phẩm"; }
+        if (scriptChosen) {
+            step("script", true, `kịch bản "${sets.find((s) => s.key === scriptChosen)?.name}" — ${how}`);
+            candidates = scopeToScript(candidates, scriptChosen);
+            if (scriptChosen !== state0?.scriptKey) await deps.store.setConversationScript?.(pageId, conversationId, scriptChosen).catch(() => undefined);
+        } else {
+            scriptPick = sets;
+            candidates = labelScripts(candidates);
+            step("script", false, `page có ${sets.length} kịch bản (${sets.map((s) => s.name).join(", ")}) — chưa rõ khách hỏi món nào`
+                + `${camp ? ` · camp "${camp.campaignName}"${camp.productText ? ` (ô sản phẩm "${camp.productText}")` : ""} chưa gắn kịch bản` : adId ? ` · quảng cáo ${adId} chưa tra ra camp` : " · khách không đến từ quảng cáo"}`);
+        }
+    }
+    const firstContact = nobodySpoke && !state0?.lastAiReplyAt && !greeted;
+    /** Khách mới ở page nhiều kịch bản mà chưa rõ món → AI chào + hỏi khách quan tâm món nào (thay tin chào hàng). */
+    const pickHello = !!syAnh && S.takeover.opening && firstContact && scriptPick.length > 1;
+    const scriptHello = syAnh && S.takeover.opening && !main && firstContact && !pickHello ? scriptOpening(candidates, pageId) : null;
     if (S.takeover.product_key && !main && !focus?.approved) step("main_product", false, "sản phẩm của page chưa duyệt hồ sơ (hoặc chưa đồng bộ POS)");
     // Chatbot Sỹ Anh — khách CHỈ gửi ghi âm (luật chat 28/12/2026): nhờ khách nhắn chữ bằng câu soạn sẵn theo ngôn ngữ khách, không gọi AI.
     // Ghi âm lần hai liền nhau thì `media` = null → dòng dưới chuyển Sale. Chưa khai câu cho ngôn ngữ nào → cũng chuyển Sale như cũ.
-    if (!text && media === "voice" && syAnh && !opening && !scriptHello) {
+    if (!text && media === "voice" && syAnh && !opening && !scriptHello && !pickHello) {
         const priorTexts = turn.priorMessages.filter((m) => m.kind === "customer").map((m) => m.text);
         const lang = [requestedLanguage(priorTexts), conversationLanguage(priorTexts, state0?.language), S.voice.language.split("-")[0].toLowerCase(), S.market_language[page.market || ""]]
             .find((l) => !!l && (vietnameseOk() || !String(l).startsWith("vi"))) || "en";
@@ -446,7 +483,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             trace, base, finish, escalate, preSend, pace, send });
         if (askedToType) return askedToType;
     }
-    if (!text && !((stickerOnly || media) && focus?.approved) && !opening && !scriptHello) return escalate("non_text");
+    if (!text && !((stickerOnly || media) && focus?.approved) && !opening && !scriptHello && !pickHello) return escalate("non_text");
     // Khách hỏi "bạn là bot à?" → Sale vào (AI không nhận là người, cũng không tự khai là máy — 20/12/2026).
     const botQ = keywordHit(text, S.bot_question_keywords);
     if (botQ) { step("bot_question", true, botQ); return escalate("asked_if_bot"); }
@@ -529,7 +566,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         const history = historyLines(withShorthand(turn.priorMessages), S.context_messages, S.context_chars);
         const turnTextLines = turnLines(withShorthand(turn.turnMessages));
         let classifierDown = false;
-        if (!text && opening) {
+        if (!text && (opening || pickHello)) {
             classification = silentFirstContact(shopLanguage || "en");       // tin đầu chỉ có sticker / ảnh → chào hàng, không cần phân loại
         } else if (stickerOnly || media) {
             classification = { language: "", primaryIntent: "general", questions: [{ text: media ? MEDIA_QUESTION : STICKER_QUESTION, intent: "general" }], productMentions: [], searchQueries: [],
@@ -636,6 +673,9 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         // Chatbot Sỹ Anh — chỉ "hi" / sticker / "I want to order": chào hàng; soạn không xong thì chào bằng câu mẫu, không làm phiền Sale vì một chữ "hi".
         const introOnly = opening && (!real.length || openingOrder);
         if (introOnly) real = [INTRO_QUESTION];
+        // Page nhiều kịch bản, khách mới chỉ "hi" / bấm quảng cáo chưa gắn kịch bản → hỏi khách quan tâm món nào.
+        const pickOnly = pickHello && !real.length;
+        if (pickOnly) real = [PICK_QUESTION];
         /** Khách "ok" với tin đọc lại mà AI không viết được câu cảm ơn → câu soạn sẵn (`order_readback.thanks_messages`), báo Sale lên đơn. */
         const readbackThanksReply = async (why: string): Promise<RouterOutcome | null> => {
             const w = rbWaiting;
@@ -659,7 +699,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         const giveUp = async (reason: string, o: Parameters<typeof escalate>[1] = {}) => {
             const thanked = await readbackThanksReply(reason);
             if (thanked) return thanked;
-            if (!introOnly) return escalate(reason, o);
+            if (!introOnly && !pickOnly) return escalate(reason, o);
             step("opening", false, `không soạn được tin chào hàng (${reason}) — chào bằng câu mẫu`);
             return (await runGreetingReply({ deps, S, page, pageId, conversationId, turnId, state, classification: classification!, questions, trace, base,
                 finish, escalate, preSend, pace, send })) || escalate(reason, { ...o, questions });
@@ -692,6 +732,10 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         // Chat theo sản phẩm: kiến thức = hồ sơ của món, không truy xuất — mọi câu coi là có dữ liệu, AI tự báo câu hồ sơ không có (unanswered).
         const perQuestion = real.map((q) => {
             if (focus?.approved) return { q, items: [] as ReturnType<typeof rankKnowledge>, best: 1 };
+            if (q === PICK_QUESTION) {
+                const items = scriptOpenings(candidates, scriptPick).map((entry) => ({ entry, score: 0.9, stalePrice: false, matchedTerms: [] as string[] }));
+                return { q, items, best: items.length ? 0.9 : 0 };
+            }
             const queries = questionQueries(q, classification!, real.length);
             const items = q.intent === "unknown" ? []
                 : q.intent === "objection" ? objectionKnowledge(rankKnowledge(candidates, [...queries, ...S.objection_queries], opts), candidates, state?.lastProducts || [], S.top_k)
@@ -761,6 +805,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
                 voice: S.voice, greet: !greeted && !state?.lastAiReplyAt && !turn.priorMessages.some((m) => m.kind === "ai_self"),
                 images: offeredImages, maxImages, feedbackImages: S.images.feedback,
                 selling: S.selling_style && syAnh, objectionRound, opening,
+                multiProduct: scriptPick.length > 1 ? scriptPick.map((s) => s.name) : undefined,
                 objectionMax, ownerLane: !!syAnh, holdDeadline: hold?.label,
                 alreadySent: greeted?.text || undefined,
                 localNow: localTimeLabel(now, customerTimeZone()) || undefined, sticker: stickerOnly, media, thanks, singleProduct: !!focus?.approved,
@@ -789,7 +834,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         if (!gen) { step("generate", false, "JSON không hợp lệ (2 lần)"); return giveUp("generation_invalid", { questions: real }); }
         step("generate", true, `${gen.answer.length} ký tự · tự chấm ${gen.confidence}`);
 
-        if (introOnly) gen = { ...gen, unanswered: [] };            // "hi" không có câu hỏi nào để ghi "chưa trả lời được"
+        if (introOnly || pickOnly) gen = { ...gen, unanswered: [] };            // "hi" không có câu hỏi nào để ghi "chưa trả lời được"
         // Lượt cảm ơn không có câu hỏi nào để "chưa trả lời được" (không ghi Learning, không báo Sale).
         const unansweredAll = thanks ? [] : [...unanswerable.map((q) => q.text), ...gen.unanswered];
         // Đọc lại đơn: AI ghi "order_readback" → code soát (giá theo hồ sơ, SĐT code lấy) rồi dựng tin đọc lại. Khách hẹn mua sau thì không.
@@ -923,6 +968,12 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         const logged = parts.join(MESSAGE_BREAK);
         const usedIds = gen.usedSourceIds.filter((id) => merged.find((it) => it.entry.id === id)?.entry.kind === "product");
         const usedProducts = usedIds.length || !opening ? usedIds : [main!.id];
+        // Chưa rõ món mà câu trả lời chỉ dẫn câu của MỘT kịch bản (khách vừa chọn món) → nhớ món đó cho các lượt sau.
+        const pickedNow = scriptPick.length && !pickOnly ? usedScript(gen.usedSourceIds.map((id) => merged.find((it) => it.entry.id === id)?.entry).filter((e): e is KbEntry => !!e)) : null;
+        if (pickedNow) {
+            step("script", true, `khách chọn "${scriptPick.find((s) => s.key === pickedNow)?.name}" — nhớ cho hội thoại`);
+            await deps.store.setConversationScript?.(pageId, conversationId, pickedNow).catch(() => undefined);
+        }
         // Khách hẹn mua sau và đã đưa đủ thông tin → ngày shop liên hệ lại (Tuân 21/12/2026): báo Sale + đánh dấu chưa đọc.
         const callback = validCallbackDate(gen.callbackDate, now, customerTimeZone());
         const callbackText = callback ? `khách hẹn mua sau — liên hệ lại ngày ${callback.split("-").reverse().join("/")}` : "";
@@ -967,7 +1018,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         }
         await sendImages();
         // Ảnh của câu kịch bản Pancake mà AI vừa dùng (bảng giá, feedback…): mỗi câu một lần / hội thoại, tối đa 2 câu một lượt.
-        if (syAnh && S2.images.enabled) {
+        if (syAnh && S2.images.enabled && !pickOnly) {
             const used = gen.usedSourceIds.map((id) => merged.find((it) => it.entry.id === id)?.entry)
                 .filter((e): e is KbEntry => !!e && isScriptEntry(e) && scriptPhotos(e).length > 0).slice(0, 2);
             for (const e of used) await sendScriptPhotos(deps, pageId, conversationId, e, trace, 10);

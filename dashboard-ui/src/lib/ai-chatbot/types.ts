@@ -207,6 +207,8 @@ export type ConversationState = {
     lastProducts: number[];
     lastIntent: string | null;
     lastAiReplyAt: number | null;
+    /** Chatbot Sỹ Anh: kịch bản (sản phẩm) đang dùng cho hội thoại ở page nhiều kịch bản (migration 0027, script-step.ts). */
+    scriptKey?: string | null;
     /** Lần đầu hội thoại được ghi vào tab Khách hẹn (migration 0022) — dòng Sale đã xoá không tự ghi lại. */
     reservationLoggedAt?: number | null;
 };
@@ -386,6 +388,8 @@ export interface RouterStore {
     /** "Xét lại ngay": giữ lượt cũ trong nhật ký nhưng nhả khoá lượt (đổi turn_message_id thành "<lượt>#redo<id>") để ghi lượt mới. */
     archiveRun(runId: number): Promise<void>;
     getConversationState(pageId: string, conversationId: string): Promise<ConversationState | null>;
+    /** Nhớ kịch bản của hội thoại (page nhiều kịch bản). Kho không có thì lượt sau tự nhận lại theo quảng cáo. */
+    setConversationScript?(pageId: string, conversationId: string, scriptKey: string): Promise<void>;
     /** Lưu ngôn ngữ / sản phẩm đang bàn / lần AI trả lời — KHÔNG đụng cột tạm dừng (lệnh tạm dừng của Sale không bị đè). */
     saveConversationState(s: ConversationState): Promise<void>;
     /** Tạm dừng AI ở hội thoại tới `untilMs` (chỉ kéo DÀI — không rút ngắn lệnh tạm dừng đang có). */

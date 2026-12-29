@@ -95,14 +95,20 @@ export function cleanTitle(text: string): string {
 
 export type QuickReplyEntry = {
     ref: string; kind: "faq"; title: string; content: string; keywords: string[];
-    metadata: { origin: "pancake_quick_reply"; shortcut: string; topic: string; photos: string[] };
+    metadata: { origin: "pancake_quick_reply"; shortcut: string; topic: string; photos: string[]; script_key?: string; script_name?: string };
 };
+
+/** Khoá của một kịch bản theo tên sản phẩm người dùng gõ ("Vòng trái tim" → "vong-trai-tim"). Rỗng = kịch bản chung của page. */
+export function scriptSlug(name: string | null | undefined): string {
+    return String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
 
 export const QR_REF_PREFIX = "pancake_qr:";
 export const isQuickReplyRef = (ref: string | null | undefined) => !!ref && ref.startsWith(QR_REF_PREFIX);
 
 /** Câu trả lời sẵn → mục kiến thức của page, hoặc lý do bỏ qua. */
-export function quickRepliesToKb(pageId: string, replies: QuickReply[]): { entries: QuickReplyEntry[]; skipped: { shortcut: string; why: string }[] } {
+export function quickRepliesToKb(pageId: string, replies: QuickReply[], script?: { key: string; name: string } | null): { entries: QuickReplyEntry[]; skipped: { shortcut: string; why: string }[] } {
     const entries: QuickReplyEntry[] = [];
     const skipped: { shortcut: string; why: string }[] = [];
     const usedRefs = new Set<string>();
@@ -111,7 +117,8 @@ export function quickRepliesToKb(pageId: string, replies: QuickReply[]): { entri
         const content = q.messages.join("\n\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4000);
         if (content.replace(/[^\p{L}\p{N}]/gu, "").length < 10) { skipped.push({ shortcut: label, why: "không có chữ (chỉ ảnh / quá ngắn)" }); continue; }
         if (isFormTemplate(content)) { skipped.push({ shortcut: label, why: "mẫu điền thông tin / xác nhận đơn — việc của Sale" }); continue; }
-        let ref = `${QR_REF_PREFIX}${pageId}:${simpleHash(normalizeText(q.shortcut || q.index))}`;
+        // Kịch bản theo sản phẩm: khoá có thêm "<khoá kịch bản>~" — cùng phím tắt ở hai file của hai món không đè nhau.
+        let ref = `${QR_REF_PREFIX}${pageId}:${script?.key ? `${script.key}~` : ""}${simpleHash(normalizeText(q.shortcut || q.index))}`;
         if (usedRefs.has(ref)) ref = `${ref}-${simpleHash(q.index || content)}`;   // trùng phím tắt trong cùng file
         usedRefs.add(ref);
         const topic = q.topic.replace(/^\s*\d+[.)]\s*/, "").trim();
@@ -120,7 +127,8 @@ export function quickRepliesToKb(pageId: string, replies: QuickReply[]): { entri
         entries.push({
             ref, kind: "faq", title: title.slice(0, 200), content,
             keywords: [...new Set([...shortcutWords, topic].filter(Boolean))].slice(0, 15),
-            metadata: { origin: "pancake_quick_reply", shortcut: q.shortcut, topic: q.topic, photos: q.photos.slice(0, 10) },
+            metadata: { origin: "pancake_quick_reply", shortcut: q.shortcut, topic: q.topic, photos: q.photos.slice(0, 10),
+                ...(script?.key ? { script_key: script.key, script_name: script.name } : {}) },
         });
     }
     return { entries, skipped };

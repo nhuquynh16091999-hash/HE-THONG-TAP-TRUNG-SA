@@ -268,3 +268,15 @@ export function followupTime(t: Takeover, o: { anchorAt: number; step: number; t
     at += quietMinutesLeft(at, t, o.timeZone) * 60_000;
     return at <= o.anchorAt + WINDOW_MS ? at : null;
 }
+
+// ─── Page nhiều kịch bản (script-step.ts) ──────────────────────────
+
+export const PICK_QUESTION: Question = {
+    text: "(first message of a new customer — the shop sells several products and we do not know which one they want: greet and ask which product)", intent: "product_info",
+};
+/** Luật cho AI khi page có nhiều kịch bản mà chưa rõ khách hỏi món nào. */
+export const multiProductRules = (names: string[]): string[] => [
+    `This shop sells ${names.length} DIFFERENT products. In <knowledge> each item of a product starts with [Product: name] (names are internal labels, often Vietnamese: ${names.map((n) => `"${n}"`).join(", ")}).`,
+    "If <history> and <customer_turn> do not make clear which product the customer means, do NOT give any price, pack or product detail yet: in one short friendly message name each product in the customer's language (a few words each, described from its <knowledge> items, one per line) and ask which one they are interested in.",
+    "Once it is clear which product they mean, answer ONLY from the items of that product (items without a [Product: …] label apply to every product). Never mix prices, packs or photos of two products, and never write the [Product: …] label itself.",
+];

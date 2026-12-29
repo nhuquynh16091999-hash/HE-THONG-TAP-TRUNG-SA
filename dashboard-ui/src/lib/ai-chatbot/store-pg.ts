@@ -186,7 +186,13 @@ export function createPgStore(q: QueryFn, o: PgStoreOptions) {
                 pageId, conversationId, pausedUntil: toMs(r.paused_until), pausedReason: r.paused_reason, language: r.language,
                 lastProducts: Array.isArray(r.last_products) ? r.last_products.map(Number) : [], lastIntent: r.last_intent,
                 lastAiReplyAt: toMs(r.last_ai_reply_at), reservationLoggedAt: toMs(r.reservation_logged_at),
+                scriptKey: r.script_key || null,
             };
+        },
+
+        async setConversationScript(pageId: string, conversationId: string, scriptKey: string) {
+            await q(`INSERT INTO ai_bot_conversation_state (page_id, conversation_id, script_key, updated_at) VALUES (@pageId, @conversationId, @scriptKey, now())
+                ON CONFLICT (page_id, conversation_id) DO UPDATE SET script_key = EXCLUDED.script_key, updated_at = now()`, { pageId, conversationId, scriptKey });
         },
 
         // KHÔNG ghi cột tạm dừng — Sale bấm "tạm dừng" trong lúc AI đang lưu trạng thái thì lệnh đó không bị đè.

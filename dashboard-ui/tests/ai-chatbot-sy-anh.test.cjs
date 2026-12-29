@@ -247,6 +247,75 @@ t("Kịch bản Pancake: Nghe thử không gửi gì; ảnh tải lỗi không l
     assert.strictEqual(off.chat.imgSends.length, 0);
 });
 
+// ─── Một page NHIỀU kịch bản, mỗi kịch bản một sản phẩm (29/12/2026) ───
+const SS = require(B + "script-step.js");
+const QRS = (id, key, name, topic, content, photos = []) => { const e = QR(id, topic, `${key}-${topic}`, content, photos); e.metadata.script_key = key; e.metadata.script_name = name; return e; };
+const TWO = () => [
+    QRS(21, "vong-trai-tim", "Vòng trái tim", "CHÀO HÀNG", "Hi #{FULL_NAME}! Heart Bracelet in 18K gold tone", ["https://cdn.example/heart.jpg"]),
+    QRS(22, "vong-trai-tim", "Vòng trái tim", "GIÁ", "HEART BRACELET PROMO\n1 pc – ¥9,999\n2 pcs – ¥14,999"),
+    QRS(31, "set-sinh-nhat", "Set sinh nhật", "CHÀO HÀNG", "Hi #{FULL_NAME}! Birthstone Birthday Set, 3 pieces", ["https://cdn.example/set.jpg"]),
+    QRS(32, "set-sinh-nhat", "Set sinh nhật", "GIÁ", "BIRTHDAY SET PROMO\n1 Set – ¥5,555\n2 Sets – ¥8,888"),
+    QR(13, "COD", "jpcod", "No need to pay first. It's CASH ON DELIVERY."),
+];
+const camp = (text) => async () => ({ campaignName: `JAPAN LDP/S.ANH/PHI/${text}/Lunessa Jewelry/29-12`, productText: text, campNames: {} });
+
+t("Nhiều kịch bản: khớp ô sản phẩm của tên camp với tên kịch bản (trùng hẳn, bỏ số cuối, tên gắn tay; hai món cùng khớp thì không nhận)", () => {
+    const sets = SS.scriptSets(TWO(), "P1");
+    assert.deepStrictEqual(sets.map((x) => x.key), ["vong-trai-tim", "set-sinh-nhat"]);
+    assert.strictEqual(SS.matchScript("SET SINH NHẬT", sets), "set-sinh-nhat");
+    assert.strictEqual(SS.matchScript("VÒNG TRÁI TIM 2", sets), "vong-trai-tim");
+    assert.strictEqual(SS.matchScript("CỎ 4 LÁ", sets), null);
+    assert.strictEqual(SS.matchScript("CỎ 4 LÁ", sets.map((x) => (x.key === "set-sinh-nhat" ? { ...x, campNames: ["Cỏ 4 lá"] } : x))), "set-sinh-nhat");
+    assert.strictEqual(SS.matchScript("VONG", [{ key: "a", name: "Vòng 1", campNames: [] }, { key: "b", name: "Vòng 2", campNames: [] }]), null);
+    assert.strictEqual(SS.scopeToScript(TWO(), "set-sinh-nhat").map((e) => e.id).join(), "31,32,13");
+});
+
+t("Nhiều kịch bản: khách bấm quảng cáo của món nào → nhận câu CHÀO HÀNG + ảnh của kịch bản món đó; hỏi giá chỉ thấy giá món đó", async () => {
+    const s = scriptSetup({ kb: TWO() });
+    s.conv.conversation.adId = "AD1";
+    s.deps.scriptCamp = camp("SET SINH NHẬT");
+    const r = await s.run();
+    assert.strictEqual(s.chat.sends.length, 1);
+    assert.ok(s.chat.sends[0].startsWith("Hi Lan! Birthstone Birthday Set"));
+    assert.deepStrictEqual(s.fetched, ["https://cdn.example/set.jpg"]);
+    assert.ok(r.trace.some((x) => x.step === "script" && x.ok && /Set sinh nhật/.test(x.detail)));
+    assert.strictEqual(s.store.states.get("P1:C1")?.scriptKey ?? [...s.store.states.values()][0].scriptKey, "set-sinh-nhat");
+    s.go(5 * MIN); s.say("how much is the promo set"); s.go(MIN);
+    s.ai.queue.classify.push(PRICE_Q); s.ai.queue.generate.push({ ...PRICE_A, answer: "1 Set – ¥5,555\n2 Sets – ¥8,888", used_source_ids: [32] });
+    await s.run();
+    const g = gen(s)[0];
+    assert.ok(g.messages[0].content.includes("¥5,555") && !g.messages[0].content.includes("¥9,999"), "kiến thức chỉ có giá của món khách bấm");
+    assert.ok(!/SEVERAL PRODUCTS/.test(g.system));
+    assert.ok(s.chat.sends[1].includes("¥5,555"));
+});
+
+t("Nhiều kịch bản: khách không đến từ quảng cáo / camp chưa gắn → AI hỏi khách quan tâm món nào, khách chọn thì nhớ cho hội thoại", async () => {
+    const s = scriptSetup({ kb: TWO() });
+    s.conv.conversation.adId = "AD9";
+    s.deps.scriptCamp = camp("CỎ 4 LÁ");
+    s.ai.queue.generate.push({ answer: "Hello! We have a heart bracelet and a birthday set.\nWhich one are you interested in?", language: "en", used_source_ids: [21, 31], confidence: 0.95, unanswered: [] });
+    const r = await s.run();
+    assert.strictEqual(r.decision, "answered");
+    assert.strictEqual(s.chat.sends.length, 1);
+    assert.ok(/Which one/.test(s.chat.sends[0]));
+    assert.strictEqual(s.chat.imgSends.length, 0, "chưa rõ món thì chưa gửi ảnh chào hàng");
+    assert.match(gen(s)[0].system, /SEVERAL PRODUCTS/);
+    assert.ok(gen(s)[0].messages[0].content.includes("[Product: Vòng trái tim]"));
+    assert.ok(r.trace.some((x) => x.step === "script" && !x.ok && /CỎ 4 LÁ/.test(x.detail)));
+    s.go(2 * MIN); s.say("how much is the heart bracelet"); s.go(MIN);
+    s.ai.queue.classify.push({ ...PRICE_Q, questions: [{ text: "how much is the heart bracelet", intent: "price" }], search_queries: ["heart bracelet promo price"] });
+    s.ai.queue.generate.push({ ...PRICE_A, used_source_ids: [22] });
+    const r2 = await s.run();
+    assert.ok(s.chat.sends[1].includes("¥9,999"));
+    assert.ok(r2.trace.some((x) => x.step === "script" && x.ok && /khách chọn "Vòng trái tim"/.test(x.detail)));
+    s.go(2 * MIN); s.say("is it cash on delivery?"); s.go(MIN);
+    s.ai.queue.classify.push({ language: "en", primary_intent: "shipping", questions: [{ text: "is it cash on delivery?", intent: "shipping" }], search_queries: ["cash on delivery"], confidence: 0.95 });
+    s.ai.queue.generate.push({ answer: "Yes, cash on delivery.", language: "en", used_source_ids: [13], confidence: 0.95, unanswered: [] });
+    const r3 = await s.run();
+    assert.ok(r3.trace.some((x) => x.step === "script" && x.ok && /lượt trước/.test(x.detail)));
+    assert.ok(!/SEVERAL PRODUCTS/.test(gen(s)[2].system));
+});
+
 t("Page chưa bật chào hàng / hồ sơ chưa duyệt → như cũ: chỉ câu chào ngắn, không ảnh", async () => {
     const off = setup({ takeover: { opening: false } });
     assert.strictEqual((await off.run()).reason, "greeting");

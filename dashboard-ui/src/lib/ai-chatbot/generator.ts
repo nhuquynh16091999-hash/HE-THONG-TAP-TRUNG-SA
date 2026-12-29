@@ -5,7 +5,7 @@
 import type { GeneratedAnswer, KbImage, LaterOrder, Question } from "./types";
 import { forbiddenTopicHit, type Voice } from "./page-settings";
 import { objectionRules, SELLING_RULES, stripPlaceholders, ungroundedClaim } from "./sales";
-import { followupRules, OPENING_RULES } from "./takeover";
+import { followupRules, multiProductRules, OPENING_RULES } from "./takeover";
 import { parseModelJson, validate, type FieldSchema } from "./json";
 import { answerLanguageOk, detailFormRule, extractEmails, extractNumbers, extractPhones, extractUrls, groundingText, hasVietnamese, INTERNAL_MARK_RE, stripZodiacDates } from "./text";
 import { lookupQueries } from "./address-lookup";
@@ -256,6 +256,8 @@ export function buildGeneratorPrompt(input: {
     holdDeadline?: string;
     /** Tin chào hàng cho khách nhắn lần đầu (takeover.ts). */
     opening?: boolean;
+    /** Page nhiều kịch bản, chưa rõ khách hỏi món nào (script-step.ts → multiProductRules): tên các sản phẩm. */
+    multiProduct?: string[];
     /** Tin nhắc khách im (followup.ts): lần thứ mấy, có phải lần cuối, khách im mấy giờ. */
     followup?: { round: number; last: boolean; hours: number };
     /** Icon mặc định của các mục xin thông tin đặt hàng (text.ts → detailFormRule; talpha_rules.json → ai_chatbot.order_detail_icons). */
@@ -277,6 +279,7 @@ export function buildGeneratorPrompt(input: {
     const stage = input.opening ? rules("FIRST CONTACT", OPENING_RULES)
         : input.followup ? rules("FOLLOW-UP MESSAGE", followupRules(input.followup.round, input.followup.last, input.followup.hours))
             : input.selling ? rules("SELLING", SELLING_RULES) : "";
+    const pick = input.multiProduct?.length ? rules("SEVERAL PRODUCTS", multiProductRules(input.multiProduct)) : "";
     // Chatbot Sỹ Anh, lượt trả lời thường (không phải tin chào / tin nhắc): độ dài + cách trình bày theo luật chat của chủ shop
     // ("1–2 câu, không liệt kê, xin thông tin giao hàng trong một câu") thay cho cách trình bày mặc định của bộ máy (28/12/2026).
     const ownerStyle = !!input.ownerLane && !input.opening && !input.followup;
@@ -300,7 +303,7 @@ STRICT RULES
 7. If the customer also asks something unrelated to the shop (maths, homework, news, coding, trivia…), do not answer it — at most add one short, friendly phrase that you can only help with the shop's products and orders — and do not list it in "unanswered".
 
 CONVERSATION
-${CONVERSATION_RULES.map((x) => `- ${x}`).join("\n")}${sentRule}${stage}${input.objectionRound ? `\n\nHESITATING CUSTOMER\n${objectionRules(input.objectionRound, input.objectionMax).map((x) => `- ${x}`).join("\n")}` : ""}${input.holdDeadline
+${CONVERSATION_RULES.map((x) => `- ${x}`).join("\n")}${sentRule}${stage}${pick}${input.objectionRound ? `\n\nHESITATING CUSTOMER\n${objectionRules(input.objectionRound, input.objectionMax).map((x) => `- ${x}`).join("\n")}` : ""}${input.holdDeadline
         ? `\n\nORDER HOLD\n- The shop holds an order and today's price only until the "Order hold deadline" date in <now>. This is internal: when the customer wants delivery later, first ask which date they want; mention the deadline only if their date is after it, and never accept a later date.` : ""}
 
 SALES

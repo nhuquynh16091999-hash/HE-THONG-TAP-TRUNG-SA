@@ -7,8 +7,13 @@ export type BotPage = {
     page_id: string; name: string; market: string | null; level: Level; enabled: boolean; status: string; status_label: string; health_detail: string | null;
     has_page_token: boolean; opening: boolean; followup: boolean; comments: boolean; product_key: string; product_ready: boolean;
     house_rules: string | null; live_test: number; old_bot_turns: number; waiting_followups: number;
+    /** Số hôm nay của riêng page: lượt bot đã xử lý (cả nghe thử), đã gửi khách, hội thoại đang chờ sale, đơn bot đã lên, bình luận đã trả lời. */
+    today: { handled: number; sent: number; waiting_sale: number; orders: number; comments: number };
     /** Kịch bản Pancake (file Trả lời nhanh) đã tải cho page: số câu bot đang dùng, lần tải gần nhất. */
     script: { count: number; uploaded_at: string | null; file: string | null };
+    /** Từng kịch bản của page (key "" = kịch bản chung) và camp đang chạy về page kèm kịch bản máy nhận ra (null = chưa gắn). */
+    scripts: { key: string; name: string; count: number; uploaded_at: string | null; file: string | null; camp_names: string[] }[];
+    camps: { text: string; campaign: string; script_key: string | null; manual: boolean }[];
 };
 
 export type BotProduct = { key: string; name: string; shops: string[]; status: "draft" | "approved" | "seed" | "empty"; ready: string[]; images: number };

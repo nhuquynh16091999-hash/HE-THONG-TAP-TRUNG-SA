@@ -44,7 +44,12 @@ export class MemoryStore implements RouterStore {
     async saveConversationState(s: ConversationState) {
         const cur = this.states.get(this.k(s.pageId, s.conversationId));
         this.states.set(this.k(s.pageId, s.conversationId), { ...s, pausedUntil: cur?.pausedUntil ?? null, pausedReason: cur?.pausedReason ?? null,
-            reservationLoggedAt: cur?.reservationLoggedAt ?? null });
+            reservationLoggedAt: cur?.reservationLoggedAt ?? null, scriptKey: cur?.scriptKey ?? null });
+    }
+    async setConversationScript(pageId: string, conversationId: string, scriptKey: string) {
+        const k = this.k(pageId, conversationId);
+        const cur = this.states.get(k) || { pageId, conversationId, pausedUntil: null, pausedReason: null, language: null, lastProducts: [], lastIntent: null, lastAiReplyAt: null };
+        this.states.set(k, { ...cur, scriptKey });
     }
     async pauseConversation(pageId: string, conversationId: string, untilMs: number, reason: string) {
         const k = this.k(pageId, conversationId);

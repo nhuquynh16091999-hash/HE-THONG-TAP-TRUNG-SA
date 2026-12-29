@@ -1,8 +1,8 @@
 "use client";
 
 // Chatbot Sỹ Anh → Tổng quan → phần "Các page" (gộp từ tab Page 28/12/2026 — Sỹ Anh: "page tích hợp vào tổng quan").
-// Mỗi page một dòng gọn: tên, nước, kịch bản, việc đang bật, và nút Tắt / Nghe thử / Gửi thật đổi ngay trên dòng.
-// Bấm vào dòng để mở phần chỉnh: tải kịch bản Pancake, sản phẩm chính (tuỳ chọn), chào khách mới, nhắc khách, bình luận, luật riêng.
+// Mỗi page một BOX riêng (29/12/2026 — Sỹ Anh: "làm cho tao các Box riêng từng page"): tên, nước, nút Tắt / Nghe thử / Gửi thật và số
+// hôm nay của page đó (tin đã xử lý, chờ sale, đơn đã lên, bình luận). Bấm "Cài đặt page" để mở phần chỉnh: tải kịch bản Pancake, sản phẩm chính (tuỳ chọn), chào khách mới, nhắc khách, bình luận, luật riêng.
 // Đổi là lưu ngay. Kịch bản = file "Trả lời nhanh" xuất từ Pancake (POST /api/talpha/ai-chatbot/knowledge/import) — 28/12/2026
 // Sỹ Anh: "mỗi page tao sẽ có thao tác tải kịch bản pancake lên để mày lấy thông tin chat sale".
 // Cài đặt sâu (giọng, giờ làm, thẻ, ảnh, lên đơn) vẫn ở AI Chatbot → Cài đặt theo page.
@@ -11,7 +11,7 @@ import Link from "next/link";
 import { ChevronRight, Plus, Search, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import SearchableSelect, { fold } from "@/components/ui/searchable-select";
-import { ActionButton, Empty, Notice, Pill, api, btnCls, btnPrimary, inputCls } from "../ai-chatbot/shared";
+import { Empty, Notice, Pill, api, btnCls, btnPrimary, fmtNum, inputCls } from "../ai-chatbot/shared";
 import { AddPageDialog, Switch } from "../ai-chatbot/pages/page-list";
 import { BOT_API, LEVEL_LABELS, PAGES_ANCHOR, settingsHref, type BotData, type BotPage, type BotProduct, type Flash, type Level } from "./types";
 
@@ -21,12 +21,13 @@ type Save = (ids: string[], patch: Patch, done: string) => Promise<void>;
 const IMPORT_API = "/api/talpha/ai-chatbot/knowledge/import";
 const fmtWhen = (iso: string) => new Date(iso).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-const LEVELS = ["live", "shadow", "off"] as const;
-
 /**
  * Màu nền của bộ giao diện gộp xanh lam vào xanh lá (tailwind.config.ts) nên "Nghe thử" và "Gửi thật" không phân biệt bằng màu
  * được — phân biệt bằng độ đậm: Tắt = xám nhạt, Nghe thử = nền nhạt có viền, Gửi thật = nền đặc chữ trắng.
  */
+/** Từ số page này trở lên mới hiện ô tìm và lọc theo nước. */
+const MANY = 6;
+
 const LEVEL_ON: Record<Level, string> = {
     off: "bg-slate-200 font-medium text-slate-700 dark:bg-slate-600 dark:text-slate-100",
     shadow: "bg-sky-100 font-medium text-sky-800 ring-1 ring-inset ring-sky-400 dark:bg-sky-500/20 dark:text-sky-200 dark:ring-sky-500/50",
@@ -75,47 +76,129 @@ function summaryOf(p: BotPage, product: BotProduct | null): string {
         jobs.length ? `Bật: ${jobs.join(", ")}` : "Chưa bật việc nào"].filter(Boolean).join(" · ");
 }
 
+/** Một ô số trong box của page. Số 0 để nhạt cho đỡ rối mắt. */
+function Num({ label, value, hint, tone }: { label: string; value: number; hint?: string; tone?: "amber" | "green" }) {
+    const color = !value ? "text-muted-foreground" : tone === "amber" ? "text-amber-600 dark:text-amber-400" : tone === "green" ? "text-emerald-600 dark:text-emerald-400" : "text-foreground";
+    return (
+        <div className="min-w-0 rounded-lg bg-muted/50 px-3 py-2">
+            <dt className="truncate text-xs text-muted-foreground">{label}</dt>
+            <dd className={cn("text-xl font-semibold tabular-nums", color)}>{fmtNum(value)}</dd>
+            {hint && <dd className="truncate text-[11px] text-muted-foreground">{hint}</dd>}
+        </div>
+    );
+}
+
 /** Tải file Trả lời nhanh của Pancake làm kịch bản cho một page. Tải lại = cập nhật theo file mới (câu không còn trong file thì tắt). */
+/**
+ * Kịch bản Pancake của page. Một page bán nhiều sản phẩm (29/12/2026): mỗi sản phẩm một file kịch bản, ghi tên sản phẩm lúc tải.
+ * Khách bấm quảng cáo nào thì bot dùng kịch bản của món đó (ô sản phẩm trong tên camp trùng tên kịch bản); camp nào máy chưa nhận ra
+ * thì chọn tay ở danh sách bên dưới. Kịch bản không ghi tên = kịch bản chung, dùng cho mọi món.
+ */
 function ScriptBox({ p, canEdit, flash, reload }: { p: BotPage; canEdit: boolean; flash: Flash; reload: () => Promise<void> }) {
     const input = useRef<HTMLInputElement>(null);
+    const target = useRef<string>("");
     const [busy, setBusy] = useState(false);
-    const send = async (file: File, force: boolean): Promise<void> => {
+    const [adding, setAdding] = useState(false);
+    const [name, setName] = useState("");
+    const send = async (file: File, product: string, force: boolean): Promise<void> => {
         const body = new FormData();
         body.append("file", file);
         body.append("page_id", p.page_id);
+        if (product) body.append("product", product);
         if (force) body.append("force", "1");
         const r = await fetch(IMPORT_API, { method: "POST", body });
         const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
         // 409 = tên file trùng tên một page khác (dễ tải nhầm) — hỏi lại rồi mới ghi.
         if (r.status === 409 && !force) {
-            if (window.confirm(`${j.error}\n\nVẫn tải file này vào "${p.name}"?`)) await send(file, true);
+            if (window.confirm(`${j.error}\n\nVẫn tải file này vào "${p.name}"?`)) await send(file, product, true);
             return;
         }
         if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
         const parts = [j.inserted && `${j.inserted} câu mới`, j.updated && `${j.updated} câu sửa`, j.unchanged && `${j.unchanged} câu giữ nguyên`,
             j.disabled && `tắt ${j.disabled} câu không còn trong file`, j.skipped?.length && `bỏ qua ${j.skipped.length} câu không dùng được`].filter(Boolean);
-        flash.ok(`Đã tải kịch bản cho ${p.name}: ${parts.join(", ") || "không có gì đổi"}`);
+        flash.ok(`Đã tải kịch bản${product ? ` "${product}"` : ""} cho ${p.name}: ${parts.join(", ") || "không có gì đổi"}`);
+        setAdding(false); setName("");
         await reload();
     };
     const pick = async (file: File | undefined) => {
         if (!file) return;
         setBusy(true);
-        try { await send(file, false); } catch (e) { flash.err(e); } finally { setBusy(false); if (input.current) input.current.value = ""; }
+        try { await send(file, target.current, false); } catch (e) { flash.err(e); } finally { setBusy(false); if (input.current) input.current.value = ""; }
     };
-    const s = p.script;
+    const choose = (product: string) => { target.current = product; input.current?.click(); };
+    const act = async (json: Record<string, unknown>, done: string) => {
+        setBusy(true);
+        try { await api(BOT_API, { json: { page_id: p.page_id, ...json } }); flash.ok(done); await reload(); } catch (e) { flash.err(e); } finally { setBusy(false); }
+    };
+    const scripts = p.scripts || [];
+    const named = scripts.filter((x) => x.key);
+    const locked = !canEdit || busy;
+    const nameGeneral = () => {
+        const v = window.prompt(`Kịch bản đang có của "${p.name}" là của sản phẩm nào? Gõ đúng tên sản phẩm như trong tên camp quảng cáo (ví dụ: Vòng trái tim).`)?.trim();
+        if (v) void act({ action: "script_name", name: v }, `Đã gắn kịch bản đang có cho sản phẩm "${v}"`);
+    };
+    const unmatched = (p.camps || []).filter((c) => !c.script_key).length;
     return (
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-2">
             <p className="text-sm font-medium">Kịch bản Pancake</p>
-            <div className="flex flex-wrap items-center gap-2">
-                <input ref={input} type="file" accept=".xlsx" className="hidden" aria-label={`File kịch bản Pancake của ${p.name}`} onChange={(e) => void pick(e.target.files?.[0])} />
-                <button type="button" className={btnCls} disabled={!canEdit || busy} onClick={() => input.current?.click()}>
-                    <Upload className="mr-1.5 inline h-4 w-4" aria-hidden />{busy ? "Đang tải lên" : s.count || s.uploaded_at ? "Tải lại kịch bản" : "Tải kịch bản lên"}
-                </button>
-                {s.count > 0 && <span className="text-sm text-emerald-700 dark:text-emerald-400">Bot đang dùng {s.count} câu</span>}
-            </div>
-            {s.uploaded_at
-                ? <p className="truncate text-xs text-muted-foreground">Tải lần cuối {fmtWhen(s.uploaded_at)}{s.file ? `, file ${s.file}` : ""}</p>
-                : <p className="text-xs text-muted-foreground">Chưa tải. Trên Pancake vào Cài đặt page, Trả lời nhanh, bấm Xuất rồi tải file .xlsx đó lên đây. Bot lấy chữ trong file để trả lời khách.</p>}
+            <input ref={input} type="file" accept=".xlsx" className="hidden" aria-label={`File kịch bản Pancake của ${p.name}`} onChange={(e) => void pick(e.target.files?.[0])} />
+            {!scripts.length && <p className="text-xs text-muted-foreground">Chưa tải. Trên Pancake vào Cài đặt page, Trả lời nhanh, bấm Xuất rồi tải file .xlsx đó lên đây. Bot lấy chữ trong file để trả lời khách.</p>}
+            {scripts.length > 0 && (
+                <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
+                    {scripts.map((x) => (
+                        <li key={x.key || "chung"} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                            <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm">{x.key ? x.name : named.length ? "Kịch bản chung (dùng cho mọi sản phẩm)" : "Kịch bản của page"}</p>
+                                <p className="truncate text-xs text-muted-foreground">{x.count} câu{x.uploaded_at ? `, tải ${fmtWhen(x.uploaded_at)}` : ""}{x.file ? `, ${x.file}` : ""}</p>
+                            </div>
+                            <button type="button" className={btnCls} disabled={locked} onClick={() => choose(x.key ? x.name : "")}>Tải lại</button>
+                            {!x.key && <button type="button" className={btnCls} disabled={locked} onClick={nameGeneral}>Gắn tên sản phẩm</button>}
+                            {x.key && <button type="button" className={btnCls} disabled={locked} onClick={() => {
+                                if (window.confirm(`Gỡ kịch bản "${x.name}" khỏi ${p.name}? Bot thôi dùng ${x.count} câu của kịch bản này. Tải lại file là dùng lại được.`)) void act({ action: "script_remove", script_key: x.key }, `Đã gỡ kịch bản "${x.name}"`);
+                            }}>Gỡ</button>}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {adding ? (
+                <div className="flex flex-wrap items-center gap-2">
+                    <input className={cn(inputCls, "max-w-xs")} autoFocus placeholder="Tên sản phẩm, ví dụ: Vòng trái tim" aria-label="Tên sản phẩm của kịch bản" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+                    <button type="button" className={btnPrimary} disabled={locked || !name.trim()} onClick={() => choose(name.trim())}>
+                        <Upload className="mr-1.5 inline h-4 w-4" aria-hidden />{busy ? "Đang tải lên" : "Chọn file"}
+                    </button>
+                    <button type="button" className={btnCls} disabled={busy} onClick={() => { setAdding(false); setName(""); }}>Thôi</button>
+                </div>
+            ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                    {!scripts.length && <button type="button" className={btnCls} disabled={locked} onClick={() => choose("")}>
+                        <Upload className="mr-1.5 inline h-4 w-4" aria-hidden />{busy ? "Đang tải lên" : "Tải kịch bản lên"}
+                    </button>}
+                    <button type="button" className={btnCls} disabled={locked} onClick={() => setAdding(true)}>
+                        <Plus className="mr-1.5 inline h-4 w-4" aria-hidden />Thêm kịch bản cho một sản phẩm
+                    </button>
+                </div>
+            )}
+            {scripts.length > 0 && <p className="text-xs text-muted-foreground">{named.length > 1
+                ? "Page có nhiều kịch bản: khách bấm quảng cáo của sản phẩm nào, bot dùng kịch bản của sản phẩm đó. Chưa rõ sản phẩm thì bot hỏi lại khách."
+                : "Page bán nhiều sản phẩm thì thêm cho mỗi sản phẩm một kịch bản, đặt tên giống ô sản phẩm trong tên camp quảng cáo."}</p>}
+            {named.length > 0 && (p.camps || []).length > 0 && (
+                <div className="space-y-1">
+                    <p className="text-sm font-medium">Quảng cáo đang chạy về page{unmatched > 0 && <span className="ml-2 font-normal text-amber-700 dark:text-amber-400">{unmatched} camp chưa gắn kịch bản</span>}</p>
+                    <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
+                        {p.camps.map((c) => (
+                            <li key={c.text} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                                <p className="min-w-0 flex-1 truncate text-sm" title={c.campaign}>{c.text}</p>
+                                <select className={cn(inputCls, "w-auto max-w-[14rem]")} aria-label={`Kịch bản cho camp ${c.text}`} disabled={locked} value={c.script_key || ""}
+                                    onChange={(e) => void act({ action: "script_camp", script_key: e.target.value, camp_text: c.text },
+                                        e.target.value ? `Camp "${c.text}" dùng kịch bản "${named.find((x) => x.key === e.target.value)?.name}"` : `Đã bỏ gắn camp "${c.text}"`)}>
+                                    <option value="">{c.script_key && !c.manual ? "Bỏ gắn" : "Chưa gắn, bot hỏi lại khách"}</option>
+                                    {named.map((x) => <option key={x.key} value={x.key}>{x.name}{c.script_key === x.key && !c.manual ? " (máy tự nhận)" : ""}</option>)}
+                                </select>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
         </div>
     );
 }
@@ -152,20 +235,19 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
     const resting = p.level !== "off" && !p.enabled;
     const running = p.level !== "off" && p.enabled && data.enabled;
     const panelId = `page-${p.page_id}`;
+    const t = p.today;
     return (
         <li className={cn("rounded-xl border bg-card transition-colors", open ? "border-orange-300/70 dark:border-orange-500/30" : "border-border")}>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3 md:px-4">
-                <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}
-                    className="group flex min-w-0 flex-1 basis-64 items-center gap-2.5 rounded-lg text-left outline-none ring-orange-400 focus-visible:ring-2">
-                    <ChevronRight className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground", open && "rotate-90")} aria-hidden />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3 pb-0 md:px-4 md:pt-4">
+                <div className="flex min-w-0 flex-1 basis-64 items-center gap-2.5">
                     {/* Chấm trạng thái: xám = tắt, cam = bật nhưng chưa chạy, vòng rỗng = nghe thử, chấm đặc = gửi thật. */}
                     <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full",
                         p.level === "off" ? "bg-slate-300 dark:bg-slate-600" : !running ? "bg-amber-500" : p.level === "live" ? "bg-emerald-500" : "border-2 border-sky-500")} />
-                    <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-foreground">{p.name}</span>
-                        <span className="block truncate text-xs text-muted-foreground">{summaryOf(p, product)}</span>
-                    </span>
-                </button>
+                    <div className="min-w-0 flex-1">
+                        <h4 className="truncate text-base font-semibold text-foreground">{p.name}</h4>
+                        <p className="truncate text-xs text-muted-foreground">{summaryOf(p, product)}</p>
+                    </div>
+                </div>
                 {resting && <Pill tone="red">{p.status === "no_token" ? "Chưa có token" : p.status_label}</Pill>}
                 {p.old_bot_turns > 0 && <Pill tone="amber">Còn tin tự động cũ</Pill>}
                 {p.level !== "off" && !!p.product_key && !p.product_ready && <Pill tone="amber">Sản phẩm chưa dùng được</Pill>}
@@ -173,6 +255,19 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
                 {p.level !== "off" && (p.opening || p.followup || p.comments) && !p.script.count && !p.product_ready && <Pill tone="amber">Chưa có kịch bản</Pill>}
                 <LevelSwitch value={p.level} onChange={setLevel} disabled={locked} />
             </div>
+
+            <dl className="grid grid-cols-2 gap-2 p-3 md:grid-cols-4 md:px-4">
+                <Num label="Tin đã xử lý" value={t.handled} hint={!t.handled ? undefined : t.sent === t.handled ? "đã gửi khách" : t.sent ? `${fmtNum(t.sent)} đã gửi khách, còn lại nghe thử` : "nghe thử, khách chưa nhận"} />
+                <Num label="Đang chờ sale" value={t.waiting_sale} tone="amber" hint={t.waiting_sale ? "chưa đọc trên Pancake" : undefined} />
+                <Num label="Đơn đã lên" value={t.orders} tone="green" />
+                <Num label="Bình luận đã trả lời" value={t.comments} />
+            </dl>
+
+            <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}
+                className="flex w-full items-center gap-1.5 rounded-b-xl border-t border-border/60 px-3 py-2 text-left text-sm text-muted-foreground outline-none ring-orange-400 hover:text-foreground focus-visible:ring-2 md:px-4">
+                <ChevronRight className={cn("h-4 w-4 shrink-0 transition-transform", open && "rotate-90")} aria-hidden />
+                {open ? "Đóng cài đặt" : "Cài đặt page"}
+            </button>
 
             {open && (
                 <div id={panelId} className="space-y-3 border-t border-border/60 p-3 md:p-4">
@@ -219,48 +314,33 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload }
 export function PagesSection({ data, reload, flash }: { data: BotData; reload: () => Promise<void>; flash: Flash }) {
     const [q, setQ] = useState("");
     const [market, setMarket] = useState("");
-    const [level, setLevel] = useState<Level | "">("");
     const [adding, setAdding] = useState(false);
     const [added, setAdded] = useState<string | null>(null);
     const pages = data.pages;
     const markets = useMemo(() => [...new Set(pages.map((p) => p.market).filter((x): x is string => !!x))].sort(), [pages]);
-    const shown = useMemo(() => pages.filter((p) => (!level || p.level === level) && (!market || p.market === market)
-        && (!q.trim() || fold(p.name).includes(fold(q.trim())))), [pages, level, market, q]);
+    const shown = useMemo(() => pages.filter((p) => (!market || p.market === market)
+        && (!q.trim() || fold(p.name).includes(fold(q.trim())))), [pages, market, q]);
     const save: Save = async (ids, patch, done) => {
         try { await api(BOT_API, { json: { action: "save", page_ids: ids, ...patch } }); flash.ok(done); } catch (e) { flash.err(e); }
         await reload();
     };
     const can = data.can_manage;
-    const bulk = (ask: string, patch: Patch, done: string) => async () => {
-        if (!window.confirm(ask)) return;
-        await save(shown.map((p) => p.page_id), patch, done);
-    };
     const n = shown.length;
-    const filtered = !!level || !!market || !!q.trim();
-    const chip = (active: boolean) => cn("rounded-full border px-3 py-1 text-sm transition-colors",
-        active ? "border-orange-400 bg-orange-50 font-medium text-orange-700 dark:bg-orange-500/10 dark:text-orange-300" : "border-border text-muted-foreground hover:bg-muted hover:text-foreground");
+    const filtered = !!market || !!q.trim();
     return (<>
         <section id={PAGES_ANCHOR} aria-labelledby="cac-page-title" className="scroll-mt-4 space-y-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h3 id="cac-page-title" className="text-base font-semibold">Các page</h3>
-                {pages.length > 0 && (
-                    <div role="group" aria-label="Lọc theo chế độ" className="flex flex-wrap gap-1.5">
-                        <button type="button" aria-pressed={!level} className={chip(!level)} onClick={() => setLevel("")}>Tất cả {pages.length}</button>
-                        {LEVELS.map((l) => (
-                            <button key={l} type="button" aria-pressed={level === l} className={chip(level === l)} onClick={() => setLevel(level === l ? "" : l)}>
-                                {LEVEL_LABELS[l]} {pages.filter((p) => p.level === l).length}
-                            </button>
-                        ))}
-                    </div>
-                )}
-                <div className="flex w-full flex-wrap items-center gap-2 xl:ml-auto xl:w-auto">
-                    {pages.length > 0 && (
+                <span className="text-xs text-muted-foreground">Số trong mỗi box là của hôm nay</span>
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                    {/* Ít page thì nhìn một lượt là hết, không cần ô tìm / lọc. */}
+                    {pages.length > MANY && (
                         <div className="relative min-w-40 flex-1 xl:w-56 xl:flex-none">
                             <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
                             <input className={cn(inputCls, "pl-8")} placeholder="Tìm page" aria-label="Tìm page" value={q} onChange={(e) => setQ(e.target.value)} />
                         </div>
                     )}
-                    {markets.length > 1 && (
+                    {pages.length > MANY && markets.length > 1 && (
                         <SearchableSelect className="w-36" ariaLabel="Lọc theo nước" placeholder="Mọi nước" value={market} onChange={setMarket}
                             options={[{ value: "", label: "Mọi nước" }, ...markets.map((m) => ({ value: m, label: m }))]} />
                     )}
@@ -270,30 +350,14 @@ export function PagesSection({ data, reload, flash }: { data: BotData; reload: (
 
             {!data.enabled && pages.some((p) => p.level !== "off") && <Notice tone="warn">Chatbot đang tắt toàn bộ. Page để Nghe thử hay Gửi thật cũng chưa chạy cho tới khi bạn bật công tắc ở đầu trang.</Notice>}
 
-            {pages.length > 0 && (
-                <p className="text-xs text-muted-foreground">
-                    <Pill tone="blue">Nghe thử</Pill> bot soạn câu trả lời và ghi vào <Link className="underline" href="/talpha/ai-logs">Nhật ký AI</Link>, khách không nhận gì.{" "}
-                    <Pill tone="green">Gửi thật</Pill> khách nhận tin của bot. Bấm vào tên page để chỉnh.
-                </p>
-            )}
-
-            {can && n > 1 && (
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="text-muted-foreground">Làm cho cả {n} page đang hiện:</span>
-                    <ActionButton onClick={bulk(`Bật chào khách mới và nhắc khách ở ${n} page?\n\nChế độ của từng page giữ nguyên.`, { takeover: { opening: true, followup: true } }, `Đã bật chào và nhắc khách ở ${n} page`)}>Bật chào và nhắc khách</ActionButton>
-                    <ActionButton onClick={bulk(`Chuyển ${n} page sang Nghe thử?\n\nPage đang Gửi thật sẽ ngừng gửi khách.`, { level: "shadow" }, `${n} page đang nghe thử`)}>Nghe thử hết</ActionButton>
-                    <ActionButton onClick={bulk(`Tắt bot ở ${n} page?`, { level: "off" }, `Đã tắt bot ở ${n} page`)}>Tắt hết</ActionButton>
-                </div>
-            )}
-
-            {n ? <ul className="space-y-2">{shown.map((p) => <PageCard key={p.page_id} p={p} products={data.products} data={data} save={save} canEdit={can} startOpen={pages.length === 1 || p.page_id === added} flash={flash} reload={reload} />)}</ul>
+            {n ? <ul className="space-y-3">{shown.map((p) => <PageCard key={p.page_id} p={p} products={data.products} data={data} save={save} canEdit={can} startOpen={pages.length === 1 || p.page_id === added} flash={flash} reload={reload} />)}</ul>
                 : <Empty>{pages.length
-                    ? <>Không có page nào khớp.{filtered && <button type="button" className={btnCls} onClick={() => { setQ(""); setMarket(""); setLevel(""); }}>Bỏ lọc</button>}</>
+                    ? <>Không có page nào khớp.{filtered && <button type="button" className={btnCls} onClick={() => { setQ(""); setMarket(""); }}>Bỏ lọc</button>}</>
                     : <>Chưa có page nào.{can && <button type="button" className={btnCls} onClick={() => setAdding(true)}>Thêm page đầu tiên</button>}</>}</Empty>}
         </section>
         {/* Ngoài khối space-y: lề của nó đẩy lớp phủ lệch xuống 12px */}
         {adding && <AddPageDialog onClose={() => setAdding(false)} onAdded={(id) => {
-            setAdding(false); setAdded(id); setLevel(""); setMarket(""); setQ("");
+            setAdding(false); setAdded(id); setMarket(""); setQ("");
             flash.ok("Đã thêm page, đang tắt. Tải kịch bản Pancake cho page rồi để Nghe thử trước"); void reload();
         }} />}
     </>);

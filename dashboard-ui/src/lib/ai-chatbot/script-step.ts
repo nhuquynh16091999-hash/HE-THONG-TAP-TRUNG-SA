@@ -23,12 +23,82 @@ export const scriptPhotos = (e: KbEntry): string[] => {
     return Array.isArray(p) ? p.map(String).filter((u) => /^https:\/\//i.test(u)).slice(0, 10) : [];
 };
 
-/** Câu CHÀO HÀNG trong kịch bản của ĐÚNG page này (chủ đề / phím tắt có "chào hàng"). Không có → null. */
+const isOpeningEntry = (e: KbEntry) => { const m = e.metadata as { topic?: string; shortcut?: string }; return OPENING_MARK.test(plain(m.topic)) || OPENING_MARK.test(plain(m.shortcut)); };
+
+/**
+ * Câu CHÀO HÀNG trong kịch bản của ĐÚNG page này (chủ đề / phím tắt có "chào hàng"). Không có → null.
+ * Page nhiều kịch bản: câu của kịch bản theo sản phẩm đứng trước câu của kịch bản chung.
+ */
 export function scriptOpening(entries: KbEntry[], pageId: string): KbEntry | null {
-    return entries.filter((e) => isScriptEntry(e) && e.scope === "page" && e.pageId === pageId)
-        .filter((e) => { const m = e.metadata as { topic?: string; shortcut?: string }; return OPENING_MARK.test(plain(m.topic)) || OPENING_MARK.test(plain(m.shortcut)); })
-        .sort((a, b) => a.id - b.id)[0] || null;
+    return entries.filter((e) => isScriptEntry(e) && e.scope === "page" && e.pageId === pageId).filter(isOpeningEntry)
+        .sort((a, b) => Number(!scriptKeyOf(a)) - Number(!scriptKeyOf(b)) || a.id - b.id)[0] || null;
 }
+
+// ─── Một page NHIỀU kịch bản, mỗi kịch bản một sản phẩm (29/12/2026) ───────────────
+// Sỹ Anh: "1 page chat tư vấn cho nhiều sản phẩm", "đọc quảng cáo của tao để lấy ad id và gắn kịch bản phù hợp".
+// Kịch bản của hội thoại: quảng cáo khách bấm → camp → ô sản phẩm của tên camp trùng tên kịch bản (hoặc tên đã gắn tay) → kịch bản đã
+// dùng ở lượt trước → khách gọi tên món. Không ra → AI hỏi khách quan tâm món nào (router.ts), không báo giá lẫn món.
+
+export type ScriptSet = { key: string; name: string; campNames: string[] };
+/** Camp của quảng cáo khách bấm + tên gọi trong camp đã gắn tay cho từng kịch bản của page (cổng `deps.scriptCamp`). */
+export type ScriptCamp = { campaignName: string; productText: string | null; campNames: Record<string, string[]> };
+
+export const scriptKeyOf = (e: KbEntry): string => String((e.metadata as { script_key?: unknown })?.script_key || "");
+const scriptNameOf = (e: KbEntry): string => String((e.metadata as { script_name?: unknown })?.script_name || "") || scriptKeyOf(e);
+/** Khoá so tên: bỏ dấu, hoa thường, mọi ký tự không phải chữ số ("VÒNG TRÁI TYM 2" → "vongtraitym2"). */
+export const campKey = (s: unknown) => plain(s).replace(/[^a-z0-9]+/g, "");
+
+/** Các kịch bản THEO SẢN PHẨM của page (không kể kịch bản chung), theo thứ tự tải lên. */
+export function scriptSets(entries: KbEntry[], pageId: string): ScriptSet[] {
+    const out = new Map<string, ScriptSet>();
+    for (const e of [...entries].sort((a, b) => a.id - b.id)) {
+        const key = scriptKeyOf(e);
+        if (!key || !isScriptEntry(e) || e.scope !== "page" || e.pageId !== pageId || out.has(key)) continue;
+        out.set(key, { key, name: scriptNameOf(e), campNames: [] });
+    }
+    return [...out.values()];
+}
+
+/**
+ * Ô sản phẩm của tên camp → kịch bản. Trùng hẳn tên kịch bản / tên đã gắn tay; không thì bỏ số thứ tự ở cuối ("THÁNH GIÁ 2" → "Thánh giá").
+ * Ra hai kịch bản trở lên = không nhận (thà hỏi khách còn hơn chào nhầm món).
+ */
+export function matchScript(productText: string | null | undefined, sets: ScriptSet[]): string | null {
+    const want = campKey(productText);
+    if (!want) return null;
+    const names = (s: ScriptSet) => [s.name, s.key, ...s.campNames].map(campKey).filter(Boolean);
+    const exact = sets.filter((s) => names(s).includes(want));
+    if (exact.length) return exact.length === 1 ? exact[0].key : null;
+    const bare = (k: string) => k.replace(/\d+$/, "");
+    const loose = bare(want).length >= 3 ? sets.filter((s) => names(s).some((n) => bare(n) === bare(want))) : [];
+    return loose.length === 1 ? loose[0].key : null;
+}
+
+/** Khách gõ đúng tên một kịch bản (tên từ 4 ký tự) trong tin → kịch bản đó. */
+export function mentionedScript(text: string, sets: ScriptSet[]): string | null {
+    const t = campKey(text);
+    const hits = sets.filter((s) => campKey(s.name).length >= 4 && t.includes(campKey(s.name)));
+    return hits.length === 1 ? hits[0].key : null;
+}
+
+/** Kiến thức của MỘT kịch bản: bỏ câu của kịch bản món khác; kịch bản chung + kiến thức khác của page giữ nguyên. */
+export const scopeToScript = (entries: KbEntry[], key: string): KbEntry[] =>
+    entries.filter((e) => !isScriptEntry(e) || !scriptKeyOf(e) || scriptKeyOf(e) === key);
+
+/** Chưa rõ món: ghi tên sản phẩm vào đầu tiêu đề từng câu để AI không trộn giá hai món. */
+export const labelScripts = (entries: KbEntry[]): KbEntry[] =>
+    entries.map((e) => (isScriptEntry(e) && scriptKeyOf(e) ? { ...e, title: `[Product: ${scriptNameOf(e)}] ${e.title}` } : e));
+
+/** Câu chào hàng của từng kịch bản — kiến thức cho lượt hỏi khách chọn món. */
+export const scriptOpenings = (entries: KbEntry[], sets: ScriptSet[]): KbEntry[] =>
+    sets.flatMap((s) => { const e = entries.filter((x) => scriptKeyOf(x) === s.key && isOpeningEntry(x)).sort((a, b) => a.id - b.id)[0]; return e ? [e] : []; });
+
+/** Kịch bản mà câu trả lời vừa dùng — mọi câu kịch bản AI dẫn đều của MỘT món thì nhớ món đó cho hội thoại. */
+export function usedScript(entries: KbEntry[]): string | null {
+    const keys = [...new Set(entries.filter(isScriptEntry).map(scriptKeyOf).filter(Boolean))];
+    return keys.length === 1 ? keys[0] : null;
+}
+
 
 /** Thay biến của Pancake: #{FULL_NAME} → tên khách (không có tên thì bỏ, không để lộ "#{…}"). */
 export function fillScript(text: string, customerName: string | null): string {

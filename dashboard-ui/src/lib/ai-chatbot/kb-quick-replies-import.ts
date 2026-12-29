@@ -52,7 +52,8 @@ export type QuickReplyImportResult = { inserted: number; updated: number; unchan
 const STALE_REASON = "không còn trong file trả lời nhanh Pancake";
 
 export async function importQuickReplies(scope: Scope, page: { page_id: string; name: string; market: string | null },
-    entries: QuickReplyEntry[], fileName: string): Promise<QuickReplyImportResult> {
+    entries: QuickReplyEntry[], fileName: string, script?: { key: string; name: string } | null): Promise<QuickReplyImportResult> {
+    const scriptKey = script?.key || "";
     const res: QuickReplyImportResult = { inserted: 0, updated: 0, unchanged: 0, disabled: 0, kept_deleted: 0 };
     const uploadedAt = new Date().toISOString();
     for (const e of entries) {
@@ -92,11 +93,17 @@ export async function importQuickReplies(scope: Scope, page: { page_id: string; 
             { id: r.id, after: JSON.stringify(snapshot(r)), actor: scope.actor });
         res.inserted++;
     }
-    // Câu trả lời sẵn của page này không còn trong file → tắt (giữ lịch sử, tải lại file có câu đó là bật lại).
+    // Câu trả lời sẵn của ĐÚNG kịch bản này (cùng sản phẩm) không còn trong file → tắt (giữ lịch sử, tải lại file có câu đó là bật lại).
     const stale = await query<{ id: number }>(`UPDATE ai_kb_entries SET enabled = false, disabled_reason = @reason, updated_at = now(), updated_by = @actor
         WHERE source_ref LIKE @prefix AND deleted_at IS NULL AND enabled AND NOT (source_ref = ANY(@refs::text[]))
+          AND COALESCE(metadata->>'script_key', '') = @scriptKey
         RETURNING id`,
-    { reason: STALE_REASON, actor: scope.actor, prefix: `${QR_REF_PREFIX}${page.page_id}:%`, refs: entries.map((e) => e.ref) });
+    { reason: STALE_REASON, actor: scope.actor, prefix: `${QR_REF_PREFIX}${page.page_id}:%`, refs: entries.map((e) => e.ref), scriptKey });
+    if (script?.key) {
+        await query(`INSERT INTO ai_page_scripts (page_id, script_key, name, updated_by) VALUES (@pageId, @key, @name, @actor)
+            ON CONFLICT (page_id, script_key) DO UPDATE SET name = EXCLUDED.name, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        { pageId: page.page_id, key: script.key, name: script.name, actor: scope.actor });
+    }
     for (const s of stale) {
         await query(`INSERT INTO ai_kb_revisions (entry_id, action, actor) VALUES (@id, 'disable', @actor)`, { id: s.id, actor: scope.actor });
     }

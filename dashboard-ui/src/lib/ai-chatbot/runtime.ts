@@ -17,6 +17,7 @@ import { createPosPort } from "./pos-orders";
 import { createPostalPort } from "./postal-store";
 import { createAddressLookup, type AddressLookupPort } from "./address-lookup";
 import { createPgFocus } from "./focus-pg";
+import { scriptCampOfAd } from "./script-camp-pg";
 import { vnDayStart, vnMonthStart, type RouterDeps } from "./router";
 
 /** Khối gốc ở talpha_rules.json → ai_chatbot. */
@@ -289,6 +290,7 @@ export function routerDeps(pageId: string | null = null): RouterDeps {
         pos: posPort(),
         postal: postalPort(),
         focus: createPgFocus(),
+        scriptCamp: scriptCampOfAd,
         addressLookup: addressLookupPort(),
     };
 }
