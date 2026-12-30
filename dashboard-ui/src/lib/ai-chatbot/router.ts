@@ -397,7 +397,8 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     // ── 5b. Món của hội thoại (21/12/2026): camp khách bấm vào → món (màn "Camp → Sản phẩm"), không có thì món mặc định của page.
     // Có món → AI chỉ chat món đó, kiến thức = hồ sơ ĐÃ DUYỆT của món (bỏ truy xuất). Hồ sơ chưa duyệt → chuyển Sale (AI không nói ngoài hồ sơ).
     let focus: ProductFocus | null = null;
-    if (deps.focus) {
+    // Page bật từ màn Chatbot Sỹ Anh (takeover.lane) không chat theo hồ sơ món của kho: chỉ kịch bản Pancake + landing page (30/12/2026).
+    if (deps.focus && !S.takeover.lane) {
         try {
             focus = await deps.focus.resolve({ pageId, pageMarket: page.market, adId: snap.conversation?.adId || null, defaultKey: S.product.key });
             if (focus?.country) languageMarket = focus.country;
@@ -886,7 +887,8 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             expectedLanguage: ownScript ? "unknown" : classification.language, maxChars,
             // Chat theo sản phẩm: câu xã giao ("take your time", "you're welcome") không trích hồ sơ — không loại vì thiếu nguồn, miễn
             // không có số / link / SĐT (21/12/2026: khách gõ "hm" bị loại câu, chuyển Sale, AI im 60 phút).
-            allowSmallTalk: !!focus?.approved,
+            // Page nhiều sản phẩm chưa rõ món: câu hỏi lại "bạn quan tâm món nào" không có nguồn để trích — vẫn gửi nếu không có số / link.
+            allowSmallTalk: !!focus?.approved || scriptPick.length > 1,
             vietnameseAllowed: vietnameseOk(),
         };
         const runCheck = (g: GeneratedAnswer) => {

@@ -857,6 +857,16 @@ t("Nhiều landing page: từ hai LDP không gắn kịch bản thì mỗi LDP l
     assert.ok(SS.ldpProducts(LDPS(), "P2").every((e) => !e.metadata.script_key), "LDP của page khác không đụng");
 });
 
+t("Page bật từ màn Chatbot Sỹ Anh không đọc hồ sơ món của kho; câu hỏi lại món không trích nguồn vẫn gửi", async () => {
+    const s = scriptSetup({ kb: LDPS(), takeover: { lane: true } });
+    let asked = 0;
+    s.deps.focus = { resolve: async () => { asked++; return null; }, sentImageIds: async () => [] };
+    s.ai.queue.generate.push({ answer: "Hello! Which one are you interested in, the snake heart necklace or the halo set?", language: "en", used_source_ids: [], confidence: 0.95, unanswered: [] });
+    const r = await s.run();
+    assert.strictEqual(asked, 0, "không tra món theo quảng cáo của kho");
+    assert.strictEqual(r.decision, "answered");
+});
+
 t("Nhiều landing page: khách bấm quảng cáo của món nào thì chỉ thấy giá trên trang của món đó; chưa rõ món thì AI hỏi, khách chọn thì nhớ", async () => {
     const s = scriptSetup({ kb: LDPS(), text: "how much?" });
     s.conv.conversation.adId = "AD1";
