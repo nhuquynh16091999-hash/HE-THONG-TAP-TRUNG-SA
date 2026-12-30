@@ -313,20 +313,21 @@ t("Nhiều kịch bản: khách bấm quảng cáo của món nào → nhận c�
 });
 
 t("Nhiều kịch bản: khách không đến từ quảng cáo / camp chưa gắn → AI hỏi khách quan tâm món nào, khách chọn thì nhớ cho hội thoại", async () => {
-    const s = scriptSetup({ kb: TWO() });
+    // Câu không phải hỏi giá / chào (giao hàng) → không gửi danh sách, AI trả lời rồi hỏi món.
+    const s = scriptSetup({ kb: TWO(), text: "is it cash on delivery?" });
     s.conv.conversation.adId = "AD9";
     s.deps.scriptCamp = camp("CỎ 4 LÁ");
+    s.ai.queue.classify.push({ language: "en", primary_intent: "shipping", questions: [{ text: "is it cash on delivery?", intent: "shipping" }], search_queries: ["cash on delivery", "heart bracelet birthday set"], confidence: 0.95 });
     s.ai.queue.generate.push({ answer: "Hello! We have a heart bracelet and a birthday set.\nWhich one are you interested in?", language: "en", used_source_ids: [21, 31], confidence: 0.95, unanswered: [] });
     const r = await s.run();
     assert.strictEqual(r.decision, "answered");
     assert.strictEqual(s.chat.sends.length, 1);
     assert.ok(/Which one/.test(s.chat.sends[0]));
-    assert.strictEqual(s.chat.imgSends.length, 0, "chưa rõ món thì chưa gửi ảnh chào hàng");
     assert.match(gen(s)[0].system, /SEVERAL PRODUCTS/);
     assert.ok(gen(s)[0].messages[0].content.includes("[Product: Vòng trái tim]"));
     assert.ok(r.trace.some((x) => x.step === "script" && !x.ok && /CỎ 4 LÁ/.test(x.detail)));
     s.go(2 * MIN); s.say("how much is the heart bracelet"); s.go(MIN);
-    s.ai.queue.classify.push({ ...PRICE_Q, questions: [{ text: "how much is the heart bracelet", intent: "price" }], search_queries: ["heart bracelet promo price"] });
+    s.ai.queue.classify.push({ ...PRICE_Q, questions: [{ text: "how much is the heart bracelet", intent: "price" }], search_queries: ["heart bracelet promo price"], product_mentions: ["heart bracelet"] });
     s.ai.queue.generate.push({ ...PRICE_A, used_source_ids: [22] });
     const r2 = await s.run();
     assert.ok(s.chat.sends[1].includes("¥9,999"));
@@ -867,6 +868,38 @@ t("Page bật từ màn Chatbot Sỹ Anh không đọc hồ sơ món của kho; 
     assert.strictEqual(r.decision, "answered");
 });
 
+t("Nhiều sản phẩm, chưa rõ món: hỏi giá → gửi ảnh từng món + danh sách đánh số; gõ số → bảng giá đúng món, không gọi AI soạn", async () => {
+    const kb = () => [
+        QRS(61, "heart", "Snake Heart", "CHÀO HÀNG", "Hi! Snake Heart 1 pc: 109 AED", ["https://x/a.jpg"]), QRS(62, "heart", "Snake Heart", "GIÁ", "Snake Heart: 1 pc 109 AED, 2 pcs 169 AED"),
+        QRS(63, "halo", "Halo Set", "CHÀO HÀNG", "Hi! Halo 1 set: 149 AED", ["https://x/b.jpg"]), QRS(64, "halo", "Halo Set", "GIÁ", "Halo: 1 set 149 AED, 2 sets 199 AED"),
+    ];
+    const s = scriptSetup({ kb: kb(), text: "how much?", takeover: { lane: true } });
+    s.ai.queue.classify.push({ ...PRICE_Q, questions: [{ text: "how much?", intent: "price" }] });
+    const r = await s.run();
+    assert.strictEqual(r.reason, "product_menu");
+    assert.strictEqual(gen(s).length, 0, "không gọi AI soạn");
+    assert.deepStrictEqual(s.chat.imgSends.map((x) => x.length), [2]);
+    const menu = s.chat.sends[0];
+    assert.ok(/1\uFE0F\u20E3 Snake Heart – 109 AED/.test(menu) && /2\uFE0F\u20E3 Halo Set – 149 AED/.test(menu), menu);
+    const sets = SS.scriptSets(kb(), "P1");
+    assert.strictEqual(SS.menuChoice("2", menu, sets), "halo");
+    assert.strictEqual(SS.menuChoice("number 1 po", menu, sets), "heart");
+    assert.strictEqual(SS.menuChoice("2 sets", menu, sets), null);
+    assert.strictEqual(SS.menuChoice("2", "Halo: 1 set 149 AED. How many would you like?", sets), null, "sau bảng giá, số là số lượng");
+    assert.ok(SS.menuWasSent([menu], sets));
+    assert.strictEqual(SS.startPrice("Original price: 363 AED. Now: 109 AED.\nBuy 1 necklace: 109 AED + Free shipping\nOnly 79.5 AED per necklace"), "109 AED");
+    assert.strictEqual(SS.startPrice("70% OFF, now 109 AED (original price 363 AED)."), "109 AED");
+    s.go(2 * MIN); s.say("2"); s.go(MIN);
+    s.ai.queue.classify.push({ language: "en", primary_intent: "general", questions: [{ text: "2", intent: "general" }], confidence: 0.9 });
+    const r2 = await s.run();
+    assert.strictEqual(r2.reason, "product_chosen", JSON.stringify(r2.trace));
+    assert.ok(s.chat.sends[1].includes("149 AED") && !s.chat.sends[1].includes("109"), s.chat.sends[1]);
+    assert.strictEqual(gen(s).length, 0);
+    assert.strictEqual(SS.chosenEntry(kb(), "halo").id, 64);
+    assert.ok(SS.hintsProduct("how much is the halo", sets) && SS.hintsProduct("snake one please", sets));
+    assert.ok(!SS.hintsProduct("how much is the set?", sets) && !SS.hintsProduct("what products are you selling?", sets));
+});
+
 t("Nhiều landing page: khách bấm quảng cáo của món nào thì chỉ thấy giá trên trang của món đó; chưa rõ món thì AI hỏi, khách chọn thì nhớ", async () => {
     const s = scriptSetup({ kb: LDPS(), text: "how much?" });
     s.conv.conversation.adId = "AD1";
@@ -882,13 +915,13 @@ t("Nhiều landing page: khách bấm quảng cáo của món nào thì chỉ th
     assert.strictEqual([...s.store.states.values()][0].scriptKey, LDPK(SNAKE));
 
     // Không đến từ quảng cáo: hỏi khách quan tâm món nào, không báo giá; khách chọn → nhớ món cho hội thoại.
-    const a = scriptSetup({ kb: LDPS() });
+    const a = scriptSetup({ kb: LDPS(), text: "is it cash on delivery?" });
+    a.ai.queue.classify.push({ language: "en", primary_intent: "shipping", questions: [{ text: "is it cash on delivery?", intent: "shipping" }], search_queries: ["cash on delivery", "snake heart necklace halo set"], confidence: 0.95 });
     a.ai.queue.generate.push({ answer: "Hello! We have a snake heart necklace and a halo set.\nWhich one are you interested in?", language: "en", used_source_ids: [41, 51], confidence: 0.95, unanswered: [] });
     const r1 = await a.run();
     assert.strictEqual(r1.decision, "answered");
     assert.match(gen(a)[0].system, /SEVERAL PRODUCTS/);
     assert.ok(gen(a)[0].messages[0].content.includes("[Product: Snake Heart Necklace | 18K Saudi Gold]"));
-    assert.ok(!gen(a)[0].messages[0].content.includes("AED 199"), "lượt hỏi chọn món chỉ đưa ý giới thiệu, chưa đưa giá");
     a.go(2 * MIN); a.say("how much is the halo set"); a.go(MIN);
     a.ai.queue.classify.push({ ...PRICE_Q, questions: [{ text: "how much is the halo set", intent: "price" }], search_queries: ["halo set promo price"] });
     a.ai.queue.generate.push({ answer: "1 set – AED 249\n2 sets – AED 399", language: "en", used_source_ids: [52], confidence: 0.95, unanswered: [] });

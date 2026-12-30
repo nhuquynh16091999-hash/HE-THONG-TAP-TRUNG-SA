@@ -295,3 +295,102 @@ Promise<{ stop: RouterOutcome } | { greeted: Greeted } | null> {
     await remember(true);
     return { greeted: { text: all, imageIds: [], sentMessageId: delivered.sent.messageId || null, shadow: false } };
 }
+
+// ─── Danh sách sản phẩm để khách chọn (30/12/2026) ───────────────
+// Sỹ Anh: "làm thành list sp kèm … hình ảnh để khách chọn luôn chứ không phải để khách hỏi". Pancake không gửi được nút bấm → mỗi món một
+// ảnh (cùng thứ tự) rồi một tin đánh số; khách gõ số thì gửi bảng giá của đúng món đó. Không gọi AI.
+
+const MENU_MAX = 9;
+const KEYCAP = "\uFE0F\u20E3";
+const MENU_TEXT: Record<string, [string, string]> = {
+    en: ["Which one do you like? 💛", "Just reply with the number 😊"],
+    tl: ["Alin po ang gusto ninyo? 💛", "I-reply lang po ang number 😊"],
+    ar: ["أي قطعة أعجبتك؟ 💛", "أرسل رقم القطعة فقط 😊"],
+    vi: ["Bạn thích mẫu nào ạ? 💛", "Bạn nhắn số giúp shop nhé 😊"],
+};
+const PRICE_IN_TEXT = /(?:AED|SAR|SGD|NT\$|NTD|TWD|¥|₱|\$)\s?\d[\d.,]*\d|\d[\d.,]*\d\s?(?:AED|SAR|SGD|TWD|NTD|円|₫|đ)/i;
+/** Câu khách hỏi shop bán những gì — mọi ngôn ngữ hay gặp ở các page. */
+export const ASKS_CATALOG_RE = /(what|which).{0,30}(product|item|sell|design|model|available|choice|option)|(products?|items?) (do|are) you|ano.{0,25}(binebenta|tinda|available|product)|catalog|catalogue/i;
+
+const ownOf = (entries: KbEntry[], key: string) => entries.filter((e) => scriptKeyOf(e) === key && isScriptEntry(e)).sort((a, b) => a.id - b.id);
+const topicOf = (e: KbEntry) => plain((e.metadata as { topic?: string; shortcut?: string }).topic) + " " + plain((e.metadata as { shortcut?: string }).shortcut);
+
+/** Khách nhắc một chữ CHỈ CÓ trong tên của một món ("halo", "damascus") → đã nói món nào, không gửi danh sách. */
+export function hintsProduct(text: string, sets: ScriptSet[]): boolean {
+    const words = (s: string) => new Set(plain(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 4));
+    const all = sets.map((s) => words(s.name));
+    const said = words(text);
+    return all.some((own, i) => [...own].some((w) => said.has(w) && !all.some((o, j) => j !== i && o.has(w))));
+}
+
+/** Câu gửi khi khách đã chọn món: bảng giá của món đó, không có thì câu chào hàng. */
+export function chosenEntry(entries: KbEntry[], key: string): KbEntry | null {
+    const own = ownOf(entries, key);
+    return own.find((e) => /\bgia\b|price/.test(topicOf(e))) || own.find(isOpeningEntry) || null;
+}
+
+/** Giá mua 1 món: dòng "1 necklace / 1 set / 1 pc", rồi "Now: …", rồi giá đầu tiên không phải giá gốc. */
+export function startPrice(content: string): string {
+    const lines = String(content || "").split("\n");
+    const priceOf = (l?: string) => l?.match(PRICE_IN_TEXT)?.[0] || "";
+    const one = lines.find((l) => /(^|[^\d.,])1\s*(necklace|set|pc|piece|item|bracelet|ring|pair|box)s?\b/i.test(l) && priceOf(l));
+    const now = String(content || "").match(/\bnow\b[^\d¥$₱]{0,12}((?:AED|SAR|SGD|NT\$|¥|₱|\$)?\s?\d[\d.,]*(?:\s?(?:AED|SAR|SGD|TWD|NTD|円|₫|đ))?)/i)?.[1] || "";
+    return priceOf(one) || priceOf(now) || priceOf(lines.find((l) => !/original|was\b|regular/i.test(l) && priceOf(l)));
+}
+
+/** Tin danh sách + ảnh đại diện từng món. `photos` rỗng khi có món thiếu ảnh — gửi thiếu một ảnh là lệch số thứ tự. */
+export function productMenu(entries: KbEntry[], sets: ScriptSet[], language: string | null | undefined): { text: string; photos: string[] } {
+    const [head, foot] = MENU_TEXT[String(language || "").slice(0, 2).toLowerCase()] || MENU_TEXT.en;
+    const list = sets.slice(0, MENU_MAX);
+    const lines = list.map((s, i) => {
+        const e = chosenEntry(entries, s.key);
+        const price = e ? startPrice(e.content) : "";
+        return `${i + 1}${KEYCAP} ${s.name}${price ? ` – ${price}` : ""}`;
+    });
+    const photos = list.map((s) => ownOf(entries, s.key).flatMap(scriptPhotos)[0] || "");
+    return { text: `${head}\n\n${lines.join("\n")}\n\n${foot}`, photos: photos.every(Boolean) ? photos : [] };
+}
+
+const MENU_LINE = new RegExp(`^\\s*([1-9])${KEYCAP.replace("\uFE0F", "\\uFE0F?")}\\s*(.+?)\\s*(?:–.*)?$`, "gmu");
+
+/** Tin danh sách → món theo số ([số, khoá món]). Tin không phải danh sách của page → rỗng. */
+function menuLines(text: string, sets: ScriptSet[]): Map<number, string> {
+    const out = new Map<number, string>();
+    for (const m of String(text || "").matchAll(MENU_LINE)) {
+        const hit = sets.find((s) => campKey(s.name) === campKey(m[2]));
+        if (hit) out.set(Number(m[1]), hit.key);
+    }
+    return out;
+}
+
+export const menuWasSent = (shopTexts: string[], sets: ScriptSet[]): boolean => shopTexts.some((t) => menuLines(t, sets).size >= 2);
+
+/**
+ * Khách trả lời CHỈ một con số ngay sau tin danh sách → món đó. Chỉ xét tin shop GẦN NHẤT: sau khi đã chọn món, "2" là số lượng chứ
+ * không phải đổi món.
+ */
+export function menuChoice(customerText: string, lastShopText: string, sets: ScriptSet[]): string | null {
+    const m = String(customerText || "").trim().match(/^(?:no\.?|number|num|#)?\s*([1-9])\uFE0F?\u20E3?\s*(?:po|please|pls)?\s*[.!]*$/i);
+    return m ? menuLines(lastShopText, sets).get(Number(m[1])) || null : null;
+}
+
+/** Gửi ảnh từng món (một lượt, đúng thứ tự) trước tin danh sách. Lỗi ảnh không làm hỏng lượt — vẫn gửi danh sách chữ. */
+export async function sendMenuPhotos(deps: RouterDeps, pageId: string, conversationId: string, turnId: string, urls: string[], trace: TraceStep[]): Promise<void> {
+    if (!urls.length) return;
+    const key = `${turnId}#menu`;
+    try {
+        if (!(await deps.store.reserveOutbox(pageId, conversationId, key, `[ảnh danh sách sản phẩm: ${urls.length}]`))) return;
+        const got = await Promise.all(urls.map((u) => (deps.fetchPhoto || fetchPhoto)(u).catch(() => null)));
+        const files: ImageFile[] = got.flatMap((g, i) => g ? [{ id: -(900_000 + i), mime: g.mime, bytes: g.bytes, filename: `san-pham-${i + 1}.${MIME_EXT[g.mime] || "jpg"}` }] : []);
+        if (files.length !== urls.length) {
+            await deps.store.finishOutbox(pageId, conversationId, key, "failed", null, "không tải đủ ảnh sản phẩm");
+            trace.push({ step: "product_menu", ok: false, detail: "không tải đủ ảnh — chỉ gửi danh sách chữ" });
+            return;
+        }
+        const r = await deps.chat.sendImages(pageId, conversationId, files);
+        await deps.store.finishOutbox(pageId, conversationId, key, r.ok ? "sent" : r.ambiguous ? "unknown" : "failed", r.messageId || null, r.error || null);
+        trace.push({ step: "product_menu", ok: r.ok, detail: r.ok ? `${files.length} ảnh sản phẩm` : r.error });
+    } catch (e) {
+        trace.push({ step: "product_menu", ok: false, detail: errText(e) });
+    }
+}

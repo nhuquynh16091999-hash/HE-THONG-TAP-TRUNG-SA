@@ -21,6 +21,7 @@ import { addressPartsText, localTimeLabel, validCallbackDate } from "./order-rul
 import { distinctPlaces, lookupSummary, renderLookup, type AddressLookupPort, type LookupResult } from "./address-lookup";
 import { runOrderStep } from "./order-step";
 import { hasScript, ldpProducts, scriptForms, scriptOnlyKnowledge, withoutScriptExtras, isScriptEntry, labelScripts, matchScript, mentionedScript, runScriptOpening, scopeToScript, scriptOpening, scriptOpenings, scriptPhotos, scriptSets, sendScriptPhotos, usedScript,
+    ASKS_CATALOG_RE, chosenEntry, hintsProduct, menuChoice, menuWasSent, productMenu, sendMenuPhotos,
     type ScriptCamp, type ScriptSet } from "./script-step";
 import { runGreetingReply, runImageReply, runOffTopicReply, runVoiceNoteReply } from "./image-step";
 import { addCertificateImages, addPriceImages, focusOffered, isFirstContact, pickFocusImages, runGreeting, sendExtra, turnJitterSeconds, type Greeted } from "./focus-step";
@@ -451,12 +452,17 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     // ở lượt trước / khách gọi tên món. Ra kịch bản → chỉ chat bằng kịch bản đó (+ kịch bản chung). Không ra → AI hỏi khách quan tâm món nào.
     let scriptPick: ScriptSet[] = [];
     let scriptChosen = "";
+    /** Khách vừa gõ số chọn món trong danh sách → gửi bảng giá món đó, không gọi AI. */
+    let pickedByNumber = false;
     const sets = syAnh && !main ? scriptSets(candidates, pageId) : [];
     if (sets.length) {
         let how = "";
         let camp: ScriptCamp | null = null;
         const adId = snap.conversation?.adId || null;
-        if (adId && deps.scriptCamp) {
+        const lastShop = [...turn.priorMessages].reverse().find((m) => m.kind !== "customer" && m.kind !== "system" && !!m.text)?.text || "";
+        const byNumber = menuChoice(text, lastShop, sets);
+        if (byNumber) { scriptChosen = byNumber; how = "khách chọn số trong danh sách"; pickedByNumber = true; }
+        if (!byNumber && adId && deps.scriptCamp) {
             try { camp = await deps.scriptCamp(pageId, adId); } catch (e) { step("script", false, `không tra được quảng cáo ${adId}: ${errText(e)}`); }
             if (camp) {
                 const names = camp.campNames;
@@ -513,6 +519,16 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             entry: scriptHello, customerName: snap.conversation?.customerName || null });
         if (g && "stop" in g) return g.stop;
         if (g && "greeted" in g) greeted = g.greeted;
+    }
+    const chosen = pickedByNumber && !greeted ? chosenEntry(candidates, scriptChosen) : null;
+    if (chosen) {
+        const g = await runScriptOpening({ deps, S, page, pageId, conversationId, turnId, state: state0, trace, base, finish, escalate, preSend, pace, send,
+            entry: chosen, customerName: snap.conversation?.customerName || null });
+        if (g && "stop" in g) return g.stop;
+        if (g && "greeted" in g) {
+            const done = g.greeted;
+            return finish(done.shadow ? "shadow" : "answered", done.shadow ? "shadow_mode" : "product_chosen", { answer: done.text, sentMessageId: done.sentMessageId });
+        }
     }
     const answerTurn = async (): Promise<RouterOutcome> => {
         // Lượt đầu chỉ là sticker: tin chào đã đủ.
@@ -681,6 +697,27 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
                 trace, base, finish, escalate, preSend, pace, send });
             if (declined) return declined;
             return escalate("no_knowledge", { questions: offTopic });
+        }
+        // Page nhiều sản phẩm chưa rõ món: chào / hỏi giá / muốn mua / hỏi "bán gì" → gửi DANH SÁCH sản phẩm (ảnh + số) cho khách chọn,
+        // mỗi hội thoại một lần. Câu hỏi khác (giao hàng, chất liệu…) AI vẫn trả lời như cũ.
+        const menuIntents = new Set(["general", "unknown", "price", "promotion", "order"]);
+        if (scriptPick.length > 1 && !greeted && !rbWaiting && !classification.productMentions.length && !hintsProduct(text, scriptPick)
+            && asked.every((q) => menuIntents.has(q.intent) || ASKS_CATALOG_RE.test(text))
+            && !menuWasSent(turn.priorMessages.filter((m) => m.kind !== "customer").map((m) => m.text || ""), scriptPick)) {
+            const menu = productMenu(candidates, scriptPick, turnLanguage());
+            step("product_menu", true, `gửi danh sách ${scriptPick.length} sản phẩm cho khách chọn`);
+            const checked = await preSend(menu.text, null, questions);
+            if ("stop" in checked) return checked.stop;
+            const { S2, page2 } = checked;
+            if (!canSendLive(S2, conversationId)) return finish("shadow", S2.mode === "live" ? "not_in_live_test_list" : "shadow_mode", { answer: menu.text });
+            if (!page2.canSend) return escalate("no_page_token", { draft: menu.text });
+            const paced = await pace(S2);
+            if (paced) return paced;
+            if (S2.images.enabled) await sendMenuPhotos(deps, pageId, conversationId, turnId, menu.photos, trace);
+            const d = await send(menu.text, questions);
+            if ("stop" in d) return d.stop;
+            await saveState(deps, pageId, conversationId, state, { language: classification.language || "", products: [], intent: "product_menu", replied: true });
+            return finish("answered", "product_menu", { answer: menu.text, sentMessageId: d.sent.messageId || null });
         }
         // Chatbot Sỹ Anh — chỉ "hi" / sticker / "I want to order": chào hàng; soạn không xong thì chào bằng câu mẫu, không làm phiền Sale vì một chữ "hi".
         const introOnly = opening && (!real.length || openingOrder);
