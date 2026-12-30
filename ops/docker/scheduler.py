@@ -52,6 +52,8 @@ JOBS = [
     ("quan_su", 50, [7], ["bash", "ops/deploy/advisor-brief.sh"]),
     # Agent kế toán (23/12/2026): mỗi sáng 08:05 soát chéo sao kê, sổ đơn, lãi lỗ mọi nước.
     ("ke_toan", 5, [8], ["bash", "ops/deploy/accounting-audit.sh"]),
+    # Agent chốt đơn (30/12/2026): mỗi sáng 08:20 đọc lịch sử chat của Chatbot Sỹ Anh, đề xuất cách tăng tỷ lệ chốt.
+    ("chot_don", 20, [8], ["bash", "ops/deploy/closing-coach.sh"]),
     # Hộp thư Pancake (17/11/2026) — hỏi 5 phút một lần với --if-due: script tự kéo khi đã quá
     # talpha_rules.json → pancake_inbox.sync_every_minutes (30) kể từ lượt trước; lượt trước chưa xong thì
     # script tự bỏ lượt (advisory lock).

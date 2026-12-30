@@ -11,7 +11,8 @@ const MAX_TOKENS = 32_000;
 
 export type LlmResult = { ok: true; text: string; model: string } | { ok: false; error: string };
 
-export async function askAdvisorModel(system: string, user: string): Promise<LlmResult> {
+/** `fast`: thử model "flash" trước — việc đọc nhiều, lặp lại (Agent chốt đơn đọc từng lô hội thoại), không cần model suy luận sâu. */
+export async function askAdvisorModel(system: string, user: string, opts: { fast?: boolean } = {}): Promise<LlmResult> {
     const apiKey = getCredential(ASK_AI_DEEPSEEK_KEY_VAR);
     if (!apiKey) return { ok: false, error: "Chưa có khoá DeepSeek của Hỏi AI (Quản trị → Khoá kết nối → tab Hỏi AI)." };
     let models: string[];
@@ -20,7 +21,7 @@ export async function askAdvisorModel(system: string, user: string): Promise<Llm
     } catch (e) {
         return { ok: false, error: deepseekErrorMessage(e) };
     }
-    const rank = (id: string) => (/pro/i.test(id) ? 0 : /flash/i.test(id) ? 1 : 2);
+    const rank = (id: string) => (opts.fast ? (/flash/i.test(id) ? 0 : /pro/i.test(id) ? 2 : 1) : /pro/i.test(id) ? 0 : /flash/i.test(id) ? 1 : 2);
     const order = [...models].sort((a, b) => rank(a) - rank(b)).slice(0, 3);
     let last = "DeepSeek không có model nào dùng được.";
     for (const model of order) {

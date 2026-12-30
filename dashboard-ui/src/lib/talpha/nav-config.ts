@@ -72,6 +72,9 @@ export const NAV_GROUPS: NavGroup[] = [
         tabs: [
             { id: "advisor", label: "Quân sư AI", slug: "advisor", access: "director", lockNote: "Bản tham mưu gộp lãi lỗ, tiền COD, ads của mọi nước" },
             { id: "accounting-audit", label: "Agent kế toán", slug: "accounting-audit", access: "director", lockNote: "Soát sao kê, tiền COD, lãi lỗ của mọi nước" },
+            // Agent chốt đơn (30/12/2026, Sỹ Anh: "1 Agent độc lập… vai chuyên gia mkt sale chốt đơn để đọc toàn bộ lịch sử chat bot Sỹ Anh
+            // chat và đề xuất tối ưu thêm để nâng cao tỉ lệ chốt đơn") — lib/talpha/closing-coach/. Chỉ giám đốc.
+            { id: "closing-coach", label: "Agent chốt đơn", slug: "closing-coach", access: "director", lockNote: "Đọc hội thoại khách của mọi page, mọi nước" },
             { id: "ask-ai", label: "Hỏi AI", slug: "ask-ai", access: "director", lockNote: "AI truy vấn số của mọi nước, chưa lọc theo team" },
         ],
     },

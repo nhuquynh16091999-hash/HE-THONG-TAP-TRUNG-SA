@@ -1846,6 +1846,13 @@
     "_note_system_alerts": "12/11/2026 — stalled_shop_*: ads của nước tiêu từ stalled_shop_min_ads_vnd trong stalled_shop_days ngày trọn gần nhất mà shop POS nước đó không có đơn mới ngần ấy ngày → bot Zalo kêu (nước nghỉ ads thì không kêu). health_check_stale_minutes: bộ soát từng TKQC/shop (report_account_health) không ghi lượt mới quá ngần ấy phút trong khi sync vẫn chạy → bot kêu (30/09→12/11 nó hỏng 6 tuần không ai biết).",
     "_note_cogs": "cogs_coverage_min_trust: dưới mức này thì lãi gộp/net_profit KHÔNG đáng tin (giá vốn mới khai một phần) — view lớp 1 gắn cờ net_profit_reliable=FALSE thay vì im lặng."
   },
+  "closing_coach": {
+    "_note": "30/12/2026 (Sỹ Anh: agent chuyên gia sale đọc lịch sử chat của Chatbot Sỹ Anh, 📒 Sổ tay quản lí → Agent chốt đơn) — ngưỡng của dashboard-ui/src/lib/talpha/closing-coach/. Khoá nào xoá đi thì dùng số mặc định trong config.ts (ý nghĩa từng khoá ghi ở đó).",
+    "days": 120,
+    "max_conversations": 600,
+    "slow_reply_minutes": 10,
+    "open_hours": 24
+  },
   "accounting_audit": {
     "_note": "23/12/2026 (Sỹ Anh: agent độc lập soát phần kế toán, 📒 Sổ tay quản lí → Agent kế toán) — ngưỡng của dashboard-ui/src/lib/talpha/accounting-audit/. Khoá nào xoá đi thì dùng số mặc định trong config.ts (ý nghĩa từng khoá ghi ở đó).",
     "mismatch_orders": 2,

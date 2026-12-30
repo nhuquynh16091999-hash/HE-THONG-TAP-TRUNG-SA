@@ -305,6 +305,18 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   luật tìm ra; AI chỉ viết đoạn tóm tắt, có số không nằm trong danh sách lỗi thì bỏ cả đoạn (`summary.ts`). Bằng chứng chỉ ghi mã đơn, KHÔNG
   tên khách / SĐT. Ngưỡng ở `talpha_rules.json → accounting_audit`; sổ là dòng `accounting_audit` của `app_documents`; dấu "đã xử lý" gắn theo
   câu lỗi nên số đổi thì lỗi hiện lại. Ở Thông báo chỉ có MỘT dòng (agent `accounting`, `risk/store.ts → publishExternal`).
+* **Agent chốt đơn** (30/12/2026 — Sỹ Anh: "1 Agent độc lập… vai chuyên gia mkt sale chốt đơn để đọc toàn bộ lịch sử chat bot Sỹ Anh chat
+  và đề xuất tối ưu thêm để nâng cao tỉ lệ chốt đơn"): 📒 Sổ tay quản lí → tab `closing-coach`, chỉ giám đốc. Mỗi sáng 08:20 (VPS
+  `talpha-closing-coach.timer` → `ops/deploy/closing-coach.sh`; Docker việc `chot_don`) `lib/talpha/closing-coach/engine.ts`: `load.ts` đọc
+  mọi hội thoại có dòng trong `ai_bot_runs` (tin đầy đủ ở `pancake_messages`, che SĐT / email ngay lúc đọc) + dấu hiệu có đơn (SĐT khách nhắn
+  khớp `sale_order.bill_phone_number`, `ai_pos_fills`, tên khách + page) → `analyze.ts` (THUẦN, có test) chấm kết cục, chỗ rớt, phễu → AI
+  (DeepSeek, khoá Hỏi AI) đọc từng lô hội thoại ghi chú vì sao rớt, rồi gom thành bản đề xuất (`report.ts`). CHỈ ĐỌC: không nhắn khách,
+  không sửa kịch bản / luật chat. **Số trên màn do máy đếm, AI không được tự đếm**: câu có tỷ lệ % lạ bị bỏ, mã dẫn chứng phải là mã một hội thoại đã
+  đọc. Câu trích, câu "nên nói", câu mẫu giữ nguyên như AI viết — Sỹ Anh bảo bỏ khâu máy soát 31/12/2026, đừng thêm lại. Ghi chú từng hội
+  thoại nhớ theo mã băm (`notes`) nên lượt sau chỉ đọc hội thoại mới / đổi — lượt đầu ~200 hội thoại mất 5–6 phút, màn gọi `wait: false` rồi
+  hỏi lại. Mọi chỗ cắt chữ trước khi đưa AI qua `wellFormed` (cắt đôi một emoji làm DeepSeek trả 400 cho cả lô — đo 30/12/2026). Sổ là
+  dòng `closing_coach` của `app_documents`; "đã áp dụng" được đưa lại cho AI ở lượt sau. Ngưỡng ở `talpha_rules.json → closing_coach`.
+  Test `tests/closing-coach.test.cjs`. Sửa lời nhắc thì chạy lại trên hội thoại THẬT, không chỉ chạy test.
 * **Bộ canh gác + agent sửa lỗi** (22/12/2026 — Sỹ Anh: "hệ thống agent độc lập tự động kiểm soát lỗi và fix lỗi toàn bộ hệ thống"; `ops/guardian/README.md`):
   VPS `talpha-guardian.timer` 5 phút/lượt chạy `ops/guardian/guardian.py` — soát dịch vụ, dashboard, bot, việc nền + lịch, vòng báo cáo, độ
   tươi số, lỗi lặp trong nhật ký, route API chính; TỰ SỬA lỗi vận hành bằng thao tác lặp lại vô hại (`fixes.py`), 2 lần chưa hết thì xếp hàng

@@ -378,6 +378,39 @@ systemctl enable --now talpha-accounting.timer >/dev/null 2>&1 \
     && echo "   đã bật — nhật ký: journalctl -u talpha-accounting -n 20 --no-pager" \
     || warn "không bật được talpha-accounting.timer"
 
+# ─────────────────────────────────────────────────────────────────
+# Agent chốt đơn (30/12/2026) — mỗi sáng đọc lại hội thoại Chatbot Sỹ Anh đã chat, AI chuyên gia sale đề xuất cách tăng tỷ lệ
+# chốt, ghi app_documents → closing_coach cho mục 📒 Sổ tay quản lí → Agent chốt đơn. 08:20: sau Agent kế toán (08:05).
+say "Agent chốt đơn · timer mỗi sáng 08:20"
+cat > /etc/systemd/system/talpha-closing-coach.service <<EOF
+[Unit]
+Description=TALPHA — Agent chốt đơn đọc lịch sử chat buổi sáng
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+Environment=PORT=$PORT
+ExecStart=/bin/bash $APP_DIR/ops/deploy/closing-coach.sh
+TimeoutStartSec=900
+EOF
+cat > /etc/systemd/system/talpha-closing-coach.timer <<'EOF'
+[Unit]
+Description=Agent chốt đơn đọc lịch sử chat mỗi sáng 08:20 giờ Việt Nam
+
+[Timer]
+OnCalendar=*-*-* 08:20:00 Asia/Ho_Chi_Minh
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now talpha-closing-coach.timer >/dev/null 2>&1 \
+    && echo "   đã bật — nhật ký: journalctl -u talpha-closing-coach -n 20 --no-pager" \
+    || warn "không bật được talpha-closing-coach.timer"
+
 # ─────────────────────────────────────────────────────────────────────────
 # Danh mục sản phẩm — product_catalog nối variation_id của POS với mã SKU; view đơn hàng
 # tra giá vốn qua nó. Chưa từng có lịch chạy trên VPS nên bảng trống, giá vốn BQ = 0.
