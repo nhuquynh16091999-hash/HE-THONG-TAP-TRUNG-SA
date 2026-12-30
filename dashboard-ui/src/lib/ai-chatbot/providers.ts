@@ -29,6 +29,12 @@ export const PROVIDER_KEY_VARS: Record<ProviderName, string[]> = {
     openai: ["AI_OPENAI_API_KEY"],
     gemini: ["AI_GEMINI_API_KEY", "GEMINI_API_KEY"],
 };
+/**
+ * DeepSeek có HAI ô khoá (30/12/2026 — Sỹ Anh: "tạo 1 thêm 1 khoá deepsick cho AI chat bot nữa"): mỗi page của Chatbot Sỹ Anh chọn
+ * dùng khoá 1 hay 2 (page-settings.ts → deepseek_key_slot), tách số dư / hạn mức giữa các page. Khoá 2 để trống thì page chọn 2 vẫn
+ * chạy bằng khoá 1 (không chặn lúc hết số dư ô 2).
+ */
+export const DEEPSEEK_SLOT_VARS: Record<1 | 2, string> = { 1: "AI_DEEPSEEK_API_KEY", 2: "AI_DEEPSEEK_API_KEY_2" };
 
 async function fetchJson(fetchFn: FetchLike, url: string, init: RequestInit, timeoutMs: number): Promise<{ status: number; body: any; headers: Headers }> {
     let res: Response;

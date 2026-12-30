@@ -209,8 +209,14 @@ export function listCredentials(): CredentialDef[] {
     // không lộ ra ngoài trang Quản trị (chỉ giám đốc) nên gom về đây. Tên khoá giữ nguyên → khoá đã lưu vẫn chạy.
     out.push(
         {
-            ten: PROVIDER_KEY_VARS.deepseek[0], nhan: "Khoá DeepSeek", ai: "deepseek", loai: "ai_chatbot",
-            dung_cho: "AI Chatbot: phân loại + soạn câu trả lời khi Cài đặt AI chọn DeepSeek. Lấy ở platform.deepseek.com",
+            ten: PROVIDER_KEY_VARS.deepseek[0], nhan: "Khoá DeepSeek 1", ai: "deepseek", loai: "ai_chatbot",
+            dung_cho: "AI Chatbot: phân loại + soạn câu trả lời khi Cài đặt AI chọn DeepSeek. Lấy ở platform.deepseek.com. Mặc định các page dùng ô này",
+        },
+        {
+            // Khoá DeepSeek thứ hai (30/12/2026 — Sỹ Anh: "tạo 1 thêm 1 khoá deepsick cho AI chat bot nữa"): mỗi page Chatbot Sỹ Anh
+            // chọn dùng khoá 1 hay 2 (tách số dư / hạn mức giữa các page). Trống = page chọn 2 vẫn rơi về khoá 1.
+            ten: "AI_DEEPSEEK_API_KEY_2", nhan: "Khoá DeepSeek 2 (dự phòng / chia page)", ai: "deepseek", loai: "ai_chatbot",
+            dung_cho: "Khoá DeepSeek thứ hai: mỗi page Chatbot Sỹ Anh chọn dùng ô 1 hay ô 2 ở Cài đặt page để tách số dư. Trống = page chọn 2 chạy bằng khoá 1",
         },
         {
             ten: PROVIDER_KEY_VARS.openai[0], nhan: "Khoá OpenAI (GPT)", ai: "openai", loai: "ai_chatbot",

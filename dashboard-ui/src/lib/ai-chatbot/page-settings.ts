@@ -65,6 +65,11 @@ export type PageSettings = Partial<{
     takeover: Partial<Pick<Takeover, "opening" | "followup" | "comments" | "lane" | "product_key">>;
     /** Luật RIÊNG của page — nối sau luật chat chung. */
     house_rules: string;
+    /**
+     * Ô khoá DeepSeek page này dùng (30/12/2026): 1 (mặc định) hay 2 — tách số dư / hạn mức giữa các page. Khoá nhập ở Quản trị →
+     * Khoá kết nối → AI Chatbot. Ô 2 trống thì rơi về ô 1 lúc gọi (runtime.ts → providerKey).
+     */
+    deepseek_key_slot: 1 | 2;
 }>;
 
 export type ProductSettings = { key: string; greeting: boolean };
@@ -76,7 +81,7 @@ export const PAGE_RULES_MAX = 4000;
 
 export const PAGE_SETTING_KEYS = [
     "mode", "live_test_conversations", "persona", "voice", "active_hours", "handoff_enabled", "handoff_message", "tag_answered", "tag_needs_help",
-    "forbidden_topics", "images", "orders", "product", "nurture", "pos_fill", "takeover", "house_rules",
+    "forbidden_topics", "images", "orders", "product", "nurture", "pos_fill", "takeover", "house_rules", "deepseek_key_slot",
 ] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -199,6 +204,10 @@ export function normalizePageSettings(raw: unknown): { value: PageSettings; erro
     }
     if (typeof o.house_rules === "string" && o.house_rules.trim()) {
         if (o.house_rules.length > PAGE_RULES_MAX) errors.push(`Luật riêng của page tối đa ${PAGE_RULES_MAX} ký tự`); else v.house_rules = o.house_rules.trim();
+    }
+    if (o.deepseek_key_slot !== undefined && o.deepseek_key_slot !== null && o.deepseek_key_slot !== "") {
+        const s = Number(o.deepseek_key_slot);
+        if (s === 1 || s === 2) v.deepseek_key_slot = s; else errors.push("Ô khoá DeepSeek: chỉ chọn 1 hoặc 2");
     }
     if (v.tag_answered && v.tag_needs_help && v.tag_answered === v.tag_needs_help) errors.push("tag_answered và tag_needs_help phải khác nhau");
     return { value: v, errors };

@@ -17,6 +17,8 @@ export type TakeoverPatch = {
     level?: PageLevel;
     takeover?: { opening?: boolean; followup?: boolean; comments?: boolean; product_key?: string };
     house_rules?: string;
+    /** Ô khoá DeepSeek page này dùng (30/12/2026): 1 hay 2 — tách số dư / hạn mức. */
+    deepseek_key_slot?: 1 | 2;
 };
 
 /** Kiểm phần gửi lên. Khoá không có = không đổi (khác `save_settings`: thay cả phần riêng). */
@@ -27,7 +29,7 @@ export function parseTakeoverPatch(raw: unknown): { value: TakeoverPatch; errors
     if (o.level !== undefined) {
         if (PAGE_LEVELS.includes(o.level as PageLevel)) v.level = o.level as PageLevel; else errors.push("Chế độ phải là tắt, nghe thử hoặc gửi thật");
     }
-    const n = normalizePageSettings({ takeover: o.takeover, house_rules: o.house_rules });
+    const n = normalizePageSettings({ takeover: o.takeover, house_rules: o.house_rules, deepseek_key_slot: o.deepseek_key_slot });
     errors.push(...n.errors);
     if (o.takeover && typeof o.takeover === "object") {
         const t = { ...n.value.takeover };
@@ -36,6 +38,7 @@ export function parseTakeoverPatch(raw: unknown): { value: TakeoverPatch; errors
         if (Object.keys(t).length) v.takeover = t;
     }
     if (typeof o.house_rules === "string") v.house_rules = n.value.house_rules || "";
+    if (n.value.deepseek_key_slot) v.deepseek_key_slot = n.value.deepseek_key_slot;
     if (!errors.length && !Object.keys(v).length) errors.push("Không có gì để lưu");
     return { value: v, errors };
 }
@@ -46,6 +49,7 @@ export async function savePageTakeover(q: QueryFn, scope: Scope, pageIds: string
     // Tắt page không xoá chế độ đang chọn: bật lại là về đúng nấc người dùng bấm (level luôn gửi kèm nấc mới).
     if (p.level === "shadow" || p.level === "live") set.mode = p.level;
     if (p.house_rules) set.house_rules = p.house_rules;
+    if (p.deepseek_key_slot) set.deepseek_key_slot = p.deepseek_key_slot;
     const drop = p.house_rules === "" ? ["house_rules"] : [];
     // Bật page từ màn Chatbot Sỹ Anh = page chạy lối Sỹ Anh (chỉ đọc kiến thức riêng của page + luật chat chung), kể cả khi chưa bật
     // việc nào trong chào / nhắc / bình luận. Tắt page không gỡ dấu này.

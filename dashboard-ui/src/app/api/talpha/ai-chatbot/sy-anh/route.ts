@@ -14,7 +14,7 @@ import { PAGE_STATUS_LABELS } from "@/lib/ai-chatbot/page-policy";
 import { applyPageSettings, normalizePageSettings } from "@/lib/ai-chatbot/page-settings";
 import { PROVIDER_LABELS } from "@/lib/ai-chatbot/providers";
 import { bad, ok, readJson, scopeOf, serverError } from "@/lib/ai-chatbot/route-helpers";
-import { loadSettings, pageTokenVar, providerKey, runtime, syncPageTokens } from "@/lib/ai-chatbot/runtime";
+import { invalidatePageSlots, loadSettings, pageTokenVar, providerKey, runtime, syncPageTokens } from "@/lib/ai-chatbot/runtime";
 import { countSaleQueue } from "@/lib/ai-chatbot/store-sale-queue";
 import { workerStatus } from "@/lib/ai-chatbot/worker";
 
@@ -64,6 +64,7 @@ export async function GET(req: NextRequest) {
         const byKey = new Map(products.map((p) => [p.key, p]));
         const pages = rows.map((p) => {
             const eff = applyPageSettings(S, p.settings);
+            const raw = normalizePageSettings(p.settings).value;
             const product = eff.takeover.product_key ? byKey.get(eff.takeover.product_key) || null : null;
             const level: PageLevel = p.mode === "off" ? "off" : eff.mode;
             return {
@@ -72,6 +73,7 @@ export async function GET(req: NextRequest) {
                 // Bản che (••••b699) cho ô Token page ở Cài đặt page — chỉ giám đốc thấy; token thật không ra khỏi máy chủ ở đường này.
                 page_token_masked: scope.full && p.hasPageToken ? maskCredential(getCredential(pageTokenVar(p.pageId))) : null,
                 opening: eff.takeover.opening, followup: eff.takeover.followup, comments: eff.takeover.comments, product_key: eff.takeover.product_key,
+                deepseek_key_slot: raw.deepseek_key_slot || 1,
                 // AI chào hàng bằng hồ sơ ĐÃ DUYỆT và đã vào kiến thức của đúng nước page này bán.
                 product_ready: !!product && !!p.market && product.ready.includes(p.market),
                 // Kịch bản Pancake (file Trả lời nhanh) đã tải cho page — nguồn chữ để bot trả lời khi page không chọn sản phẩm chính.
@@ -86,6 +88,8 @@ export async function GET(req: NextRequest) {
         const on = pages.filter((p) => p.level !== "off");
         const live = pages.filter((p) => p.level === "live");
         const usedProviders = [...new Set([S.classifier.provider, S.generator.provider])];
+        // Trạng thái khoá DeepSeek 2 (30/12/2026) — UI báo "ô 2 đang trống" khi page chọn 2 mà máy chủ chưa có khoá.
+        const has_deepseek_key_2 = !!getCredential("AI_DEEPSEEK_API_KEY_2");
         const approved = products.filter((p) => p.status === "approved").length;
         const oldBotPages = pages.filter((p) => p.old_bot_turns > 0);
         const names = (xs: { name: string }[]) => xs.slice(0, 3).map((x) => x.name).join(", ") + (xs.length > 3 ? ` và ${xs.length - 3} page nữa` : "");
@@ -109,6 +113,7 @@ export async function GET(req: NextRequest) {
             enabled: S.enabled, can_manage: scope.full && a.kind === "user", steps, today, queue, pages, products,
             house_rules: scope.full ? S.house_rules : null, followup_hours: S.takeover.followup_hours,
             quiet: { start: S.takeover.quiet_start, end: S.takeover.quiet_end }, daily_cost_limit: S.daily_cost_limit_usd ?? null, worker: workerStatus(),
+            has_deepseek_key_2,
         });
     } catch (e) {
         return serverError(e, "sy-anh GET");
@@ -151,6 +156,7 @@ export async function POST(req: NextRequest) {
         if (key && !(await productShops()).has(key)) return bad("Không có sản phẩm này trong Sản phẩm & Kho");
         const saved = await savePageTakeover(query, scope, ids, value);
         if (!saved.length) return bad("Page chưa được thêm vào chatbot", 404);
+        if (value.deepseek_key_slot) invalidatePageSlots();
         // Bật page mà chưa có token page → đọc token có sẵn bên Pancake ngay (chỉ đọc, không sinh mới), khỏi chờ worker.
         if (value.level && value.level !== "off" && saved.some((id) => !getCredential(pageTokenVar(id)))) {
             await Promise.race([syncPageTokens(scope.actor, 30_000), new Promise((r) => setTimeout(r, 8_000))])

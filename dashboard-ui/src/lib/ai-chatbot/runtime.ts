@@ -10,7 +10,7 @@ import { PANCAKE_TOKEN_VARS } from "@/lib/talpha/pancake";
 import { costUsd, normalizeSettings, type AiSettings, type ProviderName } from "./settings";
 import { createPgStore, type PgStore } from "./store-pg";
 import { createPancakeClient, readAccountPages, type PancakeClient } from "./pancake-client";
-import { callModel, PROVIDER_KEY_VARS, RateLimiter } from "./providers";
+import { callModel, DEEPSEEK_SLOT_VARS, PROVIDER_KEY_VARS, RateLimiter } from "./providers";
 import { formatEscalation, sendTelegram, TELEGRAM_TOKEN_VAR } from "./telegram";
 import { AiError, type AiChatRequest, type AiChatResult, type AiPort, type NotifierPort, type PosPort, type PostalPort } from "./types";
 import { createPosPort } from "./pos-orders";
@@ -54,13 +54,42 @@ export function pageTokenVar(pageId: string): string {
 export { TELEGRAM_TOKEN_VAR };
 export const WEBHOOK_SECRET_VAR = "AI_PANCAKE_WEBHOOK_SECRET";
 
-export function providerKey(p: ProviderName): string {
+export function providerKey(p: ProviderName, opts?: { deepseekSlot?: 1 | 2 }): string {
+    // DeepSeek có 2 ô khoá (30/12/2026). Mỗi page Chatbot Sỹ Anh chọn ô mình dùng — tách số dư / hạn mức. Ô 2 trống thì rơi về ô 1.
+    if (p === "deepseek" && opts?.deepseekSlot === 2) {
+        const k = getCredential(DEEPSEEK_SLOT_VARS[2]);
+        if (k) return k;
+    }
     for (const v of PROVIDER_KEY_VARS[p]) {
         const k = getCredential(v);
         if (k) return k;
     }
     return "";
 }
+
+// Ô khoá DeepSeek từng page CHỌN (ai_bot_pages.settings.deepseek_key_slot). Nhẹ: TTL 60 giây, đọc nền một lần lúc đầu ca.
+let pageSlotCache: { at: number; map: Map<string, 1 | 2> } | null = null;
+let pageSlotFetch: Promise<void> | null = null;
+async function refreshPageSlots(): Promise<void> {
+    try {
+        const rows = await query<{ page_id: string; slot: number | null }>(
+            "SELECT page_id, (settings->>'deepseek_key_slot')::int AS slot FROM ai_bot_pages WHERE selected",
+        );
+        pageSlotCache = { at: Date.now(), map: new Map(rows.filter((r) => r.slot === 2).map((r) => [String(r.page_id), 2])) };
+    } catch {
+        pageSlotCache = { at: Date.now(), map: new Map() };
+    }
+}
+/** Ô khoá DeepSeek của page này (1 hay 2) — đọc từ cache; chưa có thì kéo nền và tạm dùng ô 1. */
+export function pageDeepseekSlot(pageId: string | null | undefined): 1 | 2 {
+    if (!pageId) return 1;
+    if (!pageSlotCache || Date.now() - pageSlotCache.at > 60_000) {
+        if (!pageSlotFetch) pageSlotFetch = refreshPageSlots().finally(() => { pageSlotFetch = null; });
+    }
+    return pageSlotCache?.map.get(String(pageId)) === 2 ? 2 : 1;
+}
+/** Gọi sau khi page lưu ô khoá mới — để lượt gọi tiếp theo đọc đúng ô. */
+export function invalidatePageSlots(): void { pageSlotCache = null; }
 
 // Token tài khoản đọc được page nào (pancake_pages.token_var) — đọc dự phòng ở chế độ shadow.
 let tokenVarCache: { at: number; map: Map<string, string> } | null = null;
@@ -143,8 +172,10 @@ export function aiPort(settings: () => AiSettings, ctx: { pageId?: string | null
             limiter.setRpm(S.provider_rpm);
             const purpose = ctx.purposeOverride || req.purpose;
             try {
+                // DeepSeek: lấy khoá đúng ô page này đã chọn (1 hay 2). Provider khác bỏ qua tham số.
+                const deepseekSlot = choice.provider === "deepseek" ? pageDeepseekSlot(ctx.pageId) : undefined;
                 const r = await callModel({
-                    provider: choice.provider, model: choice.model, apiKey: providerKey(choice.provider), pricing: S.pricing,
+                    provider: choice.provider, model: choice.model, apiKey: providerKey(choice.provider, { deepseekSlot }), pricing: S.pricing,
                     maxRetries: S.max_retries, timeoutMs: S.timeout_seconds * 1000, fetch: (u, i) => fetch(u, i), limiter,
                 }, { system: req.system, messages: req.messages, json: req.json, temperature: req.temperature, maxTokens: req.maxTokens });
                 await rt.pg.queue.recordProviderCall({

@@ -15,7 +15,7 @@ import { Empty, Notice, Pill, api, btnCls, btnPrimary, fmtNum, fmtUsd, inputCls 
 import { AddPageDialog, Switch } from "../ai-chatbot/pages/page-list";
 import { BOT_API, PAGES_ANCHOR, settingsHref, type BotData, type BotPage, type BotProduct, type Flash, type Level } from "./types";
 
-type Patch = { level?: Level; takeover?: Partial<Pick<BotPage, "opening" | "followup" | "comments" | "product_key">>; house_rules?: string };
+type Patch = { level?: Level; takeover?: Partial<Pick<BotPage, "opening" | "followup" | "comments" | "product_key">>; house_rules?: string; deepseek_key_slot?: 1 | 2 };
 type Save = (ids: string[], patch: Patch, done: string) => Promise<void>;
 
 const IMPORT_API = "/api/talpha/ai-chatbot/knowledge/import";
@@ -460,6 +460,28 @@ function PageCard({ p, products, data, save, canEdit, startOpen, flash, reload, 
                         <Toggle on={p.opening} disabled={locked} label="Chào khách mới" hint={p.product_ready ? "Giới thiệu, báo giá, gửi ảnh ngay tin đầu" : "Gửi câu Chào hàng của kịch bản kèm ảnh"} onChange={flip("opening", "Đã bật chào khách mới", "Đã tắt chào khách mới")} />
                         <Toggle on={p.followup} disabled={locked} label="Nhắc khách" hint={`Khách im thì nhắc sau ${hours} giờ`} onChange={flip("followup", "Đã bật nhắc khách", "Đã tắt nhắc khách")} />
                         <Toggle on={p.comments} disabled={locked} label="Trả lời bình luận" hint="Trả lời dưới bài và nhắn riêng một tin" onChange={flip("comments", "Đã bật trả lời bình luận", "Đã tắt trả lời bình luận")} />
+                    </div>
+
+                    {/* Ô khoá DeepSeek (30/12/2026 — Sỹ Anh: "thêm nút chọn khoá 1,2"): mỗi page chọn dùng ô 1 hay 2 ở Quản trị → Khoá kết nối → AI Chatbot.
+                        Tách số dư / hạn mức: hai nhóm page dùng hai khoá khác nhau, hết một bên không dừng bên kia. Ô 2 trống thì page chọn 2 vẫn chạy bằng ô 1. */}
+                    <div className={cardCls}>
+                        <p className="text-sm font-semibold">Khoá DeepSeek <span className="text-xs font-normal text-muted-foreground">
+                            Chọn ô 1 hay ô 2 — nhập ở Quản trị → Khoá kết nối → AI Chatbot. Mỗi page dùng ô riêng để tách số dư</span></p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {[1, 2].map((slot) => (
+                                <button key={slot} type="button" disabled={locked || p.deepseek_key_slot === slot}
+                                    onClick={() => void run({ deepseek_key_slot: slot as 1 | 2 }, `Đã chuyển ${p.name} sang khoá DeepSeek ${slot}`)}
+                                    className={cn("rounded-md border px-3 py-1 text-sm font-medium outline-none ring-orange-400 focus-visible:ring-2 disabled:cursor-default",
+                                        p.deepseek_key_slot === slot
+                                            ? "border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-500/60 dark:bg-emerald-500/10 dark:text-emerald-300"
+                                            : "border-border bg-background hover:bg-muted disabled:opacity-60")}>
+                                    Khoá {slot}{p.deepseek_key_slot === slot ? " (đang dùng)" : ""}
+                                </button>
+                            ))}
+                            {p.deepseek_key_slot === 2 && !data.has_deepseek_key_2 && (
+                                <span className="text-xs text-amber-700 dark:text-amber-400">Ô 2 chưa có khoá — tạm chạy bằng ô 1. Dán khoá ở Quản trị → Khoá kết nối → AI Chatbot.</span>
+                            )}
+                        </div>
                     </div>
 
                     <div className="grid items-start gap-2 lg:grid-cols-2">
