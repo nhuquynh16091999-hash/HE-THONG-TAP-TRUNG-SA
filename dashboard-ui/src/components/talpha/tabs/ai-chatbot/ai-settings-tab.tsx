@@ -170,20 +170,23 @@ export default function AiSettingsTab() {
             </Card>
 
             {(data.postal || []).length > 0 && (
-                <Card title="Mã bưu chính (AI lên đơn tự tra từ địa chỉ)">
+                <Card title="Dữ liệu địa chỉ của bưu điện (tự tra mã bưu chính · soát địa chỉ)">
                     <ul className="space-y-1.5 text-sm">
                         {(data.postal || []).map((p) => (
                             <li key={p.country} className="flex flex-wrap items-center gap-2">
                                 <Pill tone={p.rows ? "green" : "amber"}>{p.country}</Pill>
-                                <span>{p.rows ? `${p.rows.toLocaleString("vi-VN")} dòng · nạp ${fmtTime(p.loaded_at)}` : "chưa có dữ liệu — AI vẫn hỏi mã bưu chính của khách như cũ"}</span>
+                                <span>{p.rows ? `${p.rows.toLocaleString("vi-VN")} dòng · nạp ${fmtTime(p.loaded_at)}`
+                                    : p.country === "TW" ? "chưa có dữ liệu — AI chưa soát được quận / huyện khách ghi" : "chưa có dữ liệu — AI vẫn hỏi mã bưu chính của khách như cũ"}</span>
                                 {p.loading && <span className="text-xs text-muted-foreground">đang nạp…</span>}
                                 {p.error && <span className="text-xs text-rose-600 dark:text-rose-400">lần thử gần nhất lỗi: {p.error}</span>}
                                 <ActionButton onClick={() => post({ action: "reload_postal", country: p.country }, () => "Đang tải file của bưu điện — chừng một phút, bấm tải lại trang để xem kết quả")}>Nạp lại</ActionButton>
                             </li>
                         ))}
                     </ul>
-                    <p className="mt-2 text-[11px] text-muted-foreground">Khách không cần nhớ mã bưu chính: máy khớp tỉnh / thành phố / khu khách đưa với dữ liệu chính thức của bưu điện (Nhật: Japan Post) rồi điền mã;
-                        gõ sai nhẹ thì đề xuất tên đúng và hỏi khách xác nhận. Máy tự nạp khi chưa có và làm mới mỗi tháng — nút “Nạp lại” chỉ cần khi báo lỗi.</p>
+                    <p className="mt-2 text-[11px] text-muted-foreground">Nhật (Japan Post): khách không cần nhớ mã bưu chính — máy khớp tỉnh / thành phố / khu khách đưa với dữ liệu chính thức rồi điền mã;
+                        gõ sai nhẹ thì đề xuất tên đúng và hỏi khách xác nhận. Đài (bưu điện Đài Loan — danh sách quận / huyện): địa chỉ khách gõ thiếu phần / sai chính tả thì
+                        máy dò trong danh sách này (không gọi mạng), AI đọc lại địa chỉ và hỏi khách đúng chưa; khách nhận ở 7-11 / FamilyMart thì không soát.
+                        Máy tự nạp khi chưa có và làm mới định kỳ — nút “Nạp lại” chỉ cần khi báo lỗi.</p>
                 </Card>
             )}
 

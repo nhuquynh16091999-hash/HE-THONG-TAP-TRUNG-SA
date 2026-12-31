@@ -100,8 +100,10 @@ export function isStickerMessage(m: ChatMessage): boolean {
 export function mediaOnlyTurn(t: TurnAnalysis): "photo" | "voice" | null {
     const cs = t.turnMessages.filter((m) => m.kind === "customer");
     if (!cs.length || cs.some((m) => m.text) || !cs.some((m) => m.hasAttachment) || isStickerOnlyTurn(t)) return null;
+    // Ảnh máy đã đọc được (image-read.ts, 31/12/2026): AI trả lời theo chữ đọc từ ảnh như một lượt có chữ.
+    if (cs.some((m) => m.imageText)) return null;
     const prev = [...t.priorMessages].reverse().find((m) => m.kind === "customer");
-    if (prev && !prev.text && prev.hasAttachment && !isStickerMessage(prev)) return null;
+    if (prev && !prev.text && !prev.imageText && prev.hasAttachment && !isStickerMessage(prev)) return null;
     return cs.some((m) => m.attachmentTypes?.some((x) => /audio|voice/i.test(x))) ? "voice" : "photo";
 }
 /** Lượt khách CHỈ gồm sticker / like. */

@@ -5,9 +5,16 @@
 import type { ChatMessage } from "./types";
 import { redactPii, truncate } from "./text";
 import { isStickerMessage } from "./pos-detect";
+import { imageNote } from "./image-read";
 
 /** Tin không chữ: sticker / like ghi "[sticker]" (khách thả cảm xúc — AI đáp ngắn), còn lại "[ảnh/tệp]". */
 const noTextLabel = (m: ChatMessage) => (isStickerMessage(m) ? "[sticker]" : m.hasAttachment ? "[ảnh/tệp]" : "");
+
+/** Chữ tin + chữ máy đọc từ ảnh (image-read.ts, 31/12/2026); không có gì → nhãn tin không chữ. */
+function messageBody(m: ChatMessage, max: number, redact: boolean): string {
+    const text = m.text ? truncate((redact ? redactPii(m.text) : m.text).replace(/\s+/g, " ").trim(), max) : "";
+    return [text, imageNote(m, redact)].filter(Boolean).join(" ") || noTextLabel(m);
+}
 
 const PER_MESSAGE_CHARS = 600;
 
@@ -18,7 +25,7 @@ export function historyLines(prior: ChatMessage[], maxMessages: number, maxChars
     let used = 0;
     for (let i = prior.length - 1; i >= 0 && out.length < maxMessages; i--) {
         const m = prior[i];
-        const body = m.text ? truncate((redact ? redactPii(m.text) : m.text).replace(/\s+/g, " ").trim(), PER_MESSAGE_CHARS) : noTextLabel(m);
+        const body = messageBody(m, PER_MESSAGE_CHARS, redact);
         if (!body) continue;
         const line = `${m.kind === "customer" ? "Khách" : "Shop"}: ${body}`;
         if (used + line.length > maxChars) break;
@@ -30,5 +37,8 @@ export function historyLines(prior: ChatMessage[], maxMessages: number, maxChars
 
 /** Chữ lượt khách hiện tại (đã che PII), mỗi tin một dòng. */
 export function turnLines(turn: ChatMessage[]): string[] {
-    return turn.map((m) => (m.text ? truncate(redactPii(m.text).trim(), 1500) : noTextLabel(m))).filter(Boolean);
+    return turn.map((m) => {
+        const text = m.text ? truncate(redactPii(m.text).trim(), 1500) : "";
+        return [text, imageNote(m)].filter(Boolean).join("\n") || noTextLabel(m);
+    }).filter(Boolean);
 }

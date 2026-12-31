@@ -86,7 +86,24 @@ export function normalizeMessage(raw: Raw, ctx: SenderContext): ChatMessage | nu
         senderName: str(from.admin_name || from.name) || null,
         hasAttachment: atts.some((a) => a.type !== "system_message"),
         attachmentTypes: [...new Set(atts.map((a) => str(a.type)).filter((t) => t && t !== "system_message"))],
+        ...imageUrlsOf(atts),
     };
+}
+
+/**
+ * Đường dẫn ảnh của tin (ảnh chụp / ảnh màn hình — không sticker, không video). Cùng chỗ đọc với việc nền hộp thư
+ * (sync/core/pancake_inbox.py → _attachments): `url` · `payload.url` · `image_data.url` · `file_url` · `preview_url`.
+ */
+function imageUrlsOf(atts: Raw[]): { imageUrls?: string[] } {
+    const urls: string[] = [];
+    for (const a of atts) {
+        const type = str(a.type).toLowerCase(), mime = str(a.mime_type).toLowerCase();
+        if (!(type === "photo" || type === "image" || (!type && mime.startsWith("image/")))) continue;
+        const payload = isObj(a.payload) ? a.payload : {}, image = isObj(a.image_data) ? a.image_data : {};
+        const url = [a.url, payload.url, image.url, a.file_url, a.preview_url].map(str).find((u) => /^https?:\/\//i.test(u));
+        if (url && !urls.includes(url)) urls.push(url);
+    }
+    return urls.length ? { imageUrls: urls } : {};
 }
 
 /** Danh sách tin thô (mới → cũ theo OpenAPI, hoặc lộn xộn) → cũ → mới, bỏ trùng id. */

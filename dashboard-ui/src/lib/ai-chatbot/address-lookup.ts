@@ -26,10 +26,15 @@ export type AddressLookupSettings = {
     cache_hours: number;
     /** Giãn cách giữa hai lần gọi dịch vụ (Nominatim công cộng: tối đa 1 lượt / giây). */
     min_gap_ms: number;
+    /**
+     * Nước (mã ISO 2 chữ như `lookup_country`) tra trong DANH SÁCH HÀNH CHÍNH đã tải về kho (bảng postal_codes) thay cho bản đồ — không gọi
+     * mạng, chạy cả khi tắt tra bản đồ (31/12/2026, Đài Loan: tw-address.ts). Chưa nạp danh sách thì báo "không tra được" như bản đồ lỗi.
+     */
+    offline_countries: string[];
 };
 
 export const DEFAULT_ADDRESS_LOOKUP: AddressLookupSettings = {
-    enabled: false, url: "", timeout_seconds: 6, max_queries: 3, max_results: 4, cache_hours: 168, min_gap_ms: 1100,
+    enabled: false, url: "", timeout_seconds: 6, max_queries: 3, max_results: 4, cache_hours: 168, min_gap_ms: 1100, offline_countries: [],
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -50,8 +55,16 @@ export function parseAddressLookup(v: unknown, fallback: AddressLookupSettings =
         if (Number.isInteger(n) && n >= lo && n <= hi) (out as Record<string, unknown>)[k] = n;
         else errors?.push(`address_lookup.${k}: số nguyên ${lo}–${hi}`);
     }
+    if (Array.isArray(v.offline_countries)) {
+        out.offline_countries = [...new Set(v.offline_countries.map((c) => String(c ?? "").trim().toLowerCase()).filter((c) => /^[a-z]{2}$/.test(c)))];
+    }
     if (!out.url) out.enabled = false;
     return out;
+}
+
+/** Nước này tra được không (bản đồ đang bật, hoặc nước tra bằng danh sách đã tải về). */
+export function lookupAvailable(S: AddressLookupSettings, country: string | undefined | null): boolean {
+    return !!country && (S.offline_countries.includes(country.toLowerCase()) || (S.enabled && !!S.url));
 }
 
 /** Một nơi bản đồ tìm được. `place` = dòng đầy đủ nhỏ → lớn, đã bỏ tên nước ("Camelia 1, Arabian Ranches 2, Wadi Al Safa 7, Dubai Emirate"). */
@@ -60,14 +73,16 @@ export type LookupResult = { query: string; hits: LookupHit[]; error?: string };
 
 /** Cổng tra địa danh (runtime.ts ráp bản thật; test + nơi không có mạng: bản giả / không có). */
 export interface AddressLookupPort {
-    search(country: string, queries: string[]): Promise<LookupResult[]>;
+    /** `context` = chữ khách đã gửi (gõ + máy đọc từ ảnh) — CHỈ bản tra danh sách trong kho dùng để chọn giữa các nơi trùng tên; không gửi ra ngoài. */
+    search(country: string, queries: string[], context?: string): Promise<LookupResult[]>;
 }
 
 const HOUSE_WORDS = "house|villa|flat|room|apt|apartment|unit|floor|bldg|building|block|shop|office|bed ?space|partition|no|number|nmbr|nr";
 
 /**
  * Tên địa danh AI xin tra → chuỗi được phép gửi ra ngoài, hoặc null (bỏ). Bỏ: chỗ đã che ([sđt]…), email, link, dãy số dài (SĐT), cụm
- * số nhà / phòng ("house 170", "flat 2104", "#12"). Giữ số ngắn là một phần tên khu ("Camelia 1", "Al Barsha 3", "JVC District 12").
+ * số nhà / phòng ("house 170", "flat 2104", "#12"; địa chỉ Đài: "100號", "5樓", "3之1號", "No. 12" — 31/12/2026). Giữ số ngắn là một phần
+ * tên khu ("Camelia 1", "Al Barsha 3", "JVC District 12"). Tên chữ Hán 2 chữ là đủ ("桃中", "板橋").
  */
 export function cleanLookupQuery(q: unknown): string | null {
     let s = String(q ?? "").normalize("NFKC")
@@ -77,10 +92,13 @@ export function cleanLookupQuery(q: unknown): string | null {
         .replace(/\+?\d[\d\s().-]{6,}\d/g, " ")
         .replace(new RegExp(`\\b(?:${HOUSE_WORDS})\\b\\.?\\s*[#:.-]?\\s*\\d+[a-z]?\\b`, "gi"), " ")
         .replace(/#\s*\d+/g, " ")
+        .replace(/\d+(?:\s*之\s*\d+)?\s*[號号樓楼室]/g, " ")
+        .replace(/\b\d{1,3}\s*F\b/g, " ")
+        .replace(/\bNo\.?\s*\d+[a-z]?\b/gi, " ")
         .replace(/[^\p{L}\p{N}\s,.'’/-]/gu, " ")
         .replace(/\s+/g, " ").replace(/^[\s,./-]+|[\s,./-]+$/g, "").trim();
     if (s.length > 60) s = s.slice(0, 60).replace(/\s+\S*$/, "").trim();
-    return (s.match(/\p{L}/gu) || []).length >= 3 ? s : null;
+    return (s.match(/\p{L}/gu) || []).length >= 3 || (s.match(/\p{Script=Han}/gu) || []).length >= 2 ? s : null;
 }
 
 /** Các tên cần tra của một lượt: làm sạch, bỏ trùng (không phân biệt hoa thường), tối đa `max`. */

@@ -9,6 +9,7 @@ import { followupRules, multiProductRules, OPENING_RULES } from "./takeover";
 import { parseModelJson, validate, type FieldSchema } from "./json";
 import { answerLanguageOk, detailFormRule, extractEmails, extractNumbers, extractPhones, extractUrls, groundingText, hasVietnamese, INTERNAL_MARK_RE, stripZodiacDates } from "./text";
 import { lookupQueries } from "./address-lookup";
+import { ruleRegex } from "./order-rules";
 import { parseRawReadback } from "./readback";
 
 export const GENERATOR_SCHEMA: FieldSchema = {
@@ -171,25 +172,35 @@ export type AddressContext = {
     /** Máy soát chữ khách (hasHouseNumber): false = khách CHƯA gõ số nhà / villa / toà / phòng nào — AI phải báo khách còn thiếu phần đó.
      *  Chỉ dùng ở lượt 2 (đã tra — chắc khách đã gửi địa chỉ); lượt 1 không nói, kẻo AI đòi số villa khi khách chưa gửi địa chỉ. */
     houseGiven?: boolean;
+    /** Dặn riêng của nước (order_countries[*].address_notes — Đài: cách viết đọc lại, nhận ở 7-11 / FamilyMart). */
+    notes?: string[];
 };
 
-/** Khách đã gõ số nhà / villa / toà / phòng chưa ("villa 5", "house 170", "bldg 12 flat 304", "#12", "apt. 3B"). */
-export function hasHouseNumber(text: string): boolean {
+/**
+ * Khách đã gõ số nhà / villa / toà / phòng chưa ("villa 5", "house 170", "bldg 12 flat 304", "#12", "apt. 3B"; địa chỉ chữ Hán "100號", "5樓").
+ * `extra` = mẫu riêng của nước (order_countries[*].house_number_pattern — Đài: "No. 100, Zhongzheng Rd." viết kiểu tiếng Anh, 31/12/2026).
+ */
+export function hasHouseNumber(text: string, extra?: RegExp | string | null): boolean {
+    const own = typeof extra === "string" ? ruleRegex(extra) : extra;
     return /\b(?:house|villa|building|bldg|flat|room|rm|apt|apartment|unit|floor|block|blk|tower|bed ?space|partition)\b\.?\s*(?:(?:no|number|nmbr|nr)\b\.?\s*)?[#:.]?\s*\d{1,6}/i.test(text)
-        || /#\s*\d{1,6}\b/.test(text);
+        || /#\s*\d{1,6}\b/.test(text)
+        || /\d{1,5}(?:\s*之\s*\d{1,3})?\s*[號号]|\d{1,3}\s*[樓楼]/.test(text)
+        || (!!own && own.test(text));
 }
 
 export function addressRules(a: AddressContext): string[] {
     const names = a.parts.split(/;\s*/).filter(Boolean);
     const last = names[names.length - 1] || "street";
-    const missing = `Missing parts: when the customer's address still lacks one of these parts and you ask them for it, say plainly in one short sentence WHICH part their address is missing, by its name above (e.g. "Your address is still missing the ${names[0] || "city"}"${names[1] ? ` / "… the ${names[1]}"` : ""}), then ask only for that part. A part counts as GIVEN as soon as the customer wrote any piece of it (e.g. "villa 23", "house 170" or "bldg 12 flat 304" gives the ${last} part) — never call it missing then, never ask again for a part they gave. While a part is missing, do not say the address is noted or complete. List the missing parts' names in "address_missing".`;
+    const missing = `Missing parts: when the customer's address still lacks one of these parts and you ask them for it, say plainly in one short sentence WHICH part their address is missing, by its name above (e.g. "Your address is still missing the ${names[0] || "city"}"${names[1] ? ` / "… the ${names[1]}"` : ""}), then ask only for that part. A part counts as GIVEN as soon as the customer wrote any piece of it (e.g. "villa 23", "house 170", "bldg 12 flat 304", "No. 100" or "100號" gives the ${last} part) — never call it missing then, never ask again for a part they gave. While a part is missing, do not say the address is noted or complete. List the missing parts' names in "address_missing".`;
     const noHouse = a.houseGiven === false
         ? [`FACT (checked by the shop): the customer has not written any house / villa / building / flat number yet. So their address is still missing the ${last} part: whatever else you write about the address (asking to confirm, to choose, or for other parts), say in the same message that it is still missing the house / villa / building number and ask for it, and list "${last}" in "address_missing".`]
         : [];
     const settled = "When the shop asked the customer to confirm an address in <history> and the customer now agrees (yes / opo / oo / tama / correct / ok / 👍), or the shop listed places and the customer now names / picks one of them: that address is settled and complete — thank them shortly (do not write the address out again, do not ask them to confirm it again) and, in the SAME message, ask for the order details still missing from <history> as <knowledge> says (e.g. phone / WhatsApp number, option, how many) — never end with only a thank-you while something is missing; never ask for the address again. If they say it is wrong, kindly ask for the right area and city / emirate.";
+    const notes = (a.notes || []).filter(Boolean);
     if (typeof a.lookup !== "string") {
         return [
             `A complete delivery address here has: ${a.parts}.`,
+            ...notes,
             "When the customer has sent an address (in <customer_turn>, or earlier in <history> and not settled yet) and one of these parts is still MISSING (most often the city / emirate, or the area): do NOT fill it in from memory and do NOT ask the customer yet. Put the place names to look up on the map in \"address_lookup\": up to 4 short strings, ONE place name per string, the names exactly as the customer wrote them — the small area and the larger community as separate strings (\"Mudon Al Ramin 6\" → \"Mudon\" and \"Al Ramin 6\") — plus, when a name looks misspelled, the spelling you think is right (customers spell by ear: \"Camila 1\" → also \"Camelia 1\"; \"discovry garden\" → \"Discovery Gardens\"). Never shorten a name or drop its number (\"Camelia 1\" stays \"Camelia 1\", not \"Camelia\"). Do not add a city or emirate the customer did not write. Never put a person's name, a phone number or the house / villa / flat number in it. The shop looks the names up and asks you again with the results.",
             "Leave \"address_lookup\" out when the customer has not sent any address, when the address already has every part (a complete address with a misspelled name is fine — do not look it up, do not ask them to confirm it), or when the shop has already asked the customer to confirm or choose this address in <history>.",
             `${missing} (This applies when you are not looking anything up this turn — e.g. there is no place name to look up, only a villa / street number.)`,
@@ -198,6 +209,7 @@ export function addressRules(a: AddressContext): string[] {
     }
     return [
         `A complete delivery address here has: ${a.parts}.`,
+        ...notes,
         "<address_lookup> shows what the map found for the place names in the customer's address (as written, and with likely spellings). Complete the address ONLY from these results and the customer's own words — never add an area, community, city or emirate from memory.",
         "The last line of <address_lookup> (starting with →) says whether the results are ONE place or several DIFFERENT places — follow it.",
         `ONE place: write the full address back on ONE line — the customer's own house / villa / flat part first, then the area spelled as the map spells it together with the larger community it lies in, then the city / emirate (write \"Dubai\", not \"Dubai Emirate\") — and ask in one short, friendly question whether that is right. Copy that address line into \"address_guess\". Never say the address is noted or complete before they confirm. If the customer has not given any house / villa / building / flat number yet, the address is NOT complete: leave it out of the line, and in the SAME message also say their address is still missing the ${last} part and ask for it (list it in "address_missing").`,
@@ -437,8 +449,8 @@ export function rewriteNote(problems: string[], language: string, maxChars: numb
 /** Số khách tự nói nhỏ hơn mức này (số lượng, size) được lặp lại; lớn hơn (giá, SĐT) phải có trong kiến thức. */
 const CUSTOMER_NUMBER_MAX = 100;
 
-/** Số nhà / phòng / toà khách vừa gõ ("House 5320", "Villa 310"): được lặp lại khi trong câu trả lời nó cũng đứng cạnh chữ địa chỉ. */
-const ADDRESS_WORD = "(?:house|villa|building|bldg|flat|room|apt|apartment|unit|floor|block|shop|tower|street|st|road|rd)";
+/** Số nhà / phòng / toà / mã cửa hàng nhận hàng khách vừa đưa ("House 5320", "Villa 310", "store 260688"): được lặp lại khi trong câu trả lời nó cũng đứng cạnh chữ địa chỉ. */
+const ADDRESS_WORD = "(?:house|villa|building|bldg|flat|room|apt|apartment|unit|floor|block|shop|store|tower|street|st|road|rd)";
 const addressNumbers = (text: string): string[] => [
     ...text.matchAll(new RegExp(`\\b${ADDRESS_WORD}\\b\\.?\\s*(?:(?:no|number|nmbr|nr)\\b\\.?\\s*)?[#.:]?\\s*(\\d{2,6})\\b`, "gi")),
 ].map((m) => m[1].replace(/^0+(?=\d)/, ""));
@@ -506,6 +518,8 @@ export function checkAnswer(g: GeneratedAnswer, opts: {
     addressSource?: string;
     /** Số nơi KHÁC NHAU bản đồ tìm được (address-lookup.ts → distinctPlaces). Từ 2 trở lên mà AI vẫn đọc lại MỘT địa chỉ → loại, viết lại. */
     addressChoices?: number;
+    /** Khối kết quả tra địa danh (<address_lookup>) — số trong đó (mã bưu chính 3 số của Đài, "Arabian Ranches 2") được viết trong dòng địa chỉ đọc lại. */
+    lookupText?: string;
     /** Cụm hay bị bịa (made in, showroom, FDA…) — có trong câu trả lời mà kiến thức không có thì loại. */
     claimPhrases?: string[];
 }): AnswerCheck {
@@ -519,7 +533,7 @@ export function checkAnswer(g: GeneratedAnswer, opts: {
     // số NHỎ của tên khu ("Arabian Ranches 2") hoặc khách đã gõ nó trong hội thoại (số nhà). Dòng có tiền / link / SĐT / email thì không tính.
     const guess = saneAddressGuess(g.addressGuess);
     if (g.addressGuess && (opts.addressChoices ?? 0) >= 2) problems.push(`address_pick:${opts.addressChoices}`);
-    const aNums = stripAddressGuess(a, guess, new Set(extractNumbers(`${opts.addressSource || ""}\n${opts.customerText}`)));
+    const aNums = stripAddressGuess(a, guess, new Set(extractNumbers(`${opts.addressSource || ""}\n${opts.customerText}\n${opts.lookupText || ""}`)));
     const smallTalk = !!opts.allowSmallTalk && !extractNumbers(aNums).length && !extractUrls(a).length && !extractPhones(a).length && !extractEmails(a).length;
     if (!g.usedSourceIds.length && !smallTalk) problems.push("no_source");
     const allowed = new Set(opts.retrievedIds);

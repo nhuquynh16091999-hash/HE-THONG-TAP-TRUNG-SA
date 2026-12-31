@@ -7,7 +7,7 @@
 // Giới hạn chính thức: 5 lượt / giây / page → giãn ≥ 250 ms / page. HTTP 200 + success:false = lỗi (Pancake hay làm vậy).
 // `fetch` tiêm vào được (test).
 // ═══════════════════════════════════════════════════════════════════
-import type { ChatPort, ConversationSnapshot, SendResult } from "./types";
+import type { ChatMessage, ChatPort, ConversationSnapshot, SendResult } from "./types";
 import type { CommentPort } from "./comments";
 import { lastSentByPage, normalizeConversation, normalizeMessages, pancakeCustomerId, type SenderContext } from "./pancake-parse";
 import type { FetchLike } from "./providers";
@@ -45,6 +45,8 @@ export type PancakeClientOptions = {
     auth: (pageId: string) => Promise<PancakeAuth>;
     /** Tên gửi + id tin của module (để nhận ra tin của chính mình). */
     senderContext: (pageId: string, conversationId: string) => Promise<Omit<SenderContext, "pageId">>;
+    /** Gắn chữ đọc từ ảnh khách gửi (image-read-run.ts). Không có / lỗi → tin giữ nguyên ("[ảnh/tệp]"). */
+    readImages?: (pageId: string, conversationId: string, messages: ChatMessage[], mode: "read" | "cache") => Promise<ChatMessage[]>;
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
 };
@@ -214,6 +216,7 @@ export function createPancakeClient(o: PancakeClientOptions) {
         listRecentConversations,
         listTags,
         ...comments,
+        ...(o.readImages ? { readImages: (pageId: string, conversationId: string, messages: ChatMessage[]) => o.readImages!(pageId, conversationId, messages, "read") } : {}),
 
         async fetchConversation(pageId, conversationId, opts): Promise<ConversationSnapshot> {
             const a = await o.auth(pageId);
@@ -246,9 +249,17 @@ export function createPancakeClient(o: PancakeClientOptions) {
             // Không tìm thấy hội thoại trong danh sách = KHÔNG biết tag / người phụ trách → conversation null (router không gửi).
             const conversation = row ? normalizeConversation(row, pageId, tagNames)
                 : msgs.conversation && typeof msgs.conversation === "object" ? normalizeConversation(msgs.conversation as Raw, pageId) : null;
+            let messages = normalizeMessages(list, ctx);
+            if (o.readImages) {
+                const plain = messages;
+                messages = await o.readImages(pageId, conversationId, plain, opts?.images || "cache").catch((e) => {
+                    console.error("[ai-chatbot] đọc ảnh lỗi:", e instanceof Error ? e.message : e);
+                    return plain;
+                });
+            }
             return {
                 conversation,
-                messages: normalizeMessages(list, ctx),
+                messages,
                 // Pancake trả ~25–30 tin mới nhất mỗi lượt: ít hơn 25 = đã tới tin đầu tiên.
                 complete: list.length < 25,
             };

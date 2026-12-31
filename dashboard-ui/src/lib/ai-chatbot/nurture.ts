@@ -244,7 +244,9 @@ export function chatLines(messages: ChatMessage[], timeZone: string | undefined,
     };
     return messages.filter((m) => m.kind !== "system").slice(-max).map((m) => {
         const who = m.kind === "customer" ? "Customer" : "Shop";
-        const body = m.text ? truncate(redactPii(m.text), maxChars) : m.attachmentTypes?.length ? `[${m.attachmentTypes.join(", ")}]` : m.hasAttachment ? "[photo]" : "";
+        const photo = m.imageText ? `[photo: ${truncate(redactPii(m.imageText), maxChars)}]` : "";
+        const body = m.text ? [truncate(redactPii(m.text), maxChars), photo].filter(Boolean).join(" ")
+            : photo || (m.attachmentTypes?.length ? `[${m.attachmentTypes.join(", ")}]` : m.hasAttachment ? "[photo]" : "");
         return `[${fmt(m.at)}] ${who}: ${body}`;
     });
 }

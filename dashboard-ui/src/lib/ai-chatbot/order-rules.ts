@@ -92,6 +92,18 @@ export type CountryRule = {
      * chỉ đầy đủ và HỎI khách xác nhận; bước điền đơn POS nhận địa chỉ shop đọc lại mà khách đã xác nhận. Không khai = như cũ.
      */
     lookup_country?: string;
+    /**
+     * Mẫu (regex, không phân biệt hoa thường) nhận ra SỐ NHÀ kiểu riêng của nước, cộng với mẫu chung (villa / house / flat / #12 / 號 / 樓) —
+     * máy soát khách đã gõ số nhà chưa trước khi AI nói "địa chỉ còn thiếu số nhà" (generator.ts → hasHouseNumber). Đài: "No. 100".
+     */
+    house_number_pattern?: string;
+    /**
+     * Mẫu (regex, không phân biệt hoa thường) nhận ra khách chọn NHẬN Ở CỬA HÀNG thay vì giao tận nhà (Đài: 7-11 / FamilyMart / 門市 —
+     * 31/12/2026). Khớp chữ khách gõ hoặc chữ máy đọc từ ảnh (hoá đơn cửa hàng) → không tra / soát địa chỉ nhà, không đòi số nhà.
+     */
+    pickup_pattern?: string;
+    /** Dặn thêm AI về địa chỉ nước đó (cách viết đọc lại, nhận ở cửa hàng…) — vào khối địa chỉ của lời nhắc (generator.ts → addressRules). */
+    address_notes?: string[];
     /** Số chữ số lẻ của tiền nước đó (Nhật / Đài / Việt Nam: 0; Singapore / UAE: 2) — tiền lẻ hơn mức này không gửi POS được. */
     money_decimals?: number;
     /** Cách chia địa chỉ nước đó thành từng phần (cho AI đọc đơn) + tên từng phần khi hỏi khách ("prefecture", "emirate"…). */
@@ -506,4 +518,10 @@ export function moneyWarnings(d: Record<string, unknown>, o: PosOrderInput, div:
     if (posGoods !== null && differs(posGoods, goods)) out.push(`POS tính tiền hàng ${posGoods} ${o.currency}, AI tính ${goods} ${o.currency}`);
     if (!collect.length && posGoods === null) out.push("POS không trả số tiền của đơn — kiểm tra tổng tiền");
     return out;
+}
+
+/** Regex của luật nước (đã soát lúc đọc luật — settings.ts), không phân biệt hoa thường; rỗng / hỏng → null. */
+export function ruleRegex(src: string | undefined | null): RegExp | null {
+    if (!src) return null;
+    try { return new RegExp(src, "iu"); } catch { return null; }
 }

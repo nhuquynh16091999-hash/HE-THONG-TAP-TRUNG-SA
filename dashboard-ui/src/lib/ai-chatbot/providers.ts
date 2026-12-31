@@ -4,16 +4,30 @@
 // tính tiền theo bảng giá trong luật, giới hạn lượt/phút. `fetch` tiêm vào được → test giả lập timeout, JSON hỏng.
 // Khoá KHÔNG nằm trên URL (Gemini dùng header x-goog-api-key) để không lọt vào log.
 // ═══════════════════════════════════════════════════════════════════
-import { AiError } from "./types";
+import { AiError, type AiContentPart } from "./types";
 import { costUsd, type Pricing, type ProviderName } from "./settings";
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
-export type ChatMessageIn = { role: "user" | "assistant"; content: string };
+/** Nội dung tin: chữ, hoặc nhiều phần chữ + ảnh (chỉ bước đọc ảnh — image-read-run.ts). */
+export type ChatMessageIn = { role: "user" | "assistant"; content: string | AiContentPart[] };
 
 export type DriverChatInput = {
     apiKey: string; model: string; system: string; messages: ChatMessageIn[]; json: boolean;
     temperature: number; maxTokens: number; timeoutMs: number; fetch: FetchLike;
+    /** false = xin trả lời thẳng không suy nghĩ (DeepSeek `thinking: {type: "disabled"}`); bỏ trống = mặc định của model. */
+    thinking?: boolean;
 };
+
+/** Tin → chuẩn /chat/completions: chữ giữ nguyên; ảnh → `image_url` (data URL base64). */
+export function openAiContent(c: ChatMessageIn["content"]): unknown {
+    if (typeof c === "string") return c;
+    return c.map((p) => (p.type === "text" ? { type: "text", text: p.text } : { type: "image_url", image_url: { url: `data:${p.mime};base64,${p.base64}` } }));
+}
+/** Tin → `parts` của Gemini: ảnh là `inline_data`. */
+export function geminiParts(c: ChatMessageIn["content"]): unknown[] {
+    if (typeof c === "string") return [{ text: c }];
+    return c.map((p) => (p.type === "text" ? { text: p.text } : { inline_data: { mime_type: p.mime, data: p.base64 } }));
+}
 export type DriverChatOutput = { text: string; inputTokens: number; outputTokens: number; model: string };
 
 export interface ProviderDriver {
@@ -68,8 +82,10 @@ function openAiCompatible(name: "openai" | "deepseek", base: string): ProviderDr
         async chat(i) {
             const body: Record<string, unknown> = {
                 model: i.model,
-                messages: [{ role: "system", content: i.system }, ...i.messages],
+                messages: [{ role: "system", content: i.system }, ...i.messages.map((m) => ({ role: m.role, content: openAiContent(m.content) }))],
             };
+            // DeepSeek đời mới (deepseek-flash) mặc định "suy nghĩ" — đọc ảnh mất 38 giây và hết hạn token trước khi trả lời (đo 31/12/2026).
+            if (name === "deepseek" && i.thinking === false) body.thinking = { type: "disabled" };
             // Model đời mới của OpenAI (gpt-5, o-series) không nhận max_tokens / temperature tuỳ ý.
             const modern = name === "openai" && !/^gpt-(3|4)/.test(i.model);
             if (modern) body.max_completion_tokens = i.maxTokens;
@@ -104,7 +120,7 @@ const gemini: ProviderDriver = {
     async chat(i) {
         const body = {
             systemInstruction: { parts: [{ text: i.system }] },
-            contents: i.messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+            contents: i.messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: geminiParts(m.content) })),
             generationConfig: {
                 temperature: i.temperature,
                 // Model Gemini đời mới (2.5+, 3.x) "suy nghĩ" trước khi trả lời và token suy nghĩ tính VÀO maxOutputTokens —
@@ -180,7 +196,7 @@ export type CallOptions = {
 };
 
 /** Một lượt gọi model có thử lại (429 / 5xx / hết giờ / mạng: 0,5 s → 1,5 s → 4,5 s). Trả kèm token + tiền. */
-export async function callModel(opts: CallOptions, input: { system: string; messages: ChatMessageIn[]; json: boolean; temperature: number; maxTokens: number }) {
+export async function callModel(opts: CallOptions, input: { system: string; messages: ChatMessageIn[]; json: boolean; temperature: number; maxTokens: number; thinking?: boolean }) {
     if (!opts.apiKey) throw new AiError("config", `Chưa có khoá ${PROVIDER_LABELS[opts.provider]} — nhập ở AI Settings`, false);
     const driver = DRIVERS[opts.provider];
     const sleep = opts.sleep || sleepReal;

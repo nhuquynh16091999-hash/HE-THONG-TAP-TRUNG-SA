@@ -14,10 +14,11 @@ import { callModel, DEEPSEEK_SLOT_VARS, PROVIDER_KEY_VARS, RateLimiter } from ".
 import { formatEscalation, sendTelegram, TELEGRAM_TOKEN_VAR } from "./telegram";
 import { AiError, type AiChatRequest, type AiChatResult, type AiPort, type NotifierPort, type PosPort, type PostalPort } from "./types";
 import { createPosPort } from "./pos-orders";
-import { createPostalPort } from "./postal-store";
+import { createListLookup, createPostalPort } from "./postal-store";
 import { createAddressLookup, type AddressLookupPort } from "./address-lookup";
 import { createPgFocus } from "./focus-pg";
 import { scriptCampOfAd } from "./script-camp-pg";
+import { createImageReader, type ImageReadStore } from "./image-read-run";
 import { vnDayStart, vnMonthStart, type RouterDeps } from "./router";
 
 /** Khối gốc ở talpha_rules.json → ai_chatbot. */
@@ -103,6 +104,22 @@ async function accountTokenVar(pageId: string): Promise<string | null> {
 }
 
 type Runtime = { pg: PgStore; pancake: PancakeClient; limiters: Map<string, RateLimiter> };
+
+/** Kho chữ đọc từ ảnh (bảng ai_image_reads, migration 0028) — mỗi tin một dòng. */
+const imageReadStore: ImageReadStore = {
+    async known(pageId, messageIds) {
+        const rows = await query<{ message_id: string; text: string }>(
+            "SELECT message_id, text FROM ai_image_reads WHERE page_id = @pageId AND message_id = ANY(@ids::text[])", { pageId, ids: messageIds });
+        return new Map(rows.map((r): [string, string] => [String(r.message_id), String(r.text || "")]));
+    },
+    async save(r) {
+        await query(`INSERT INTO ai_image_reads (page_id, conversation_id, message_id, urls, text, provider, model)
+                     VALUES (@pageId, @conversationId, @messageId, @urls::text[], @text, @provider, @model)
+                     ON CONFLICT (page_id, message_id) DO UPDATE SET urls = EXCLUDED.urls, text = EXCLUDED.text, provider = EXCLUDED.provider,
+                         model = EXCLUDED.model, read_at = now()`,
+            { pageId: r.pageId, conversationId: r.conversationId, messageId: r.messageId, urls: r.urls, text: r.text, provider: r.provider, model: r.model });
+    },
+};
 const SLOT = Symbol.for("talpha.aiChatbotRuntime");
 type Holder = { [SLOT]?: Runtime };
 
@@ -134,6 +151,14 @@ export function runtime(): Runtime {
             ownMessageIds: await ownIdsStore.ownSentMessageIds(pageId, conversationId),
             ownTexts: await ownIdsStore.ownSentTexts(pageId, conversationId),
         }),
+        // Đọc ảnh khách gửi (31/12/2026): chữ đọc được nhớ ở ai_image_reads (migration 0028).
+        readImages: createImageReader({
+            store: imageReadStore,
+            ai: (pageId) => aiPort(() => cachedSettings(), { pageId }),
+            fetch: (u, i) => fetch(u, i),
+            settings: () => cachedSettings(),
+            log: (m) => console.error(m),
+        }),
     });
     g[SLOT] = { pg, pancake, limiters: new Map() };
     return g[SLOT]!;
@@ -148,7 +173,8 @@ export function aiPort(settings: () => AiSettings, ctx: { pageId?: string | null
     const port: AiPort & { callWith(req: AiChatRequest, choice: { provider: ProviderName; model: string }): Promise<AiChatResult> } = {
         async chat(req: AiChatRequest): Promise<AiChatResult> {
             const S = settings();
-            const primary = req.purpose === "classify" ? S.classifier : S.generator;
+            // Đọc ảnh khách gửi (image-read-run.ts): model nhìn ảnh riêng ở `vision` — không thử model khác (model chữ không xem được ảnh).
+            const primary = req.purpose === "classify" ? S.classifier : req.purpose === "vision" ? { provider: S.vision.provider, model: S.vision.model } : S.generator;
             try {
                 return await port.callWith(req, primary);
             } catch (e) {
@@ -176,8 +202,10 @@ export function aiPort(settings: () => AiSettings, ctx: { pageId?: string | null
                 const deepseekSlot = choice.provider === "deepseek" ? pageDeepseekSlot(ctx.pageId) : undefined;
                 const r = await callModel({
                     provider: choice.provider, model: choice.model, apiKey: providerKey(choice.provider, { deepseekSlot }), pricing: S.pricing,
-                    maxRetries: S.max_retries, timeoutMs: S.timeout_seconds * 1000, fetch: (u, i) => fetch(u, i), limiter,
-                }, { system: req.system, messages: req.messages, json: req.json, temperature: req.temperature, maxTokens: req.maxTokens });
+                    // Đọc ảnh nằm trên đường trả lời khách: hạn ngắn, KHÔNG thử lại (lỗi thì tin vẫn là "[ảnh/tệp]", lượt sau đọc lại).
+                    maxRetries: req.purpose === "vision" ? 0 : S.max_retries,
+                    timeoutMs: (req.purpose === "vision" ? S.vision.timeout_seconds : S.timeout_seconds) * 1000, fetch: (u, i) => fetch(u, i), limiter,
+                }, { system: req.system, messages: req.messages, json: req.json, temperature: req.temperature, maxTokens: req.maxTokens, thinking: req.thinking });
                 await rt.pg.queue.recordProviderCall({
                     purpose, provider: r.provider, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens,
                     costUsd: r.costUsd, latencyMs: r.latencyMs, ok: true, pageId: ctx.pageId,
@@ -328,12 +356,18 @@ export function routerDeps(pageId: string | null = null): RouterDeps {
 
 let addressLookupCache: AddressLookupPort | null = null;
 /**
- * Cổng tra địa danh trên bản đồ — một bản cho cả tiến trình (giữ bộ đệm + giãn cách gọi). Dịch vụ khai ở talpha_rules.json →
- * ai_chatbot.address_lookup. Chỉ gửi tên địa danh; User-Agent là tên chung, không kèm thông tin của shop / người dùng.
+ * Cổng tra địa danh — một bản cho cả tiến trình (giữ bộ đệm + giãn cách gọi). Nước trong address_lookup.offline_countries (Đài Loan) tra
+ * danh sách hành chính đã tải về kho (postal-store.ts → createListLookup, không gọi mạng); nước khác hỏi bản đồ (talpha_rules.json →
+ * ai_chatbot.address_lookup — chỉ gửi tên địa danh, User-Agent là tên chung, không kèm thông tin của shop / người dùng).
  */
 export function addressLookupPort(): AddressLookupPort {
     if (!addressLookupCache) {
-        addressLookupCache = createAddressLookup({ fetch: (u, i) => fetch(u, i), settings: () => cachedSettings().address_lookup, userAgent: "shop-address-lookup/1.0" });
+        const map = createAddressLookup({ fetch: (u, i) => fetch(u, i), settings: () => cachedSettings().address_lookup, userAgent: "shop-address-lookup/1.0" });
+        const list = createListLookup();
+        addressLookupCache = {
+            search: (country, queries, context) => cachedSettings().address_lookup.offline_countries.includes(country.toLowerCase())
+                ? list.search(country, queries, context) : map.search(country, queries),
+        };
     }
     return addressLookupCache;
 }

@@ -15,6 +15,7 @@ import type { AiSettings } from "./settings";
 import { buildExtractPrompt, orderLines, parseExtraction } from "./order-prompts";
 import { newDraft } from "./order-rules";
 import { truncate } from "./text";
+import { addressFromPhoto, hasUnreadImage } from "./image-read";
 import {
     addressDoubts, addressLine, fillBody, fillMismatches, fillSkip, geoLabel, missingParts, newRecipient, pickMarketer, recentMarketers, resolveFillGeo,
     posUsers, toFillOrder, laterNote, weekendNote, withProvinceGuess, type LaterWish, type GeoLoader, type PosUser,
@@ -138,10 +139,13 @@ async function handleOrder(deps: PosFillDeps, S: AiSettings, page: Pick<PageConf
         await deps.store.save({ ...base, status: "waiting", detail, seenMessageId: seen, tries: base.tries + 1, checkedAt: now });
     };
 
-    const snap = await deps.chat.fetchConversation(page.pageId, o.conversationId!, { sinceMs: (o.insertedAt || now) - 2 * DAY });
+    // Khách gửi ẢNH địa chỉ / hoá đơn cửa hàng nhận hàng thay vì gõ → đọc ảnh luôn (image-read.ts, 31/12/2026).
+    const snap = await deps.chat.fetchConversation(page.pageId, o.conversationId!, { sinceMs: (o.insertedAt || now) - 2 * DAY, images: "read" });
     const msgs = snap.messages.filter((m) => m.kind !== "system");
     const lastCustomer = [...msgs].reverse().find((m) => m.kind === "customer");
     if (!lastCustomer) return wait("hội thoại chưa có tin của khách");
+    // Còn ảnh khách gửi chưa đọc được (lỗi / chưa tới lượt thử lại): xét tiếp nhưng KHÔNG chốt "đã xem tới tin này" — đọc được ảnh thì xét lại.
+    const seenId = hasUnreadImage(msgs, now, S.vision) ? null : lastCustomer.id;
     // Khách chưa nhắn thêm từ lần trước (lần đó thiếu địa chỉ) → khỏi gọi AI lại.
     if (prev?.status === "waiting" && prev.seenMessageId === lastCustomer.id) {
         await deps.store.save({ ...base, checkedAt: now });
@@ -172,11 +176,11 @@ async function handleOrder(deps: PosFillDeps, S: AiSettings, page: Pick<PageConf
     // Khách không ghi tỉnh mà khu chỉ thuộc một tỉnh (nước bật infer_province) → dùng tỉnh AI suy, nhật ký ghi rõ để Sale soát.
     const { address: addr, guessed } = withProvinceGuess(ex.address, ex.province_guess, rule);
     const missing = missingParts(addr, rule);
-    if (missing.length) return wait(`khách chưa gửi đủ địa chỉ: thiếu ${missing.map((k) => rule.labels?.[`address.${k}`] || k).join(", ")}`, lastCustomer.id);
+    if (missing.length) return wait(`khách chưa gửi đủ địa chỉ: thiếu ${missing.map((k) => rule.labels?.[`address.${k}`] || k).join(", ")}`, seenId);
     const doubts = addressDoubts(ex.address_issues);
-    if (doubts.length) return wait(`AI còn nghi địa chỉ: ${truncate(doubts.join("; "), 200)}`, lastCustomer.id);
+    if (doubts.length) return wait(`AI còn nghi địa chỉ: ${truncate(doubts.join("; "), 200)}`, seenId);
     const geo = await resolveFillGeo(addr!, rule.country_code, deps.pos.geo);
-    if (!geo) return wait(`không khớp tỉnh / tiểu vương quốc "${addr?.province || addr?.province_en || ""}" với danh mục POS`, lastCustomer.id);
+    if (!geo) return wait(`không khớp tỉnh / tiểu vương quốc "${addr?.province || addr?.province_en || ""}" với danh mục POS`, seenId);
     const address = addressLine(addr!, geo.province.name, F.country_names[market] || null);
     const guessNote = guessed ? `${rule.labels?.["address.province"] || "tỉnh"} máy suy từ khu: ${geo.province.name} (khách không ghi) — Sale soát lại`
         // Shop đọc lại địa chỉ đầy đủ, khách đã xác nhận (25/12/2026) — ghi rõ để Sale biết phần khu / emirate không phải chữ khách gõ.
@@ -186,8 +190,11 @@ async function handleOrder(deps: PosFillDeps, S: AiSettings, page: Pick<PageConf
     try { later = (await deps.laterOf?.(page.pageId, o.conversationId!)) || null; } catch (e) { return wait(`không đọc được ngày khách hẹn: ${truncate(errText(e), 120)}`, null); }
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: rule.timezone || "UTC" }).format(now);
     const late = laterNote(later, today), weekend = weekendNote(msgs);
-    const wish = [late, weekend].filter(Boolean).join("\n") || null;
-    const wishLabel = [late && "ngày hẹn", weekend && "giao cuối tuần"].filter(Boolean).join(" + ");
+    // Phần địa chỉ chỉ có trong ẢNH khách gửi (máy đọc, khách không gõ) → ghi chú trên đơn POS để Sale soát trước khi gửi (31/12/2026).
+    const photo = addressFromPhoto([addr?.street, addr?.building, addr?.ward, addr?.district, addr?.city, addr?.province, addr?.post_code], msgs)
+        ? "Địa chỉ máy đọc từ ẢNH khách gửi — Sale soát lại trước khi gửi" : null;
+    const wish = [late, weekend, photo].filter(Boolean).join("\n") || null;
+    const wishLabel = [late && "ngày hẹn", weekend && "giao cuối tuần", photo && "địa chỉ từ ảnh"].filter(Boolean).join(" + ");
     const recipient = newRecipient(ex.name, String(o.shipping.full_name || o.billName || ""));
 
     // ── Marketer theo camp của quảng cáo khách bấm (chỉ khi đơn chưa có) ──

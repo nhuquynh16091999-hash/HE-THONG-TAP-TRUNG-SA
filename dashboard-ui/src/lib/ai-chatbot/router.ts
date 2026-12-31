@@ -17,8 +17,8 @@ import {
 import { canSendLive, type AiSettings } from "./settings";
 import { applyPageSettings, forbiddenTopicHit, withinActiveHours } from "./page-settings";
 import { analyzeTurn, intentsCoveredByPos, isStickerOnlyTurn, matchPreRules, mediaOnlyTurn, pageSideAfterTurn, SENDER_LABEL, turnText, type TurnAnalysis } from "./pos-detect";
-import { addressPartsText, localTimeLabel, validCallbackDate } from "./order-rules";
-import { distinctPlaces, lookupSummary, renderLookup, type AddressLookupPort, type LookupResult } from "./address-lookup";
+import { addressPartsText, localTimeLabel, ruleRegex, validCallbackDate } from "./order-rules";
+import { distinctPlaces, lookupAvailable, lookupSummary, renderLookup, type AddressLookupPort, type LookupResult } from "./address-lookup";
 import { runOrderStep } from "./order-step";
 import { hasScript, ldpProducts, scriptForms, scriptOnlyKnowledge, withoutScriptExtras, isScriptEntry, labelScripts, matchScript, mentionedScript, runScriptOpening, scopeToScript, scriptOpening, scriptOpenings, scriptPhotos, scriptSets, sendScriptPhotos, usedScript,
     ASKS_CATALOG_RE, chosenEntry, hintsProduct, menuChoice, menuWasSent, productMenu, sendMenuPhotos,
@@ -29,7 +29,8 @@ import { isClosingOnly, objectionKnowledge, refusalAsObjection, settleObjection,
 import { hasOwnScript, requestedLanguage, writtenInScript } from "./language-request";
 import { customerTimeZone as marketTimeZone, focusProduct, followupTime, holdDeadline, INTRO_QUESTION, mainProduct, ownerRulesItem, PICK_QUESTION, silentFirstContact, syAnhLane } from "./takeover";
 import { historyLines, turnLines } from "./context";
-import { buildClassifierPrompt, fallbackClassify, parseClassification } from "./classifier";
+import { turnImageText } from "./image-read";
+import { buildClassifierPrompt, fallbackClassify, looksLikeInjection, parseClassification } from "./classifier";
 import { inScope, isPriceStale, rankKnowledge, renderKnowledge } from "./retrieval";
 import { buildGeneratorPrompt, checkAnswer, MESSAGE_BREAK, parseGenerated, rewriteNote, type AddressContext, hasHouseNumber } from "./generator";
 import { evaluateConfidence } from "./confidence";
@@ -144,13 +145,15 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     const sinceMs = deps.now() - (maxTurnAgeMin + 10) * MIN;
     let snap: ConversationSnapshot;
     try {
+        // Ảnh khách gửi: lần đọc này chỉ lấy chữ đã đọc sẵn (kho) — ảnh MỚI chỉ gửi AI đọc sau khi qua hết các bước chặn (bước 5c), kẻo
+        // ảnh ở hội thoại AI phải đứng ngoài (tag tạm dừng, Sale đang làm, ngoài giờ…) cũng bị gửi đi.
         snap = await readSnapshot(deps, pageId, conversationId, false, sinceMs);
     } catch (e) {
         step("read_conversation", false, errText(e));
         return { kind: "retry", reason: "pancake_read_failed", error: errText(e), trace };
     }
     const instantMs = S.takeover.opening ? S.takeover.instant_reply_seconds * 1000 : 0;
-    const turn = analyzeTurn(snap.messages, instantMs);
+    let turn = analyzeTurn(snap.messages, instantMs);
     if (!turn.hasTurn || !turn.turnMessageId) return { kind: "noop", reason: "no_customer_message", trace };
     const turnId = turn.turnMessageId;
     step("read_conversation", true, `${snap.messages.length} tin · lượt khách ${turn.turnMessages.length} tin`);
@@ -171,18 +174,23 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     }
 
     const text = turnText(turn);
+    // Chữ máy đọc từ ảnh khách gửi trong lượt (image-read.ts, 31/12/2026) — AI đọc qua turnLines; luật từ khoá vẫn chỉ xét `text`.
+    let imageText = turnImageText(turn.turnMessages);
     // Khách chỉ thả sticker / like (21/12/2026, Florencia: thả sticker sau câu hỏi của page → bị chuyển Sale, không ai đáp): chat theo sản
     // phẩm thì AI đáp một câu ngắn giữ nhịp, không gọi AI phân loại.
     const stickerOnly = isStickerOnlyTurn(turn);
-    const media = mediaOnlyTurn(turn);
+    let media = mediaOnlyTurn(turn);
     // Chữ khách đưa cho AI (phân loại, đoán ngôn ngữ, câu hỏi) là bản đã che SĐT / email. Nhật ký AI + Telegram báo Sale (nội bộ, chỉ
     // người có quyền xem) giữ chữ THẬT — Sale cần thấy số khách gửi (30/11/2026, user: "sao chỉ hiện [sđt] chứ không hiện số").
     const safeText = redactPii(text);
     const now = deps.now();
     const base = {
         jobId: job.jobId, pageId, conversationId, turnMessageId: turnId, market: page.market,
-        customerText: truncate(text, 2000),
+        // Nhật ký AI ghi cả chữ đọc từ ảnh — Sale soát được máy đã đọc ảnh ra gì.
+        customerText: "",
     };
+    const logText = () => truncate([text, imageText ? `[ảnh — máy đọc: ${imageText}]` : ""].filter(Boolean).join("\n"), 2000);
+    base.customerText = logText();
     let classification: Classification | null = null;
     let retrievedLog: RunInput["retrieved"] = [];
     // Chatbot Sỹ Anh — luật chat của chủ shop (28/12/2026): bot gửi xong câu nào cũng tích CHƯA ĐỌC để Sale xem lại bot đã nói gì
@@ -270,7 +278,9 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     // Tin ĐẦU của khách ở page bật AI chào hàng: tin chào soạn sẵn, không gọi AI → chờ ngắn `greeting_wait_seconds` (user: "các câu chào hàng
     // nhanh nhanh chút"); vẫn đủ chờ POS / Botcake (pos_grace_seconds).
     const greetingTurn = S.product.greeting && isFirstContact(snap, turn);
-    const waitMs = (greetingTurn ? Math.max(S.greeting_wait_seconds, S.pos_grace_seconds)
+    // Chat theo món: tin đầu mà chưa thấy mã quảng cáo → chờ ngắn cho Meta ghi dấu bấm quảng cáo (tới sau tin khách vài giây), kẻo chào sai món.
+    const adWait = deps.focus && !snap.conversation?.adId && isFirstContact(snap, turn) ? S.ad_marker_wait_seconds : 0;
+    const waitMs = Math.max(adWait, greetingTurn ? Math.max(S.greeting_wait_seconds, S.pos_grace_seconds)
         : Math.max(S.debounce_seconds, S.pos_grace_seconds) + turnJitterSeconds(turnId, S.reply_jitter_seconds)) * 1000;
     if (now - (turn.lastCustomerAt || 0) < waitMs) {
         return { kind: "requeue", runAfter: (turn.lastCustomerAt || now) + waitMs, reason: "waiting_pos_grace", trace };
@@ -395,6 +405,22 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
     }
     if (guard) { step("sale_guard", true, guard); return finish("skipped", guard); }
 
+    // ── 5c. Đọc ảnh khách gửi (image-read.ts, 31/12/2026) — chỉ khi lượt này AI thật sự xét. Ảnh đọc rồi có sẵn chữ từ bước 1. ──
+    if (deps.chat.readImages && turn.turnMessages.some((m) => m.kind === "customer" && !!m.imageUrls?.length && m.imageText === undefined)) {
+        try {
+            const msgs = await deps.chat.readImages(pageId, conversationId, snap.messages);
+            const turnB = analyzeTurn(msgs, instantMs);
+            if (turnB.turnMessageId === turnId) {
+                snap = { ...snap, messages: msgs };
+                turn = turnB;
+                imageText = turnImageText(turn.turnMessages);
+                media = mediaOnlyTurn(turn);
+                base.customerText = logText();
+            }
+            step("image_read", !!imageText, imageText ? truncate(imageText, 160) : "không đọc được chữ nào từ ảnh");
+        } catch (e) { step("image_read", false, errText(e)); }
+    }
+
     // ── 5b. Món của hội thoại (21/12/2026): camp khách bấm vào → món (màn "Camp → Sản phẩm"), không có thì món mặc định của page.
     // Có món → AI chỉ chat món đó, kiến thức = hồ sơ ĐÃ DUYỆT của món (bỏ truy xuất). Hồ sơ chưa duyệt → chuyển Sale (AI không nói ngoài hồ sơ).
     let focus: ProductFocus | null = null;
@@ -501,7 +527,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             trace, base, finish, escalate, preSend, pace, send });
         if (askedToType) return askedToType;
     }
-    if (!text && !((stickerOnly || media) && focus?.approved) && !opening && !scriptHello && !pickHello) return escalate("non_text");
+    if (!text && !imageText && !((stickerOnly || media) && focus?.approved) && !opening && !scriptHello && !pickHello) return escalate("non_text");
     // Khách hỏi "bạn là bot à?" → Sale vào (AI không nhận là người, cũng không tự khai là máy — 20/12/2026).
     const botQ = keywordHit(text, S.bot_question_keywords);
     if (botQ) { step("bot_question", true, botQ); return escalate("asked_if_bot"); }
@@ -535,7 +561,8 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         if (greeted && stickerOnly) return finish("skipped", "greeting_only");
         if (greeted && media) { await markUnreadForSale(deps, S, base, trace); return finish("skipped", "greeting_only"); }
         // Chủ đề page không cho AI trả lời (giá sỉ, đối thủ, cam kết chữa bệnh…) → chuyển Sale, không tốn lượt AI.
-        const forbidden = forbiddenTopicHit(text, S.forbidden_topics);
+        // Chữ trong ảnh khách gửi cũng xét (ảnh trang đối thủ, bảng giá sỉ…) — luật này chỉ CHUYỂN Sale nên báo nhầm vẫn an toàn.
+        const forbidden = forbiddenTopicHit(text, S.forbidden_topics) || (imageText ? forbiddenTopicHit(imageText, S.forbidden_topics) : null);
         if (forbidden) { step("forbidden_topic", true, forbidden); return escalate(`forbidden_topic:${forbidden}`); }
 
         // Chatbot Sỹ Anh — lời kết ("ok po", "cảm ơn shop", 👍) khi shop không hỏi gì và không có đơn dở → im, khỏi nhắn thừa, không tốn AI.
@@ -612,7 +639,15 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             if (!lastAttempt && e instanceof AiError && e.retryable) return { kind: "retry", reason: "ai_error", error: errText(e), trace };
             classifierDown = true;
         }
+        // Lượt CHỈ có ảnh mà AI phân loại hỏng: bộ dự phòng không có chữ nào để đoán → chuyển Sale như trước khi đọc ảnh (bot không im lặng).
+        if (!classification && !text && imageText) return escalate("non_text");
         if (!classification) classification = fallbackClassify(safeText);
+        if (!text && imageText) {
+            // Câu hỏi rỗng (AI không tách câu nào, bộ phân loại lấy chữ gõ = "") → câu hỏi là tấm ảnh; chữ trong ảnh có câu lệnh lạ → nghi chèn lệnh.
+            const photo = `[photo the customer sent: ${redactPii(truncate(imageText, 400))}]`;
+            classification = { ...classification, questions: classification.questions.map((q) => (q.text ? q : { ...q, text: photo })) };
+        }
+        if (imageText && !classification.injectionSuspected && looksLikeInjection(imageText)) classification = { ...classification, injectionSuspected: true };
         let convLanguage = conversationLanguage(turn.priorMessages.filter((m) => m.kind === "customer").map((m) => m.text), state?.language);
         // Ảnh / sticker không có chữ, khách trước đó mới chỉ "hi": nói tiếp thứ tiếng shop vừa nhắn, không đổi sang tiếng quen của nước (Đài Loan → Trung).
         if (!convLanguage && (stickerOnly || media)) {
@@ -675,6 +710,8 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         const offTopic = questions.filter((q) => q.intent === "off_topic");
         // Sau tin chào: câu không rõ ý ("Hm", "?") coi như chỉ chào — tin chào đã đủ, không trả lời thêm một tin cho có.
         const asked = questions.filter((q) => q.intent !== "greeting" && q.intent !== "off_topic" && !(greeted && q.intent === "unknown"));
+        // Lượt CHỈ có ảnh mà AI không thấy câu hỏi nào (ảnh tự chụp, ảnh hàng đã nhận…) → Sale xem ảnh, như trước khi đọc ảnh.
+        if (!text && imageText && !asked.length && !rbWaiting && !greeted) return escalate("non_text", { questions });
         // Khách chỉ cảm ơn / chào giữa cuộc chat ("Thanks Po Maam" sau bảng giá) → đáp một câu ngắn giữ nhịp về đơn (như sticker).
         const thanks = !asked.length && !rbWaiting && thanksNudgeOk({
             focus: !!focus?.approved, greeted: !!greeted, intents: questions.map((q) => q.intent), lastIntent: state?.lastIntent,
@@ -842,11 +879,19 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         const hold = syAnh && !opening ? holdDeadline(now, customerTimeZone(), S.order_hold_months[page.market || ""] ?? S.order_hold_months["*"] ?? 0) : null;
         // Địa chỉ khách gõ thiếu phần / sai chính tả ("Camila 1 house 170", 25/12/2026): AI xin tra tên khu trên bản đồ, router tra rồi AI
         // đọc lại địa chỉ đầy đủ và HỎI khách xác nhận. Chỉ nước khai `lookup_country`; page bật AI tự lên đơn có bước đọc lại riêng.
+        // Chữ khách gõ + chữ máy đọc từ ảnh khách gửi (ảnh địa chỉ / hoá đơn cửa hàng) của CẢ hội thoại — số nhà, mã cửa hàng khách đưa qua ảnh
+        // được viết lại trong dòng địa chỉ / tin đọc lại đơn (khách tự soát lại ở đó, máy đọc nhầm thì khách sửa).
+        const customerWords = [...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind === "customer").map((m) => [m.text, m.imageText].filter(Boolean).join("\n")).join("\n");
         const addrRule = orderRule ? undefined : S.order_countries[languageMarket] || S.order_countries[page.market || ""];
-        const addrCountry = addrRule?.lookup_country && S.address_lookup.enabled && deps.addressLookup ? addrRule.lookup_country : null;
+        // Khách chọn NHẬN Ở CỬA HÀNG (Đài: 7-11 / FamilyMart, gõ hoặc gửi ảnh hoá đơn — 31/12/2026): không tra / soát địa chỉ nhà, không đòi số nhà.
+        const pickup = !!addrRule?.lookup_country && !!ruleRegex(addrRule.pickup_pattern)?.test(customerWords);
+        if (pickup) step("address_lookup", true, "khách nhận ở cửa hàng — không soát địa chỉ nhà");
+        // Tra bản đồ (đang bật) hoặc danh sách hành chính trong kho (address_lookup.offline_countries — Đài Loan).
+        const addrCountry = addrRule?.lookup_country && !pickup && deps.addressLookup && lookupAvailable(S.address_lookup, addrRule.lookup_country) ? addrRule.lookup_country : null;
         const addrParts = addrCountry && addrRule ? addressPartsText(addrRule) : "";
+        const addrNotes = addrCountry ? addrRule?.address_notes : undefined;
         // Khách đã gõ số nhà / villa chưa (máy soát, cả hội thoại) — chưa thì AI phải báo khách địa chỉ còn thiếu phần đó (Tuân 25/12/2026).
-        const houseGiven = hasHouseNumber([...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind === "customer").map((m) => m.text).join("\n"));
+        const houseGiven = hasHouseNumber(customerWords, addrRule?.house_number_pattern);
         let lookupBlock = "";
         let addrChoices = 0;
         const regenerate = async (note: string): Promise<GeneratedAnswer | null> => {
@@ -871,16 +916,16 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
                 detailIcons: S.order_detail_icons,
                 readback: rbOn ? (rbWaiting ? "pending" : "offer") : null,
             });
-            const p = prompt(addrCountry ? { parts: addrParts, houseGiven } : null);
+            const p = prompt(addrCountry ? { parts: addrParts, houseGiven, notes: addrNotes } : null);
             genPrompt = p;
             gen = await callJson(deps, usage, "generate", p.system, p.user, S.max_tokens, S.temperature, parseGenerated);
             // AI xin tra địa danh → hỏi bản đồ MỘT lượt rồi viết lại câu trả lời theo kết quả (không thấy / lỗi → AI hỏi phần còn thiếu).
             if (gen?.addressLookup?.length && addrCountry && deps.addressLookup) {
-                const results = await deps.addressLookup.search(addrCountry, gen.addressLookup).catch((): LookupResult[] => []);
+                const results = await deps.addressLookup.search(addrCountry, gen.addressLookup, customerWords).catch((): LookupResult[] => []);
                 addrChoices = distinctPlaces(results).length;
                 step("address_lookup", results.some((r) => r.hits.length > 0), `${lookupSummary(results)}${addrChoices > 1 ? ` — ${addrChoices} nơi khác nhau, hỏi khách chọn` : ""}`);
                 lookupBlock = renderLookup(results);
-                const p2 = prompt({ parts: addrParts, lookup: lookupBlock, houseGiven });
+                const p2 = prompt({ parts: addrParts, lookup: lookupBlock, houseGiven, notes: addrNotes });
                 genPrompt = p2;
                 gen = await callJson(deps, usage, "generate", p2.system, p2.user, S.max_tokens, S.temperature, parseGenerated);
             }
@@ -901,7 +946,7 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         const readbackOf = (g: GeneratedAnswer) => !rbOn || !g.orderReadback || g.callbackDate || g.laterOrder ? null
             : checkReadback(g.orderReadback, {
                 knowledge: focus?.knowledge || "",
-                conversation: `${[...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind !== "system").map((m) => m.text).join("\n")}\n${lookupBlock}`,
+                conversation: `${[...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind !== "system").map((m) => [m.text, m.imageText].filter(Boolean).join("\n")).join("\n")}\n${lookupBlock}`,
                 phone: customerPhone(S, languageMarket || page.market, turn).phone || [...customerTexts].reverse().flatMap((t) => extractPhones(t).reverse())[0] || null,
             });
         let rb = readbackOf(gen);
@@ -917,8 +962,10 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
             // Lời chào / câu kết của page cũng là căn cứ (hotline, link trong câu kết).
             // Luật chat chủ shop viết (Chatbot Sỹ Anh) cũng là căn cứ (hotline, thời gian giao, bảo hành ghi trong luật).
             // Kết quả tra bản đồ cũng là căn cứ (tên khu có số: "Arabian Ranches 2", "Wadi Al Safa 7").
-            retrievedIds: focus?.approved ? [FOCUS_SOURCE_ID] : merged.map((it) => it.entry.id), sourceText: `${knowledge}\n${S.voice.greeting}\n${S.voice.closing}\n${syAnh ? S.house_rules : ""}${hold ? `\n${hold.label}` : ""}${lookupBlock ? `\n${lookupBlock}` : ""}`, customerText: text,
-            addressSource: [...turn.priorMessages, ...turn.turnMessages].filter((m) => m.kind === "customer").map((m) => m.text).join("\n"), addressChoices: addrChoices,
+            retrievedIds: focus?.approved ? [FOCUS_SOURCE_ID] : merged.map((it) => it.entry.id), sourceText: `${knowledge}\n${S.voice.greeting}\n${S.voice.closing}\n${syAnh ? S.house_rules : ""}${hold ? `\n${hold.label}` : ""}${lookupBlock ? `\n${lookupBlock}` : ""}`,
+            // Chữ trong ảnh khách gửi tính như chữ khách gõ: số NHỎ / số nhà / mã cửa hàng được lặp lại, giá / link / SĐT vẫn phải có trong kiến thức.
+            customerText: [text, imageText].filter(Boolean).join("\n"),
+            addressSource: customerWords, addressChoices: addrChoices, lookupText: lookupBlock,
             revealPhrases: S.reveal_phrases, claimPhrases: syAnh ? S.claim_phrases : undefined,
             // Ngôn ngữ có chữ viết riêng khách xin (Hindi, Urdu, Bengali…): bộ đoán chung không biết các chữ này → soát bằng chữ viết (runCheck).
             expectedLanguage: ownScript ? "unknown" : classification.language, maxChars,
@@ -1007,7 +1054,8 @@ export async function processTurn(job: RouterJob, depsIn: RouterDeps): Promise<R
         // Tin đọc lại đơn (code dựng, nhãn theo ngôn ngữ khách) gửi SAU câu AI. Khách đồng ý tin đọc lại → AI cảm ơn, báo Sale lên đơn.
         const rbText = rb?.ok ? readbackMessage(rb.value, readbackLabels(S.order_readback, classification.language), S.voice.emoji) : "";
         if (rb?.ok) step("order_readback", true, `đọc lại đơn: ${rb.value.items.map((it) => `${it.sets} set${it.what ? ` (${it.what})` : ""}`).join(" + ")} · ${rb.value.total}`);
-        const confirmed = !!rbWaiting && !rbText && (!!gen.orderConfirmed || plainYes);
+        // Lượt chỉ có ảnh không phải lời "đồng ý" tin đọc lại (AI đọc thấy chữ "OK" trong ảnh chụp màn hình…) — khách phải gõ / like.
+        const confirmed = !!rbWaiting && !rbText && ((!!gen.orderConfirmed && !(!text && imageText)) || plainYes);
         if (confirmed) step("order_readback", true, "khách đồng ý tin đọc lại — cảm ơn, báo Sale lên đơn");
         const rbReason = rbText ? "answered_order_readback" : confirmed ? "answered_order_confirmed" : "";
         // AI định đọc lại đơn mà tin đọc lại bị bỏ (giá lệch hồ sơ, chưa thấy SĐT…) → Sale xem giúp như khách vừa gửi thông tin.

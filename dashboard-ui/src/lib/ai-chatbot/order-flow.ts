@@ -171,7 +171,11 @@ export async function orderTurn(o: {
 
     // Khách xác nhận ĐÚNG bản đọc lại vừa đưa: bản đó là tin page ngay trước lượt này, đã gửi thật (nếu đang gửi thật), và đơn
     // — món, giá, giảm, ship, tổng, tên, SĐT, địa chỉ — không đổi gì từ lúc đó (giá POS / phí ship đổi giữa chừng cũng tính là đổi).
-    if (base.status === "confirming" && ex.confirm === "yes" && eff.complete && !changed) {
+    // Lượt CHỈ có ảnh (máy đọc chữ trong ảnh — vd khách gửi lại ảnh chụp bản đọc lại có chữ "reply OK") không phải lời "đồng ý": phải gõ / like.
+    const photoOnly = o.turnMsgs.some((m) => m.kind === "customer" && !!m.imageText)
+        && o.turnMsgs.every((m) => m.kind !== "customer" || (!String(m.text || "").trim() && !!m.imageText));
+    if (photoOnly && ex.confirm === "yes") step("order", true, "lượt khách chỉ có ảnh — không tính là lời đồng ý đơn");
+    if (base.status === "confirming" && ex.confirm === "yes" && !photoOnly && eff.complete && !changed) {
         const lastPage = [...o.prior].reverse().find((m) => m.kind !== "customer") || null;
         const seen = readbackStillLast(base.confirm, lastPage) && (!o.liveNow || base.confirm!.live);
         const same = !!base.confirm && base.confirm.hash === hashOf(draft, eff);

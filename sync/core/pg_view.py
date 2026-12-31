@@ -40,6 +40,8 @@ PRIVATE_TABLES = ("app_documents", "market_overrides", "market_monthly_reports",
               "ai_bot_locks", "ai_bot_conversation_state", "ai_bot_runs", "ai_bot_provider_calls", "ai_bot_outbox",
               "ai_bot_notifications", "ai_bot_webhook_log", "ai_learning_questions", "ai_learning_occurrences",
               "ai_learning_history", "ai_kb_images", "ai_test_cases", "ai_order_drafts",
+              # Chữ AI đọc từ ảnh khách gửi (migration 0028, 31/12/2026) — có thể có tên, SĐT, địa chỉ khách.
+              "ai_image_reads",
               # Nối camp → sản phẩm cho AI Chatbot (migration 0019, 21/12/2026).
               "ai_camp_products",
               # Chatbot Sỹ Anh (migration 0018, 22/12/2026): hàng chờ sale, lịch nhắc khách, bình luận đã trả lời.

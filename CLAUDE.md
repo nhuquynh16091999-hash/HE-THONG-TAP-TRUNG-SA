@@ -392,6 +392,28 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   `ai_chatbot.postal_sources`; bưu điện đổi đường dẫn thì sửa ở đó), gõ sai nhẹ tên khu thì đề xuất và hỏi một lần.
   **Ảnh** (29/11/2026, migration 0013): ảnh sản phẩm chưa gắn mục = ảnh chung của page, chỉ gửi khi khách xin xem ảnh
   (`image_request_keywords`, `image-step.ts`); "Học từ tin nhắn" tải cả ảnh trong tin chào hàng của page về tab Ảnh (`kb-chat-images.ts`).
+  **Đọc ảnh khách gửi** (31/12/2026, migration 0028, Tuân: "chatbot k đọc được ảnh … làm sao để đọc được là được" — khách gửi hoá đơn 7-11
+  để báo cửa hàng nhận hàng): ảnh khách gửi trong `ai_chatbot.vision.max_age_hours` giờ được `deepseek-flash` tả + chép NGUYÊN chữ trong ảnh
+  (gọi kèm `thinking: disabled` — để model tự suy nghĩ thì 38 giây; tắt thì ~1 giây / ảnh), nhớ ở `ai_image_reads` (mỗi tin MỘT lần,
+  `PRIVATE_TABLES`). Chữ đó nằm ở `ChatMessage.imageText`: CHỈ lời nhắc AI (context.ts, order-prompts.ts, nurture.ts) + nhật ký / tin báo Sale
+  đọc — luật từ khoá, tách SĐT bằng code vẫn chỉ đọc `text` (ảnh có chữ "certificate" không kích gửi giấy chứng nhận); chủ đề cấm + soát lệnh
+  lạ (injection) + soát căn cứ số thì CÓ đọc chữ trong ảnh. Router chỉ gọi model nhìn ảnh SAU các chốt Sale (`chat.readImages`, bước "image_read"
+  — hội thoại Sale đang giữ không tốn tiền đọc ảnh), bước đọc lại trước khi gửi chỉ lấy chữ đã lưu; điền đơn POS đọc ảnh mới
+  (`fetchConversation(…, { images: "read" })`). Một lần gọi, hạn 8 giây, không thử lại trong lượt; lỗi tạm → thử lại sau `retry_minutes`, lỗi
+  4xx → `hard_error_retry_minutes`; ảnh lớn thu nhỏ bằng sharp. Lượt CHỈ ảnh: không có gì để trả lời thì chuyển Sale (`non_text`), ảnh không
+  bao giờ được tính là khách "ok" xác nhận đơn; điền đơn POS lấy địa chỉ từ ảnh thì ghi chú "Sale soát lại" vào đơn. `image-read.ts`
+  thuần + `image-read-run.ts`, test `tests/ai-chatbot-image-read.test.cjs`.
+  **Trả lời ngay, không chờ** (31/12/2026, Tuân: "muốn chatbot k delay nữa"): `debounce_seconds`, `reply_jitter_seconds`,
+  `greeting_wait_seconds`, `pos_grace_seconds` = 0. Còn đúng MỘT chờ: `ad_marker_wait_seconds` (3 giây) cho tin ĐẦU của khách ở page chat theo
+  camp khi Pancake chưa gắn mã quảng cáo — không chờ thì AI chọn nhầm sản phẩm. Hệ quả đã biết: khách tách một câu thành nhiều tin có thể
+  được trả lời phần đầu; page còn bật kịch bản Botcake thì có thể chào hai lần.
+  **Soát địa chỉ Đài Loan KHÔNG cần mạng** (31/12/2026, Tuân: "tải toàn bộ dữ liệu hành chính về db rồi check"): `address_lookup.offline_countries`
+  (`tw`) → `postal-store.ts → createListLookup()` khớp với 368 quận / huyện của file chính thức Chunghwa Post (`postal_sources.TW`, format
+  `tw_county`, cùng bảng `postal_codes`, tự tải như Nhật) bằng `tw-address.ts` (thuần: chữ Hán giản / phồn, pinyin, Wade-Giles gần đúng → ghi
+  "khớp gần đúng" để AI hỏi lại khách). CHỈ tới cấp quận: file đường ↔ quận của bưu điện chỉ có trong bộ cài RAR, danh sách cửa hàng 7-11 /
+  FamilyMart không có bản chính thức. Khách nhận ở cửa hàng (`order_countries.TW.pickup_pattern`, xét cả chữ đọc từ ảnh) → không soát địa
+  chỉ nhà, không đòi số nhà. Số nhà Đài nhận "No. 12" / "12號" (`house_number_pattern`). Test `tests/ai-chatbot-tw-address.test.cjs`
+  (fixture = file thật `tests/fixtures/tw_county.xml`).
 * **Người dùng thấy và tự chạy cập nhật số** (15/11/2026): đèn "Cập nhật lúc…" + nút "Cập nhật ngay" trên
   thanh đầu (`components/talpha/refresh-status.tsx` ↔ `/api/talpha/refresh`). Lịch Docker ghi mỗi lượt vào
   `job_runs` và nhặt yêu cầu ở `refresh_requests` (`sync/core/job_log.py`). Thêm việc nền mới thì chạy qua

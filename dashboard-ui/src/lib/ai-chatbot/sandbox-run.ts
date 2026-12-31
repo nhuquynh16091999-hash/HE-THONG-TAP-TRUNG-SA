@@ -73,7 +73,7 @@ export async function runSandbox(o: { pageId: string; market: string | null; pag
     orderDraft?: OrderDraft | null; objectionRounds?: number; lastProducts?: number[]; telegram?: boolean }): Promise<SandboxResult> {
     const base = await loadSettings(true);
     const sendTelegram = o.telegram === true;
-    const S = { ...base, enabled: true, mode: "shadow" as const, debounce_seconds: 0, pos_grace_seconds: 0, escalation_pause_minutes: 0,
+    const S = { ...base, enabled: true, mode: "shadow" as const, debounce_seconds: 0, pos_grace_seconds: 0, ad_marker_wait_seconds: 0, escalation_pause_minutes: 0,
         telegram: { ...base.telegram, enabled: sendTelegram, notify_in_shadow: sendTelegram }, max_turn_age_minutes: 1440 };
     const notifier: NotifierPort | null = sendTelegram ? { notify: (p) => telegramNotifier(() => S).notify({ ...p, mode: "sandbox" }) } : null;
     const now = Date.now();

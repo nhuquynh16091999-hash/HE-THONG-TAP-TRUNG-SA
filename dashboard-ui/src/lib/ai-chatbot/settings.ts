@@ -13,6 +13,7 @@ import { DEFAULT_ORDERS, parseOrderProducts, type CountryRule, type OrderSetting
 import { DEFAULT_NURTURE, parseNurture, type NurtureSettings } from "./nurture";
 import { DEFAULT_POS_FILL, parsePosFill, type PosFillSettings } from "./pos-fill";
 import { DEFAULT_ADDRESS_LOOKUP, parseAddressLookup, type AddressLookupSettings } from "./address-lookup";
+import { DEFAULT_VISION, parseVision, type VisionSettings } from "./image-read";
 import { parseReadbackSettings, type ReadbackSettings } from "./readback";
 
 export const PROVIDERS = ["deepseek", "openai", "gemini"] as const;
@@ -116,6 +117,8 @@ export type AiSettings = {
     pos_fill: PosFillSettings;
     /** Tra địa danh trên bản đồ khi địa chỉ khách gõ thiếu / sai chính tả (25/12/2026, address-lookup.ts): talpha_rules.json → ai_chatbot.address_lookup. */
     address_lookup: AddressLookupSettings;
+    /** Đọc ảnh khách gửi (31/12/2026, image-read.ts): model nhìn ảnh tả + chép chữ trong ảnh cho AI — talpha_rules.json → ai_chatbot.vision. */
+    vision: VisionSettings;
     /** Gắn tag "Bot AI" / "Bot AI - Cần hỗ trợ" lên hội thoại Pancake. Tắt từ 21/12/2026 (user: không gắn thẻ, Sale thấy trên Pancake). */
     tags_enabled: boolean;
     /** Chuyển Sale = đánh dấu hội thoại CHƯA ĐỌC trên Pancake để nổi lên đầu (API không có lệnh ghim — 20/12/2026). */
@@ -124,6 +127,12 @@ export type AiSettings = {
     reply_jitter_seconds: number;
     /** Tin ĐẦU của khách ở page bật AI chào hàng (tin chào soạn sẵn, không gọi AI): chờ chừng này giây thay cho debounce + jitter. */
     greeting_wait_seconds: number;
+    /**
+     * Tin ĐẦU của khách mà hội thoại CHƯA có mã quảng cáo (chat theo món — món lấy theo camp khách bấm): chờ tối đa chừng này giây sau tin khách
+     * để Meta ghi dấu bấm quảng cáo (có khi tới sau tin khách ~3 giây — pos-detect.ts) — kẻo AI chào / trả lời bằng món mặc định của page.
+     * Chỉ tin đầu, chỉ khi chưa thấy mã quảng cáo; 0 = không chờ (31/12/2026, sau khi bỏ mọi thời gian chờ khác).
+     */
+    ad_marker_wait_seconds: number;
     /** Khách hỏi "bạn là bot à" → chuyển Sale, AI không nhận là người (so không dấu, nguyên cụm). */
     bot_question_keywords: string[];
     /** Luật SĐT / địa chỉ từng nước (mã shop_label) cho lên đơn. */
@@ -131,7 +140,7 @@ export type AiSettings = {
     /** Truy vấn tìm mục kiến thức nói THỜI GIAN GIAO HÀNG ("7–10 days") — câu chốt đơn nhắc thêm khi kiến thức của page có. */
     delivery_time_queries: string[];
     /** Nguồn dữ liệu mã bưu chính từng nước (file chính thức của bưu điện) — postal-store.ts tự tải và làm mới. */
-    postal_sources: Record<string, { url: string; format: "jp_rome"; refresh_days: number; min_rows: number }>;
+    postal_sources: Record<string, { url: string; format: "jp_rome" | "tw_county"; refresh_days: number; min_rows: number }>;
     telegram: { enabled: boolean; chat_id: string; notify_in_shadow: boolean };
     /** LUẬT CHAT CHUNG chủ shop viết (mục Chatbot Sỹ Anh) — vào mọi lời nhắc của AI. Sau applyPageSettings gồm cả luật riêng của page. */
     house_rules: string;
@@ -202,6 +211,7 @@ const NUMBERS: Record<string, NumSpec> = {
     debounce_seconds: { min: 0, max: 300, fallback: 20, int: true },
     reply_jitter_seconds: { min: 0, max: 60, fallback: 5, int: true },
     greeting_wait_seconds: { min: 0, max: 120, fallback: 5, int: true },
+    ad_marker_wait_seconds: { min: 0, max: 30, fallback: 3, int: true },
     pos_grace_seconds: { min: 0, max: 600, fallback: 45, int: true },
     sale_quiet_minutes: { min: 0, max: 1440, fallback: 30, int: true },
     sale_reply_wait_minutes: { min: 0, max: 240, fallback: 5, int: true },
@@ -273,12 +283,18 @@ function parsePostalSources(v: unknown): AiSettings["postal_sources"] {
     if (!isObj(v)) return {};
     const out: AiSettings["postal_sources"] = {};
     for (const [k, r] of Object.entries(v)) {
-        if (k.startsWith("_") || !isObj(r) || typeof r.url !== "string" || !/^https:\/\/[\w.-]+\//.test(r.url) || r.format !== "jp_rome") continue;
+        if (k.startsWith("_") || !isObj(r) || typeof r.url !== "string" || !/^https:\/\/[\w.-]+\//.test(r.url) || (r.format !== "jp_rome" && r.format !== "tw_county")) continue;
         const days = Number(r.refresh_days), min = Number(r.min_rows);
-        out[k] = { url: r.url, format: "jp_rome", refresh_days: Number.isFinite(days) && days >= 1 && days <= 365 ? days : 30,
-            min_rows: Number.isInteger(min) && min > 0 ? min : 100_000 };
+        out[k] = { url: r.url, format: r.format, refresh_days: Number.isFinite(days) && days >= 1 && days <= 365 ? days : 30,
+            min_rows: Number.isInteger(min) && min > 0 ? min : r.format === "tw_county" ? 300 : 100_000 };
     }
     return out;
+}
+
+/** Mẫu regex trong luật nước: chuỗi ≤ 300 ký tự, dựng được (cờ "iu"); không thì bỏ. */
+function validPattern(v: unknown): string | undefined {
+    if (typeof v !== "string" || !v.trim() || v.length > 300) return undefined;
+    try { new RegExp(v, "iu"); return v; } catch { return undefined; }
 }
 
 function parseCountries(v: unknown): Record<string, CountryRule> {
@@ -301,6 +317,9 @@ function parseCountries(v: unknown): Record<string, CountryRule> {
             postal_lookup: r.postal_lookup === true,
             infer_province: r.infer_province === true,
             lookup_country: typeof r.lookup_country === "string" && /^[a-z]{2}$/i.test(r.lookup_country) ? r.lookup_country.toLowerCase() : undefined,
+            house_number_pattern: validPattern(r.house_number_pattern),
+            pickup_pattern: validPattern(r.pickup_pattern),
+            address_notes: Array.isArray(r.address_notes) ? r.address_notes.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim().slice(0, 600)).slice(0, 6) : undefined,
             timezone: typeof r.timezone === "string" && /^[A-Za-z_]+\/[A-Za-z_\/+-]+$/.test(r.timezone) ? r.timezone : undefined,
             money_decimals: Number.isInteger(r.money_decimals) && Number(r.money_decimals) >= 0 && Number(r.money_decimals) <= 3 ? Number(r.money_decimals) : 2,
             address_help: typeof r.address_help === "string" ? r.address_help.slice(0, 600) : undefined,
@@ -466,10 +485,12 @@ export function normalizeSettings(base: unknown, override: unknown = {}): { sett
         nurture: parseNurture(b.nurture, DEFAULT_NURTURE),
         pos_fill: parsePosFill(b.pos_fill, DEFAULT_POS_FILL),
         address_lookup: parseAddressLookup(b.address_lookup, DEFAULT_ADDRESS_LOOKUP),
+        vision: parseVision(b.vision, DEFAULT_VISION, PROVIDERS),
         tags_enabled: bool("tags_enabled"),
         handoff_mark_unread: bool("handoff_mark_unread"),
         reply_jitter_seconds: num("reply_jitter_seconds"),
         greeting_wait_seconds: num("greeting_wait_seconds"),
+        ad_marker_wait_seconds: num("ad_marker_wait_seconds"),
         bot_question_keywords: strList(b.bot_question_keywords, 200),
         order_countries: parseCountries(b.order_countries),
         delivery_time_queries: strList(b.delivery_time_queries, 40),
@@ -538,7 +559,7 @@ export const EDITABLE_KEYS = [
     "respect_pancake_assignee", "pause_tags", "tag_answered", "tag_needs_help", "own_sender_names", "persona", "telegram",
     "webhook_enabled", "webhook_allowed_ips", "poll_enabled", "kb_sync_hours", "pancake_url_template",
     "chat_kb_hours", "chat_kb_days", "chat_kb_min_conversations", "chat_kb_auto_enable",
-    "tags_enabled", "handoff_mark_unread", "reply_jitter_seconds", "greeting_wait_seconds",
+    "tags_enabled", "handoff_mark_unread", "reply_jitter_seconds", "greeting_wait_seconds", "ad_marker_wait_seconds",
     "house_rules", "takeover", "selling_style", "greet_first_turn", "mark_unread", "mark_unread_after_reply", "objection_max_rounds", "claim_stale_hours",
 ] as const;
 

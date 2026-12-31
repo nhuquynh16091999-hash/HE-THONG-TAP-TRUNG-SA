@@ -1151,6 +1151,12 @@ t("tra địa danh: chỉ TÊN NƠI CHỐN được gửi ra ngoài — bỏ s�
     assert.strictEqual(AL.cleanLookupQuery("12"), null);
     assert.strictEqual(AL.cleanLookupQuery(null), null);
     assert.ok(AL.cleanLookupQuery("a".repeat(30) + " " + "b".repeat(40)).length <= 60);
+    // Đài Loan (31/12/2026): tên chữ Hán 2 chữ đủ để tra; số nhà / tầng kiểu Đài bị bỏ, không gửi ra ngoài
+    assert.strictEqual(AL.cleanLookupQuery("板橋"), "板橋");
+    assert.strictEqual(AL.cleanLookupQuery("中壢區中正路100號5樓"), "中壢區中正路");
+    assert.strictEqual(AL.cleanLookupQuery("No. 100, Zhongzheng Rd., Zhongli Dist."), "Zhongzheng Rd., Zhongli Dist");
+    assert.strictEqual(AL.cleanLookupQuery("3之1號"), null);
+    assert.strictEqual(AL.cleanLookupQuery("桃"), null, "một chữ Hán không đủ");
     // bỏ trùng không phân biệt hoa thường, giữ thứ tự, có trần
     assert.deepStrictEqual(AL.lookupQueries(["Camila 1", "camila 1", "Camelia 1", "villa 5", 7, "Mudon", "Al Ramin"], 3), ["Camila 1", "Camelia 1", "Mudon"]);
     assert.deepStrictEqual(AL.lookupQueries("Camila 1", 3), [], "không phải danh sách → không tra");
@@ -1321,6 +1327,13 @@ t("địa chỉ THIẾU phần nào → AI nói rõ với khách phần đó (g�
 t("máy soát khách đã gõ số nhà / villa chưa; chưa (lượt 2) → AI được báo thẳng: phải nói địa chỉ còn thiếu số nhà / villa và hỏi; lượt 1 không nói", () => {
     for (const x of ["villa 5", "House 170", "bldg 12 flat 304", "Flat no. 2104", "apt. 3B", "#12 Camelia", "Villa#23", "bed space 4"]) assert.ok(G.hasHouseNumber(x), x);
     for (const x of ["Camelia 1", "Camila 1", "Al Barsha 3, Dubai", "Discovery Gardens", "1 set po", "0501234567"]) assert.ok(!G.hasHouseNumber(x), x);
+    // Đài Loan: "100號", "3之1號", "5樓" là số nhà / tầng; "No. 100" chỉ tính khi nước khai mẫu riêng (UAE "street no 5" không phải số villa)
+    for (const x of ["中正路100號", "中正路3之1號", "5樓", "中壢區 100 号"]) assert.ok(G.hasHouseNumber(x), x);
+    for (const x of ["中壢區中正路", "桃中 260688 store", "Zhongli District"]) assert.ok(!G.hasHouseNumber(x), x);
+    const tw = S.normalizeSettings({ order_countries: { TW: { country_code: "886", phone_regex: "^09\\d{8}$", required: ["province", "district", "street"], house_number_pattern: "\\bno\\.?\\s*\\d{1,5}\\b" } } }).settings.order_countries.TW;
+    assert.ok(!G.hasHouseNumber("No. 100, Zhongzheng Rd."), "không có mẫu riêng → như cũ");
+    assert.ok(G.hasHouseNumber("No. 100, Zhongzheng Rd.", tw.house_number_pattern) && G.hasHouseNumber("no 12 Lane 5", tw.house_number_pattern));
+    assert.strictEqual(S.normalizeSettings({ order_countries: { TW: { country_code: "886", phone_regex: "^09\\d{8}$", required: ["street"], house_number_pattern: "(" } } }).settings.order_countries.TW.house_number_pattern, undefined, "mẫu hỏng → bỏ");
     const block = AL.renderLookup([{ query: "Camelia 1", hits: AL.parseLookupHits(MAP["camelia 1"], 4) }]);
     const no = G.buildGeneratorPrompt({ ...ADDR_BASE, address: { parts: ADDR_PARTS, lookup: block, houseGiven: false } }).system;
     assert.match(no, /FACT \(checked by the shop\): the customer has not written any house \/ villa \/ building \/ flat number yet\. So their address is still missing the street and building \/ villa part/);

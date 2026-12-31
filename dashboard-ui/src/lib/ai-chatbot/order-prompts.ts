@@ -48,7 +48,9 @@ export const PART_LABELS: Record<string, string> = {
 /** Dòng hội thoại cho AI đọc đơn: giữ số nhà / mã bưu chính, CHỈ che cụm là SĐT hợp lệ của nước đó (theo từng dòng) + email. */
 export function orderLines(msgs: ChatMessage[], rule: CountryRule, max: number): string[] {
     return msgs.slice(-max).map((m) => {
-        const body = maskPhones(maskPhones(String(m.text || ""), rule, true).replace(/\s+/g, " ").trim(), rule, true);
+        // Ảnh khách gửi máy đã đọc (image-read.ts): khách gửi ảnh địa chỉ / hoá đơn 7-11 thay vì gõ (31/12/2026).
+        const raw = [String(m.text || ""), m.imageText ? `[photo the customer sent, as read by machine: ${m.imageText}]` : ""].filter(Boolean).join(" ");
+        const body = maskPhones(maskPhones(raw, rule, true).replace(/\s+/g, " ").trim(), rule, true);
         return body ? `${m.kind === "customer" ? "Customer" : "Shop"}: ${truncate(body, 700)}` : "";
     }).filter(Boolean);
 }

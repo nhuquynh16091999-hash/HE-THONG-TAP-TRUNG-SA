@@ -118,6 +118,26 @@ Thiếu dữ liệu → không suy diễn, chuyển Sale. Không chắc POS / Sa
   Có dữ liệu thì `post_code` không còn là phần đòi khách (`checkOrder(…, optional)`).
 * **Khách xin xem ảnh** (`image-step.ts`): sau bước truy xuất, không có dữ liệu chữ mà page có ảnh sản phẩm → câu ngắn + ảnh thay vì
   chuyển Sale; có dữ liệu → câu trả lời + ảnh (code tự thêm ảnh nếu AI quên). Ảnh chưa gắn mục chỉ gửi khi khách xin ảnh.
+* **Đọc ảnh khách gửi** (31/12/2026, `image-read.ts` thuần + `image-read-run.ts`, bảng `ai_image_reads`, luật `ai_chatbot.vision`): bước đọc
+  hội thoại (`pancake-client.ts → fetchConversation`) gắn `imageText` cho tin ảnh của khách (`""` = đã đọc mà trống; `undefined` = chưa
+  đọc). `images: "read"` (điền đơn POS) / `chat.readImages` (router, bước 5c — SAU các chốt Sale, rồi phân tích lại lượt) = ảnh mới (trong
+  `max_age_hours`, máy ở `hosts`, ≤ `max_bytes`, đọc dòng chảy và cắt khi vượt) được tải về, ảnh lớn / không phải JPEG-PNG thu nhỏ bằng sharp,
+  rồi đưa model nhìn ảnh MỘT lượt cho cả tin (`purpose: "vision"`, `thinking: false`, hạn `vision.timeout_seconds` 8 giây, KHÔNG thử lại),
+  chữ lưu lại; mặc định (kể cả `preSend`) chỉ lấy chữ đã lưu. Hai lượt đọc cùng tin cùng lúc dùng chung một lần gọi. Lỗi → không lưu, tin vẫn
+  "[ảnh/tệp]", thử lại sau `retry_minutes` (lỗi 4xx: `hard_error_retry_minutes`). Lượt chỉ ảnh mà đọc được thì không còn là lượt "chỉ ảnh"
+  (`mediaOnlyTurn` → null): AI phân loại + trả lời theo chữ đọc từ ảnh; phân loại hỏng / chỉ là lời chào / không có câu hỏi → Sale
+  (`non_text`). Luật từ khoá không đọc `imageText`; chủ đề cấm, `looksLikeInjection`, soát số (`customerText`) có đọc. Ảnh không được tính là
+  khách xác nhận đơn (`order-flow.ts`, router bỏ `gen.orderConfirmed` ở lượt chỉ ảnh). Điền đơn POS: ảnh còn chưa đọc thì không khoá
+  `seenMessageId`; địa chỉ chỉ có trong ảnh (`addressFromPhoto`) → ghi chú "Sale soát lại" vào đơn.
+* **Địa chỉ Đài Loan** (31/12/2026, `tw-address.ts` thuần + `postal-store.ts → createListLookup`): nước trong
+  `address_lookup.offline_countries` không hỏi bản đồ mà khớp với danh sách quận / huyện chính thức (Chunghwa Post `County_h_10906.xml`,
+  `postal_sources.TW` format `tw_county`, ≥ 300 dòng mới nhận, bảng `postal_codes` với chữ Hán ở cột `*_ja`). `matchTwAddress`: chữ Hán
+  (giản → phồn, 台 → 臺; tên rút gọn chỉ nhận khi đứng trước chữ Latin / đi cùng thành phố của nó), Latin 1–3 từ (từ đuôi Dist. / Township /
+  City / County quyết loại; đứng trước Road / Street = tên đường, bỏ), Wade-Giles / Tongyong khớp gần đúng (`looseKey`, chỉ khi khoá ≥ 5 ký
+  tự, kết quả ghi "gần đúng"); thu hẹp theo thành phố → thành phố trong hội thoại (`context`) → mã zip3. Kết quả là MỘT dòng kiểu tra bản
+  đồ (`Zhongli Dist., Taoyuan City 320 (桃園市中壢區)`) nên luồng hỏi lại khách của UAE dùng nguyên. Khách nhận ở 7-11 / FamilyMart
+  (`pickup_pattern`, đọc cả chữ trong ảnh) → bỏ cả bước soát địa chỉ nhà. `address_notes` của nước vào lời nhắc trả lời (cách viết lại địa chỉ).
+  `checkAnswer(…, { lookupText })`: số trong kết quả tra (zip3) không bị coi là số bịa.
 * File: `router.ts` (luồng một lượt) + `router-support.ts` (đọc hội thoại, chốt Sale, gọi model, ảnh, chuyển Sale); `admin-store.ts` +
   `admin-pages.ts` (chọn page, cài đặt riêng, ảnh, câu hỏi mẫu, sao chép page).
 * Chạy thử + bộ câu hỏi mẫu dùng chung `sandbox-run.ts` (kho trong bộ nhớ, cài đặt + ảnh + kiến thức thật của page, luôn không gửi).

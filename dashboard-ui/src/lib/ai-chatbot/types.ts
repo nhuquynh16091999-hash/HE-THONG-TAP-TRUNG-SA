@@ -28,6 +28,13 @@ export type ChatMessage = {
     hasAttachment?: boolean;
     /** Loại tệp đính kèm (photo, sticker, audio…) trừ tin hệ thống — sticker / like không phải "tin không chữ" cần Sale (21/12/2026). */
     attachmentTypes?: string[];
+    /** Đường dẫn ảnh đính kèm (photo / image) — để máy đọc ảnh của khách (image-read.ts, 31/12/2026). */
+    imageUrls?: string[];
+    /**
+     * Chữ máy đọc từ ảnh của tin này (image-read.ts — model nhìn ảnh tả ảnh + chép chữ trong ảnh). CHỈ đưa vào lời nhắc AI và tin báo
+     * Sale (context.ts, order-prompts.ts); luật từ khoá, tách SĐT bằng code… vẫn chỉ đọc `text` — chữ trong ảnh không kích luật.
+     */
+    imageText?: string;
 };
 
 export type ConversationInfo = {
@@ -244,14 +251,18 @@ export type RunInput = {
 
 // ─── Cổng ra ngoài (router chỉ biết các interface này — Postgres / Pancake / AI thật hay giả đều được) ───
 
-export type AiPurpose = "classify" | "generate" | "test" | "sandbox" | "kb_extract" | "nurture" | "pos_fill";
+export type AiPurpose = "classify" | "generate" | "test" | "sandbox" | "kb_extract" | "nurture" | "pos_fill" | "vision";
+/** Một phần của tin gửi model: chữ, hoặc ảnh (base64) — chỉ bước đọc ảnh (image-read.ts) gửi ảnh. */
+export type AiContentPart = { type: "text"; text: string } | { type: "image"; mime: string; base64: string };
 export type AiChatRequest = {
     purpose: AiPurpose;
     system: string;
-    messages: { role: "user" | "assistant"; content: string }[];
+    messages: { role: "user" | "assistant"; content: string | AiContentPart[] }[];
     json: boolean;
     temperature: number;
     maxTokens: number;
+    /** false = xin model trả lời thẳng, không "suy nghĩ" trước (DeepSeek `thinking: disabled`) — đọc ảnh cần nhanh (31/12/2026). */
+    thinking?: boolean;
 };
 export type AiChatResult = {
     text: string;
@@ -292,8 +303,12 @@ export interface ChatPort {
      * phụ trách → router coi là "không chắc", không gửi.
      */
     /** `hintMs` = giờ cập nhật đã biết của hội thoại — tìm bản ghi trong khung ±1 phút quanh đó (một lần gọi) trước khi lật danh sách.
-     *  `untilMs` = chỉ lấy tin tới mốc này (Chatbot Sỹ Anh). */
-    fetchConversation(pageId: string, conversationId: string, opts?: { fresh?: boolean; sinceMs?: number; hintMs?: number; untilMs?: number }): Promise<ConversationSnapshot>;
+     *  `untilMs` = chỉ lấy tin tới mốc này (Chatbot Sỹ Anh).
+     *  `images` = "read": ảnh khách gửi gần đây chưa đọc thì cho AI đọc ngay (router, điền đơn POS); bỏ trống: chỉ lấy chữ đã đọc sẵn. */
+    fetchConversation(pageId: string, conversationId: string, opts?: { fresh?: boolean; sinceMs?: number; hintMs?: number; untilMs?: number; images?: "read" | "cache" }): Promise<ConversationSnapshot>;
+    /** Cho AI đọc ảnh khách gửi trong các tin ĐÃ đọc từ Pancake (không đọc lại Pancake) — router gọi sau khi qua các bước chặn (image-read.ts).
+     *  Không có (bản giả / chưa bật) = không đọc ảnh. Lỗi một ảnh không ném — tin đó giữ nguyên "[ảnh/tệp]". */
+    readImages?(pageId: string, conversationId: string, messages: ChatMessage[]): Promise<ChatMessage[]>;
     sendText(pageId: string, conversationId: string, text: string): Promise<SendResult>;
     /** Gửi ảnh (tải lên Pancake rồi gửi content_ids — MỘT tin, không kèm chữ: API cấm gửi chung). */
     sendImages(pageId: string, conversationId: string, files: ImageFile[]): Promise<SendResult>;

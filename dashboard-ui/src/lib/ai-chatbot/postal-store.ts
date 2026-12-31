@@ -7,13 +7,17 @@
 //     đọc hỏng thì bộ cũ còn nguyên. Worker tự nạp khi chưa có / quá `refresh_days`; trang Cài đặt chung có nút nạp lại.
 //   • Tra: các dòng của MỘT tỉnh giữ trong bộ nhớ 6 giờ (≤ 8 nghìn dòng / tỉnh) → khớp trong vài mili giây, không gọi mạng.
 //   • Chưa có dữ liệu → `available: false`: luồng lên đơn hỏi mã bưu chính của khách như trước.
+//   • Đài Loan (31/12/2026, format "tw_county"): danh sách 368 quận / huyện chính thức của bưu điện Đài (mã 3 số + tên chữ Hán + tên
+//     tiếng Anh; cột *_ja giữ chữ Hán, town_* trống) — để KIỂM TRA địa chỉ khách gõ không cần mạng (tw-address.ts, createListLookup).
 // ═══════════════════════════════════════════════════════════════════
 import { query, withTransaction } from "@/lib/db";
 import type { PostalPort } from "./types";
 import type { CountryRule, OrderAddress } from "./order-rules";
 import { advisePostal, parseJpRome, prefKey, unzipFirst, type PostalRow } from "./postal";
+import { parseTwCounty, twKey, twLookup, type TwDistrict } from "./tw-address";
+import { lookupQueries, type AddressLookupPort } from "./address-lookup";
 
-export type PostalSource = { url: string; format: "jp_rome"; refresh_days: number; min_rows: number };
+export type PostalSource = { url: string; format: "jp_rome" | "tw_county"; refresh_days: number; min_rows: number };
 export type PostalStatus = { country: string; rows: number; loaded_at: string | null; checked_at: string | null; error: string | null; loading: boolean; source: string | null };
 
 const CACHE_MS = 6 * 3600_000;
@@ -108,10 +112,13 @@ async function doLoad(country: string, src: PostalSource, actor: string): Promis
         if (!/^https:\/\//.test(src.url)) throw new Error("đường dẫn nguồn phải là https");
         const r = await fetch(src.url, { cache: "no-store", signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS), headers: { "User-Agent": "Mozilla/5.0" } });
         if (!r.ok) throw new Error(`tải file lỗi: HTTP ${r.status} (bưu điện có thể đã đổi đường dẫn — sửa ở talpha_rules.json → ai_chatbot.postal_sources)`);
-        const zip = new Uint8Array(await r.arrayBuffer());
-        if (zip.length > MAX_ZIP_BYTES) throw new Error("file quá lớn");
-        const text = new TextDecoder("shift_jis").decode(unzipFirst(zip));
-        const rows = parseJpRome(text);
+        const file = new Uint8Array(await r.arrayBuffer());
+        if (file.length > MAX_ZIP_BYTES) throw new Error("file quá lớn");
+        // Nhật: zip + Shift_JIS; Đài: XML UTF-8 (tỉnh / quận chữ Hán vào cột *_ja, khoá tỉnh = tên tiếng Anh đã chuẩn hoá).
+        const rows: PostalRow[] = src.format === "tw_county"
+            ? parseTwCounty(new TextDecoder("utf-8").decode(file)).map((d) => ({ code: d.zip, prefJa: d.city, cityJa: d.district, townJa: "", prefEn: d.cityEn, cityEn: d.districtEn, townEn: "" }))
+            : parseJpRome(new TextDecoder("shift_jis").decode(unzipFirst(file)));
+        const keyOf = (x: PostalRow) => (src.format === "tw_county" ? twKey(x.prefEn) : prefKey(x.prefEn));
         // Soát trước khi đụng tới bộ đang dùng: file trang lỗi / bị cắt sẽ ra ít dòng.
         if (rows.length < src.min_rows) throw new Error(`file chỉ có ${rows.length} dòng (cần ≥ ${src.min_rows}) — không thay bộ đang dùng`);
         await withTransaction(async (q) => {
@@ -120,13 +127,13 @@ async function doLoad(country: string, src: PostalSource, actor: string): Promis
                 const part = rows.slice(i, i + CHUNK);
                 await q(`INSERT INTO postal_codes (country, post_code, pref_key, pref_ja, city_ja, town_ja, pref_en, city_en, town_en)
                          SELECT @country, * FROM unnest(@code::text[], @key::text[], @prefJa::text[], @cityJa::text[], @townJa::text[], @prefEn::text[], @cityEn::text[], @townEn::text[])`,
-                { country, code: part.map((x) => x.code), key: part.map((x) => prefKey(x.prefEn)), prefJa: part.map((x) => x.prefJa), cityJa: part.map((x) => x.cityJa),
+                { country, code: part.map((x) => x.code), key: part.map(keyOf), prefJa: part.map((x) => x.prefJa), cityJa: part.map((x) => x.cityJa),
                     townJa: part.map((x) => x.townJa), prefEn: part.map((x) => x.prefEn), cityEn: part.map((x) => x.cityEn), townEn: part.map((x) => x.townEn) });
             }
             await q(`UPDATE postal_code_loads SET loaded_at = now(), checked_at = now(), row_count = @n, source = @source, error = NULL, started_at = NULL WHERE country = @country`,
                 { country, n: rows.length, source: src.url });
         });
-        prefCache.clear(); hasCache.delete(country);
+        prefCache.clear(); hasCache.delete(country); listCache.delete(country);
         console.log(`[ai-chatbot] mã bưu chính ${country}: nạp ${rows.length} dòng (${actor})`);
         return rows.length;
     } catch (e) {
@@ -135,4 +142,38 @@ async function doLoad(country: string, src: PostalSource, actor: string): Promis
         console.error(`[ai-chatbot] nạp mã bưu chính ${country} lỗi (${actor}): ${msg}`);
         throw e;
     }
+}
+
+// ─── Kiểm tra địa chỉ bằng danh sách hành chính trong kho (Đài Loan) ───
+
+const listCache = new Map<string, { at: number; rows: TwDistrict[] }>();
+
+/** Cả danh sách quận / huyện của một nước (Đài: ~370 dòng) — giữ trong bộ nhớ 6 giờ; nạp lại thì xoá. */
+async function districtList(country: string): Promise<TwDistrict[]> {
+    const hit = listCache.get(country);
+    if (hit && Date.now() - hit.at < (hit.rows.length ? CACHE_MS : 60_000)) return hit.rows;
+    const rows = await query<{ zip: string; city: string; district: string; city_en: string; district_en: string }>(
+        `SELECT post_code AS zip, pref_ja AS city, city_ja AS district, pref_en AS city_en, city_en AS district_en FROM postal_codes WHERE country = @country`, { country });
+    const list = rows.map((r) => ({ zip: r.zip, city: r.city, district: r.district, cityEn: r.city_en, districtEn: r.district_en }));
+    listCache.set(country, { at: Date.now(), rows: list });
+    return list;
+}
+
+/**
+ * Cổng tra địa danh bằng danh sách đã tải về kho (address_lookup.offline_countries) — cùng khuôn với tra bản đồ, không gọi mạng. Nước
+ * chưa có bộ khớp riêng / chưa nạp danh sách → kết quả "không tra được" (AI hỏi khách phần còn thiếu như khi bản đồ lỗi).
+ */
+export function createListLookup(): AddressLookupPort {
+    return {
+        async search(country, queries, context) {
+            const qs = lookupQueries(queries, 5);
+            if (!qs.length) return [];
+            if (country.toLowerCase() !== "tw") return [{ query: qs.join(" · "), hits: [], error: `chưa có danh sách địa chỉ cho nước ${country}` }];
+            try {
+                return twLookup(qs, await districtList("TW"), context || "");
+            } catch (e) {
+                return [{ query: qs.join(" · "), hits: [], error: (e instanceof Error ? e.message : String(e)).slice(0, 120) }];
+            }
+        },
+    };
 }
