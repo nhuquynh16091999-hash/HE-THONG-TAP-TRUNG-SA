@@ -397,7 +397,7 @@ nhánh `bk_main_26_11_16` (= `17def2c`).
   (gọi kèm `thinking: disabled` — để model tự suy nghĩ thì 38 giây; tắt thì ~1 giây / ảnh), nhớ ở `ai_image_reads` (mỗi tin MỘT lần,
   `PRIVATE_TABLES`). Chữ đó nằm ở `ChatMessage.imageText`: CHỈ lời nhắc AI (context.ts, order-prompts.ts, nurture.ts) + nhật ký / tin báo Sale
   đọc — luật từ khoá, tách SĐT bằng code vẫn chỉ đọc `text` (ảnh có chữ "certificate" không kích gửi giấy chứng nhận); chủ đề cấm + soát lệnh
-  lạ (injection) + soát căn cứ số thì CÓ đọc chữ trong ảnh. Router chỉ gọi model nhìn ảnh SAU các chốt Sale (`chat.readImages`, bước "image_read"
+  lạ (injection) + soát căn cứ số thì CÓ đọc chữ trong ảnh. Router chỉ gọi model nhìn ảnh SAU các chốt Sale, đọc cả ảnh CHƯA đọc ở lượt trước — khách gửi ảnh rồi nhắn "địa chỉ đó" (`chat.readImages`, bước "image_read"
   — hội thoại Sale đang giữ không tốn tiền đọc ảnh), bước đọc lại trước khi gửi chỉ lấy chữ đã lưu; điền đơn POS đọc ảnh mới
   (`fetchConversation(…, { images: "read" })`). Một lần gọi, hạn 8 giây, không thử lại trong lượt; lỗi tạm → thử lại sau `retry_minutes`, lỗi
   4xx → `hard_error_retry_minutes`; ảnh lớn thu nhỏ bằng sharp. Lượt CHỈ ảnh: không có gì để trả lời thì chuyển Sale (`non_text`), ảnh không

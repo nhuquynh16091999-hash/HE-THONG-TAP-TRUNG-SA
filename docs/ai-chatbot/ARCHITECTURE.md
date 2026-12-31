@@ -120,7 +120,7 @@ Thiếu dữ liệu → không suy diễn, chuyển Sale. Không chắc POS / Sa
   chuyển Sale; có dữ liệu → câu trả lời + ảnh (code tự thêm ảnh nếu AI quên). Ảnh chưa gắn mục chỉ gửi khi khách xin ảnh.
 * **Đọc ảnh khách gửi** (31/12/2026, `image-read.ts` thuần + `image-read-run.ts`, bảng `ai_image_reads`, luật `ai_chatbot.vision`): bước đọc
   hội thoại (`pancake-client.ts → fetchConversation`) gắn `imageText` cho tin ảnh của khách (`""` = đã đọc mà trống; `undefined` = chưa
-  đọc). `images: "read"` (điền đơn POS) / `chat.readImages` (router, bước 5c — SAU các chốt Sale, rồi phân tích lại lượt) = ảnh mới (trong
+  đọc). `images: "read"` (điền đơn POS) / `chat.readImages` (router, bước 5c — SAU các chốt Sale, mọi ảnh CHƯA đọc của hội thoại kể cả ảnh ở lượt trước, rồi phân tích lại lượt; chữ của ảnh lượt trước = `lateImageText`, cũng qua chủ đề cấm / lệnh lạ / soát số) = ảnh mới (trong
   `max_age_hours`, máy ở `hosts`, ≤ `max_bytes`, đọc dòng chảy và cắt khi vượt) được tải về, ảnh lớn / không phải JPEG-PNG thu nhỏ bằng sharp,
   rồi đưa model nhìn ảnh MỘT lượt cho cả tin (`purpose: "vision"`, `thinking: false`, hạn `vision.timeout_seconds` 8 giây, KHÔNG thử lại),
   chữ lưu lại; mặc định (kể cả `preSend`) chỉ lấy chữ đã lưu. Hai lượt đọc cùng tin cùng lúc dùng chung một lần gọi. Lỗi → không lưu, tin vẫn
